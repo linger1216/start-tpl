@@ -50,10 +50,6 @@ function StatCell({
 	Icon: LucideIcon;
 	tone: string;
 }) {
-	/* tone 是标准化的 "bg-hue-X-soft text-hue-X-fg" —— 从中取出色相名,
-	   派生 DESIGN.md §5.3 规定的「左缘 3px hue 标记条」(低饱和,不新增颜色)。 */
-	const hue = /hue-(\w+)-soft/.exec(tone)?.[1];
-
 	return (
 		<div
 			className={cn(
@@ -62,7 +58,6 @@ function StatCell({
 				// 悬浮:这条 1px 边框刷成亮蓝 —— 与 `ui/card.tsx` 完全一致
 				"hover:border-primary",
 			)}
-			style={hue ? { borderLeft: `3px solid var(--hue-${hue})` } : undefined}
 		>
 			<div className={cn("flex size-9 shrink-0 items-center justify-center rounded-md", tone)}>
 				<Icon className="size-4" />

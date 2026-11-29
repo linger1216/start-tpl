@@ -180,43 +180,26 @@ export type ReportRow = Record<string, ReportValue>;
  */
 export function reportRowsOf(schema: TaskReportSchema, payload: unknown): ReportRow[] {
 	if (schema.kind === "EXCEL") return [];
-	if (schema.kind === "TABLE")
-		return (
-			Array.isArray(payload)
-				? payload
-				: isRecord(payload) && Array.isArray(payload.__records)
-					? payload.__records.filter(isRecord)
-					: []
-		) as ReportRow[];
+	if (schema.kind === "TABLE" && Array.isArray(payload)) return payload as ReportRow[];
 	if (isRecord(payload) && Array.isArray(payload.__records)) return payload.__records.filter(isRecord) as ReportRow[];
-	return isRecord(payload) ? [payload as ReportRow] : [];
+	return schema.kind === "OBJECT" && isRecord(payload) ? [payload as ReportRow] : [];
 }
-
-/**
- * 行数组 → 填报值(与 `reportRowsOf` 互逆)。调用点**自己知道**是哪种模板,所以这里拆成两个,
- * 返回类型不再是联合 —— 免得每个调用点都写 `as` 或 `Array.isArray`。
- */
-export const asTableValue = (rows: readonly ReportRow[]): ReportRow[] => rows as ReportRow[];
-
-/** 表单模板:取第一行(空则给空对象,前端才能无脑 `row[field.id]`) */
-export const asFormValue = (rows: readonly ReportRow[]): ReportRow => rows[0] ?? {};
 
 /** 只从模板声明的附件字段提取文件 ID，避免把普通文本误当作附件。 */
 export function reportAttachmentIds(schema: TaskReportSchema, rows: readonly unknown[]): string[] {
 	const asIds = (input: unknown) =>
 		Array.isArray(input) ? input.filter((id): id is string => typeof id === "string") : [];
+	const fields = schema.fields.filter((field) => field.type === "attachment" || field.type === "array");
 	const ids: string[] = [];
 	for (const row of rows) {
 		if (!isRecord(row)) continue;
-		const record = row;
-		for (const field of schema.fields) {
+		for (const field of fields) {
 			if (field.type === "attachment") {
-				ids.push(...asIds(record[field.id]));
+				ids.push(...asIds(row[field.id]));
 				continue;
 			}
 			// 数组元素的附件字段也要算进来(否则嵌套附件签不出地址、也校验不到存在性)
-			if (field.type !== "array") continue;
-			const items = Array.isArray(record[field.id]) ? (record[field.id] as unknown[]) : [];
+			const items = Array.isArray(row[field.id]) ? (row[field.id] as unknown[]) : [];
 			for (const item of items) {
 				if (!isRecord(item)) continue;
 				for (const sub of field.itemFields ?? []) {
@@ -412,6 +395,7 @@ export function validateTaskReport(schema: TaskReportSchema, value: unknown): Ta
 	if (!Array.isArray(rows) || rows.length > MAX_REPORT_ROWS || (schema.kind === "TABLE" && rows.length === 0))
 		return [{ row: null, field: "", message: "填报行数无效" }];
 	const issues: TaskReportIssue[] = [];
+	const allowed = new Set(schema.fields.map((field) => field.id));
 	const add = (index: number, field: string, message: string) =>
 		issues.push({ row: schema.kind === "TABLE" ? index : null, field, message });
 	for (const [index, input] of rows.entries()) {
@@ -436,7 +420,6 @@ export function validateTaskReport(schema: TaskReportSchema, value: unknown): Ta
 				comparable && (rule.op === "eq" ? left === right : rule.op === "lte" ? left <= right : left >= right);
 			if (!valid) add(index, rule.left, rule.message);
 		}
-		const allowed = new Set(schema.fields.map((field) => field.id));
 		for (const key of Object.keys(row)) if (!allowed.has(key)) add(index, key, "未知字段");
 	}
 	return issues;

@@ -105,8 +105,8 @@ export function TaskListPage() {
 	const removeTask = useConfirm<{ id: string; name: string; childCount: number }>();
 
 	// 时间筛选折成创建时间的下限 / 上限:开始取当天零点,结束取当天 23:59:59.999(本地)
-	const startTime = useMemo(() => localDateToIso(timeRange.from) ?? undefined, [timeRange.from]);
-	const endTime = useMemo(() => localDateEndIso(timeRange.to) ?? undefined, [timeRange.to]);
+	const startTime = localDateToIso(timeRange.from) ?? undefined;
+	const endTime = localDateEndIso(timeRange.to) ?? undefined;
 
 	const listQuery = useQuery(
 		trpc.taskClose.taskList.queryOptions(

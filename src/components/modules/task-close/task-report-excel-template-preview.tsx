@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
-import { lazy, Suspense } from "react";
+import { TaskFileViewer } from "#/components/modules/task-close/task-file-viewer";
 import { Button, buttonVariants } from "#/components/ui/button";
 import {
 	DIALOG_FIT,
@@ -13,15 +13,6 @@ import {
 	DialogTitle,
 } from "#/components/ui/dialog";
 import { useTRPC } from "#/integrations/trpc/react";
-
-const FileViewer = lazy(async () => {
-	const mod = await import("@file-viewer/react-full");
-	mod.setDefaultFullAssetBaseUrl("/file-viewer/");
-	return { default: mod.FileViewer };
-});
-
-const LIGHT_OPTIONS = { theme: "light", toolbar: { download: false } } as const;
-const DARK_OPTIONS = { theme: "dark", toolbar: { download: false } } as const;
 
 /** Excel 模板上传后的在线预览；复用项目文件预览器的 XLSX 渲染链路。 */
 export function TaskReportExcelTemplatePreview({
@@ -42,11 +33,6 @@ export function TaskReportExcelTemplatePreview({
 	});
 	const url = urlQuery.data?.url ?? null;
 	const previewName = urlQuery.data?.originName ?? fileName;
-	const viewerOptions =
-		typeof document !== "undefined" && document.documentElement.classList.contains("dark")
-			? DARK_OPTIONS
-			: LIGHT_OPTIONS;
-
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent className={`${DIALOG_FIT} h-[85vh] sm:max-w-3xl`}>
@@ -60,15 +46,7 @@ export function TaskReportExcelTemplatePreview({
 							{urlQuery.isError ? "无法获取文件预览地址。" : "正在加载预览…"}
 						</p>
 					) : (
-						<Suspense fallback={<p className="text-sm text-muted-foreground">正在加载预览器…</p>}>
-							<FileViewer
-								key={fileId}
-								url={url}
-								name={previewName}
-								style={{ height: "100%" }}
-								options={viewerOptions}
-							/>
-						</Suspense>
+						<TaskFileViewer fileId={fileId} url={url} name={previewName} />
 					)}
 				</DialogBody>
 				<DialogFooter className="gap-2">

@@ -222,6 +222,16 @@ export type RuleItem = { key: string; value: string };
  * 取值时按 column 找,缺 key 时走 `row.value` 兜底,与 v1.4 行为一致。
  */
 export function parseItems(raw: unknown): RuleItem[] {
+	let items = raw;
+	if (typeof items === "string") {
+		try {
+			items = JSON.parse(items);
+		} catch {
+			return [];
+		}
+	}
+	if (!Array.isArray(items)) return [];
+
 	const coerce = (item: unknown): RuleItem | null => {
 		if (typeof item === "string") {
 			const v = item.trim();
@@ -240,26 +250,10 @@ export function parseItems(raw: unknown): RuleItem[] {
 		return null;
 	};
 
-	if (Array.isArray(raw)) {
-		return raw
-			.map(coerce)
-			.filter((item): item is RuleItem => Boolean(item))
-			.slice(0, PLUGIN_ITEMS_MAX);
-	}
-	if (typeof raw === "string") {
-		try {
-			const parsed: unknown = JSON.parse(raw);
-			return Array.isArray(parsed)
-				? parsed
-						.map(coerce)
-						.filter((item): item is RuleItem => Boolean(item))
-						.slice(0, PLUGIN_ITEMS_MAX)
-				: [];
-		} catch {
-			return [];
-		}
-	}
-	return [];
+	return items
+		.map(coerce)
+		.filter((item): item is RuleItem => Boolean(item))
+		.slice(0, PLUGIN_ITEMS_MAX);
 }
 
 /** 入参校验:用户提交到 router 的 `items[]` 是否合法 */

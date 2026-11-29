@@ -77,9 +77,9 @@ export async function cancelTaskReminders(
 	now: Date,
 	kind?: "executor" | "node",
 ): Promise<void> {
-	const rows = await tx
-		.select({ id: taskReminderTable.id })
-		.from(taskReminderTable)
+	await tx
+		.update(taskReminderTable)
+		.set({ status: "cancelled", updated_at: now })
 		.where(
 			and(
 				eq(taskReminderTable.task_id, taskId),
@@ -87,16 +87,6 @@ export async function cancelTaskReminders(
 				kind ? eq(taskReminderTable.kind, kind) : undefined,
 			),
 		);
-	if (rows.length)
-		await tx
-			.update(taskReminderTable)
-			.set({ status: "cancelled", updated_at: now })
-			.where(
-				inArray(
-					taskReminderTable.id,
-					rows.map((r) => r.id),
-				),
-			);
 	const all = await tx
 		.select({ id: taskReminderTable.id })
 		.from(taskReminderTable)
@@ -163,18 +153,19 @@ export async function rescheduleTaskReminders(
 		return;
 	}
 	const config = readTaskReminderConfig(payloadOf(task.payload)?.reminders);
-	// 截止提醒只发给**唯一执行人**(执行人现在是 `tc_task.executor_id`,不再是成员表里的一种角色)
-	const recipients = task.executor_id ? [task.executor_id] : [];
-	const actions = await tx
-		.select()
-		.from(taskActionTable)
-		.where(
-			and(
-				eq(taskActionTable.task_id, task.id),
-				eq(taskActionTable.status, "active"),
-				isNull(taskActionTable.viewed_at),
-			),
-		);
+	const actions =
+		kind === "executor"
+			? []
+			: await tx
+					.select()
+					.from(taskActionTable)
+					.where(
+						and(
+							eq(taskActionTable.task_id, task.id),
+							eq(taskActionTable.status, "active"),
+							isNull(taskActionTable.viewed_at),
+						),
+					);
 	const desired: Array<{
 		kind: "executor" | "node";
 		actionId: string | null;
@@ -184,17 +175,16 @@ export async function rescheduleTaskReminders(
 		channels: NotificationChannel[];
 	}> = [];
 	// 截止提醒:窗口内**每个工作日**的时刻(周末 / 节假日跳过;调休上班日照常)
-	if (kind !== "node" && task.due_at)
-		for (const userId of recipients)
-			for (const event of executorReminderEvents(config.executor, task.due_at, now, { isWorkday: isWorkingDay }))
-				desired.push({
-					kind: "executor",
-					actionId: null,
-					userId,
-					offset: event.offset,
-					at: event.at,
-					channels: config.executor.channels,
-				});
+	if (kind !== "node" && task.due_at && task.executor_id)
+		for (const event of executorReminderEvents(config.executor, task.due_at, now, { isWorkday: isWorkingDay }))
+			desired.push({
+				kind: "executor",
+				actionId: null,
+				userId: task.executor_id,
+				offset: event.offset,
+				at: event.at,
+				channels: config.executor.channels,
+			});
 	// 节点未查看提醒:激活后 X 时长一次(落在非工作日顺延到下一个工作日)
 	if (kind !== "executor")
 		for (const action of actions)

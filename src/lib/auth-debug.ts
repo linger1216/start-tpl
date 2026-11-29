@@ -39,7 +39,7 @@ import { effectiveMenusFor } from "#/lib/rbac";
 const IMPERSONATION_TTL_MS = 60 * 60 * 1000;
 
 /**
- * 「原身」记在一个**签名 cookie** 里(内容 = 切换发起人的 userId)。
+ * 「原身」记在一个**签名 cookie** 里(内容 = 切换发起人的 userId 和模拟会话 id)。
  *
  * 为什么需要它:**切回去这件事不能再要求"有切换权限"** —— 一旦切到一个没有该权限的人,
  * 那个新身份就点不动任何东西,人就被困在别人身份里了(实测踩到过:徽章和入口一起消失)。
@@ -47,6 +47,19 @@ const IMPERSONATION_TTL_MS = 60 * 60 * 1000;
  * 于是用 BA 的签名机制存:改不了、伪造不了,只有我们这条切换路径写进去过。
  */
 const IMPERSONATOR_COOKIE = "impersonator_id";
+
+/** 仅接受属于当前模拟会话的原身份,畸形或过期绑定按不存在处理。 */
+function impersonatorForSession(raw: string | false | null, sessionId: string): string | null {
+	if (typeof raw !== "string") return null;
+	try {
+		const binding: unknown = JSON.parse(raw);
+		if (typeof binding !== "object" || binding === null) return null;
+		if (!("sessionId" in binding) || !("userId" in binding)) return null;
+		return binding.sessionId === sessionId && typeof binding.userId === "string" ? binding.userId : null;
+	} catch {
+		return null;
+	}
+}
 
 export function userSwitchPlugin() {
 	return {
@@ -64,7 +77,7 @@ export function userSwitchPlugin() {
 
 					// 「切回原身」例外:不需要权限(否则切到一个没有权限的人就再也回不来了)
 					const rawImpersonator = await ctx.getSignedCookie(IMPERSONATOR_COOKIE, ctx.context.secret);
-					const impersonator = typeof rawImpersonator === "string" && rawImpersonator ? rawImpersonator : null;
+					const impersonator = impersonatorForSession(rawImpersonator, ctx.context.session.session.id);
 					const isUndo = Boolean(impersonator) && ctx.body.userId === impersonator;
 					if (!isUndo) {
 						const { perms } = await effectiveMenusFor(user.id);
@@ -102,11 +115,16 @@ export function userSwitchPlugin() {
 					// 否则中间那个身份会被记成"原身",原身份的授权就丢了,「队员→队长→队员→队长」
 					// 最后一步会因查不到有权限的原身而 403(卡在队员上,实测踩过)。
 					// 切回原身时清掉(不再需要这个例外了)。
-					await ctx.setSignedCookie(IMPERSONATOR_COOKIE, isUndo ? "" : (impersonator ?? user.id), ctx.context.secret, {
-						httpOnly: true,
-						sameSite: "lax",
-						path: "/",
-					});
+					await ctx.setSignedCookie(
+						IMPERSONATOR_COOKIE,
+						isUndo ? "" : JSON.stringify({ userId: impersonator ?? user.id, sessionId: created.id }),
+						ctx.context.secret,
+						{
+							httpOnly: true,
+							sameSite: "lax",
+							path: "/",
+						},
+					);
 					return ctx.json({ user: { id: target.id, name: target.name, email: target.email } });
 				},
 			),
@@ -124,7 +142,7 @@ export function userSwitchPlugin() {
 				{ method: "GET", use: [sessionMiddleware] },
 				async (ctx) => {
 					const raw = await ctx.getSignedCookie(IMPERSONATOR_COOKIE, ctx.context.secret);
-					const id = typeof raw === "string" && raw ? raw : null;
+					const id = impersonatorForSession(raw, ctx.context.session.session.id);
 					if (!id) return ctx.json({ impersonator: null });
 					const original = await ctx.context.internalAdapter.findUserById(id);
 					return ctx.json({

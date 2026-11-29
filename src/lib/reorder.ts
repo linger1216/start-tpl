@@ -38,7 +38,7 @@ export async function reorderSiblings(args: {
 			message: `只能在同一级内排序,以下${noun}不属于同一${parentNoun}:${unknown.join("、")}`,
 		});
 	}
-	if (orderedIds.length !== siblingIds.size) {
+	if (orderedIds.length !== siblingIds.size || new Set(orderedIds).size !== siblingIds.size) {
 		throw new TRPCError({ code: "BAD_REQUEST", message: `排序清单必须包含该级下全部${noun}` });
 	}
 	// 事务里逐行写 sort:要么全改、要么不改

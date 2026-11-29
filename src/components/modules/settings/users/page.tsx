@@ -41,7 +41,7 @@ type UserPageTab = "users" | "guests";
  * 但**密码与邮箱验证**走 BA 自己的流程。角色分配也在这里 —— 角色是全局的(与部门无关,
  * 见表 `sys_casbin_rule` 的 `g` 行),在「编辑」里用多选框挑。
  *
- * 访客管理(见 `doc/外链分享.md`):签发外链令牌,让外部人员免登**只读**查看允许页面。
+ * 访客管理(见 `doc/外链分享.md`):签发外链令牌,让外部人员免登**只读**查看所有页面和数据。
  * 存在「启用 ∧ 未过期」的令牌 = 访客开启,行级启停就是总开关 —— 不引入额外的全局状态。
  */
 export function SettingsUsersPage() {
@@ -261,7 +261,7 @@ export function SettingsUsersPage() {
 				title={tab === "guests" ? "访客管理" : "用户管理"}
 				description={
 					tab === "guests"
-						? "签发外链令牌:持有者可读取管理员可见的全部数据,写操作一律拒绝;允许页面仅限制页面入口。"
+						? "签发外链令牌:持有者可免登录查看所有页面和数据,写操作一律拒绝。"
 						: "账号由登录服务管理;这一页改姓名 / 邮箱并分配**全局角色**(与部门无关)。多个角色的可见菜单取并集。"
 				}
 				actions={
@@ -342,7 +342,7 @@ export function SettingsUsersPage() {
 							setGuestKeyword(value);
 							guestTable.setPageIndex(0);
 						}}
-						searchPlaceholder="搜索备注 / 允许页面…"
+						searchPlaceholder="搜索备注 / 链接入口…"
 						actions={<ColumnToggle table={guestTable} onPersist={persistGuestColumns} />}
 					/>
 
@@ -461,10 +461,9 @@ export function SettingsUsersPage() {
 	);
 }
 
-/** 「复制链接」= 第一个允许页面 + 令牌拼出完整外链(允许页面没配时按钮本来就置灰) */
+/** 「复制链接」= 第一个入口路径(为空时用首页)+ 令牌 */
 function copyShareLink(row: ShareTokenRow) {
-	const path = row.allowedPaths[0];
-	if (!path) return;
+	const path = row.allowedPaths[0] || "/";
 	const url = `${window.location.origin}${path}?share=${row.token}`;
 	void navigator.clipboard.writeText(url).then(
 		() => toast.success("外链已复制", { description: "发给外部人员即可免登查看;令牌停用 / 过期 / 删除后立即失效。" }),

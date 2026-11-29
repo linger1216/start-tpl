@@ -28,7 +28,7 @@ export function SettingsGuestsDetail({
 			open={open}
 			onOpenChange={onOpenChange}
 			title={`访客令牌 · ${row?.remark || "(无备注)"}`}
-			description="持有链接的人可在允许页面上免登只读查看;写操作一律拒绝。"
+			description="持有链接的人可免登只读查看所有页面和数据;写操作一律拒绝。"
 			tag={
 				status ? (
 					<Tag variant={status.variant} className={`text-xs${status.expired ? " text-warn-fg" : ""}`}>
@@ -50,12 +50,12 @@ export function SettingsGuestsDetail({
 					<DetailRow label="令牌">
 						<span className="font-mono text-xs break-all">{row.token}</span>
 					</DetailRow>
-					<DetailRow label="允许页面">
+					<DetailRow label="链接入口">
 						<TagList
 							values={row.allowedPaths}
 							layout="wrap"
 							color="stable"
-							emptyPlaceholder="未配置(等于看不了任何页面)"
+							emptyPlaceholder="未配置(复制链接使用首页)"
 						/>
 					</DetailRow>
 					<DetailRow label="有效期至">{formatLocalDate(row.expiresAt) || "长期有效"}</DetailRow>

@@ -28,11 +28,6 @@ export async function getCurrentUserId(): Promise<string | null> {
 type CurrentUser = {
 	id: string;
 	name: string;
-	/**
-	 * 访客身份时命中令牌的**允许页面**前缀(tRPC 权限中间件按它放行读接口);
-	 * 普通登录用户没有这个字段 —— 它是 `share-guest` 专属的。
-	 */
-	sharePaths?: readonly string[];
 };
 
 /**
@@ -42,7 +37,7 @@ type CurrentUser = {
  *
  * 会话为空时**追加访客兜底**(外链 share token,见 `lib/share-access.ts` 与 `doc/外链分享.md`):
  * 读同一颗 httpOnly cookie 比对令牌表,命中即返回「访客」—— 数据层认人就到这里为止,
- * 访客以管理员视角读取数据,权限中间件拒绝写操作。
+ * 访客以管理员视角读取全部数据,权限中间件拒绝写操作。
  */
 export async function getCurrentUser(): Promise<CurrentUser | null> {
 	try {
@@ -52,7 +47,7 @@ export async function getCurrentUser(): Promise<CurrentUser | null> {
 		const token = readShareTokenFromHeaders(headers);
 		const matched = token ? await matchShareToken(token) : null;
 		if (!matched) return null;
-		return { id: SHARE_GUEST.id, name: SHARE_GUEST.name, sharePaths: matched.allowedPaths };
+		return { id: SHARE_GUEST.id, name: SHARE_GUEST.name };
 	} catch {
 		// 没有请求上下文或身份读取失败时按未登录处理。
 		return null;

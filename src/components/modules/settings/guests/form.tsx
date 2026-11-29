@@ -30,7 +30,7 @@ export type GuestFormPayload = {
  * 访客令牌表单(新建 / 编辑)—— 单 tab,版式对齐用户 / 参数表单:
  * 宽度不动(`sm:max-w-2xl`)、弹窗本体不出滚动条(`DialogBody` 自己滚)、页脚只放时间行。
  *
- * 「允许页面」是**多行文本**(每行一条路径前缀),校验真源在 `lib/share-token-spec.ts`
+ * 「链接入口」是**多行文本**(首条用于复制链接),校验真源在 `lib/share-token-spec.ts`
  * (`parseAllowedPaths`,服务端入参同一份口径);problem 存在时保存键置灰。
  */
 export function SettingsGuestsForm({
@@ -57,7 +57,7 @@ export function SettingsGuestsForm({
 	useEffect(() => {
 		if (!open) return;
 		setRemark(token?.remark ?? "");
-		setPathsText(token?.allowedPaths.join("\n") ?? "");
+		setPathsText(token?.allowedPaths.join("\n") || "/");
 		setExpiresAt(formatLocalDate(token?.expiresAt));
 	}, [open, token]);
 
@@ -77,8 +77,8 @@ export function SettingsGuestsForm({
 					<DialogTitle>{creating ? "新增访客令牌" : "编辑访客令牌"}</DialogTitle>
 					<DialogDescription>
 						{creating
-							? "生成外链:持有者可读取管理员可见的全部数据,写操作一律拒绝;允许页面仅限制页面入口。"
-							: "改备注 / 允许页面 / 有效期。令牌本体不变,已发出去的外链继续有效。"}
+							? "生成外链:持有者可免登录访问所有页面和数据,写操作一律拒绝。"
+							: "改备注 / 链接入口 / 有效期。令牌本体不变,已发出去的外链继续有效。"}
 					</DialogDescription>
 				</DialogHeader>
 
@@ -92,13 +92,16 @@ export function SettingsGuestsForm({
 							onChange={(event) => setRemark(event.target.value)}
 						/>
 					</DetailRow>
-					<DetailRow label={`允许页面(路径前缀,每行一条,最多 ${SHARE_PATHS_MAX} 条)`} htmlFor="guest-form-paths">
+					<DetailRow
+						label={`链接入口(每行一条,最多 ${SHARE_PATHS_MAX} 条;首条用于复制链接)`}
+						htmlFor="guest-form-paths"
+					>
 						<div className="flex flex-col gap-1">
 							<Textarea
 								id="guest-form-paths"
 								value={pathsText}
 								rows={4}
-								placeholder={"/demo/grid"}
+								placeholder="/"
 								className={`font-mono text-sm${parsed.problem ? " border-destructive" : ""}`}
 								onChange={(event) => setPathsText(event.target.value)}
 							/>

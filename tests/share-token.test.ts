@@ -18,8 +18,7 @@ import { assertRejects, caller, closeDb, TEST_PREFIX, testId, uniqueSuffix } fro
  * 守卫那一段(307 摘参 / cookie)要真浏览器才测得了,走手工清单,这里用 caller 直调收口
  * **数据层**的口径:凭证 CRUD、过期 / 停用不命中、访客以管理员视角只读。
  */
-const guestCaller = (sharePaths: string[]) =>
-	createCallerFactory(trpcRouter)({ user: { id: "share-guest", name: "访客", sharePaths } });
+const guestCaller = () => createCallerFactory(trpcRouter)({ user: { id: "share-guest", name: "访客" } });
 
 /** 本文件建过的令牌行 —— after 里硬删(凭证表没有软删) */
 const createdIds: string[] = [];
@@ -148,11 +147,12 @@ describe("matchShareToken(判定核心)", () => {
 	});
 });
 
-describe("访客以管理员视角只读", () => {
-	it("未登记的资源查询放行,写操作仍被拒绝", async () => {
-		const guest = guestCaller(["/task-close/task-a"]);
-		const result = await guest.para.list();
-		assert.ok(Array.isArray(result));
+describe("访客查询权限", () => {
+	it("允许读取所有页面数据，仍拒绝写操作", async () => {
+		const guest = guestCaller();
+		assert.ok(Array.isArray(await guest.shareToken.list()));
+		assert.ok(Array.isArray(await guest.para.list()));
+		assert.ok(await guest.menu.mine());
 		await assertRejects(() => guest.para.update({ key: guestAuditKey, value: "50" }), "外链访客只读,不能执行该操作");
 	});
 });

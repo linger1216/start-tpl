@@ -101,6 +101,62 @@ test("失败记录尝试并退避，过期租约可恢复", async () => {
 	);
 });
 
+test("最后一次投递失败后直接终止，不再安排重试", async () => {
+	const id = await fixture();
+	await db.update(sysNotificationDelivery).set({ attempts: 4 }).where(eq(sysNotificationDelivery.id, id));
+	let calls = 0;
+	const provider = {
+		name: "test",
+		async send(): Promise<{ messageId?: string }> {
+			calls++;
+			throw new Error("最后一次失败");
+		},
+	};
+	assert.equal(await processNotificationDelivery(id, { email: provider, sms: provider }), true);
+	const [delivery] = await db.select().from(sysNotificationDelivery).where(eq(sysNotificationDelivery.id, id));
+	assert.equal(calls, 1);
+	assert.equal(delivery?.attempts, 5);
+	assert.equal(delivery?.status, "failed");
+	assert.equal(delivery?.next_attempt_at, null);
+	const attempts = await db.select().from(sysNotificationAttempt).where(eq(sysNotificationAttempt.delivery_id, id));
+	assert.equal(attempts.length, 1);
+	assert.equal(attempts[0]?.attempt_no, 5);
+	assert.equal(attempts[0]?.status, "failed");
+});
+
+test("最后一次投递租约过期后不再调用 Provider", async () => {
+	const id = await fixture();
+	await db
+		.update(sysNotificationDelivery)
+		.set({ status: "processing", attempts: 5, lock_token: "expired", locked_until: new Date(0) })
+		.where(eq(sysNotificationDelivery.id, id));
+	await db.insert(sysNotificationAttempt).values({
+		id: newId(),
+		delivery_id: id,
+		attempt_no: 5,
+		status: "processing",
+		started_at: new Date(),
+	});
+	let calls = 0;
+	const provider = {
+		name: "test",
+		async send() {
+			calls++;
+			return {};
+		},
+	};
+	assert.equal(await processNotificationDelivery(id, { email: provider, sms: provider }), false);
+	const [delivery] = await db.select().from(sysNotificationDelivery).where(eq(sysNotificationDelivery.id, id));
+	assert.equal(calls, 0);
+	assert.equal(delivery?.attempts, 5);
+	assert.equal(delivery?.status, "failed");
+	assert.equal(delivery?.next_attempt_at, null);
+	const attempts = await db.select().from(sysNotificationAttempt).where(eq(sysNotificationAttempt.delivery_id, id));
+	assert.equal(attempts.length, 1);
+	assert.equal(attempts[0]?.status, "failed");
+	assert.match(attempts[0]?.error ?? "", /租约过期/);
+});
+
 test("站内通知入库即为 sent,不需要 Worker", async () => {
 	const { id } = await sendNotification({
 		type: "test",

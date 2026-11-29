@@ -37,16 +37,6 @@ import { db } from "#/db";
 import { sysRateLimit } from "#/db/data-base-schema";
 import { logger } from "#/lib/logger";
 
-/**
- * 当前时间;`addSeconds` 接受 BA 给的 ttl(秒)。
- *
- * 看着像"一层转发",但**不能内联**:下面 increment 里是同一条 UPDATE 的两个 CASE,
- * 两次调用必须取**同一个**时间点,内联成两次 `new Date()` 会在毫秒边界上让两个判断打架
- * (一个说已过期、一个说没过期)。
- */
-function now(): Date {
-	return new Date();
-}
 function addSeconds(seconds: number): Date {
 	return new Date(Date.now() + seconds * 1000);
 }
@@ -74,8 +64,8 @@ async function updateOnly(
 
 async function incrementImpl(key: string, ttlSec: number): Promise<number> {
 	const expiresAt = addSeconds(ttlSec);
-	const atNow = now();
-	// 两个 CASE 必须用**同一个** atNow —— 内联两次 now() 会在毫秒边界上让"过期/未过期"打架
+	const atNow = new Date();
+	// 两个 CASE 必须用**同一个** atNow —— 重复调用 new Date() 会在毫秒边界上让"过期/未过期"打架
 	const bumpSet = {
 		count: sql`CASE WHEN ${sysRateLimit.expiresAt} IS NULL OR ${sysRateLimit.expiresAt} < ${atNow} THEN 1 ELSE ${sysRateLimit.count} + 1 END`,
 		expiresAt: sql`CASE WHEN ${sysRateLimit.expiresAt} IS NULL OR ${sysRateLimit.expiresAt} < ${atNow} THEN ${expiresAt} ELSE ${sysRateLimit.expiresAt} END`,
@@ -111,7 +101,7 @@ export const rateLimitStorage = {
 			.limit(1);
 		const r = row[0];
 		if (!r) return null;
-		if (r.expiresAt && r.expiresAt < now()) return null;
+		if (r.expiresAt && r.expiresAt < new Date()) return null;
 		// BA 走的是 KV 路径 —— 返回 value(它会 JSON.parse);null 当成 "键不存在"。
 		// 如果是限流计数路径(只有 count 没 value),value 是 null 也按"键不存在"处理 —— 与 BA 契约一致。
 		return r.value ?? null;

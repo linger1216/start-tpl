@@ -113,19 +113,16 @@ sys_casbin_rule:p(role, menu)                      角色能看见哪些菜单 /
 
 ### 第三层:访客(外链 share token)
 
-外链访客(`share-guest`)是**第三类身份**,不是"没权限的用户":它凭 httpOnly cookie 里的令牌进来,
-只读、且只能读令牌允许页面的数据。判定在 `integrations/trpc/init.ts` 的 `permMiddleware` 里**抢在
-`!mapped` 早退之前**做特判(否则"未登记的接口只要登录就能读"会把 `user.list` 这类外壳读口全开):
+外链访客(`share-guest`)是**第三类身份**:凭有效令牌访问所有站内页面和查询数据,
+查询使用管理员数据范围。`integrations/trpc/init.ts` 的 `permMiddleware` 在权限映射之前统一拦截写操作。
 
 - **mutation 一律 403**(「外链访客只读,不能执行该操作」);
-- **query 只放行两类**:外壳级(`SHARE_GUEST_SHELL_QUERIES`:菜单 / 布局偏好 / 字典 / 通知)
-  与「登记的页面码 == 令牌允许路径折算出的页面码」的读接口;
-- 管理区(`/settings/*`)即使写进令牌允许路径也进不去(`guestDataPaths` 剔除,与守卫同口径双保险);
-- `dataScopeMiddleware` 对访客放行(无角色无部门,部门口径只会把允许页面筛成空)。
+- **query 放行**,包括管理数据;`dataScopeMiddleware` 对访客使用管理员范围;
+- 令牌中的链接入口仅决定复制链接的落地页,不限制后续访问。
 
 机制全文见 **`doc/外链分享.md`**;管理入口是「用户管理 ▸ 访客管理」Tab。
 
-### 实测基线(生产构建 + 真实浏览器)
+### 权限行为示例
 
 | 账号 | 请求 | 结果 |
 | --- | --- | --- |
@@ -137,7 +134,7 @@ sys_casbin_rule:p(role, menu)                      角色能看见哪些菜单 /
 | 七宝镇队员 | 读接口 `log.list` | 403 `没有权限:sys:log:list` |
 | 七宝镇队员 | 读接口 `role.list` | 200 —— 他能看用户管理页,而这一页要用角色名 |
 | 访客(外链令牌) | `/demo/table?share=<token>` | 307 摘参 + 下发 cookie → 200 |
-| 访客 | 读接口 `demoGrid.list`(不在允许页面) | 403 `外链访客只能读取令牌允许页面的数据` |
+| 访客 | 读接口 `demoGrid.list` | 允许,按管理员数据范围读取 |
 | 访客 | 写接口 `para.update` | 403 `外链访客只读,不能执行该操作` |
 
 ### 管理员旁路(菜单可见性,2026-10 修)

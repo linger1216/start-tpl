@@ -3,6 +3,7 @@ import { describe, it } from "node:test";
 import {
 	mergeReportOptions,
 	pasteReportGrid,
+	reportRowsOf,
 	taskReportSchema,
 	validateTaskReport,
 } from "../src/lib/task/report-spec.ts";
@@ -19,6 +20,24 @@ describe("字典选项填入", () => {
 });
 
 describe("任务填报结构", () => {
+	it("按模板类型归一已有行并保留旧数据的兼容行为", () => {
+		const fields = [{ id: "name", label: "名称", type: "text" }];
+		const object = taskReportSchema.parse({ id: "x", kind: "OBJECT", fields });
+		const table = taskReportSchema.parse({ id: "x", kind: "TABLE", fields });
+		const excel = taskReportSchema.parse({
+			id: "x",
+			kind: "EXCEL",
+			fields: [],
+			excel: { templateFileId: "f", sheetName: "S", dataStartRow: 1 },
+		});
+		const rows = [{ name: "甲" }, null, "invalid"];
+		assert.deepEqual(reportRowsOf(table, rows), rows);
+		assert.deepEqual(reportRowsOf(table, { __records: rows }), [{ name: "甲" }]);
+		assert.deepEqual(reportRowsOf(object, { __records: rows }), [{ name: "甲" }]);
+		assert.deepEqual(reportRowsOf(object, { name: "甲" }), [{ name: "甲" }]);
+		assert.deepEqual(reportRowsOf(table, { name: "甲" }), []);
+		assert.deepEqual(reportRowsOf(excel, rows), []);
+	});
 	for (const kind of ["OBJECT", "TABLE"] as const) {
 		it(`${kind} 支持手机号、邮箱及多个附件并校验数据`, () => {
 			const schema = taskReportSchema.parse({
@@ -179,12 +198,4 @@ it("数据范围按全部条件匹配，并保留无条件范围和空值语义"
 		true,
 	);
 	assert.equal(rowMatchesFilter({ region: "西" }, [{ field: "region", value: "东" }]), false);
-});
-
-it("asTableValue / asFormValue:表格原样返回行数组,表单取第一行(空则空对象)", async () => {
-	const { asFormValue, asTableValue } = await import("../src/lib/task/report-spec.ts");
-	const rows = [{ town: "甲镇" }, { town: "乙镇" }];
-	assert.deepEqual(asTableValue(rows), rows);
-	assert.deepEqual(asFormValue(rows), { town: "甲镇" });
-	assert.deepEqual(asFormValue([]), {}, "空表单给空对象,前端才能无脑读字段");
 });

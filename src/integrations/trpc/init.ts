@@ -63,8 +63,6 @@ type InjectedUser = {
 	id: string;
 	name: string;
 	isSuper?: boolean;
-	/** 访客身份时命中令牌的允许页面(`getCurrentUser()` 的访客兜底带回来);普通用户没有 */
-	sharePaths?: readonly string[];
 };
 
 /** 请求来源 IP;没有请求上下文(脚本 / 单测)返回 null */
@@ -93,16 +91,7 @@ const requireUser = t.middleware(async ({ ctx, next }) => {
 	}
 	const user = await getCurrentUser();
 	if (!user) throw new TRPCError({ code: "UNAUTHORIZED", message: "请先登录" });
-	return next({
-		ctx: {
-			...ctx,
-			user: {
-				id: user.id,
-				name: user.name,
-				...(user.sharePaths ? { sharePaths: user.sharePaths } : {}),
-			},
-		},
-	});
+	return next({ ctx: { ...ctx, user } });
 });
 
 /**
@@ -218,8 +207,8 @@ const dataScopeMiddleware = t.middleware(async ({ ctx, path, next }) => {
 	// 这一步抢在 buildPolicyCtx 之前,免得给 admin 拼一遍「我+我的角色+我的部门+子孙」浪费一次 IO,
 	// 同时保证 admin 看数据范围预览面板也是「全部」,不是他本人的部门子集。
 	// `user.isSuper` 与 `permMiddleware` 同口径:测试通道的短路,生产里 ctx.user 没这字段。
-	// 访客与 admin 同口径放行:它没有角色没有部门,部门口径只会把允许页面筛成空 ——
-	// 访客的查询使用管理员数据范围;页面路径只限制入口,不限制数据接口。
+	// 访客与 admin 同口径放行:它没有角色没有部门,部门口径只会把数据筛成空 ——
+	// 访客的查询使用管理员数据范围;链接入口不限制页面或数据接口。
 	const adminBypass = user
 		? user.isSuper === true || user.id === SHARE_GUEST.id || (await isAdminUser(user.id))
 		: false;

@@ -131,6 +131,12 @@ test("部门:同级重排要求给全该级的名单(在自建父部门下做,�
 		"必须包含该级下全部部门",
 	);
 
+	// 数量相等但有重复 ID,仍然缺少同级部门,必须拒绝且不更改排序。
+	await assertRejects(
+		() => caller.department.reorder({ parentId: parent.id, orderedIds: [first.id, first.id] }),
+		"必须包含该级下全部部门",
+	);
+
 	// 给全该级的名单 → 成功;确认 sort 真按传入顺序写(倒过来排,再读应也是倒序)
 	await caller.department.reorder({ parentId: parent.id, orderedIds: [second.id, first.id] });
 	const after = (await caller.department.tree()).filter((row) => row.parentId === parent.id).map((row) => row.id);

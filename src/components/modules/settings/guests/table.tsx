@@ -59,10 +59,10 @@ export function shareTokenColumns({
 			cell: (ctx) => <span className="text-sm">{ctx.getValue() || "(无备注)"}</span>,
 		}),
 		columnHelper.accessor("allowedPaths", {
-			header: "允许页面",
+			header: "链接入口",
 			size: 220,
 			cell: (ctx) => (
-				<TagList values={ctx.getValue()} layout="wrap" color="stable" emptyPlaceholder="未配置(等于看不了任何页面)" />
+				<TagList values={ctx.getValue()} layout="wrap" color="stable" emptyPlaceholder="未配置(使用首页)" />
 			),
 		}),
 		columnHelper.accessor("expiresAt", {
@@ -88,14 +88,11 @@ export function shareTokenColumns({
 		}),
 		timeColumn<ShareTokenRow>("createdAt", { header: "创建时间", size: 140 }),
 		actionsColumn<ShareTokenRow>({
-			// 行操作:复制链接 / 启停(页面特有)+ 详情 / 编辑 / 删除 —— 复制链接在令牌没有
-			// 允许页面时置灰(链接拼不出来)
+			// 行操作:复制链接 / 启停(页面特有)+ 详情 / 编辑 / 删除
 			size: 250,
 			extra: (row) => (
 				<>
-					<ActionButton disabled={row.allowedPaths.length === 0} onClick={() => onCopyLink(row)}>
-						复制链接
-					</ActionButton>
+					<ActionButton onClick={() => onCopyLink(row)}>复制链接</ActionButton>
 					<ActionButton onClick={() => onToggle(row)}>{row.enabled ? "停用" : "启用"}</ActionButton>
 				</>
 			),

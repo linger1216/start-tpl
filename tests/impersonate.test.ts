@@ -346,3 +346,27 @@ test("切换用户:未登录 401 / 切自己 400 / 目标不存在 404", async (
 	});
 	assert.equal(missing.status, 404, "目标不存在 → 404");
 });
+
+test("旧的原身 cookie 不能与另一会话组合切换身份", async () => {
+	const operator = await makeUser("stale_op");
+	await grantImpersonate(operator.id);
+	const target = await makeUser("stale_target");
+	const other = await makeUser("stale_other");
+	const switched = await auth.api.switchUser({
+		body: { userId: target.id },
+		headers: new Headers({ cookie: await signInCookie(operator.email) }),
+		asResponse: true,
+	});
+	assert.equal(switched.status, 200);
+	const stale = cookiesOf(switched)
+		.split("; ")
+		.find((cookie) => cookie.startsWith("impersonator_id="));
+	assert.ok(stale);
+	const cookie = `${await signInCookie(other.email)}; ${stale}`;
+	const result = await auth.api.switchUser({
+		body: { userId: operator.id },
+		headers: new Headers({ cookie }),
+		asResponse: true,
+	});
+	assert.equal(result.status, 403);
+});

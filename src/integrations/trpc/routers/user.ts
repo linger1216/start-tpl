@@ -68,10 +68,9 @@ export const userRouter = createTRPCRouter({
 	list: protectedProcedure.query(async ({ ctx }) => {
 		const me = requireCurrentUser(ctx);
 		const canReadPhone =
-			!me.sharePaths &&
-			(!(await isPermissionConfigured()) ||
-				(await isAdminUser(me.id, me.isSuper === true)) ||
-				(await enforceAny(me.id, ["sys:user:edit"])));
+			!(await isPermissionConfigured()) ||
+			(await isAdminUser(me.id, me.isSuper === true)) ||
+			(await enforceAny(me.id, ["sys:user:edit"]));
 		const [users, deptRows, roleRows, roles] = await Promise.all([
 			// 读路径一律过 `alive()`:软删的用户行留在库里只为审计留痕,不能出现在台账里
 			db.select().from(sysUser).where(alive(sysUser)).orderBy(asc(sysUser.name), asc(sysUser.email)),

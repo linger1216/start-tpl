@@ -123,11 +123,10 @@ export function normalizePayload(input: TaskContent | null | undefined): TaskCon
 	if (!input) return null;
 	const links: TaskLinkBlock[] = [];
 	for (const block of input.links ?? []) {
-		if (!isRecord(block) || block.kind !== "link") continue;
-		const url = typeof block.url === "string" ? block.url.trim() : "";
+		const parsed = parseBlock(block);
 		// 同 URL 只留一条;空 / 形状不对的丢掉
-		if (!isUsableUrl(url) || links.some((item) => item.url === url)) continue;
-		links.push({ kind: "link", url });
+		if (!parsed || links.some((item) => item.url === parsed.url)) continue;
+		links.push(parsed);
 		if (links.length >= MAX_LINKS) break;
 	}
 	const attachments = [...new Set((input.attachments ?? []).map((id) => id.trim()).filter(Boolean))].slice(

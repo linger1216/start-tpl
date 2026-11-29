@@ -10,8 +10,6 @@ import { isRecord, stableJson } from "#/lib/task/json";
 import { payloadOf } from "#/lib/task/payload";
 import { createReportWorkbook, mergeTaskExcelWorkbooks, previewReportWorkbook } from "#/lib/task/report-excel";
 import {
-	asFormValue,
-	asTableValue,
 	MAX_REPORT_BYTES,
 	MAX_REPORT_ROWS,
 	reportAttachmentIds,
@@ -532,20 +530,19 @@ export const taskReportRouter = createTRPCRouter({
 					}
 				}
 				await assertAttachments(tx, reportAttachmentIds(schema, rows));
+				const readOnlyFields = schema.fields.filter((field) => field.readOnly);
 				for (const row of rows)
-					for (const field of schema.fields.filter((f) => f.readOnly)) {
-						if (
-							stableJson((row as Record<string, unknown>)[field.id] ?? null) !== stableJson(field.defaultValue ?? null)
-						)
+					for (const field of readOnlyFields) {
+						if (stableJson(row[field.id] ?? null) !== stableJson(field.defaultValue ?? null))
 							throw new TRPCError({ code: "BAD_REQUEST", message: `只读字段不可修改:${field.label}` });
 					}
 				const now = new Date();
 				const nextDraft =
 					schema.kind === "TABLE"
-						? asTableValue(rows)
+						? rows
 						: schema.kind === "EXCEL"
 							? { fileId: isRecord(input.draft) && typeof input.draft.fileId === "string" ? input.draft.fileId : null }
-							: asFormValue(rows);
+							: (rows[0] ?? {});
 				await tx
 					.update(taskReportTable)
 					.set({ draft: nextDraft, revision: own.revision + 1, updated_at: now })
@@ -654,10 +651,9 @@ export const taskReportRouter = createTRPCRouter({
 				const rows = reportRowsOf(template.schema, effective);
 				pushed = rows.length;
 			} else {
-				const found =
-					template.schema.kind === "OBJECT"
-						? reportRowsOf(template.schema, effective).flatMap((row) => validateTaskReport(template.schema, row))
-						: validateTaskReport(template.schema, effective);
+				const found = reportRowsOf(template.schema, effective).flatMap((row) =>
+					validateTaskReport(template.schema, row),
+				);
 				if (found.length > 0)
 					throw new TRPCError({ code: "BAD_REQUEST", message: found[0]?.message ?? "填报内容不完整" });
 			}

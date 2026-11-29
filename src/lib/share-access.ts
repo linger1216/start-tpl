@@ -3,9 +3,9 @@
  *
  * 机制是三段接力(全文见 `doc/外链分享.md`):
  *  1. **路由守卫**(`routes/(main)/route.tsx`):URL 上 `?share=<token>` 与令牌表比对,
- *     命中则以「访客」身份放行白名单页面,把令牌写进 httpOnly cookie 后 307 回摘参地址;
+ *     命中则以「访客」身份放行所有站内页面,把令牌写进 httpOnly cookie 后 307 回摘参地址;
  *  2. **数据层**(`lib/current-user.ts` 的访客兜底 + tRPC 权限中间件的访客特判):
- *     无会话时读同一颗 cookie 认人;访客以管理员视角读取数据,写一律拒绝;
+ *     无会话时读同一颗 cookie 认人;访客以管理员视角读取全部页面和数据,写一律拒绝;
  *  3. **管理**:`sys_share_token` 表 + 「用户管理 ▸ 访客管理」Tab(trpc.shareToken)。
  *
  * ⚠️ **本文件 import 了 `db`,只能在服务端用**(tRPC procedure / createServerFn 的动态 import)。
@@ -27,13 +27,7 @@ const SHARE_COOKIE_NAME = "share_token";
 /** cookie 有效期(秒):过期后重新打开外链即可(令牌未变就还能进) */
 const SHARE_COOKIE_MAX_AGE = 8 * 60 * 60;
 
-/**
- * 访客**永不进入**的管理区前缀 —— 即使令牌的允许路径里写了 `/settings/*` 也按无效处理。
- * 此限制只约束页面入口,不约束管理员视角的数据查询。
- */
-const SHARE_GUEST_BLOCKED_PREFIXES: readonly string[] = ["/settings"];
-
-/** 访客可看的页面路径前缀清单(来自命中令牌的 `allowed_paths`) */
+/** 历史入口路径清单(来自命中令牌的 `allowed_paths`) */
 export type ShareGuestPaths = readonly string[];
 
 type TokenRow = typeof sysShareToken.$inferSelect;
@@ -90,20 +84,9 @@ export async function matchShareToken(
 	return null;
 }
 
-/** 路径前缀匹配:`/demo/grid` 放行它自己和它的子路径 */
-function isPathAllowedForToken(paths: ShareGuestPaths, path: string): boolean {
-	return paths.some((p) => path === p || path.startsWith(`${p}/`));
-}
-
-/** 路径是否落进访客禁入的管理区 */
-function isBlockedPath(path: string): boolean {
-	return SHARE_GUEST_BLOCKED_PREFIXES.some((prefix) => path === prefix || path.startsWith(`${prefix}/`));
-}
-
-/** 访客能不能**打开**这个页面(路由守卫用):不在管理区禁入清单 ∧ 在令牌允许清单里 */
-export function guestMayView(paths: ShareGuestPaths, path: string): boolean {
-	if (isBlockedPath(path)) return false;
-	return isPathAllowedForToken(paths, path);
+/** 有效访客可访问任意站内页面;历史入口路径不限制访问范围。 */
+export function guestMayView(_paths: ShareGuestPaths, path: string): boolean {
+	return path.startsWith("/");
 }
 
 /** 从 Cookie 头取访客令牌(只解析不校验);畸形片段按没有处理 */

@@ -19,8 +19,6 @@ import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError, trpcErrorCode } from "#/lib/api/error";
 import { stableJson } from "#/lib/task/json";
 import {
-	asFormValue,
-	asTableValue,
 	pasteReportGrid,
 	reportRowsOf,
 	type TaskReportSchema,
@@ -361,7 +359,7 @@ function TaskReportEditor({
 			const next = rowKey
 				? updateKeyedItem(current, keys, rowKey, (row) => ({ ...row, [field]: value }))
 				: current.map((row, i) => (i === index ? { ...row, [field]: value } : row));
-			return schema.kind === "TABLE" ? asTableValue(next) : asFormValue(next);
+			return schema.kind === "TABLE" ? next : (next[0] ?? {});
 		});
 		markDirty();
 		setIssues([]);

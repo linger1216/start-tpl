@@ -107,7 +107,7 @@ function FieldValue({ name, value }: { name: string; value: unknown }) {
 export function GlobalEyeVideoPage() {
 	const trpc = useTRPC();
 	const queryClient = useQueryClient();
-	const treeQuery = useQuery(trpc.globalEye.channelTree.queryOptions({}, { retry: 1, staleTime: 30_000 }));
+	const treeQuery = useQuery(trpc.globalEye.channelTree.queryOptions({}, { retry: 0, staleTime: 30_000 }));
 	const tree = useMemo<GlobalEyeTreeNode[]>(() => treeQuery.data ?? [], [treeQuery.data]);
 
 	const [refreshing, setRefreshing] = useState(false);
@@ -120,7 +120,7 @@ export function GlobalEyeVideoPage() {
 	const streamQuery = useQuery(
 		trpc.globalEye.streamUrl.queryOptions(
 			{ channelId: selected?.id ?? "" },
-			{ enabled: playing && isChannel, retry: 1 },
+			{ enabled: playing && isChannel, retry: 0 },
 		),
 	);
 

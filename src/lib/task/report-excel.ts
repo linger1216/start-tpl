@@ -31,53 +31,30 @@ export async function mergeTaskExcelWorkbooks(
 	if (!Number.isInteger(dataStartRow) || dataStartRow < 1 || dataStartRow > MAX_ROWS)
 		throw new Error(`数据起始行必须是 1 到 ${MAX_ROWS} 之间的整数`);
 	if (childBuffers.length > 1000) throw new Error("参与汇总的文件过多");
-	await inspectArchive(templateBuffer);
-	const readWorkbook = async (buffer: Buffer) => {
-		await inspectArchive(buffer);
-		let workbook: XLSX.WorkBook;
-		try {
-			workbook = XLSX.read(buffer, {
-				type: "buffer",
-				cellFormula: true,
-				cellDates: false,
-				bookVBA: true,
-				sheetRows: MAX_ROWS + 1,
-			});
-		} catch {
-			throw new Error("无法解析 XLSX 文件");
-		}
-		if (workbook.vbaraw) throw new Error("不支持带宏的工作簿");
+	const readSheet = async (buffer: Buffer) => {
+		const workbook = await readWorkbook(buffer, MAX_ROWS + 1);
 		const sheet = workbook.Sheets[sheetName];
 		if (!sheet) throw new Error(`工作簿里找不到「${sheetName}」工作表`);
 		const range = XLSX.utils.decode_range(sheet["!fullref"] ?? sheet["!ref"] ?? "A1:A1");
 		if (range.e.r >= MAX_ROWS || range.e.c >= MAX_COLUMNS) throw new Error("工作表行列超过限制");
-		for (const [address, cell] of Object.entries(sheet))
-			if (!address.startsWith("!") && (cell.f || cell.F || cell.l)) throw new Error("不支持公式或链接单元格");
-		return { workbook, sheet, range };
+		assertSafeSheet(sheet);
+		return { sheet, range };
 	};
-	const base = await readWorkbook(templateBuffer);
-	const headerRows =
+	const headersOf = (sheet: XLSX.WorkSheet, lastColumn: number) =>
 		dataStartRow === 1
 			? []
-			: XLSX.utils.sheet_to_json<unknown[]>(base.sheet, {
+			: XLSX.utils.sheet_to_json<unknown[]>(sheet, {
 					header: 1,
 					defval: null,
 					raw: true,
-					range: { s: { r: 0, c: 0 }, e: { r: dataStartRow - 2, c: base.range.e.c } },
+					range: { s: { r: 0, c: 0 }, e: { r: dataStartRow - 2, c: lastColumn } },
 				});
-	const normalizedHeaders = JSON.stringify(headerRows);
+	const base = await readSheet(templateBuffer);
+	const normalizedHeaders = JSON.stringify(headersOf(base.sheet, base.range.e.c));
 	const rows: unknown[][] = [];
 	for (const childBuffer of childBuffers) {
-		const child = await readWorkbook(childBuffer);
-		const childHeaders =
-			dataStartRow === 1
-				? []
-				: XLSX.utils.sheet_to_json<unknown[]>(child.sheet, {
-						header: 1,
-						defval: null,
-						raw: true,
-						range: { s: { r: 0, c: 0 }, e: { r: dataStartRow - 2, c: child.range.e.c } },
-					});
+		const child = await readSheet(childBuffer);
+		const childHeaders = headersOf(child.sheet, child.range.e.c);
 		if (child.range.e.c !== base.range.e.c || JSON.stringify(childHeaders) !== normalizedHeaders)
 			throw new Error("上传文件的工作表结构与模板不一致");
 		const matrix = XLSX.utils.sheet_to_json<unknown[]>(child.sheet, { header: 1, defval: null, raw: true });
@@ -167,6 +144,24 @@ async function inspectArchive(buffer: Buffer): Promise<void> {
 			zip.readEntry();
 		});
 	});
+}
+
+/** 两条导入路径共用解压检查、解析配置与宏校验。 */
+async function readWorkbook(buffer: Buffer, sheetRows: number): Promise<XLSX.WorkBook> {
+	await inspectArchive(buffer);
+	let book: XLSX.WorkBook;
+	try {
+		book = XLSX.read(buffer, { type: "buffer", cellFormula: true, cellDates: false, bookVBA: true, sheetRows });
+	} catch {
+		throw new Error("无法解析 XLSX 文件");
+	}
+	if (book.vbaraw) throw new Error("不支持带宏的工作簿");
+	return book;
+}
+
+function assertSafeSheet(sheet: XLSX.WorkSheet): void {
+	for (const [address, cell] of Object.entries(sheet))
+		if (!address.startsWith("!") && (cell.f || cell.F || cell.l)) throw new Error("不支持公式或链接单元格");
 }
 
 /** 字段的可导出形状(顶层字段与数组元素字段共用) */
@@ -287,22 +282,9 @@ export async function previewReportWorkbook(schema: TaskReportSchema, fileBase64
 	if (fileBase64.length > Math.ceil(MAX_REPORT_FILE_BYTES / 3) * 4 + 8 || !/^[A-Za-z0-9+/]*={0,2}$/.test(fileBase64))
 		throw new Error("文件编码或大小无效");
 	const buffer = Buffer.from(fileBase64, "base64");
-	await inspectArchive(buffer);
-	let book: XLSX.WorkBook;
-	try {
-		book = XLSX.read(buffer, {
-			type: "buffer",
-			cellFormula: true,
-			cellDates: false,
-			bookVBA: true,
-			sheetRows: MAX_ROWS + 2,
-		});
-	} catch {
-		throw new Error("无法解析 XLSX 文件");
-	}
+	const book = await readWorkbook(buffer, MAX_ROWS + 2);
 	// 导出的工作簿带两张表(「填报(可读)」+「填报」),导入只认名为「填报」的那张;
 	// 单表文件(手搓的 / 「下载模版」导出的)照旧可用;多表又不含「填报」= 不是我们的文件
-	if (book.vbaraw) throw new Error("不支持带宏的工作簿");
 	const dataNames: readonly string[] = [REPORT_SHEETS.data];
 	const sheetName =
 		dataNames.find((name) => book.SheetNames.includes(name)) ??
@@ -311,8 +293,7 @@ export async function previewReportWorkbook(schema: TaskReportSchema, fileBase64
 	const sheet = book.Sheets[sheetName];
 	const range = XLSX.utils.decode_range(sheet["!fullref"] ?? sheet["!ref"] ?? "A1:A1");
 	if (range.e.r > MAX_ROWS || range.e.c >= MAX_COLUMNS) throw new Error("工作表行列超过限制");
-	for (const [address, cell] of Object.entries(sheet))
-		if (!address.startsWith("!") && (cell.f || cell.F || cell.l)) throw new Error("不支持公式或链接单元格");
+	assertSafeSheet(sheet);
 	const matrix = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, defval: null, raw: true });
 	const header = matrix[0] ?? [];
 	const selected = Object.fromEntries(

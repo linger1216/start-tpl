@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isIdent, parseSubject, validatePolicyCombo } from "../src/lib/data-scope-spec.ts";
+import { isIdent, parseItems, parseSubject, validatePolicyCombo } from "../src/lib/data-scope-spec.ts";
 
 // ───────────────────────────── 纯规格层(不碰库) ─────────────────────────────
 
@@ -32,4 +32,24 @@ test("规格:表名 / 列名要拼进 SQL,所以只认标识符形状", () => {
 	assert.equal(isIdent("a.b"), false, "带点的限定名不放行");
 	assert.equal(isIdent("a`b"), false);
 	assert.equal(isIdent("数据表"), false, "中文表名不放行(要拼 SQL)");
+});
+
+test("清单兼容数组和 JSON，过滤空行后限制数量和字段长度", () => {
+	const raw = [" 旧值 ", { key: " 区域 ", value: " 东区 " }, { key: "", value: " 兜底 " }, " ", null, 1];
+	const expected = [
+		{ key: "value", value: "旧值" },
+		{ key: "区域", value: "东区" },
+		{ key: "value", value: "兜底" },
+	];
+	assert.deepEqual(parseItems(raw), expected);
+	assert.deepEqual(parseItems(JSON.stringify(raw)), expected);
+	assert.deepEqual(parseItems("not json"), []);
+	assert.deepEqual(parseItems('{"value":"x"}'), []);
+	const limited = parseItems([
+		"",
+		...Array.from({ length: 201 }, () => ({ key: "k".repeat(65), value: "v".repeat(257) })),
+	]);
+	assert.equal(limited.length, 200);
+	assert.equal(limited[0]?.key.length, 64);
+	assert.equal(limited[0]?.value.length, 256);
 });

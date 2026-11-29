@@ -1,14 +1,14 @@
 /**
- * 外链访客令牌的**规格**:允许页面的录入校验与状态折算。
+ * 外链访客令牌的**规格**:链接入口的录入校验与状态折算。
  *
  * ⚠️ **这个文件里不允许出现 `db` / `drizzle` / 任何服务端依赖** —— 它是要进浏览器包的
  * (与 `para-spec.ts` 同一条界线:从客户端 import 服务端那个文件会把 mysql2 打进浏览器包)。
  *
- * 「允许页面」是**路径前缀**清单(`/demo/grid` 放行它自己和它的子路径),
+ * 「链接入口」是路径清单(首条用于复制链接,不限制访问范围),
  * 表单里每行一条;落库成 JSON 数组字符串,解析在服务端 `lib/share-access.ts`。
  */
 
-/** 一条令牌最多允许多少个页面 —— 外链是给"看一个页面"用的,不是发遍历许可 */
+/** 一条令牌最多保存多少个链接入口 */
 export const SHARE_PATHS_MAX = 10;
 
 /** 单条路径前缀的长度上限 */
@@ -21,7 +21,7 @@ export const SHARE_REMARK_MAX = 255;
 export const SHARE_EXPIRES_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
- * 解析「允许页面」多行文本:**每行一条、必须 `/` 开头、行内不能有空白、去重、限条数**。
+ * 解析「链接入口」多行文本:**每行一条、必须 `/` 开头、行内不能有空白、去重、限条数**。
  * 表单保存前与服务端入参校验共用这一个口径(码 ↔ 校验只有这一份)。
  */
 export function parseAllowedPaths(text: string): { paths: string[]; problem: string | null } {
@@ -30,7 +30,7 @@ export function parseAllowedPaths(text: string): { paths: string[]; problem: str
 	for (const rawLine of text.split(/\r?\n/)) {
 		const line = rawLine.trim();
 		if (!line) continue;
-		if (!line.startsWith("/")) return { paths: [], problem: `「${line}」要以 / 开头(路径前缀)` };
+		if (!line.startsWith("/")) return { paths: [], problem: `「${line}」要以 / 开头(站内路径)` };
 		if (/\s/.test(line)) return { paths: [], problem: `「${line}」里不能有空白` };
 		if (line.length > SHARE_PATH_MAX) {
 			return { paths: [], problem: `路径太长(最多 ${SHARE_PATH_MAX} 字符)` };
@@ -39,8 +39,8 @@ export function parseAllowedPaths(text: string): { paths: string[]; problem: str
 		seen.add(line);
 		paths.push(line);
 	}
-	if (paths.length === 0) return { paths: [], problem: "至少填一条允许页面" };
-	if (paths.length > SHARE_PATHS_MAX) return { paths: [], problem: `最多 ${SHARE_PATHS_MAX} 条允许页面` };
+	if (paths.length === 0) return { paths: [], problem: "至少填一条链接入口" };
+	if (paths.length > SHARE_PATHS_MAX) return { paths: [], problem: `最多 ${SHARE_PATHS_MAX} 条链接入口` };
 	return { paths, problem: null };
 }
 

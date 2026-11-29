@@ -16,7 +16,12 @@ function compareRows(left: GlobalEyeNodeRow, right: GlobalEyeNodeRow): number {
 }
 
 function badGateway(error: unknown): TRPCError {
-	return new TRPCError({ code: "BAD_GATEWAY", message: error instanceof Error ? error.message : String(error) });
+	const raw = error instanceof Error ? error.message : String(error);
+	const offline = /ECONNREFUSED|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|ENOTFOUND|EAI_AGAIN|超时|timeout/i.test(raw);
+	return new TRPCError({
+		code: "BAD_GATEWAY",
+		message: offline ? "无法连接视频平台(网络不通或平台暂时不可用),请稍后点「强制刷新」重试" : raw,
+	});
 }
 
 export const globalEyeRouter = createTRPCRouter({

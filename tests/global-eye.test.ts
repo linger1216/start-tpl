@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { after, before, describe, it } from "node:test";
 
-import { createTtlCache, globalEyeSignature, readGlobalEyeConfig, toGlobalEyeTreeRows } from "../src/lib/global-eye.ts";
+import {
+	collectGlobalEyeTree,
+	createTtlCache,
+	globalEyeSignature,
+	readGlobalEyeConfig,
+	toGlobalEyeTreeRows,
+} from "../src/lib/global-eye.ts";
 
 describe("全球眼:登录签名(5 次 MD5)", () => {
 	it("顺序 / 拼接与 Python 版一致", () => {
@@ -94,5 +101,71 @@ describe("全球眼:配置读取", () => {
 		process.env.GLOBALEYE_USERNAME = "u";
 		process.env.GLOBALEYE_PASSWORD = "p";
 		assert.equal(readGlobalEyeConfig().base, "https://10.0.0.1:8282");
+	});
+});
+
+describe("全球眼:设备树分页和中断", () => {
+	it("读取完整分页并在响应中断时失败", async () => {
+		let abort = false;
+		const server = createServer((req, res) => {
+			const url = new URL(req.url ?? "/", "http://localhost");
+			if (url.pathname.endsWith("authorize")) {
+				let body = "";
+				req.on("data", (chunk) => {
+					body += chunk;
+				});
+				req.on("end", () =>
+					res.end(
+						JSON.stringify({
+							result: 0,
+							data: JSON.parse(body).signature ? { token: "token" } : { realm: "r", randomKey: "k" },
+						}),
+					),
+				);
+				return;
+			}
+			if (abort) {
+				res.writeHead(200);
+				res.write('{"data":');
+				setTimeout(() => res.socket?.destroy(), 20);
+				return;
+			}
+			const page = Number(url.searchParams.get("page"));
+			const isFirstType = url.searchParams.get("typeCode") === "01";
+			const results =
+				isFirstType && page === 1
+					? Array.from({ length: 1000 }, (_, i) => ({ nodeType: 3, id: `c${i}` }))
+					: isFirstType && page === 2
+						? [{ nodeType: 3, id: "last" }]
+						: [];
+			res.end(JSON.stringify({ result: 0, data: { results } }));
+		});
+		await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+		const address = server.address();
+		assert.ok(address && typeof address !== "string");
+		const saved = [process.env.GLOBALEYE_URL, process.env.GLOBALEYE_USERNAME, process.env.GLOBALEYE_PASSWORD];
+		process.env.GLOBALEYE_URL = `http://127.0.0.1:${address.port}`;
+		process.env.GLOBALEYE_USERNAME = "u";
+		process.env.GLOBALEYE_PASSWORD = "p";
+		try {
+			const tree = await collectGlobalEyeTree();
+			assert.equal(tree.channels.length, 1001);
+			abort = true;
+			await assert.rejects(
+				() =>
+					Promise.race([
+						collectGlobalEyeTree(),
+						new Promise<never>((_, reject) => setTimeout(() => reject(new Error("请求挂起")), 3000)),
+					]),
+				(error) => error instanceof Error && error.message !== "请求挂起",
+			);
+		} finally {
+			for (const [i, key] of ["GLOBALEYE_URL", "GLOBALEYE_USERNAME", "GLOBALEYE_PASSWORD"].entries()) {
+				if (saved[i] === undefined) delete process.env[key];
+				else process.env[key] = saved[i];
+			}
+			server.closeAllConnections();
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		}
 	});
 });

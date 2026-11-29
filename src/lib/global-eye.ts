@@ -22,8 +22,8 @@ const DEVICE_TREE_TYPE_CODES = ["01", "01;1;ALL", "01;0;ALL;ALL"] as const;
 /** 取流优先子码流(更轻),拿不到再主码流(有些摄像机没有子码流) */
 const STREAM_SUB_TYPES = [1, 0] as const;
 
-const REQUEST_TIMEOUT_MS = 15_000;
-const GET_RETRIES = 2;
+const REQUEST_TIMEOUT_MS = 10_000;
+const GET_RETRIES = 1;
 const KEEPALIVE_MS = 60_000;
 const TREE_CACHE_MS = 300_000;
 
@@ -143,12 +143,16 @@ function rawRequest(
 				text += chunk;
 			});
 			res.on("end", () => resolve(text));
+			res.on("error", reject);
+			res.on("aborted", () => reject(new Error("视频平台响应中断")));
 		};
+		const optionsBase = { method, headers, timeout: REQUEST_TIMEOUT_MS };
 		const req =
 			url.protocol === "https:"
-				? httpsRequest(url, { method, agent: agentFor(insecure).https, headers }, onResponse)
-				: httpRequest(url, { method, agent: agentFor(insecure).http, headers }, onResponse);
-		req.setTimeout(REQUEST_TIMEOUT_MS, () => req.destroy(new Error("全球眼请求超时")));
+				? httpsRequest(url, { ...optionsBase, agent: agentFor(insecure).https }, onResponse)
+				: httpRequest(url, { ...optionsBase, agent: agentFor(insecure).http }, onResponse);
+		// `timeout` 选项在建连阶段就生效(连不上也会按时失败,不是无限等 SYN)
+		req.on("timeout", () => req.destroy(new Error("连接视频平台超时")));
 		req.on("error", reject);
 		if (body) req.write(body);
 		req.end();
@@ -268,12 +272,18 @@ async function deviceTreeItems(
 	nodeId: string,
 	typeCode: string,
 ): Promise<Json[]> {
-	const res = await request(config, "GET", DEVICE_TREE_PATH, {
-		params: { id: nodeId, nodeType: 1, typeCode, page: 1, pageSize: 1000 },
-		headers: { "X-Subject-Token": token },
-	});
-	const results = asRecord(res.data).results;
-	return Array.isArray(results) ? (results as Json[]) : [];
+	const items: Json[] = [];
+	const pageSize = 1000;
+	for (let page = 1; ; page += 1) {
+		const res = await request(config, "GET", DEVICE_TREE_PATH, {
+			params: { id: nodeId, nodeType: 1, typeCode, page, pageSize },
+			headers: { "X-Subject-Token": token },
+		});
+		const results = asRecord(res.data).results;
+		if (!Array.isArray(results)) return items;
+		items.push(...(results as Json[]));
+		if (results.length < pageSize) return items;
+	}
 }
 
 export type GlobalEyeTree = { orgs: Json[]; devices: Json[]; channels: Json[] };

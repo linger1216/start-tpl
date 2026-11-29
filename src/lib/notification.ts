@@ -111,27 +111,28 @@ export async function createNotification(tx: Tx, input: NotificationInput): Prom
 		created_at: now,
 	});
 	await tx.insert(sysNotificationDelivery).values(
-		[...recipients.values()].map((recipient) => ({
-			id: newId(),
-			notification_id: id,
-			recipient_id: recipient.userId,
-			channel: recipient.channel,
-			target: recipient.target ?? null,
-			status: recipient.channel === "in_app" ? "sent" : recipient.target?.trim() ? "pending" : "failed",
-			last_error:
-				recipient.channel !== "in_app" && !recipient.target?.trim()
-					? recipient.channel === "sms"
-						? MISSING_NOTIFICATION_TARGET.sms
-						: MISSING_NOTIFICATION_TARGET.email
-					: null,
-			sent_at: recipient.channel === "in_app" ? now : null,
-			next_attempt_at:
-				recipient.channel === "in_app" || !recipient.target?.trim()
-					? null
-					: new Date(Math.floor(now.getTime() / 1000) * 1000),
-			created_at: now,
-			updated_at: now,
-		})),
+		[...recipients.values()].map((recipient) => {
+			const inApp = recipient.channel === "in_app";
+			const hasTarget = Boolean(recipient.target?.trim());
+			return {
+				id: newId(),
+				notification_id: id,
+				recipient_id: recipient.userId,
+				channel: recipient.channel,
+				target: recipient.target ?? null,
+				status: inApp ? "sent" : hasTarget ? "pending" : "failed",
+				last_error:
+					!inApp && !hasTarget
+						? recipient.channel === "sms"
+							? MISSING_NOTIFICATION_TARGET.sms
+							: MISSING_NOTIFICATION_TARGET.email
+						: null,
+				sent_at: inApp ? now : null,
+				next_attempt_at: inApp || !hasTarget ? null : new Date(Math.floor(now.getTime() / 1000) * 1000),
+				created_at: now,
+				updated_at: now,
+			};
+		}),
 	);
 	return id;
 }

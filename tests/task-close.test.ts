@@ -32,10 +32,15 @@ import {
 } from "../src/db/data-base-schema.ts";
 import { db } from "../src/db/index.ts";
 import { addUserRole, clearCasbinCache, removeAllRolesOfUser } from "../src/lib/casbin.ts";
+import { createNotification } from "../src/lib/notification.ts";
 import { bucketFor } from "../src/lib/storage.ts";
 import { DEFAULT_WORKFLOW_ID, terminalStatusValues } from "../src/lib/task/close-spec.ts";
 import { readTaskReminderConfig } from "../src/lib/task/reminder-spec.ts";
-import { rescheduleTaskReminders, runScheduledTaskReminders } from "../src/lib/task/scheduled-reminders.ts";
+import {
+	cancelTaskReminders,
+	rescheduleTaskReminders,
+	runScheduledTaskReminders,
+} from "../src/lib/task/scheduled-reminders.ts";
 import { isWorkingDay, nextWorkingDayAt } from "../src/lib/workday.ts";
 import {
 	assertRejects,
@@ -2637,6 +2642,56 @@ describe("任务闭环", () => {
 				.map((row) => row.id)
 				.sort(),
 			before.map((row) => row.id).sort(),
+		);
+	});
+
+	it("按类型取消排期时也撤回已生成通知的待发投递", async () => {
+		const taskId = await newTask("按类型取消定时提醒");
+		const ids = ["a", "b", "c"].map((name) => testId("rem", name, suffix, 32));
+		const now = new Date();
+		await db.transaction(async (tx) => {
+			await tx.insert(taskReminderTable).values(
+				ids.map((id, index) => ({
+					id,
+					task_id: taskId,
+					recipient_id: B.id,
+					kind: index === 2 ? "node" : "executor",
+					offset_minutes: index,
+					channels: ["email"],
+					scheduled_at: now,
+					status: index === 1 ? "sent" : "pending",
+					event_key: id,
+				})),
+			);
+			for (const id of ids) {
+				const notificationId = await createNotification(tx, {
+					type: "task.deadline",
+					source: { type: "task_scheduled_reminder", id },
+					title: "测试提醒",
+					dedupeKey: id,
+					recipients: [{ userId: B.id, channel: "email", target: "test@example.com" }],
+				});
+				await tx
+					.update(sysNotificationDelivery)
+					.set({ next_attempt_at: new Date(now.getTime() + 86_400_000) })
+					.where(eq(sysNotificationDelivery.notification_id, notificationId));
+			}
+			await tx.select({ id: taskTable.id }).from(taskTable).where(eq(taskTable.id, taskId)).for("update");
+			await cancelTaskReminders(tx, taskId, now, "executor");
+		});
+		const reminders = await db.select().from(taskReminderTable).where(inArray(taskReminderTable.id, ids));
+		assert.deepEqual(
+			ids.map((id) => reminders.find((row) => row.id === id)?.status),
+			["cancelled", "sent", "pending"],
+		);
+		const deliveries = await db
+			.select({ sourceId: sysNotification.source_id, status: sysNotificationDelivery.status })
+			.from(sysNotificationDelivery)
+			.innerJoin(sysNotification, eq(sysNotification.id, sysNotificationDelivery.notification_id))
+			.where(and(eq(sysNotification.source_type, "task_scheduled_reminder"), inArray(sysNotification.source_id, ids)));
+		assert.deepEqual(
+			ids.map((id) => deliveries.find((row) => row.sourceId === id)?.status),
+			["cancelled", "cancelled", "pending"],
 		);
 	});
 

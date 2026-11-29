@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, ExternalLink } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { useState } from "react";
+import { TaskFileViewer } from "#/components/modules/task-close/task-file-viewer";
 import { Button, buttonVariants } from "#/components/ui/button";
 import {
 	DIALOG_FIT,
@@ -16,26 +17,6 @@ import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
 import { formatBytes } from "#/lib/format";
 import type { TaskAttachment } from "#/lib/task/payload";
-
-/**
- * 文件预览器走 `React.lazy`:它把 Office / PDF / CAD 等 20 多条渲染链路打包在一起,
- * 静态引入会把整包拖进每个用到本弹窗的页面(和 `settings-file-pdf.tsx` 同一个理由)。
- * Worker / WASM 由 `pnpm file-viewer:assets` 复制到 `public/file-viewer/`,默认基址正好对上。
- */
-const FileViewer = lazy(async () => {
-	const mod = await import("@file-viewer/react-full");
-	// **必须显式指定**:自动探测是拿页面上主脚本的目录推的,dev 下是 `/@vite/client`、生产下是
-	// `/assets/`,都会推成站点根 —— Worker / WASM 于是 404,Excel 之类只有主线程兜底甚至直接空白。
-	mod.setDefaultFullAssetBaseUrl("/file-viewer/");
-	return { default: mod.FileViewer };
-});
-
-/**
- * 工具栏只留缩放 / 搜索;下载走底部的「下载」(那样才带原始文件名)。
- * 两个常量固定引用 —— 预览器把 `options` 的新对象当成「换文件」重载。
- */
-const LIGHT_OPTIONS = { theme: "light", toolbar: { download: false } } as const;
-const DARK_OPTIONS = { theme: "dark", toolbar: { download: false } } as const;
 
 /**
  * 任务附件的预览 / 下载弹窗。
@@ -68,12 +49,6 @@ function TaskAttachmentPreview({
 		enabled: open && Boolean(attachment),
 	});
 	const url = urlQuery.data?.url ?? null;
-	// 预览器把 `options` 换个对象就当「换文件」重载 —— 只在这两个常量之间选,不做内联字面量
-	const viewerOptions =
-		typeof document !== "undefined" && document.documentElement.classList.contains("dark")
-			? DARK_OPTIONS
-			: LIGHT_OPTIONS;
-
 	async function download() {
 		if (!attachment) return;
 		setDownloading(true);
@@ -105,15 +80,7 @@ function TaskAttachmentPreview({
 					{!attachment ? null : !url ? (
 						<p className="text-sm text-muted-foreground">{urlQuery.isError ? "取不到地址。" : "正在取地址…"}</p>
 					) : (
-						<Suspense fallback={<p className="text-sm text-muted-foreground">正在加载预览器…</p>}>
-							<FileViewer
-								key={attachment.id}
-								url={url}
-								name={attachment.name}
-								style={{ height: "100%" }}
-								options={viewerOptions}
-							/>
-						</Suspense>
+						<TaskFileViewer fileId={attachment.id} url={url} name={attachment.name} />
 					)}
 				</DialogBody>
 				<DialogFooter className="gap-2">
