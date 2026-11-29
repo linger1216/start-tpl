@@ -20,11 +20,11 @@
  */
 
 import { TRPCError } from "@trpc/server";
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, inArray, like, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "#/db";
-import { sysAccount, sysDept, sysRole, sysSession, sysUser, sysUserDept } from "#/db/data-base-schema";
+import { sysAccount, sysCasbinRule, sysDept, sysRole, sysSession, sysUser, sysUserDept } from "#/db/data-base-schema";
 import { auth } from "#/lib/auth";
 import {
 	allUserRoles,
@@ -59,84 +59,130 @@ async function assertIdsExist(table: typeof sysRole | typeof sysDept, ids: strin
 	}
 }
 
+async function listUsers(me: ReturnType<typeof requireCurrentUser>, userIds?: string[]) {
+	const canReadPhone =
+		!(await isPermissionConfigured()) ||
+		(await isAdminUser(me.id, me.isSuper === true)) ||
+		(await enforceAny(me.id, ["sys:user:edit"]));
+	const [users, deptRows, roleRows, roles] = await Promise.all([
+		// 读路径一律过 `alive()`:软删的用户行留在库里只为审计留痕,不能出现在台账里
+		db
+			.select()
+			.from(sysUser)
+			.where(and(alive(sysUser), userIds ? inArray(sysUser.id, userIds) : undefined))
+			.orderBy(asc(sysUser.name), asc(sysUser.email), asc(sysUser.id)),
+		// 组织架构：属于哪些部门（join 出来的部门同样只认活着的，软删部门的归属等于已失效）
+		db
+			.select({
+				userId: sysUserDept.user_id,
+				id: sysDept.id,
+				name: sysDept.name,
+			})
+			.from(sysUserDept)
+			.innerJoin(sysDept, eq(sysDept.id, sysUserDept.department_id))
+			.where(and(alive(sysDept), userIds ? inArray(sysUserDept.user_id, userIds) : undefined)),
+		// 全局角色：sys_casbin_rule 里的 g 行（role:<id>）
+		allUserRoles(userIds),
+		// 角色名映射也要过滤：软删角色留在库里只为审计，不能再显示成人身上的角色
+		db.select({ id: sysRole.id, name: sysRole.name }).from(sysRole).where(alive(sysRole)),
+	]);
+
+	const roleById = new Map(roles.map((r) => [r.id, r]));
+
+	// 一次遍历，把 [{ userId, id, name }] 归成 Map<userId, { ids, names }>
+	const groupByIdName = (rows: Array<{ userId: string; id: string; name: string }>) => {
+		const map = new Map<string, { ids: string[]; names: string[] }>();
+		for (const { userId, id, name } of rows) {
+			let entry = map.get(userId);
+			if (!entry) {
+				entry = { ids: [], names: [] };
+				map.set(userId, entry);
+			}
+			entry.ids.push(id);
+			entry.names.push(name);
+		}
+		return map;
+	};
+
+	const deptsByUser = groupByIdName(deptRows);
+
+	// 认不出的 id（角色刚被删、g 行还没清干净）直接跳过
+	const rolesByUser = groupByIdName(
+		roleRows.flatMap((row) => {
+			const role = roleById.get(row.roleId);
+			return role ? [{ userId: row.userId, id: role.id, name: role.name }] : [];
+		}),
+	);
+
+	return users.map((row) => {
+		const depts = deptsByUser.get(row.id);
+		const roles = rolesByUser.get(row.id);
+		return {
+			// 与 sys_user 的列一一对应（账号字段归 Better Auth，这里是只读镜像）
+			id: row.id,
+			name: row.name ?? "",
+			email: row.email,
+			phone: canReadPhone ? row.phone : null,
+			emailVerified: row.emailVerified,
+			image: row.image ?? null,
+			createdAt: row.createdAt?.toISOString() ?? null,
+			updatedAt: row.updatedAt?.toISOString() ?? null,
+			departmentIds: depts?.ids ?? [],
+			departmentNames: depts?.names ?? [],
+			roleIds: roles?.ids ?? [],
+			roleNames: roles?.names ?? [],
+		};
+	});
+}
+
 export const userRouter = createTRPCRouter({
+	page: protectedProcedure
+		.input(
+			z.object({
+				keyword: z.string().max(64).optional(),
+				page: z.number().int().min(1).default(1),
+				pageSize: z.number().int().min(1).max(100).default(20),
+			}),
+		)
+		.query(async ({ ctx, input }) => {
+			const me = requireCurrentUser(ctx);
+			const keyword = input.keyword?.trim();
+			const where = and(
+				alive(sysUser),
+				keyword ? or(like(sysUser.name, `%${keyword}%`), like(sysUser.email, `%${keyword}%`)) : undefined,
+			);
+			const [ids, totals, stats] = await Promise.all([
+				db
+					.select({ id: sysUser.id })
+					.from(sysUser)
+					.where(where)
+					.orderBy(asc(sysUser.name), asc(sysUser.email), asc(sysUser.id))
+					.limit(input.pageSize)
+					.offset((input.page - 1) * input.pageSize),
+				db.select({ total: count() }).from(sysUser).where(where),
+				db
+					.select({
+						total: count(),
+						assigned: sql<number>`sum(case when exists (select 1 from ${sysCasbinRule} inner join ${sysRole} on ${sql.raw("`sys_casbin_rule`.`v1`")} = concat('role:', ${sql.raw("`sys_role`.`id`")}) where ${sql.raw("`sys_casbin_rule`.`ptype`")} = 'g' and ${sql.raw("`sys_casbin_rule`.`v0`")} = concat('user:', ${sql.raw("`sys_user`.`id`")}) and ${sql.raw("`sys_role`.`deleted_at`")} is null) then 1 else 0 end)`,
+					})
+					.from(sysUser)
+					.where(alive(sysUser)),
+			]);
+			return {
+				items: await listUsers(
+					me,
+					ids.map((row) => row.id),
+				),
+				total: Number(totals[0]?.total ?? 0),
+				stats: { total: Number(stats[0]?.total ?? 0), assigned: Number(stats[0]?.assigned ?? 0) },
+			};
+		}),
 	/**
 	 * 用户台账 —— 带上每个人的**部门 / 角色分配**(表格里要显示,统计卡也要用)。
 	 *
 	 * 一次查完所有分配再按 user 归组,**别在循环里逐人查**(N+1)。
 	 */
-	list: protectedProcedure.query(async ({ ctx }) => {
-		const me = requireCurrentUser(ctx);
-		const canReadPhone =
-			!(await isPermissionConfigured()) ||
-			(await isAdminUser(me.id, me.isSuper === true)) ||
-			(await enforceAny(me.id, ["sys:user:edit"]));
-		const [users, deptRows, roleRows, roles] = await Promise.all([
-			// 读路径一律过 `alive()`:软删的用户行留在库里只为审计留痕,不能出现在台账里
-			db.select().from(sysUser).where(alive(sysUser)).orderBy(asc(sysUser.name), asc(sysUser.email)),
-			// 组织架构：属于哪些部门（join 出来的部门同样只认活着的，软删部门的归属等于已失效）
-			db
-				.select({
-					userId: sysUserDept.user_id,
-					id: sysDept.id,
-					name: sysDept.name,
-				})
-				.from(sysUserDept)
-				.innerJoin(sysDept, eq(sysDept.id, sysUserDept.department_id))
-				.where(alive(sysDept)),
-			// 全局角色：sys_casbin_rule 里的 g 行（role:<id>）
-			allUserRoles(),
-			// 角色名映射也要过滤：软删角色留在库里只为审计，不能再显示成人身上的角色
-			db.select({ id: sysRole.id, name: sysRole.name }).from(sysRole).where(alive(sysRole)),
-		]);
-
-		const roleById = new Map(roles.map((r) => [r.id, r]));
-
-		// 一次遍历，把 [{ userId, id, name }] 归成 Map<userId, { ids, names }>
-		const groupByIdName = (rows: Array<{ userId: string; id: string; name: string }>) => {
-			const map = new Map<string, { ids: string[]; names: string[] }>();
-			for (const { userId, id, name } of rows) {
-				let entry = map.get(userId);
-				if (!entry) {
-					entry = { ids: [], names: [] };
-					map.set(userId, entry);
-				}
-				entry.ids.push(id);
-				entry.names.push(name);
-			}
-			return map;
-		};
-
-		const deptsByUser = groupByIdName(deptRows);
-
-		// 认不出的 id（角色刚被删、g 行还没清干净）直接跳过
-		const rolesByUser = groupByIdName(
-			roleRows.flatMap((row) => {
-				const role = roleById.get(row.roleId);
-				return role ? [{ userId: row.userId, id: role.id, name: role.name }] : [];
-			}),
-		);
-
-		return users.map((row) => {
-			const depts = deptsByUser.get(row.id);
-			const roles = rolesByUser.get(row.id);
-			return {
-				// 与 sys_user 的列一一对应（账号字段归 Better Auth，这里是只读镜像）
-				id: row.id,
-				name: row.name ?? "",
-				email: row.email,
-				phone: canReadPhone ? row.phone : null,
-				emailVerified: row.emailVerified,
-				image: row.image ?? null,
-				createdAt: row.createdAt?.toISOString() ?? null,
-				updatedAt: row.updatedAt?.toISOString() ?? null,
-				departmentIds: depts?.ids ?? [],
-				departmentNames: depts?.names ?? [],
-				roleIds: roles?.ids ?? [],
-				roleNames: roles?.names ?? [],
-			};
-		});
-	}),
+	list: protectedProcedure.query(({ ctx }) => listUsers(requireCurrentUser(ctx))),
 
 	/**
 	 * 新建账号 —— 转调 Better Auth(只有它会正确地写密码哈希与 account 行)。

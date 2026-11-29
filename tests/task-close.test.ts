@@ -83,6 +83,9 @@ const FOREIGN_FILE_ID = `file-foreign-${suffix}`;
 const COMMENT_FILE_ID = `file-comment-${suffix}`;
 /** 用来验「已删除的文件签不出地址」;用例里临时改成 `status = 2`(已删除) */
 const DELETED_FILE_ID = `file-deleted-${suffix}`;
+const B_ATTACH_FILE_ID = `file-b-attach-${suffix}`;
+const B_COMMENT_FILE_ID = `file-b-comment-${suffix}`;
+const C_ATTACH_FILE_ID = `file-c-attach-${suffix}`;
 
 before(async () => {
 	await db.insert(sysUser).values([
@@ -94,8 +97,17 @@ before(async () => {
 	assert.ok(workflows.length > 0, "要先跑 `pnpm db:seed:task-close` 才有模板");
 	workflowId = workflows[0].id;
 	// 附件夹具:status=1(已上传完成)的一行 sys_file
-	const fileRows = [ATTACH_FILE_ID, FOREIGN_FILE_ID, COMMENT_FILE_ID, DELETED_FILE_ID].map((id) => ({
+	const fileRows = [
+		ATTACH_FILE_ID,
+		FOREIGN_FILE_ID,
+		COMMENT_FILE_ID,
+		DELETED_FILE_ID,
+		B_ATTACH_FILE_ID,
+		B_COMMENT_FILE_ID,
+		C_ATTACH_FILE_ID,
+	].map((id) => ({
 		id,
+		uploader_id: id === C_ATTACH_FILE_ID ? C.id : id === B_ATTACH_FILE_ID || id === B_COMMENT_FILE_ID ? B.id : A.id,
 		// 用真实配置的桶名:`attachmentUrl` 会对桶取 region(真发一次请求),桶名写错会抛
 		bucket: bucketFor("private"),
 		object_key: `${TEST_PREFIX}attach-${id}-${suffix}.txt`,
@@ -183,7 +195,18 @@ after(async () => {
 	}
 	await db
 		.delete(sysFile)
-		.where(inArray(sysFile.id, [ATTACH_FILE_ID, FAKE_ATTACH_ID, FOREIGN_FILE_ID, COMMENT_FILE_ID, DELETED_FILE_ID]));
+		.where(
+			inArray(sysFile.id, [
+				ATTACH_FILE_ID,
+				FAKE_ATTACH_ID,
+				FOREIGN_FILE_ID,
+				COMMENT_FILE_ID,
+				DELETED_FILE_ID,
+				B_ATTACH_FILE_ID,
+				B_COMMENT_FILE_ID,
+				C_ATTACH_FILE_ID,
+			]),
+		);
 	await db.delete(sysUser).where(inArray(sysUser.id, [A.id, B.id, C.id, ...extraTestUserIds]));
 	await closeDb();
 });
@@ -1187,34 +1210,34 @@ describe("任务闭环", () => {
 			draft: {
 				town: "甲镇",
 				memo: "带附件",
-				proof: [ATTACH_FILE_ID],
-				photos: [{ file: [COMMENT_FILE_ID] }],
+				proof: [B_ATTACH_FILE_ID],
+				photos: [{ file: [B_COMMENT_FILE_ID] }],
 			},
 		});
 		await assertRejects(
-			() => asA().taskClose.attachmentUrl({ taskId: formTask.id, fileId: ATTACH_FILE_ID }),
+			() => asA().taskClose.attachmentUrl({ taskId: formTask.id, fileId: B_ATTACH_FILE_ID }),
 			"附件不存在",
 		);
 		await asB().taskClose.reportSubmitToParent({ taskId: childBOfForm.id });
 		assert.equal(withFiles.revision, edited.revision + 1, "每次保存草稿 revision 递增");
 		const parentWithFiles = await asA().taskClose.reportGet({ taskId: formTask.id });
 		const syncedPayload = parentWithFiles?.syncedChildren[0]?.payload as { proof?: string[]; photos?: unknown[] };
-		assert.deepEqual(syncedPayload.proof, [ATTACH_FILE_ID]);
+		assert.deepEqual(syncedPayload.proof, [B_ATTACH_FILE_ID]);
 		assert.deepEqual(
 			new Set(parentWithFiles?.files.map((file) => file.id)),
-			new Set([ATTACH_FILE_ID, COMMENT_FILE_ID]),
+			new Set([B_ATTACH_FILE_ID, B_COMMENT_FILE_ID]),
 		);
 		assert.ok(
 			parentWithFiles?.files.every((file) => file.name === "attachment.txt"),
 			"父任务要按原名解出附件",
 		);
 		assert.equal(
-			(await asA().taskClose.attachmentUrl({ taskId: formTask.id, fileId: ATTACH_FILE_ID })).originName,
+			(await asA().taskClose.attachmentUrl({ taskId: formTask.id, fileId: B_ATTACH_FILE_ID })).originName,
 			"attachment.txt",
 			"预览要拿到原始附件名",
 		);
 		assert.equal(
-			(await asA().taskClose.attachmentUrl({ taskId: formTask.id, fileId: COMMENT_FILE_ID })).originName,
+			(await asA().taskClose.attachmentUrl({ taskId: formTask.id, fileId: B_COMMENT_FILE_ID })).originName,
 			"attachment.txt",
 			"数组元素里的附件同样能预览",
 		);
@@ -1230,7 +1253,7 @@ describe("任务闭环", () => {
 		assert.equal(childRow?.[3], "attachment.txt", "可读表里附件写文件名");
 		const machineRows = XLSX.utils.sheet_to_json<string[]>(book.Sheets[book.SheetNames[1] ?? ""] ?? {}, { header: 1 });
 		const childMachine = machineRows.find((row) => row[0] === B.name);
-		assert.equal(childMachine?.[3], ATTACH_FILE_ID, "机器表里附件仍是 id");
+		assert.equal(childMachine?.[3], B_ATTACH_FILE_ID, "机器表里附件仍是 id");
 		// 子任务自己导出:可读表写文件名,机器表写 id(导入认的是后者)
 		const ownBook = XLSX.read(
 			Buffer.from(
@@ -1245,7 +1268,7 @@ describe("任务闭环", () => {
 		// 字段顺序:街镇 / 备注 / 材料 / 照片 —— 材料是附件字段
 		assert.equal(sheetRows(0)[1]?.[2], "attachment.txt", "可读表:附件写文件名");
 		assert.equal(sheetRows(0)[1]?.[3], "1) 附件:attachment.txt", "可读表:数组写成条目");
-		assert.equal(sheetRows(1)[1]?.[2], ATTACH_FILE_ID, "机器表:附件仍是 id");
+		assert.equal(sheetRows(1)[1]?.[2], B_ATTACH_FILE_ID, "机器表:附件仍是 id");
 
 		// 必填没填满不允许同步出去(父任务不该看到半截数据);草稿本身写不进空必填,直接落库模拟
 		await db
@@ -1284,12 +1307,15 @@ describe("任务闭环", () => {
 	it("任务附件仅创建者和管理员可修改，执行人和参与者仍可在评论上传附件", async () => {
 		const id = await newTask("附件权限");
 		await asA().taskClose.memberAdd({ taskId: id, userIds: [C.id] });
-		for (const makeCaller of [asB, asC]) {
+		for (const [makeCaller, fileId] of [
+			[asB, B_COMMENT_FILE_ID],
+			[asC, C_ATTACH_FILE_ID],
+		] as const) {
 			await assert.rejects(
 				() => makeCaller().taskClose.taskAttach({ id, attachments: [ATTACH_FILE_ID], expectedAttachments: [] }),
 				(error: unknown) => (error as { code?: string }).code === "FORBIDDEN",
 			);
-			await makeCaller().taskClose.commentCreate({ taskId: id, content: "回复附件", attachments: [COMMENT_FILE_ID] });
+			await makeCaller().taskClose.commentCreate({ taskId: id, content: "回复附件", attachments: [fileId] });
 		}
 		assert.equal((await asA().taskClose.taskGet({ id })).own.attachments.length, 0);
 		await asA().taskClose.taskAttach({ id, attachments: [ATTACH_FILE_ID], expectedAttachments: [] });
@@ -2145,13 +2171,22 @@ describe("任务闭环", () => {
 		assert.equal(rows.length, 0, "先拒后回滚,不残半条评论");
 	});
 
+	it("评论不能把无权使用的现有文件挂到任务后获取地址", async () => {
+		const id = await newTask("附件越权");
+		await asA().taskClose.memberAdd({ taskId: id, userIds: [C.id] });
+		await assertRejects(
+			() => asC().taskClose.commentCreate({ taskId: id, content: "附件", attachments: [FOREIGN_FILE_ID] }),
+			"无权",
+		);
+	});
+
 	it("评论:任务相关方可发,附件回填,作者本人可删", async () => {
 		const id = await newTask("评论");
 		await asA().taskClose.memberAdd({ taskId: id, userIds: [C.id] });
 		const { id: commentId } = await asC().taskClose.commentCreate({
 			taskId: id,
 			content: "  路过看一眼  ",
-			attachments: [ATTACH_FILE_ID],
+			attachments: [C_ATTACH_FILE_ID],
 		});
 		const rows = await asA().taskClose.commentList({ taskId: id });
 		const mine = rows.find((row) => row.id === commentId);
@@ -2201,7 +2236,7 @@ describe("任务闭环", () => {
 		await assertRejects(() => asB().taskClose.actionReply({ id: consultId, content: "   " }), "回复内容不能为空");
 
 		// 乙回复(带附件 id)—— 意见进评论流,动作亮灯,任务保持 open
-		await asB().taskClose.actionReply({ id: consultId, content: "意见:先补台账", attachments: [ATTACH_FILE_ID] });
+		await asB().taskClose.actionReply({ id: consultId, content: "意见:先补台账", attachments: [B_ATTACH_FILE_ID] });
 		const detail = await asA().taskClose.taskGet({ id });
 		assert.equal(detail.task.status, "open", "回复征询不推任务状态");
 		assert.equal(detail.actions.find((row) => row.id === consultId)?.status, "done", "回复即算处理完");
@@ -3207,7 +3242,7 @@ describe("任务闭环 · 只读接口", () => {
 		await asC().taskClose.commentCreate({
 			taskId: id,
 			content: "评论带附件",
-			attachments: [COMMENT_FILE_ID],
+			attachments: [C_ATTACH_FILE_ID],
 		});
 
 		// 链路一:payload.attachments
@@ -3217,7 +3252,7 @@ describe("任务闭环 · 只读接口", () => {
 		assert.equal(fromPayload.size, 8);
 
 		// 链路二:评论附件
-		const fromComment = await asB().taskClose.attachmentUrl({ taskId: id, fileId: COMMENT_FILE_ID });
+		const fromComment = await asB().taskClose.attachmentUrl({ taskId: id, fileId: C_ATTACH_FILE_ID });
 		assert.ok(fromComment.url.length > 0, "评论里的附件同样能取地址");
 
 		// 真实存在、但没挂在这条任务上 → 不签
@@ -3230,7 +3265,7 @@ describe("任务闭环 · 只读接口", () => {
 		assert.ok(decodeURIComponent(download.url).includes("attachment.txt"), "下载地址要带上原始文件名");
 		await asA().taskClose.taskUpdate({ id, name: taskName("附件地址"), payload: { links: [], attachments: [] } });
 		await assertRejects(() => asB().taskClose.attachmentUrl({ taskId: id, fileId: ATTACH_FILE_ID }), "附件不存在");
-		assert.ok((await asB().taskClose.attachmentUrl({ taskId: id, fileId: COMMENT_FILE_ID })).url);
+		assert.ok((await asB().taskClose.attachmentUrl({ taskId: id, fileId: C_ATTACH_FILE_ID })).url);
 	});
 
 	it("attachmentUrl:挂上去之后文件被删(status≠1)就不再签地址", async () => {

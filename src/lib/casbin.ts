@@ -378,11 +378,22 @@ export async function userIdsOfRole(roleId: string, tx?: Pick<typeof db, "select
  * 用户台账要一次显示所有人的角色 —— 有了这个就不必按人逐个查(那是 N+1)。
  * 返回值刻意是**裸 id** 而不是角色名:调用方自己去 `sys_role` 换名字,本文件不替它做 join。
  */
-export async function allUserRoles(): Promise<Array<{ userId: string; roleId: string }>> {
+export async function allUserRoles(userIds?: readonly string[]): Promise<Array<{ userId: string; roleId: string }>> {
+	if (userIds && userIds.length === 0) return [];
 	const rows = await db
 		.select({ v0: sysCasbinRule.v0, v1: sysCasbinRule.v1 })
 		.from(sysCasbinRule)
-		.where(and(eq(sysCasbinRule.ptype, GROUP_TYPE), like(sysCasbinRule.v0, `${USER_PREFIX}%`)));
+		.where(
+			and(
+				eq(sysCasbinRule.ptype, GROUP_TYPE),
+				userIds
+					? inArray(
+							sysCasbinRule.v0,
+							userIds.map((id) => `${USER_PREFIX}${id}`),
+						)
+					: like(sysCasbinRule.v0, `${USER_PREFIX}%`),
+			),
+		);
 	return rows
 		.filter((row) => row.v1.startsWith(ROLE_PREFIX))
 		.map((row) => ({

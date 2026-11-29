@@ -27,6 +27,7 @@ before(async () => {
 		bucket: "private",
 		object_key: "fx/report.txt",
 		origin_name: "现场照片.jpg",
+		uploader_id: fx.a.id,
 		size: 8,
 		status: 1,
 	});

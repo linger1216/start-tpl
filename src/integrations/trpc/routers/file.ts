@@ -13,7 +13,7 @@
  * 而 `getCurrentUserId()` 在没有请求上下文时恒为 null:别把校验写成"只认 `getCurrentUserId()`"。
  */
 import { TRPCError } from "@trpc/server";
-import { and, desc, eq, inArray, isNull, like, ne, or } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
 import { z } from "zod";
 
 import { db } from "#/db";
@@ -22,7 +22,7 @@ import { newId } from "#/lib/ids";
 import { FILE_ALLOW_EXT_DEFAULT, FILE_MAX_SIZE_MB_DEFAULT } from "#/lib/para-spec";
 import { bucketFor, buildObjectKey, getObjectUrl, getStorage, isPublicBucket, publicUrlOf } from "#/lib/storage";
 import { getParaMap } from "#/lib/sys-para";
-import { createTRPCRouter, protectedProcedure } from "../init";
+import { createTRPCRouter, protectedProcedure, requireCurrentUser } from "../init";
 
 const MAX_NAME = 255;
 
@@ -87,6 +87,51 @@ const toFile = async (row: typeof sysFile.$inferSelect) => {
 };
 
 export const fileRouter = createTRPCRouter({
+	page: protectedProcedure
+		.input(
+			z.object({
+				keyword: z.string().max(64).optional(),
+				page: z.number().int().min(1).default(1),
+				pageSize: z.number().int().min(1).max(100).default(20),
+			}),
+		)
+		.query(async ({ input }) => {
+			const keyword = input.keyword?.trim();
+			const where = keyword
+				? or(
+						like(sysFile.origin_name, `%${keyword}%`),
+						like(sysFile.object_key, `%${keyword}%`),
+						like(sysFile.bucket, `%${keyword}%`),
+						like(sysFile.ext, `%${keyword}%`),
+					)
+				: undefined;
+			const [rows, totals, stats] = await Promise.all([
+				db
+					.select()
+					.from(sysFile)
+					.where(where)
+					.orderBy(desc(sysFile.created_at), desc(sysFile.id))
+					.limit(input.pageSize)
+					.offset((input.page - 1) * input.pageSize),
+				db.select({ total: count() }).from(sysFile).where(where),
+				db
+					.select({
+						total: count(),
+						ready: sql<number>`sum(case when ${sysFile.status} = 1 then 1 else 0 end)`,
+						size: sql<number>`sum(case when ${sysFile.status} = 1 then ${sysFile.size} else 0 end)`,
+					})
+					.from(sysFile),
+			]);
+			return {
+				items: await Promise.all(rows.map(toFile)),
+				total: Number(totals[0]?.total ?? 0),
+				stats: {
+					total: Number(stats[0]?.total ?? 0),
+					ready: Number(stats[0]?.ready ?? 0),
+					size: Number(stats[0]?.size ?? 0),
+				},
+			};
+		}),
 	/** 列表(台账页;**服务端加上限**,前端在此之上做客户端分页)—— 全表无上限会把"一次请求"
 	 *  变成"全表扫描 + 每图片行一次签名",行数大到几千时是真实DoS自己;上限 500 覆盖模板场景,
 	 *  派生场景更大时改传 `limit` 或改成服务端分页 */
@@ -136,7 +181,8 @@ export const fileRouter = createTRPCRouter({
 				kind: z.enum(["public", "private"]).default("private"),
 			}),
 		)
-		.mutation(async ({ input }) => {
+		.mutation(async ({ ctx, input }) => {
+			const user = requireCurrentUser(ctx);
 			const policy = await readPolicy();
 			const ext = extOf(input.name);
 			// 名单为空 = 收所有后缀;配了名单才做白名单校验
@@ -152,22 +198,26 @@ export const fileRouter = createTRPCRouter({
 
 			const bucket = bucketFor(input.kind);
 
-			// ── 秒传:hash 命中"同桶 + 同后缀 + 正常状态"的行,就复用它的对象,不再传字节 ──
-			// 三个条件都不能少 —— 对象在桶里(所以必须同桶);`ext` 决定对象键,不同后缀共用会永远对不上;
-			// 只认 status=1(待确认的对象可能压根没传上来,已删除的可能已被清理)。
+			// 只复用同一上传者、桶和后缀下的已确认文件。
 			if (input.hash) {
 				const [hit] = await db
 					.select()
 					.from(sysFile)
 					.where(
-						and(eq(sysFile.hash, input.hash), eq(sysFile.bucket, bucket), eq(sysFile.ext, ext), eq(sysFile.status, 1)),
+						and(
+							eq(sysFile.hash, input.hash),
+							eq(sysFile.bucket, bucket),
+							eq(sysFile.ext, ext),
+							eq(sysFile.status, 1),
+							eq(sysFile.uploader_id, user.id),
+						),
 					)
 					.limit(1);
 				if (hit) {
 					// ⚠️ **直接把已存在的那一行返回,不另插一行** —— 表上有唯一索引 `uk_sys_file_object(bucket, object_key)`,
 					// 即"一个对象只能有一行";硬插第二行会被数据库挡回来(实测 `[-6625] 违反唯一性约束`)。
 					// 这也正好对上了需求原话:「**返回已经存在的那个文件**」。
-					// 好处:不存在"多条记录共用一个对象" ⇒ **不需要 ref_count、也不需要删除时的额外判断**。
+					// 多个业务记录仍可能引用同一文件 ID;全局删除会影响所有引用。
 					return {
 						instant: true as const,
 						bucket: hit.bucket,
@@ -189,6 +239,7 @@ export const fileRouter = createTRPCRouter({
 				bucket,
 				object_key: objectKey,
 				origin_name: input.name,
+				uploader_id: user.id,
 				ext,
 				size: 0, // confirm 时用 statObject 校准
 				status: 0,
@@ -202,83 +253,97 @@ export const fileRouter = createTRPCRouter({
 		.input(
 			z.object({ bucket: z.string().max(64), objectKey: z.string().max(512), hash: z.string().length(64).optional() }),
 		)
-		.mutation(async ({ input }) => {
-			const [row] = await db.select().from(sysFile).where(eq(sysFile.object_key, input.objectKey)).limit(1);
-			if (!row || row.bucket !== input.bucket) {
-				throw new TRPCError({ code: "NOT_FOUND", message: "没有这条上传登记" });
-			}
-
-			const storage = await getStorage();
-			const info = await storage.stat(input.bucket, input.objectKey);
-			if (!info) throw new TRPCError({ code: "BAD_REQUEST", message: "对象还没传上来" });
-
-			// ⚠️ 拦掉存储型 XSS:公开桶是**直链**,浏览器会按 `Content-Type` 渲染 ——
-			// 传个 `text/html` 或 `image/svg+xml` 上去就等于在自己域名下挂了个脚本页。
-			const reported = info.contentType.toLowerCase();
-			if (
-				reported.startsWith("text/html") ||
-				reported.startsWith("image/svg") ||
-				reported.startsWith("application/xhtml")
-			) {
-				await storage.remove(input.bucket, input.objectKey);
-				await db.update(sysFile).set({ status: 2, updated_at: new Date() }).where(eq(sysFile.id, row.id));
-				throw new TRPCError({ code: "BAD_REQUEST", message: "这个类型会把桶变成脚本页,已拒绝" });
-			}
-
-			const policy = await readPolicy();
-			// 两头都校验:presign 时的 size 是客户端自己报的,可以造假
-			if (info.size > policy.maxBytes) {
-				await storage.remove(input.bucket, input.objectKey);
-				await db.update(sysFile).set({ status: 2, updated_at: new Date() }).where(eq(sysFile.id, row.id));
-				throw new TRPCError({ code: "BAD_REQUEST", message: "实际大小超过上限,已丢弃" });
-			}
-
-			/**
-			 * ── 确认时再按 checksum 收敛一次:同样的内容**只留一份对象** ──
-			 *
-			 * `presign` 的秒传要求那一刻已有"同 hash + 同桶 + 同后缀 + 正常"的行;两份**并发**上传
-			 * 时两边都还没确认(`status=0`),谁都命不中,于是 MinIO 里会落下两份一模一样的字节。
-			 * 这里在确认这条路径上补一刀:命中已有正常行 ⇒ 删掉刚传上来的这份对象与它的登记行,
-			 * **返回那一条已有记录**(调用方据此拿到同一个 id,不会多出一份存储)。
-			 */
-			const hash = input.hash ?? row.hash;
-			if (hash) {
-				const [canonical] = await db
+		.mutation(async ({ ctx, input }) => {
+			const user = requireCurrentUser(ctx);
+			const outcome = await db.transaction(async (tx) => {
+				const [row] = await tx
 					.select()
 					.from(sysFile)
-					.where(
-						and(
-							eq(sysFile.hash, hash),
-							eq(sysFile.bucket, input.bucket),
-							// 后缀决定对象键,不同后缀共用一个对象会永远对不上;老行没有后缀就按 null 比
-							row.ext ? eq(sysFile.ext, row.ext) : isNull(sysFile.ext),
-							eq(sysFile.status, 1),
-							ne(sysFile.id, row.id),
-						),
-					)
-					.limit(1);
-				if (canonical) {
-					await storage.remove(input.bucket, input.objectKey);
-					// 这一行是本次 `presign` 刚插的、还没交给任何人(非秒传路径不回 file),直接删干净
-					await db.delete(sysFile).where(eq(sysFile.id, row.id));
-					return await toFile(canonical);
+					.where(and(eq(sysFile.object_key, input.objectKey), eq(sysFile.bucket, input.bucket)))
+					.limit(1)
+					.for("update");
+				if (!row || row.bucket !== input.bucket) {
+					throw new TRPCError({ code: "NOT_FOUND", message: "没有这条上传登记" });
 				}
-			}
+				if (row.uploader_id !== user.id) throw new TRPCError({ code: "FORBIDDEN", message: "无权确认此文件" });
+				if (Number(row.status) === 1) return { row: await toFile(row) };
+				if (Number(row.status) !== 0) throw new TRPCError({ code: "NOT_FOUND", message: "文件不存在或已删除" });
 
-			await db
-				.update(sysFile)
-				.set({
-					size: info.size,
-					content_type: info.contentType,
-					hash: input.hash ?? row.hash,
-					status: 1,
-					updated_at: new Date(),
-				})
-				.where(eq(sysFile.id, row.id));
+				const storage = await getStorage();
+				const info = await storage.stat(input.bucket, input.objectKey);
+				if (!info) throw new TRPCError({ code: "BAD_REQUEST", message: "对象还没传上来" });
 
-			// 回读再返回:以前是拿"更新前的行"拼的,于是 `hash` 明明写进库了、接口却回 null(测试抓到的)
-			const [fresh] = await db.select().from(sysFile).where(eq(sysFile.id, row.id)).limit(1);
-			return await toFile(fresh ?? row);
+				// ⚠️ 拦掉存储型 XSS:公开桶是**直链**,浏览器会按 `Content-Type` 渲染 ——
+				// 传个 `text/html` 或 `image/svg+xml` 上去就等于在自己域名下挂了个脚本页。
+				const reported = info.contentType.toLowerCase();
+				if (
+					reported.startsWith("text/html") ||
+					reported.startsWith("image/svg") ||
+					reported.startsWith("application/xhtml")
+				) {
+					await storage.remove(input.bucket, input.objectKey);
+					await tx.update(sysFile).set({ status: 2, updated_at: new Date() }).where(eq(sysFile.id, row.id));
+					return { error: "这个类型会把桶变成脚本页,已拒绝" };
+				}
+
+				const policy = await readPolicy();
+				// 两头都校验:presign 时的 size 是客户端自己报的,可以造假
+				if (info.size > policy.maxBytes) {
+					await storage.remove(input.bucket, input.objectKey);
+					await tx.update(sysFile).set({ status: 2, updated_at: new Date() }).where(eq(sysFile.id, row.id));
+					return { error: "实际大小超过上限,已丢弃" };
+				}
+
+				/**
+				 * ── 确认时再按 checksum 收敛一次:同样的内容**只留一份对象** ──
+				 *
+				 * `presign` 的秒传要求那一刻已有"同 hash + 同桶 + 同后缀 + 正常"的行;两份**并发**上传
+				 * 时两边都还没确认(`status=0`),谁都命不中,于是 MinIO 里会落下两份一模一样的字节。
+				 * 这里在确认这条路径上补一刀:命中已有正常行 ⇒ 删掉刚传上来的这份对象与它的登记行,
+				 * **返回那一条已有记录**(调用方据此拿到同一个 id,不会多出一份存储)。
+				 */
+				const hash = input.hash ?? row.hash;
+				if (hash) {
+					const [canonical] = await tx
+						.select()
+						.from(sysFile)
+						.where(
+							and(
+								eq(sysFile.hash, hash),
+								eq(sysFile.bucket, input.bucket),
+								// 后缀决定对象键,不同后缀共用一个对象会永远对不上;老行没有后缀就按 null 比
+								row.ext ? eq(sysFile.ext, row.ext) : isNull(sysFile.ext),
+								eq(sysFile.status, 1),
+								eq(sysFile.uploader_id, user.id),
+								ne(sysFile.id, row.id),
+							),
+						)
+						.limit(1);
+					if (canonical) {
+						await storage.remove(input.bucket, input.objectKey);
+						// 这一行是本次 `presign` 刚插的、还没交给任何人(非秒传路径不回 file),直接删干净
+						await tx.delete(sysFile).where(eq(sysFile.id, row.id));
+						return { row: await toFile(canonical) };
+					}
+				}
+
+				await tx
+					.update(sysFile)
+					.set({
+						size: info.size,
+						content_type: info.contentType,
+						hash: input.hash ?? row.hash,
+						status: 1,
+						updated_at: new Date(),
+					})
+					.where(eq(sysFile.id, row.id));
+
+				// 回读再返回:以前是拿"更新前的行"拼的,于是 `hash` 明明写进库了、接口却回 null(测试抓到的)
+				const [fresh] = await tx.select().from(sysFile).where(eq(sysFile.id, row.id)).limit(1);
+				return { row: await toFile(fresh ?? row) };
+			});
+			if ("error" in outcome) throw new TRPCError({ code: "BAD_REQUEST", message: outcome.error });
+			return outcome.row;
 		}),
 
 	/** 访问地址:公开桶直链 / 私有桶预签名(私有桶**永远**不要返回直链) */
@@ -307,26 +372,24 @@ export const fileRouter = createTRPCRouter({
 
 	/** 批量删除:先删对象再置 status=2(行保留,便于审计与排查) */
 	remove: protectedProcedure
-		.input(z.object({ ids: z.array(z.string().max(32)).min(1) }))
+		.input(z.object({ ids: z.array(z.string().max(32)).min(1).max(100) }))
 		.mutation(async ({ input }) => {
-			const rows = await db.select().from(sysFile).where(inArray(sysFile.id, input.ids));
+			const rows = await db.select().from(sysFile).where(inArray(sysFile.id, input.ids)).orderBy(asc(sysFile.id));
 			const storage = await getStorage();
+			let removed = 0;
 			for (const row of rows) {
-				// 秒传**不会**产生"多条记录共用一个对象"(`uk_sys_file_object` 唯一索引保证),
-				// 所以这里不需要引用计数、也不需要"还有没有别人在用"的判断 —— 直接删。
-				await storage.remove(row.bucket, row.object_key);
+				try {
+					await storage.remove(row.bucket, row.object_key);
+					await db.update(sysFile).set({ status: 2, updated_at: new Date() }).where(eq(sysFile.id, row.id));
+					removed++;
+				} catch (cause) {
+					throw new TRPCError({
+						code: "INTERNAL_SERVER_ERROR",
+						message: `已处理 ${removed} 个文件，剩余文件删除失败，可重试`,
+						cause,
+					});
+				}
 			}
-			if (rows.length > 0) {
-				await db
-					.update(sysFile)
-					.set({ status: 2, updated_at: new Date() })
-					.where(
-						inArray(
-							sysFile.id,
-							rows.map((row) => row.id),
-						),
-					);
-			}
-			return { removed: rows.length };
+			return { removed };
 		}),
 });

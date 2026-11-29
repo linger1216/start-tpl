@@ -273,6 +273,7 @@ const STATEMENTS: string[] = [
 	  "content_type" varchar(128),
 	  "size" bigint default 0 not null,
 	  "hash" char(64),
+	  "uploader_id" varchar(36),
 	  "status" tinyint default 0 not null,
 	  "created_at" datetime default current_timestamp not null,
 	  "updated_at" datetime default current_timestamp not null,
@@ -661,6 +662,7 @@ async function main() {
 
 	// ── 老库补列:`create table if not exists` 不会给已存在的表加列,新增列要在这里登记(幂等)──
 	const columnUpgrades: Array<{ table: string; column: string; ddl: string }> = [
+		{ table: "sys_file", column: "uploader_id", ddl: "varchar(36)" },
 		{ table: "sys_user", column: "phone", ddl: "varchar(32)" },
 		{ table: "tc_action", column: "viewed_at", ddl: "datetime" },
 		{ table: "tc_action", column: "activated_at", ddl: "datetime" },

@@ -308,6 +308,7 @@ export const PERM_BY_PATH: Record<string, string | readonly string[]> = {
 	"shareToken.list": pagePermOf("/settings/users"),
 	// 文件(文件页 + 它的详情弹窗)
 	"file.list": pagePermOf("/settings/files"),
+	"file.page": pagePermOf("/settings/files"),
 	"file.url": pagePermOf("/settings/files"),
 	// 全球眼视频(读的是外部视频平台,按页面码放行)
 	"globalEye.channelTree": pagePermOf("/global-eye"),
@@ -397,6 +398,7 @@ export const DATA_SCOPE_BY_PATH: Record<string, { resource: string }> = {
 export const UNSCOPED_QUERIES: readonly string[] = [
 	// 类别 1:外壳级
 	"user.list",
+	"user.page",
 	"menu.mine",
 	// 新建任务表单的默认值(常量,不读任何业务行)
 	"taskClose.taskDefaults",
@@ -442,6 +444,7 @@ export const UNSCOPED_QUERIES: readonly string[] = [
 	"tag.tagsOfObject",
 	// 类别 4:v1 还没做 —— 后续要按部门 / 本人筛
 	"file.list",
+	"file.page",
 	"log.list",
 	// 类别 3:任务闭环 —— 任务可见**不是部门维度**(发起人 / 承办人常常跨部门),套 `sys_data_policy`
 	// 那套「我 + 我的角色 + 我的部门 + 子孙」表达不了「我创建 + 我是成员」。行级口径写在 resolver 里:
@@ -531,6 +534,7 @@ export const UNMAPPED_MUTATIONS: readonly string[] = [
 export const UNMAPPED_QUERIES: readonly string[] = [
 	// 类别 1:外壳级 —— 顶栏账号切换器 + 工作台 + 通知选人
 	"user.list",
+	"user.page",
 	// 类别 1:外壳级 —— 新建任务表单的默认值(截止日按工作日口径算,与提醒排期同源)
 	"taskClose.taskDefaults",
 	// 类别 1:外壳级 —— 侧边栏与 `useHasPerm` 的数据源(它自己就是权限结果,"要权限才能读权限"是死锁)

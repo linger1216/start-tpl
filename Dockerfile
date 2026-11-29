@@ -1,9 +1,10 @@
-# 四个构建目标(默认 runtime),都长在 `base` 这个公共底座上:
+# 多阶段构建(默认 runtime),都长在 `base` 这个公共底座上:
 #
 #   base     —— 公共底座:pnpm 环境变量 + corepack(`deps` / `runtime` 都从它起)
 #   deps     —— 装依赖(含 devDependencies),给 build / dev 复用
 #   build    —— 编译出 `.output`(Nitro node-server)
 #   dev      —— 源码 + 全部依赖 + git,给 compose 的初始化任务(bootstrap)用
+#   worker   —— 源码 + 全部依赖,运行独立调度与投递进程
 #   runtime  —— 生产镜像:`.output` + **生产依赖**
 #
 # 为什么运行镜像还要装一遍依赖(踩过的坑,不是偷懒):
@@ -30,8 +31,8 @@ FROM node:22-bookworm-slim AS base
 ENV PNPM_HOME=/pnpm
 ENV XDG_DATA_HOME=/pnpm/.data
 ENV PATH=$PNPM_HOME:$PATH
-# 显式钉死 store 位置:项目里的 `.npmrc`(若存在)可能写着宿主机绝对路径
-ENV npm_config_store_dir=/pnpm/.data/pnpm/store
+# 容器内使用固定 store 位置,安装后在同一层删除缓存。
+ENV npm_config_store_dir=/pnpm/store
 # corepack 下载 pnpm 时不交互(CI / 容器里没有 TTY)
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
@@ -41,7 +42,7 @@ WORKDIR /app
 FROM base AS deps
 # 只拷清单:改源码不会导致重装依赖
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --frozen-lockfile
+RUN pnpm install --frozen-lockfile && rm -rf /pnpm/store
 
 # ── 构建产物 ───────────────────────────────────────────────────────
 FROM deps AS build
@@ -69,7 +70,7 @@ FROM base AS runtime
 ENV NODE_ENV=production
 ENV PORT=3000
 COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
-RUN pnpm install --prod --frozen-lockfile
+RUN pnpm install --prod --frozen-lockfile && rm -rf /pnpm/store
 COPY --from=build /app/.output ./.output
 EXPOSE 3000
 # 健康检查走 Better Auth 的 `/api/auth/ok`(不需要登录,实测 200)。

@@ -59,9 +59,11 @@ import {
 async function prepareTaskPayload(
 	tx: Tx,
 	payload: Parameters<typeof normalizePayload>[0],
+	userId: string,
+	existingIds: readonly string[] = [],
 ): Promise<ReturnType<typeof normalizePayload>> {
 	const normalized = normalizePayload(payload);
-	await assertAttachments(tx, normalized?.attachments ?? []);
+	await assertAttachments(tx, normalized?.attachments ?? [], userId, existingIds);
 	return normalized;
 }
 
@@ -208,7 +210,7 @@ async function insertTask(
 	actor: { id: string; name: string },
 ) {
 	const now = new Date();
-	const content = await prepareTaskPayload(tx, input.payload);
+	const content = await prepareTaskPayload(tx, input.payload, actor.id);
 	await tx.insert(taskTable).values({
 		id: input.id,
 		name: input.name.trim(),
@@ -669,7 +671,7 @@ export const taskRecordRouter = createTRPCRouter({
 					if (matches > 1) throw new TRPCError({ code: "BAD_REQUEST", message: "一条填报记录不能分派给多个子任务" });
 				}
 			}
-			if (template) await assertAttachments(tx, reportAttachmentIds(template.schema, masterRows));
+			if (template) await assertAttachments(tx, reportAttachmentIds(template.schema, masterRows), me.id);
 
 			const createContext = { tx, input, id, me, snapshot, requestedMembers, executors, template, masterRows };
 			if (fanout) {
@@ -724,7 +726,9 @@ export const taskRecordRouter = createTRPCRouter({
 				/** 优先级 `undefined` = 不动;`null` = 显式清空;数字 = 改值 */
 				const nextPriority = input.priority;
 				const currentStored = storedOf(task);
-				const nextContent = payloadTouched ? await prepareTaskPayload(tx, input.payload) : undefined;
+				const nextContent = payloadTouched
+					? await prepareTaskPayload(tx, input.payload, me.id, currentStored.attachments ?? [])
+					: undefined;
 				const nextReminders = input.reminderConfig !== undefined ? input.reminderConfig : currentStored.reminders;
 				const nextPayload = {
 					workflow: currentStored.workflow,
@@ -803,10 +807,15 @@ export const taskRecordRouter = createTRPCRouter({
 				const current = normalizePayload(stored);
 				if (stableJson(current?.attachments ?? []) !== stableJson(input.expectedAttachments))
 					throw new TRPCError({ code: "CONFLICT", message: "附件已被修改，请刷新后重试" });
-				const nextContent = await prepareTaskPayload(tx, {
-					...current,
-					attachments: input.attachments,
-				});
+				const nextContent = await prepareTaskPayload(
+					tx,
+					{
+						...current,
+						attachments: input.attachments,
+					},
+					me.id,
+					current?.attachments ?? [],
+				);
 				const nextPayload = withContent(stored, nextContent);
 				const changed = stableJson(normalizePayload(nextPayload) ?? null) !== stableJson(current ?? null);
 				const now = new Date();

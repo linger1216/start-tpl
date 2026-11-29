@@ -306,6 +306,7 @@ const TABLES: Array<{ name: string; ddl: string }> = [
       \`content_type\` varchar(128) collate utf8mb4_unicode_ci default null,
       \`size\` bigint not null default 0,
       \`hash\` char(64) collate utf8mb4_unicode_ci default null,
+      \`uploader_id\` varchar(36) collate utf8mb4_unicode_ci default null,
       \`status\` tinyint not null default 0,
       \`created_at\` datetime not null default current_timestamp,
       \`updated_at\` datetime not null default current_timestamp on update current_timestamp,
@@ -672,6 +673,7 @@ for (const table of TABLES) {
  * 幂等:列已存在就跳过。
  */
 const COLUMN_UPGRADES: Array<{ table: string; column: string; ddl: string }> = [
+	{ table: "sys_file", column: "uploader_id", ddl: "varchar(36) collate utf8mb4_unicode_ci default null" },
 	{ table: "sys_scheduled_job", column: "cron_expression", ddl: "varchar(128) default null" },
 	{ table: "sys_scheduled_job", column: "timezone", ddl: "varchar(64) not null default 'UTC'" },
 	{ table: "sys_user", column: "phone", ddl: "varchar(32) default null" },

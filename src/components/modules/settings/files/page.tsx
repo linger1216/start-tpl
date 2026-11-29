@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Files, HardDrive, Plus, ShieldCheck } from "lucide-react";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
@@ -18,11 +18,12 @@ import { Button } from "#/components/ui/button";
 import { RefreshButton } from "#/components/ui/refresh-button";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { writeSuccess } from "#/hooks/use-ledger-write";
+import { usePageSize } from "#/hooks/use-para-prefs";
 import { useHasPerm } from "#/hooks/use-perms";
 import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
 import { formatBytes } from "#/lib/format";
-import { matchKeyword, useRowSelection } from "#/lib/table";
+import { useRowSelection } from "#/lib/table";
 
 /**
  * 系统设置 ▸ 文件管理 —— 文件元数据台账(`sys_file`),字节存 MinIO(见 `doc/文件管理.md`)。
@@ -36,6 +37,8 @@ export function SettingsFilesPage() {
 	const trpc = useTRPC();
 	const queryClient = useQueryClient();
 	const [keyword, setKeyword] = useState("");
+	const defaultPageSize = usePageSize();
+	const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: defaultPageSize });
 	const [uploading, setUploading] = useState(false);
 	const [editing, setEditing] = useState<FileRow | null>(null);
 	const [viewing, setViewing] = useState<FileRow | null>(null);
@@ -46,8 +49,18 @@ export function SettingsFilesPage() {
 	const canEdit = useHasPerm("sys:file:edit");
 	const canRemove = useHasPerm("sys:file:remove");
 
-	const listQuery = useQuery({ ...trpc.file.list.queryOptions(), placeholderData: keepPreviousData });
-	const rows = (listQuery.data ?? []) as FileRow[];
+	const listQuery = useQuery({
+		...trpc.file.page.queryOptions({ keyword, page: pagination.pageIndex + 1, pageSize: pagination.pageSize }),
+		placeholderData: keepPreviousData,
+	});
+	const rows = (listQuery.data?.items ?? []) as FileRow[];
+	useEffect(() => {
+		if (!listQuery.data || listQuery.isPlaceholderData) return;
+		setPagination((current) => {
+			const lastPage = Math.max(0, Math.ceil(listQuery.data.total / current.pageSize) - 1);
+			return current.pageIndex > lastPage ? { ...current, pageIndex: lastPage } : current;
+		});
+	}, [listQuery.data, listQuery.isPlaceholderData]);
 
 	/**
 	 * 清空行选择的通道。
@@ -82,14 +95,14 @@ export function SettingsFilesPage() {
 				message: (o) => `已删除 ${o.removed} 个文件`,
 				description: () => "对象已从桶里清掉,记录保留(状态=已删除)",
 			}),
-			onError: toastApiError,
+			onError: (error) => {
+				void invalidate();
+				toastApiError(error);
+			},
 		}),
 	);
 
-	const filtered = useMemo(
-		() => rows.filter((row) => matchKeyword([row.originName, row.objectKey, row.bucket, row.ext], keyword)),
-		[rows, keyword],
-	);
+	const filtered = rows;
 
 	/**
 	 * 下载:现签一个**带 `Content-Disposition`** 的地址,再让浏览器自己去取。
@@ -142,6 +155,10 @@ export function SettingsFilesPage() {
 		data: filtered,
 		getRowId: (row) => row.id,
 		prefKey: "settings.files",
+		manualPagination: true,
+		rowCount: listQuery.data?.total ?? 0,
+		state: { pagination },
+		onPaginationChange: setPagination,
 	});
 
 	const stats: StatItem[] = useMemo(
@@ -149,7 +166,7 @@ export function SettingsFilesPage() {
 			{
 				key: "total",
 				label: "文件总数",
-				value: rows.length,
+				value: listQuery.data?.stats.total ?? 0,
 				description: "含待确认与已删除的记录",
 				Icon: Files,
 				tone: "bg-hue-blue-soft text-hue-blue-fg",
@@ -158,7 +175,7 @@ export function SettingsFilesPage() {
 			{
 				key: "ready",
 				label: "正常可用",
-				value: rows.filter((row) => row.status === 1).length,
+				value: listQuery.data?.stats.ready ?? 0,
 				description: "已核对过大小与类型",
 				Icon: ShieldCheck,
 				tone: "bg-hue-teal-soft text-hue-teal-fg",
@@ -167,13 +184,13 @@ export function SettingsFilesPage() {
 			{
 				key: "size",
 				label: "占用空间",
-				value: formatBytes(rows.filter((row) => row.status === 1).reduce((sum, row) => sum + row.size, 0)),
+				value: formatBytes(listQuery.data?.stats.size ?? 0),
 				description: "按对象存储里的真实字节统计",
 				Icon: HardDrive,
 				tone: "bg-hue-amber-soft text-hue-amber-fg",
 			},
 		],
-		[rows],
+		[listQuery.data],
 	);
 
 	return (
@@ -209,7 +226,8 @@ export function SettingsFilesPage() {
 			<LedgerCard
 				title="文件清单"
 				Icon={Files}
-				count={filtered.length}
+				count={listQuery.data?.total ?? 0}
+				total={listQuery.data?.total ?? 0}
 				busy={listQuery.isFetching}
 				emptyText="还没有文件,点右上角上传一个"
 				table={table}

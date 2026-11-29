@@ -82,7 +82,7 @@ export const taskCommentRouter = createTRPCRouter({
 				const task = await lockTask(tx, input.taskId);
 				await assertTaskReadable(task, me.id);
 				// 附件 id 先验存在(见 assertAttachments):attachmentUrl 的归属守卫依赖这里收口
-				await assertAttachments(tx, input.attachments ?? []);
+				await assertAttachments(tx, input.attachments ?? [], me.id);
 				await tx.insert(taskCommentTable).values({
 					id,
 					task_id: input.taskId,

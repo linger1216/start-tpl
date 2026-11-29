@@ -66,6 +66,24 @@ const tempDeptIds: string[] = [];
 const createdRoleIds: string[] = [];
 const fixtureRoleId = newId();
 
+test("user.page 搜索结果可分页且不会重复", async () => {
+	const prefix = `${TEST_PREFIX}page-${SUFFIX}`;
+	const rows = Array.from({ length: 3 }, (_, index) => ({
+		id: `${prefix}-${index}`,
+		name: `${prefix}-${index}`,
+		email: `${prefix}-${index}@example.invalid`,
+	}));
+	createdIds.push(...rows.map((row) => row.id));
+	await db.insert(sysUser).values(rows);
+	const first = await caller.user.page({ keyword: prefix, page: 1, pageSize: 2 });
+	const second = await caller.user.page({ keyword: prefix, page: 2, pageSize: 2 });
+	assert.equal(first.total, 3);
+	assert.equal(second.total, 3);
+	assert.equal(first.items.length, 2);
+	assert.equal(second.items.length, 1);
+	assert.equal(new Set([...first.items, ...second.items].map((row) => row.id)).size, 3);
+});
+
 before(async () => {
 	await db
 		.insert(sysRole)

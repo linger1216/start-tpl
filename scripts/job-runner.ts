@@ -6,7 +6,8 @@ const handlers: Record<string, () => Promise<unknown>> = {
 };
 
 // Worker 异常退出时不要让子进程继续持有外部副作用。
-if (process.connected) process.once("disconnect", () => process.exit(1));
+const onDisconnect = () => process.exit(1);
+if (process.connected) process.once("disconnect", onDisconnect);
 
 try {
 	const name = process.argv[2] ?? "";
@@ -19,4 +20,8 @@ try {
 } finally {
 	if (dmPool) await dmPool.close();
 	else await db.$client.end();
+	if (process.connected) {
+		process.off("disconnect", onDisconnect);
+		process.disconnect();
+	}
 }

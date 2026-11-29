@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Building2, KeyRound, Plus, ShieldCheck, UserCheck, Users } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
 import { PageFrame } from "#/components/layout/page-frame";
@@ -25,6 +25,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { useLedgerDialogs } from "#/hooks/use-ledger-dialogs";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { writeSuccess } from "#/hooks/use-ledger-write";
+import { usePageSize } from "#/hooks/use-para-prefs";
 import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
 import { isShareTokenExpired } from "#/lib/share-token-spec";
@@ -46,13 +47,24 @@ type UserPageTab = "users" | "guests";
  */
 export function SettingsUsersPage() {
 	const trpc = useTRPC();
-	const usersQuery = useQuery(trpc.user.list.queryOptions());
-	const users = (usersQuery.data ?? []) as UserRow[];
+	const defaultPageSize = usePageSize();
+	const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: defaultPageSize });
+	const [keyword, setKeyword] = useState("");
+	const usersQuery = useQuery(
+		trpc.user.page.queryOptions({ keyword, page: pagination.pageIndex + 1, pageSize: pagination.pageSize }),
+	);
+	const users = (usersQuery.data?.items ?? []) as UserRow[];
+	useEffect(() => {
+		if (!usersQuery.data) return;
+		setPagination((current) => {
+			const lastPage = Math.max(0, Math.ceil(usersQuery.data.total / current.pageSize) - 1);
+			return current.pageIndex > lastPage ? { ...current, pageIndex: lastPage } : current;
+		});
+	}, [usersQuery.data]);
 	const tokensQuery = useQuery(trpc.shareToken.list.queryOptions());
 	const tokens = (tokensQuery.data ?? []) as ShareTokenRow[];
 
 	const [tab, setTab] = useState<UserPageTab>("users");
-	const [keyword, setKeyword] = useState("");
 	const [guestKeyword, setGuestKeyword] = useState("");
 	// 四态弹窗(viewing / createOpen / editing / pendingDelete)收进统一钩子 —— 7 个台账页同一份样板
 	const dialogs = useLedgerDialogs<UserRow>();
@@ -124,7 +136,7 @@ export function SettingsUsersPage() {
 		}),
 	);
 
-	const filtered = useMemo(() => users.filter((row) => matchKeyword([row.name, row.email], keyword)), [users, keyword]);
+	const filtered = users;
 	// 导出的是**当前筛选结果**,不是全表 —— 所见即所得
 	const excelRows = useMemo(() => userExcelRows(filtered), [filtered]);
 
@@ -136,6 +148,10 @@ export function SettingsUsersPage() {
 		columns,
 		data: filtered,
 		prefKey: "settings.users",
+		manualPagination: true,
+		rowCount: usersQuery.data?.total ?? 0,
+		state: { pagination },
+		onPaginationChange: setPagination,
 	});
 
 	// ── 访客管理 ──────────────────────────────────────────────
@@ -227,7 +243,7 @@ export function SettingsUsersPage() {
 			{
 				key: "total",
 				label: "用户总数",
-				value: users.length,
+				value: usersQuery.data?.stats.total ?? 0,
 				description: "账号由登录服务管理,这里只读",
 				Icon: Users,
 				tone: "bg-hue-blue-soft text-hue-blue-fg",
@@ -236,7 +252,7 @@ export function SettingsUsersPage() {
 			{
 				key: "assigned",
 				label: "已分配角色",
-				value: users.filter((row) => row.roleNames.length > 0).length,
+				value: usersQuery.data?.stats.assigned ?? 0,
 				description: "没有角色的人看不到任何菜单",
 				Icon: UserCheck,
 				tone: "bg-hue-emerald-soft text-hue-emerald-fg",
@@ -252,7 +268,7 @@ export function SettingsUsersPage() {
 				unit: "个",
 			},
 		],
-		[users, departmentOptions.length],
+		[usersQuery.data, departmentOptions.length],
 	);
 
 	return (
@@ -310,7 +326,19 @@ export function SettingsUsersPage() {
 						actions={
 							<>
 								<ColumnToggle table={table} onPersist={persistColumns} />
-								<ExcelExportButton columns={USER_EXCEL_COLUMNS} rows={excelRows} fileName="用户" />
+								<ExcelExportButton
+									columns={USER_EXCEL_COLUMNS}
+									rows={excelRows}
+									total={usersQuery.data?.total ?? 0}
+									fileName="用户"
+									loadRows={async () =>
+										userExcelRows(
+											(await queryClient.fetchQuery(trpc.user.list.queryOptions())).filter((row) =>
+												matchKeyword([row.name, row.email], keyword),
+											),
+										)
+									}
+								/>
 								<ExcelImportButton
 									title="导入用户"
 									description="一行 = 一个账号(邮箱是业务键),**只建不改**:邮箱已存在的行会跳过并报出来。导出的文件回导时要手补「初始密码」列(密码是散列的,导不出来)。"
@@ -325,7 +353,8 @@ export function SettingsUsersPage() {
 					<LedgerCard
 						title="用户台账"
 						Icon={Users}
-						count={filtered.length}
+						count={usersQuery.data?.total ?? 0}
+						total={usersQuery.data?.total ?? 0}
 						busy={usersQuery.isFetching}
 						emptyText="没有符合条件的用户"
 						table={table}

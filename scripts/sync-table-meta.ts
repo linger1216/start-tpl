@@ -364,6 +364,7 @@ const COLUMN_COMMENTS: Array<{ table: string; column: string; comment: string }>
 	{ table: "sys_file", column: "content_type", comment: "MIME 类型(以对象存储回的为准)" },
 	{ table: "sys_file", column: "size", comment: "字节数(confirm 时校准)" },
 	{ table: "sys_file", column: "hash", comment: "内容 sha256(仅元数据,不自动去重)" },
+	{ table: "sys_file", column: "uploader_id", comment: "上传用户 ID;历史文件未知时为空" },
 	{ table: "sys_file", column: "status", comment: "0 待确认 / 1 正常 / 2 已删除" },
 	{ table: "sys_file", column: "created_at", comment: "创建时间" },
 	{ table: "sys_file", column: "updated_at", comment: "更新时间" },

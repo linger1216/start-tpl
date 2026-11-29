@@ -8,7 +8,8 @@ import {
 } from "../src/lib/notification-delivery.ts";
 import { consoleSmsProvider } from "../src/lib/sms-console-provider.ts";
 
-if (process.connected) process.once("disconnect", () => process.exit(1));
+const onDisconnect = () => process.exit(1);
+if (process.connected) process.once("disconnect", onDisconnect);
 
 try {
 	const providers = { ...defaultDeliveryProviders };
@@ -34,4 +35,8 @@ try {
 } finally {
 	if (dmPool) await dmPool.close();
 	else await db.$client.end();
+	if (process.connected) {
+		process.off("disconnect", onDisconnect);
+		process.disconnect();
+	}
 }

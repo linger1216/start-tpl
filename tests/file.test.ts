@@ -16,7 +16,7 @@ import { eq, inArray } from "drizzle-orm";
 import { sysFile } from "../src/db/data-base-schema.ts";
 import { db } from "../src/db/index.ts";
 import { bucketFor, getStorage } from "../src/lib/storage.ts";
-import { assertRejects, caller, closeDb, TEST_PREFIX, uniqueSuffix } from "./helpers.ts";
+import { assertRejects, caller, callerAs, closeDb, TEST_PREFIX, uniqueSuffix } from "./helpers.ts";
 
 const SUFFIX = uniqueSuffix();
 const NAME = `${TEST_PREFIX}file.${SUFFIX}.png`;
@@ -106,6 +106,58 @@ test("两阶段上传:presign → PUT → confirm(大小以 MinIO 回的为准)"
 	assert.equal(row.objectKey, presign.objectKey);
 	assert.equal(row.originName, NAME);
 	assert.equal(row.hash, hash, "客户端给的 sha256 应落库");
+});
+
+test("重复确认已就绪文件不会凭其他文件的 hash 删除原对象", async () => {
+	const first = await caller.file.presign({ name: `${TEST_PREFIX}confirmed-a.${SUFFIX}.png`, size: 1 });
+	const second = await caller.file.presign({ name: `${TEST_PREFIX}confirmed-b.${SUFFIX}.png`, size: 1 });
+	created.push(first.objectKey, second.objectKey);
+	await put(first.uploadUrl, "a", "image/png");
+	await put(second.uploadUrl, "b", "image/png");
+	const original = await caller.file.confirm({
+		bucket: first.bucket,
+		objectKey: first.objectKey,
+		hash: "1".repeat(64),
+	});
+	await caller.file.confirm({ bucket: second.bucket, objectKey: second.objectKey, hash: "2".repeat(64) });
+	const repeated = await caller.file.confirm({
+		bucket: first.bucket,
+		objectKey: first.objectKey,
+		hash: "2".repeat(64),
+	});
+	assert.equal(repeated.id, original.id);
+	assert.equal(repeated.hash, original.hash);
+	assert.ok(await (await getStorage()).stat(first.bucket, first.objectKey));
+	assert.equal((await db.select().from(sysFile).where(eq(sysFile.id, original.id)))[0]?.status, 1);
+});
+
+test("同一对象并发确认只返回同一条已确认记录", async () => {
+	const ticket = await caller.file.presign({ name: `${TEST_PREFIX}confirm-race.${SUFFIX}.png`, size: 1 });
+	created.push(ticket.objectKey);
+	await put(ticket.uploadUrl, "a", "image/png");
+	const results = await Promise.all(
+		Array.from({ length: 4 }, () => caller.file.confirm({ bucket: ticket.bucket, objectKey: ticket.objectKey })),
+	);
+	assert.equal(new Set(results.map((row) => row.id)).size, 1);
+	assert.ok(results.every((row) => row.status === 1));
+	assert.ok(await (await getStorage()).stat(ticket.bucket, ticket.objectKey));
+});
+
+test("私有文件秒传和确认不能跨上传者复用", async () => {
+	const other = callerAs({ id: `${TEST_PREFIX}other-${SUFFIX}`, name: "other", isSuper: true });
+	const hash = fakeHash(`owner${SUFFIX}`);
+	const first = await caller.file.presign({ name: `${TEST_PREFIX}owner.${SUFFIX}.png`, size: 1, hash });
+	created.push(first.objectKey);
+	await put(first.uploadUrl, "a", "image/png");
+	const row = await caller.file.confirm({ bucket: first.bucket, objectKey: first.objectKey, hash });
+	await assertRejects(() => other.file.confirm({ bucket: first.bucket, objectKey: first.objectKey, hash }), "无权");
+	const second = await other.file.presign({ name: `${TEST_PREFIX}owner2.${SUFFIX}.png`, size: 1, hash });
+	created.push(second.objectKey);
+	assert.equal(second.instant, false);
+	await put(second.uploadUrl, "a", "image/png");
+	const otherRow = await other.file.confirm({ bucket: second.bucket, objectKey: second.objectKey, hash });
+	assert.notEqual(otherRow.id, row.id);
+	assert.ok(await (await getStorage()).stat(first.bucket, first.objectKey));
 });
 
 test("url:私有桶给预签名(带签名参数),公开桶给直链(不带签名)", async () => {
@@ -319,6 +371,34 @@ test("remove:删对象 + 置 status=2(行保留)", async () => {
 	assert.equal(kept.status, 2, "行保留(便于审计),状态置为已删除");
 });
 
+test("remove 限制批量大小并在部分失败后保留已完成状态", async () => {
+	await assert.rejects(() => caller.file.remove({ ids: Array.from({ length: 101 }, (_, i) => `id${i}`) }));
+	const storage = await getStorage();
+	const bucket = bucketFor("private");
+	const goodKey = `__test__/remove-good-${SUFFIX}.png`;
+	const badKey = `__test__/remove-bad-${SUFFIX}.png`;
+	const goodId = `${TEST_PREFIX}a_${SUFFIX}`;
+	const badId = `${TEST_PREFIX}z_${SUFFIX}`;
+	const missingBucket = `missing-${SUFFIX.toLowerCase()}`;
+	created.push(goodKey);
+	try {
+		const ticket = await storage.presignPut(bucket, goodKey);
+		await put(ticket.url, "good", "image/png");
+		await db.insert(sysFile).values([
+			{ id: goodId, bucket, object_key: goodKey, origin_name: "good.png", status: 1 },
+			{ id: badId, bucket: missingBucket, object_key: badKey, origin_name: "bad.png", status: 1 },
+		]);
+		await assert.rejects(() => caller.file.remove({ ids: [goodId, badId] }));
+		assert.equal(await storage.stat(bucket, goodKey), null);
+		const [good] = await db.select().from(sysFile).where(eq(sysFile.id, goodId));
+		const [bad] = await db.select().from(sysFile).where(eq(sysFile.id, badId));
+		assert.equal(good?.status, 2);
+		assert.equal(bad?.status, 1);
+	} finally {
+		await db.delete(sysFile).where(eq(sysFile.id, badId));
+	}
+});
+
 test("remove:一次删多个 —— 批量删除走的就是这条路径", async () => {
 	const stamp = `${SUFFIX}`;
 	const rows: string[] = [];
@@ -358,4 +438,25 @@ test("list:能按状态过滤", async () => {
 		rows.every((row) => row.status === 1),
 		"按 status=1 过滤后不该混入别的状态",
 	);
+});
+
+test("file.page 搜索后能翻页且总数覆盖全部匹配记录", async () => {
+	const prefix = `${TEST_PREFIX}page-${SUFFIX}`;
+	const bucket = bucketFor("private");
+	const rows = Array.from({ length: 3 }, (_, index) => ({
+		id: `${prefix}-${index}`,
+		bucket,
+		object_key: `${prefix}-${index}.png`,
+		origin_name: `${prefix}-${index}.png`,
+		status: 0,
+	}));
+	created.push(...rows.map((row) => row.object_key));
+	await db.insert(sysFile).values(rows);
+	const first = await caller.file.page({ keyword: prefix, page: 1, pageSize: 2 });
+	const second = await caller.file.page({ keyword: prefix, page: 2, pageSize: 2 });
+	assert.equal(first.total, 3);
+	assert.equal(second.total, 3);
+	assert.equal(first.items.length, 2);
+	assert.equal(second.items.length, 1);
+	assert.equal(new Set([...first.items, ...second.items].map((row) => row.id)).size, 3);
 });

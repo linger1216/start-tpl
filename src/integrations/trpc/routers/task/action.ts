@@ -449,7 +449,7 @@ export const taskActionRouter = createTRPCRouter({
 				}
 				const content = input.content.trim();
 				if (!content) throw new TRPCError({ code: "BAD_REQUEST", message: "回复内容不能为空" });
-				await assertAttachments(tx, input.attachments ?? []);
+				await assertAttachments(tx, input.attachments ?? [], me.id);
 				const now = new Date();
 				const commentId = newId();
 				await tx

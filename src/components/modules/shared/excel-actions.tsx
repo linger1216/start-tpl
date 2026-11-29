@@ -30,6 +30,8 @@ export function ExcelExportButton<Key extends string>({
 	columns,
 	rows,
 	fileName,
+	loadRows,
+	total,
 }: {
 	/** 列契约(表头的真源在各域,不在这里再写一份) */
 	columns: readonly ExcelColumn<Key>[];
@@ -37,9 +39,11 @@ export function ExcelExportButton<Key extends string>({
 	rows: readonly object[];
 	/** 文件名(不含日期后缀;`writeSheet` 会补 `-YYYY-MM-DD`) */
 	fileName: string;
+	loadRows?: () => Promise<readonly object[]>;
+	total?: number;
 }) {
 	const [busy, setBusy] = useState(false);
-	const empty = rows.length === 0;
+	const empty = (total ?? rows.length) === 0;
 
 	return (
 		<Button
@@ -52,7 +56,7 @@ export function ExcelExportButton<Key extends string>({
 				try {
 					// 到这一刻才把 xlsx 拉进来(doc/界面约定.md「数据能力」那一条的落地)
 					const { exportLedger } = await import("#/components/modules/shared/ledger-excel");
-					exportLedger({ columns, rows, fileName });
+					exportLedger({ columns, rows: loadRows ? await loadRows() : rows, fileName });
 				} catch (error) {
 					toast.error("导出失败", {
 						description: error instanceof Error ? error.message : String(error),

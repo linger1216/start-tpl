@@ -147,21 +147,28 @@ export async function assertUsersExist(
 }
 
 /**
- * 评论 / 征询回复里挂的附件 id **必须真存在**:文件 id 只能从 `file.presign`/`file.confirm` 拿到
- * 是前端约定,不是权限边界 —— 不校验的话,`attachmentUrl` 的"挂在任务上才给 URL"守卫会被
- * `commentCreate([任意fileId])` 绕过(先看 attachment-ownership 要不要捶自己)。
- * 拿到不认识的 id 直接 BAD_REQUEST(不静默吞掉 —— 丢附件是用户自己发现的:) )。
+ * 新增附件必须是当前用户上传的已确认文件;编辑时可以保留该业务记录原有的附件。
+ * 历史文件上传者未知,只能沿用已有引用,不能仅凭 ID 建立新引用。
  */
-export async function assertAttachments(tx: Tx, attachIds: readonly string[]): Promise<void> {
+export async function assertAttachments(
+	tx: Reader,
+	attachIds: readonly string[],
+	userId: string,
+	existingIds: readonly string[] = [],
+): Promise<void> {
 	if (attachIds.length === 0) return;
 	const hits = await tx
-		.select({ id: sysFile.id })
+		.select({ id: sysFile.id, uploaderId: sysFile.uploader_id })
 		.from(sysFile)
 		.where(and(inArray(sysFile.id, [...attachIds]), eq(sysFile.status, 1)));
 	const seen = new Set(hits.map((row) => row.id));
 	const missing = [...attachIds].filter((id) => !seen.has(id));
 	if (missing.length > 0) {
 		throw new TRPCError({ code: "BAD_REQUEST", message: `${missing.length} 个附件不存在或还没上传完成` });
+	}
+	const existing = new Set(existingIds);
+	if (hits.some((row) => row.uploaderId !== userId && !existing.has(row.id))) {
+		throw new TRPCError({ code: "FORBIDDEN", message: "无权使用此附件" });
 	}
 }
 

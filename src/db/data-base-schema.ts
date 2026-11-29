@@ -801,6 +801,8 @@ export const sysFile = mysqlTable(
 		size: bigint("size", { mode: "number" }).notNull().default(0),
 		/** 内容 sha256 —— **仅元数据 / 查重钩子,不自动去重**(真要做秒传才加引用计数) */
 		hash: char("hash", { length: 64 }),
+		/** 上传者;历史文件没有可验证的上传者时为 null。 */
+		uploader_id: varchar("uploader_id", { length: 36 }),
 		/** 0 待确认 / 1 正常 / 2 已删除 */
 		status: tinyint("status").notNull().default(0),
 		created_at: datetime("created_at", { mode: "date" }).$defaultFn(() => new Date()),

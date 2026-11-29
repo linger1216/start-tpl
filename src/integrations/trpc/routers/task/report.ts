@@ -359,6 +359,8 @@ export const taskReportRouter = createTRPCRouter({
 		)
 		.mutation(async ({ ctx, input }) => {
 			const me = requireCurrentUser(ctx);
+			if (input.payload.kind === "EXCEL")
+				await assertAttachments(db, [excelConfigOf(input.payload).templateFileId], me.id);
 			await validateExcelTemplate(db, input.payload);
 			const id = newId();
 			await db.insert(taskReportTemplateTable).values({
@@ -384,6 +386,11 @@ export const taskReportRouter = createTRPCRouter({
 			const me = requireCurrentUser(ctx);
 			return db.transaction(async (tx) => {
 				const template = await lockTemplateForManage(tx, input.id, me, "发布");
+				if (input.payload.kind === "EXCEL") {
+					const old = taskReportSchema.safeParse(template.payload);
+					const oldIds = old.success && old.data.kind === "EXCEL" ? [excelConfigOf(old.data).templateFileId] : [];
+					await assertAttachments(tx, [excelConfigOf(input.payload).templateFileId], me.id, oldIds);
+				}
 				await validateExcelTemplate(tx, input.payload);
 				await tx
 					.update(taskReportTemplateTable)
@@ -521,6 +528,8 @@ export const taskReportRouter = createTRPCRouter({
 					if (!isRecord(input.draft) || (input.draft.fileId !== null && typeof input.draft.fileId !== "string"))
 						throw new TRPCError({ code: "BAD_REQUEST", message: "Excel 填报格式无效" });
 					if (typeof input.draft.fileId === "string") {
+						const previousId = isRecord(own.draft) && typeof own.draft.fileId === "string" ? [own.draft.fileId] : [];
+						await assertAttachments(tx, [input.draft.fileId], me.id, previousId);
 						const config = excelConfigOf(schema);
 						const [templateBytes, uploadBytes] = await Promise.all([
 							readTaskExcelFile(tx, config.templateFileId),
@@ -529,7 +538,12 @@ export const taskReportRouter = createTRPCRouter({
 						await mergeTaskExcelWorkbooks(templateBytes, [uploadBytes], config.sheetName, config.dataStartRow);
 					}
 				}
-				await assertAttachments(tx, reportAttachmentIds(schema, rows));
+				await assertAttachments(
+					tx,
+					reportAttachmentIds(schema, rows),
+					me.id,
+					reportAttachmentIds(schema, reportRowsOf(schema, own.draft)),
+				);
 				const readOnlyFields = schema.fields.filter((field) => field.readOnly);
 				for (const row of rows)
 					for (const field of readOnlyFields) {

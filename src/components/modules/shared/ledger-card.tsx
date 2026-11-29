@@ -21,6 +21,7 @@ export function LedgerCard<TRow extends TableRowData>({
 	title,
 	Icon,
 	count,
+	total,
 	busy,
 	showSkeleton,
 	emptyText,
@@ -34,6 +35,8 @@ export function LedgerCard<TRow extends TableRowData>({
 	Icon: LucideIcon;
 	/** 卡头右侧「匹配 N 条」里的 N */
 	count: number;
+	/** 服务端分页时传入完整匹配数。 */
+	total?: number;
 	/** 列表请求是否在途 —— 交给 `TableLoadingShell` 出占位 */
 	busy: boolean;
 	/** 首次加载显示骨架行(B1);已有数据时仍走 spinner 行为 */
@@ -67,7 +70,7 @@ export function LedgerCard<TRow extends TableRowData>({
 					<PaginationControl
 						page={pageIndex + 1}
 						pageSize={pageSize}
-						total={table.getFilteredRowModel().rows.length}
+						total={total ?? table.getFilteredRowModel().rows.length}
 						onPageChange={(next) => table.setPageIndex(next - 1)}
 						onPageSizeChange={(next) => table.setPageSize(next)}
 					/>
