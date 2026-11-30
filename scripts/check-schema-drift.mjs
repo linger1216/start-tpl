@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * **只读**检查:表的「形状」在四处是否一致。
+ * **只读**检查:表名、列名与列注释在四处是否一致,不检查类型、约束或默认值。
  *
  * 一张表的定义散在四个文件里(见 `doc/数据库与认证.md`):
  *   1. `src/db/data-base-schema.ts` —— drizzle 形状(读写的真源)
@@ -167,5 +167,5 @@ if (problems.length) {
 	process.exit(1);
 }
 console.log(
-	`\n✓ 表结构一致:${schema.size} 张表 / ${[...schema.values()].reduce((n, c) => n + c.size, 0)} 列,四处对齐。`,
+	`\n✓ 表名、列名及列注释检查通过:${schema.size} 张表 / ${[...schema.values()].reduce((n, c) => n + c.size, 0)} 列(含迁移表;达梦 tc_task 除外)。类型、约束和默认值未检查。`,
 );

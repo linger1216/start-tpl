@@ -18,9 +18,8 @@ import { int, mysqlTable, text, timestamp } from "drizzle-orm/mysql-core";
  *  - **Better Auth 四表的模型名 / 字段名不可改**(传给 adapter 的键必须是 `user` / `session` / `account` /
  *    `verification`,列名是 `email_verified` / `expires_at` / `provider_id` …)。改了 better-auth 会在运行时报
  *    「找不到字段」,`pnpm typecheck` 抓不到 —— 映射点见 `src/lib/auth.ts`。
- *  - **时间列口径分两套,不要混**:认证四表与 `tc_*` 用 `created_at` / `updated_at` / `deleted_at`
- *    (`_at` 后缀);系统设置表(`sys_*` 的部门 / 角色 / 字典 / 参数 …)用 `create_time` / `update_time`
- *    (`_time` 后缀)。见 `doc/后端代码导读.md`;两批表不互相引用。
+ *  - 时间列 SQL 名统一使用 `created_at` / `updated_at` / `deleted_at`;认证模型的 TypeScript
+ *    属性仍按 Better Auth 要求使用 `createdAt` / `updatedAt`。具体例外见 `doc/数据库与认证.md`。
  *
  * ⚠️ **RBAC 五表(`role` / `permission` / `user_role` / `role_permission` / `user_permission`)已下线**:
  * RBAC 已实装,表在 `data-base-schema.ts`(部门 / 角色 / 成员 / 角色→菜单),不在这个文件里

@@ -29,9 +29,9 @@
  *  - `sys_para` 「系统设置 ▸ 参数管理」的数据源(`para_key` / `para_value` / `para_type`);
  *  - `sys_tag` / `sys_tag_relation` 标签体系与"对象打了哪些标签"。
  *
- * 时间列(`created_at` / `updated_at`)由 DDL 的 `DEFAULT CURRENT_TIMESTAMP`
- * / `ON UPDATE CURRENT_TIMESTAMP` 提供 —— drizzle 的 mysql `datetime` 没有
- * `defaultNow` / `onUpdateNow`,所以这里不写,留给 MySQL 填。
+ * 时间列的默认值和更新时间因表与数据库而异:部分 datetime 列使用 `$defaultFn`
+ * 在应用侧赋值,认证表使用 timestamp 的数据库默认值;更新时还需核对各调用方和 DDL。
+ * 不要假定所有表都由数据库自动维护 `updated_at`,详见 `doc/数据库与认证.md`。
  *
  * ⚠️ **API 协议 vs DB 列名的分层**:DB 走 snake_case;前端 API 协议(本文件 consumer)
  * 走 camelCase,翻译点在 `src/integrations/trpc/routers/{menu,dict,para,tag}.ts`。
@@ -843,7 +843,7 @@ export const sysDataPolicy = mysqlTable(
 	{
 		/** 主键:nanoid */
 		id: varchar("id", { length: 32 }).primaryKey(),
-		/** 0 停用 / 1 启用 */
+		/** 0 停用 / 1 上线 / 2 启用但未上线;见 `data-scope-spec.ts` */
 		status: tinyint("status").notNull().default(1),
 		/** `*`(所有人)/ `user:<id>` / `role:<id>` / `dept:<id>` —— 见 `data-scope-spec.ts` 的 `parseSubject()` */
 		subject: varchar("subject", { length: 48 }).notNull(),
