@@ -1,6 +1,7 @@
 import type { inferRouterOutputs } from "@trpc/server";
 import type { TRPCRouter } from "#/integrations/trpc/router";
-import type { TaskReportSchema } from "#/lib/task/report-spec";
+import { isRecord } from "#/lib/task/json";
+import type { ReportValue, TaskReportSchema } from "#/lib/task/report-spec";
 
 /** 填报值 / 行 / 附件行 / 字段形状 —— 编辑区、只读区、表格视图共用(真源在 `lib/task/report-spec.ts`) */
 export type { ReportRow as Row, ReportValue as Value } from "#/lib/task/report-spec";
@@ -13,28 +14,15 @@ export type ReportFieldLike = Omit<TaskReportSchema["fields"][number], "allowEmp
 };
 export type ReportData = NonNullable<inferRouterOutputs<TRPCRouter>["taskClose"]["reportGet"]>;
 
-/**
- * 表格里一列的下限宽度 —— 日期、附件、多选天生占地方,文本窄。
- * 按类型给宽度,免得一张表里「隐患等级」和「照片」互相挤扁。
- */
-export function fieldColWidth(field: ReportFieldLike): string {
-	switch (field.type) {
-		case "date":
-		case "datetime":
-			return "min-w-36";
-		case "attachment":
-			return "min-w-48";
-		case "multiselect":
-			return "min-w-40";
-		case "integer":
-		case "decimal":
-			return "min-w-28";
-		default:
-			return "min-w-40";
-	}
-}
+/** 未知值 → 字符串数组(非法项丢弃)。 */
+export const stringArrayOf = (value: unknown): string[] =>
+	Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
-/** 表格列默认宽度与最小宽度一致;输入框保持可读,列数增加时由表格横向滚动承接。 */
+/** 未知值 → 对象数组(非法项丢弃)。 */
+export const recordArrayOf = (value: unknown): Record<string, ReportValue>[] =>
+	Array.isArray(value) ? value.filter((item): item is Record<string, ReportValue> => isRecord(item)) : [];
+
+/** 表格里一列的下限宽度 —— 日期、附件、多选天生占地方,文本窄;列数增加时由表格横向滚动承接。 */
 export function fieldColMinWidth(field: ReportFieldLike): number {
 	switch (field.type) {
 		case "date":

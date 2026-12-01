@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CloudUpload, Plus, Save } from "lucide-react";
+import { Plus, Save } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
 import { ReportField } from "#/components/modules/task-close/report-fields";
 import { ReportSection } from "#/components/modules/task-close/report-section";
 import { fieldColMinWidth, type ReportData, type Row, type Value } from "#/components/modules/task-close/report-types";
+import { SubmitToParentButton, useSubmitToParent } from "#/components/modules/task-close/submit-to-parent";
 import { ComposedTable } from "#/components/modules/task-close/task-report-composed-table";
 import { TaskReportExcel } from "#/components/modules/task-close/task-report-excel";
 import { TaskReportExcelFile, TaskReportExcelSummary } from "#/components/modules/task-close/task-report-excel-file";
@@ -129,20 +130,7 @@ function TaskReportComposed({
 	reloadKey: number;
 }) {
 	const schema = data.template.schema;
-	const trpc = useTRPC();
-	const client = useQueryClient();
-	const submitSummary = useMutation(
-		trpc.taskClose.reportSubmitToParent.mutationOptions({
-			onSuccess: async () => {
-				await Promise.all([
-					client.invalidateQueries(trpc.taskClose.reportGet.queryFilter()),
-					client.invalidateQueries(trpc.taskClose.logList.queryFilter({ taskId })),
-				]);
-				toast.success("已提交给父任务");
-			},
-			onError: toastApiError,
-		}),
-	);
+	const submitSummary = useSubmitToParent(taskId);
 	const scalarFields = schema.fields.filter((field) => field.type !== "array");
 	const arrayFields = schema.fields.filter((field) => field.type === "array");
 	const controls = data.canEdit
@@ -172,15 +160,10 @@ function TaskReportComposed({
 						<div className="flex items-center gap-2">
 							{data.canEdit && data.template.schema.kind === "TABLE" && !data.parentParticipates ? controls?.() : null}
 							{data.canEdit && data.canSubmitToParent && schema.kind === "TABLE" && !data.parentParticipates ? (
-								<Button
-									variant="ghost"
-									size="sm"
-									disabled={submitSummary.isPending}
+								<SubmitToParentButton
+									pending={submitSummary.isPending}
 									onClick={() => submitSummary.mutate({ taskId })}
-								>
-									<CloudUpload className="size-3.5" />
-									{submitSummary.isPending ? "提交中…" : "提交给父任务"}
-								</Button>
+								/>
 							) : null}
 							<TaskReportExcel taskId={taskId} schema={schema} canEdit={false} />
 						</div>
@@ -197,7 +180,6 @@ function TaskReportComposed({
 								arrayFields={arrayFields}
 								rows={composedRows}
 								files={data.files}
-								showOwner
 							/>
 						</>
 					)}
@@ -365,18 +347,7 @@ function TaskReportEditor({
 		setIssues([]);
 	};
 	/** 手动「提交」= 把子任务当前填报复制成父任务可见的那一版(不改 revision)。 */
-	const sync = useMutation(
-		trpc.taskClose.reportSubmitToParent.mutationOptions({
-			onSuccess: async () => {
-				await Promise.all([
-					client.invalidateQueries(trpc.taskClose.reportGet.queryFilter()),
-					client.invalidateQueries(trpc.taskClose.logList.queryFilter({ taskId })),
-				]);
-				toast.success("已提交给父任务");
-			},
-			onError: toastApiError,
-		}),
-	);
+	const sync = useSubmitToParent(taskId);
 	/** 手动「保存」:把防抖里那一次立刻落库(父任务只读组合视图,没有保存按钮) */
 	const saveNow = async () => {
 		if (conflicted || saveFailed) {
@@ -405,15 +376,11 @@ function TaskReportEditor({
 					{parentControls?.(save.isPending || busy || dirty || conflicted || saveFailed)}
 					{data.canEdit ? (
 						data.canSubmitToParent ? (
-							<Button
-								variant="ghost"
-								size="sm"
+							<SubmitToParentButton
+								pending={sync.isPending}
 								disabled={busy || save.isPending || dirty || conflicted}
 								onClick={() => sync.mutate({ taskId })}
-							>
-								<CloudUpload className="size-3.5" />
-								{sync.isPending ? "提交中…" : "提交给父任务"}
-							</Button>
+							/>
 						) : (
 							<Button
 								variant="ghost"

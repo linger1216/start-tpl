@@ -26,8 +26,8 @@ import {
 	taskPathOf,
 	type WorkflowPayload,
 } from "#/lib/task/close-spec";
-import { payloadOf, type TaskReportBinding } from "#/lib/task/payload";
-import { taskReportSchema } from "#/lib/task/report-spec";
+import { payloadOf, type TaskPayload, type TaskReportBinding } from "#/lib/task/payload";
+import { MAX_REPORT_FILE_BYTES, taskReportSchema } from "#/lib/task/report-spec";
 import { cancelActionReminders, rescheduleTaskReminders, scheduleNodeReminders } from "#/lib/task/scheduled-reminders";
 
 /** 任务路由共用的授权、事务锁、通知及活动日志逻辑。 */
@@ -88,12 +88,15 @@ export const taskCoreFields = {
 
 // ────────────────────────────── 取行 / 判定 ──────────────────────────────
 
-/** 状态图快照(存在 `payload.workflow`)。取不到 = 数据没迁移 / 坏了 —— 报清楚,不静默降级 */
-export const workflowOf = (task: TaskRow): WorkflowPayload => {
+/** 把一行读成完整 payload —— 缺状态图快照就是数据没迁移,报清楚,不静默降级 */
+export function storedPayloadOf(task: { payload: unknown }): TaskPayload {
 	const payload = payloadOf(task.payload);
 	if (!payload) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "任务缺少状态图快照(数据未迁移)" });
-	return payload.workflow;
-};
+	return payload;
+}
+
+/** 状态图快照(存在 `payload.workflow`) */
+export const workflowOf = (task: TaskRow): WorkflowPayload => storedPayloadOf(task).workflow;
 
 /** `tc_task.payload.report`(填报绑定)。没绑填报的任务不带这个键 —— 统一从这里取,别再摸 `task.report`。 */
 export function reportOf(task: { payload: unknown }): TaskReportBinding | null {
@@ -181,9 +184,9 @@ export async function readTaskExcelFile(reader: Pick<typeof db, "select">, fileI
 		.limit(1);
 	if (!file || file.bucket !== bucketFor("private") || file.ext?.toLowerCase() !== "xlsx")
 		throw new TRPCError({ code: "BAD_REQUEST", message: "Excel 文件不存在、未上传完成或格式不受支持" });
-	if (Number(file.size) > 5 * 1024 * 1024)
+	if (Number(file.size) > MAX_REPORT_FILE_BYTES)
 		throw new TRPCError({ code: "BAD_REQUEST", message: "Excel 文件不能超过 5 MB" });
-	return readObjectBytes(file.bucket, file.object_key, 5 * 1024 * 1024);
+	return readObjectBytes(file.bucket, file.object_key, MAX_REPORT_FILE_BYTES);
 }
 
 /** 文件元数据统一投影；历史 Excel 仍可显示已删除附件的原名。 */
@@ -241,15 +244,6 @@ export async function isTaskParticipant(task: TaskRow, meId: string, reader: Rea
 	if (task.executor_id === meId) return true;
 	if (await isAdminOf({ id: meId })) return true;
 	return isParticipantOf(task.id, meId, reader);
-}
-
-/**
- * 「任务相关方」守卫 —— 用于**不是** `assertCanManage` 那档、但也不该对陌生人开放的操作
- * (加成员、看填报、导出)。各调用点自带消息,便于前端区分。
- *
- */
-export async function assertTaskParticipant(task: TaskRow, meId: string, message: string): Promise<void> {
-	if (!(await isTaskParticipant(task, meId))) throw new TRPCError({ code: "FORBIDDEN", message });
 }
 
 /**

@@ -119,6 +119,12 @@ export function describeLog(item: TaskLogItem, ctx: LogTextContext): { title: st
 	const to = item.toStatus ? ctx.statusLabel(item.toStatus) : null;
 	/** `甲 → 乙`;有一头缺就只写存在的那头 */
 	const arrow = (a: string | null, b: string | null) => (a && b ? `${a} → ${b}` : (b ?? a ?? ""));
+	const attachmentNote = (count: number) => (count > 0 ? `附 ${count} 个附件` : null);
+	/** 成员类事件统一「事件:某人」;没有名字就只写事件 */
+	const memberTitle = (event: TaskLogEvent) => {
+		const who = item.targetName ?? item.targetId;
+		return who ? `${TASK_LOG_LABEL[event]}:${who}` : TASK_LOG_LABEL[event];
+	};
 
 	switch (item.event) {
 		case "task.create":
@@ -165,7 +171,7 @@ export function describeLog(item: TaskLogItem, ctx: LogTextContext): { title: st
 		case "action.reply": {
 			const of = item.targetName ?? text(detail.consultOf);
 			const count = typeof detail.attachments === "number" ? detail.attachments : 0;
-			const parts = [item.excerpt ? `意见:${item.excerpt}` : null, count > 0 ? `附 ${count} 个附件` : null].filter(
+			const parts = [item.excerpt ? `意见:${item.excerpt}` : null, attachmentNote(count)].filter(
 				(part): part is string => part !== null,
 			);
 			return {
@@ -177,32 +183,17 @@ export function describeLog(item: TaskLogItem, ctx: LogTextContext): { title: st
 			return { title: TASK_LOG_LABEL["action.withdraw"], note: null };
 		case "comment.create": {
 			const count = typeof detail.attachments === "number" ? detail.attachments : 0;
-			const note = [item.excerpt, count > 0 ? `附 ${count} 个附件` : null].filter((part) => part !== null).join(" · ");
+			const note = [item.excerpt, attachmentNote(count)].filter((part) => part !== null).join(" · ");
 			return { title: TASK_LOG_LABEL["comment.create"], note: note.length > 0 ? note : null };
 		}
 		case "comment.remove":
 			return { title: TASK_LOG_LABEL["comment.remove"], note: item.excerpt ? `“${item.excerpt}”` : null };
-		case "member.add": {
-			const who = item.targetName ?? item.targetId;
-			return {
-				title: who ? `${TASK_LOG_LABEL["member.add"]}:${who}` : TASK_LOG_LABEL["member.add"],
-				note: null,
-			};
-		}
-		case "member.remove": {
-			const who = item.targetName ?? item.targetId;
-			return {
-				title: who ? `${TASK_LOG_LABEL["member.remove"]}:${who}` : TASK_LOG_LABEL["member.remove"],
-				note: null,
-			};
-		}
-		case "member.transfer": {
-			const who = item.targetName ?? item.targetId;
-			return {
-				title: who ? `${TASK_LOG_LABEL["member.transfer"]}:${who}` : TASK_LOG_LABEL["member.transfer"],
-				note: "新执行人(主);原执行人改为参与者",
-			};
-		}
+		case "member.add":
+			return { title: memberTitle("member.add"), note: null };
+		case "member.remove":
+			return { title: memberTitle("member.remove"), note: null };
+		case "member.transfer":
+			return { title: memberTitle("member.transfer"), note: "新执行人(主);原执行人改为参与者" };
 		case "report.submit": {
 			const pushed = typeof detail.pushed === "number" ? String(detail.pushed) : null;
 			return {

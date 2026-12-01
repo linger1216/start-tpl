@@ -10,6 +10,7 @@ import { stableJson } from "#/lib/task/json";
 import { MAX_ATTACHMENTS, normalizePayload, payloadOf, taskPayloadSchema, withContent } from "#/lib/task/payload";
 import { readTaskReminderConfig, type TaskReminderConfig, taskReminderConfigSchema } from "#/lib/task/reminder-spec";
 import {
+	defaultDraftOf,
 	MAX_REPORT_ROWS,
 	reportAttachmentIds,
 	reportRowSchema,
@@ -39,6 +40,7 @@ import {
 	resolveReportTemplate,
 	type ScopeFilter,
 	STATUS_VALUE,
+	storedPayloadOf,
 	type TaskRow,
 	type Tx,
 	taskCoreFields,
@@ -74,13 +76,6 @@ function mergeInheritedValues<T>(previous: readonly T[], next: readonly T[], chi
 
 /** 从行里读提醒配置(容错:缺省 / 旧结构都走默认) */
 const remindersOf = (row: { payload: unknown }) => readTaskReminderConfig(payloadOf(row.payload)?.reminders);
-
-/** 把一行读成完整 payload —— 缺状态图快照就是数据没迁移,报清楚 */
-function storedOf(row: { payload: unknown }) {
-	const stored = payloadOf(row.payload);
-	if (!stored) throw new TRPCError({ code: "INTERNAL_SERVER_ERROR", message: "任务缺少状态图快照(数据未迁移)" });
-	return stored;
-}
 
 function mergeInheritedPayload(previous: unknown, next: unknown, child: unknown) {
 	const before = normalizePayload(previous as Parameters<typeof normalizePayload>[0]);
@@ -134,7 +129,7 @@ async function syncChildrenFromParent(
 		const beforeReminder = remindersOf(parent);
 		const afterReminder = remindersOf(target);
 		const childReminder = remindersOf(child);
-		let nextStored = storedOf(child);
+		let nextStored = storedPayloadOf(child);
 		let reminderChanged = false;
 		if (
 			stableJson(beforeReminder) !== stableJson(afterReminder) &&
@@ -148,7 +143,7 @@ async function syncChildrenFromParent(
 		if (options.payloadChanged) {
 			const merged = mergeInheritedPayload(parent.payload, target.payload, child.payload);
 			const withNewContent = withContent(nextStored, merged);
-			if (stableJson(withNewContent) !== stableJson(storedOf(child))) {
+			if (stableJson(withNewContent) !== stableJson(storedPayloadOf(child))) {
 				nextStored = withNewContent;
 				payloadChanged = true;
 				changedFields.push("payload");
@@ -312,21 +307,31 @@ type CreateTaskContext = {
 	masterRows: Array<Record<string, unknown>>;
 };
 
+/** 数据范围字段:必须存在于模板,且不能是 multiselect / attachment;同一范围里不能重复。 */
+function assertScopeFilters(
+	schema: z.infer<typeof taskReportSchema> | undefined,
+	filters: ReadonlyArray<ReadonlyArray<{ field: string }>>,
+) {
+	for (const filter of filters) {
+		const seen = new Set<string>();
+		for (const { field: id } of filter) {
+			const field = schema?.fields.find((item) => item.id === id);
+			if (!field || field.type === "multiselect" || field.type === "attachment" || seen.has(id))
+				throw new TRPCError({ code: "BAD_REQUEST", message: "数据范围字段无效或重复" });
+			seen.add(id);
+		}
+	}
+}
+
 function createDraftOf(template: CreateTaskContext["template"], masterRows: CreateTaskContext["masterRows"]) {
 	/** 母版行按过滤规则切片(规则 = 一组 field=value 的 AND;空规则 = 全部行) */
 	const rowsFor = (filter: Array<{ field: string; value: unknown }>) =>
 		masterRows.filter((row) => rowMatchesFilter(row, filter));
 
-	/** 填报草稿:表格取过滤后的行,表单取字段默认值 */
+	/** 填报草稿:表格取过滤后的行,其余用模板默认值 */
 	const draftOf = (filter: Array<{ field: string; value: unknown }>): unknown => {
 		if (!template) return null;
-		if (template.schema.kind === "EXCEL") return { fileId: null };
-		if (template.schema.kind === "TABLE") return rowsFor(filter);
-		return Object.fromEntries(
-			template.schema.fields
-				.filter((field) => field.defaultValue !== undefined)
-				.map((field) => [field.id, field.defaultValue]),
-		);
+		return template.schema.kind === "TABLE" ? rowsFor(filter) : defaultDraftOf(template.schema);
 	};
 	return draftOf;
 }
@@ -506,15 +511,7 @@ export const taskRecordRouter = createTRPCRouter({
 					)
 				)
 					throw new TRPCError({ code: "BAD_REQUEST", message: "筛选分配和手动分配不能同时设置" });
-				for (const filter of filters) {
-					const seen = new Set<string>();
-					for (const condition of filter) {
-						const field = template?.schema.fields.find((item) => item.id === condition.field);
-						if (!field || field.type === "multiselect" || field.type === "attachment" || seen.has(condition.field))
-							throw new TRPCError({ code: "BAD_REQUEST", message: "数据范围字段无效或重复" });
-						seen.add(condition.field);
-					}
-				}
+				assertScopeFilters(template?.schema, filters);
 				const ownReport = template
 					? await tx.select().from(taskReportTable).where(eq(taskReportTable.task_id, parent.id)).limit(1)
 					: [];
@@ -539,7 +536,7 @@ export const taskRecordRouter = createTRPCRouter({
 						}
 					}
 				}
-				const parentStored = storedOf(parent);
+				const parentStored = storedPayloadOf(parent);
 				const payload = normalizePayload(parentStored) ?? undefined;
 				const workflow = parentStored.workflow;
 				const reminderConfig = parentStored.reminders;
@@ -580,16 +577,7 @@ export const taskRecordRouter = createTRPCRouter({
 						me,
 					);
 					if (template) {
-						const draft =
-							template.schema.kind === "TABLE"
-								? targetRows
-								: template.schema.kind === "EXCEL"
-									? { fileId: null }
-									: Object.fromEntries(
-											template.schema.fields
-												.filter((field) => field.defaultValue !== undefined)
-												.map((field) => [field.id, field.defaultValue]),
-										);
+						const draft = template.schema.kind === "TABLE" ? targetRows : defaultDraftOf(template.schema);
 						await tx.insert(taskReportTable).values({ id: newId(), task_id: childId, draft, revision: 0 });
 					}
 					await writeTaskEvent(tx, {
@@ -642,15 +630,7 @@ export const taskRecordRouter = createTRPCRouter({
 			);
 			if (filters.length && (!template || template.schema.kind !== "TABLE"))
 				throw new TRPCError({ code: "BAD_REQUEST", message: "数据范围只支持表格填报" });
-			for (const filter of filters) {
-				const fields = new Set<string>();
-				for (const condition of filter) {
-					const field = template?.schema.fields.find((item) => item.id === condition.field);
-					if (!field || field.type === "multiselect" || field.type === "attachment" || fields.has(condition.field))
-						throw new TRPCError({ code: "BAD_REQUEST", message: "数据范围字段无效或重复" });
-					fields.add(condition.field);
-				}
-			}
+			assertScopeFilters(template?.schema, filters);
 			// 多执行人 = fan-out:**1 父 + N 子**(父执行人 = 创建人;每个执行人各拿一条子任务)
 			const fanout = executors.length >= 2;
 			// 多执行人各拿一条子任务;同一底表行只允许下发给一个执行人,避免子任务汇总重复
@@ -718,14 +698,14 @@ export const taskRecordRouter = createTRPCRouter({
 					payloadTouched &&
 					input.expectedPayload !== undefined &&
 					stableJson(normalizePayload(input.expectedPayload) ?? null) !==
-						stableJson(normalizePayload(storedOf(task)) ?? null)
+						stableJson(normalizePayload(storedPayloadOf(task)) ?? null)
 				)
 					throw new TRPCError({ code: "CONFLICT", message: "任务内容已被修改，请刷新后重试" });
 				const nextDescription = input.description === undefined ? task.description : input.description?.trim() || null;
 				const nextDueAt = input.dueAt === undefined ? task.due_at : input.dueAt ? new Date(input.dueAt) : null;
 				/** 优先级 `undefined` = 不动;`null` = 显式清空;数字 = 改值 */
 				const nextPriority = input.priority;
-				const currentStored = storedOf(task);
+				const currentStored = storedPayloadOf(task);
 				const nextContent = payloadTouched
 					? await prepareTaskPayload(tx, input.payload, me.id, currentStored.attachments ?? [])
 					: undefined;
@@ -803,7 +783,7 @@ export const taskRecordRouter = createTRPCRouter({
 			const syncedChildren = await db.transaction(async (tx) => {
 				const task = await lockTask(tx, input.id);
 				await assertCanManage(task, me.id, "只有任务创建者或管理员可以修改任务附件");
-				const stored = storedOf(task);
+				const stored = storedPayloadOf(task);
 				const current = normalizePayload(stored);
 				if (stableJson(current?.attachments ?? []) !== stableJson(input.expectedAttachments))
 					throw new TRPCError({ code: "CONFLICT", message: "附件已被修改，请刷新后重试" });

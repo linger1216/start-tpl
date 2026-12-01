@@ -4,6 +4,8 @@ import { ArrayReportTable } from "#/components/modules/task-close/array-report-t
 import {
 	type ReportFieldLike,
 	type ReportFile,
+	recordArrayOf,
+	stringArrayOf,
 	textControlAttrs,
 	textValueOf,
 	type Value,
@@ -18,7 +20,6 @@ import { Checkbox } from "#/components/ui/checkbox";
 import { DatePicker } from "#/components/ui/date-picker";
 import { Input } from "#/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
-import { isRecord } from "#/lib/task/json";
 import { MAX_ATTACHMENTS } from "#/lib/task/payload";
 import { MAX_ARRAY_ITEMS, updateKeyedItem } from "#/lib/task/report-spec";
 import { formatLocalDate, parseLocalDateTime } from "#/lib/time";
@@ -138,7 +139,7 @@ export function ReportField({
 		);
 	}
 	if (field.type === "multiselect") {
-		const picked = (Array.isArray(value) ? value : []).filter((item): item is string => typeof item === "string");
+		const picked = stringArrayOf(value);
 		return (
 			<div className="flex flex-wrap items-center gap-3">
 				{field.options?.map((option) => (
@@ -240,7 +241,7 @@ function ReportAttachmentField({
 	const [uploaded, setUploaded] = useState<Record<string, ReportFile>>({});
 	/** 点文件名开预览(地址现签,按原始附件名下载) */
 	const preview = useAttachmentPreview<ReportFile>(taskId);
-	const ids = (Array.isArray(value) ? value : []).filter((item): item is string => typeof item === "string");
+	const ids = stringArrayOf(value);
 	/** 当前值的最新快照:上传是异步的,合并要基于**完成时**的 id 列表,不能用在 `await` 之前的 */
 	const idsRef = useRef(ids);
 	idsRef.current = ids;
@@ -328,7 +329,7 @@ function ReportArrayField({
 	layout?: "form" | "table";
 	onChange: (value: Value) => void;
 }) {
-	const items = (Array.isArray(value) ? value : []).filter((item): item is Record<string, Value> => isRecord(item));
+	const items = recordArrayOf(value);
 	/**
 	 * 元素数组的**最新值**。附件上传是异步的(几秒),回调里若用发起时的 `items` 快照重建数组,
 	 * 期间新增的元素会被整段抹掉 —— 现象就是「第二个元素里传的附件,上传完成却没保存上」。

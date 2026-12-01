@@ -69,7 +69,7 @@ export function TaskReportTemplatesPage() {
 		}),
 	);
 
-	const rows = useMemo(() => (listQuery.data ?? []) as ReportTemplateRow[], [listQuery.data]);
+	const rows = (listQuery.data ?? []) as ReportTemplateRow[];
 	const detailRow = rows.find((row) => row.id === detailId) ?? null;
 
 	const stats = useMemo<StatItem[]>(() => {

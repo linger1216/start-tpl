@@ -1,14 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronDown, PanelRightOpen, Paperclip, Plus, Search, Trash2 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, PanelRightOpen, Paperclip, Plus, Search } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
 import { BlockHeader, InspectorSection } from "#/components/modules/task-close/block-header";
 import { TaskActionList } from "#/components/modules/task-close/task-action-list";
-import { TaskCard, TaskCardLink } from "#/components/modules/task-close/task-card";
+import { TaskCardTile } from "#/components/modules/task-close/task-card";
 import { TaskComments } from "#/components/modules/task-close/task-comments";
 import { TaskAttachmentList } from "#/components/modules/task-close/task-content-attachments";
 import { TaskDetailHeader } from "#/components/modules/task-close/task-detail-header";
@@ -249,10 +249,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 		}),
 	);
 
-	const userOptions = useMemo(
-		() => (usersQuery.data ?? []).map((row) => ({ value: row.id, label: row.name })),
-		[usersQuery.data],
-	);
+	const userOptions = (usersQuery.data ?? []).map((row) => ({ value: row.id, label: row.name }));
 
 	/** 这条 id 在库里已经不存在了(被删 / 别人删了 / 手输错了) */
 	const taskMissing = detailQuery.isError && isNotFoundError(detailQuery.error);
@@ -592,29 +589,12 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 								</div>
 								<div className="grid grid-cols-[repeat(auto-fill,minmax(min(18rem,100%),24rem))] gap-3">
 									{visibleChildren.map((child) => (
-										<div key={child.id} className="h-48 min-w-0">
-											{permissions.canRemoveChildren ? (
-												<TaskCard
-													task={child}
-													action={
-														<Button
-															variant="ghost"
-															size="icon-sm"
-															className="size-7 text-muted-foreground hover:text-destructive"
-															aria-label={`删除子任务：${child.name}`}
-															title="删除子任务"
-															onClick={() => removeChild.ask(child)}
-														>
-															<Trash2 className="size-3.5" aria-hidden />
-														</Button>
-													}
-												/>
-											) : (
-												<TaskCardLink task={child} className="block h-full">
-													<TaskCard task={child} />
-												</TaskCardLink>
-											)}
-										</div>
+										<TaskCardTile
+											key={child.id}
+											task={child}
+											removeLabel="删除子任务"
+											onRemove={permissions.canRemoveChildren ? () => removeChild.ask(child) : undefined}
+										/>
 									))}
 								</div>
 								<PaginationControl
@@ -627,7 +607,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 						</Collapsible>
 					)}
 
-					{permissions.canViewReport && <TaskReport taskId={task.id} />}
+					<TaskReport taskId={task.id} />
 
 					{/* 评论与回复 block —— TaskComments 自带输入 + 嵌套 thread */}
 					<section className="grid gap-3 pt-6">

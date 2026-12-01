@@ -92,7 +92,7 @@ export function TaskWorkflowsPage() {
 		}),
 	);
 
-	const items = useMemo(() => (listQuery.data ?? []) as ListItem[], [listQuery.data]);
+	const items = (listQuery.data ?? []) as ListItem[];
 	const detailItem = items.find((item) => item.id === detailId);
 
 	const stats = useMemo<StatItem[]>(() => {
