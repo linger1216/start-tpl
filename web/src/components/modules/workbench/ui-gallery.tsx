@@ -385,7 +385,12 @@ export function UiGallery() {
 					<SkeletonCards />
 				</Cell>
 				<Cell name="SkeletonTable" hint="表格骨架">
-					<SkeletonTable />
+					{/* SkeletonTable 输出的是 <tr>,必须放在 table/tbody 里 */}
+					<table className="w-full">
+						<tbody>
+							<SkeletonTable />
+						</tbody>
+					</table>
 				</Cell>
 			</Group>
 
