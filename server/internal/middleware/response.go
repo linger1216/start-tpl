@@ -8,14 +8,18 @@ import (
 	"github.com/gogf/gf/v2/os/gctx"
 )
 
-// Response 把控制器返回值与错误统一包成 {code,message,data,traceId},
-// 并按错误码映射 HTTP 状态。
+// Response 把控制器返回值与错误统一包成 {code,message,data},
+// 并按错误码映射 HTTP 状态。追踪号只放响应头 X-Trace-Id,不重复进 body。
 func Response(r *ghttp.Request) {
 	r.Middleware.Next()
+
+	// 先写头:错误分支(包括 Origin 中间件直接返回的 403)也要带上。
+	if traceID := gctx.CtxId(r.Context()); traceID != "" {
+		r.Response.Header().Set("X-Trace-Id", traceID)
+	}
 	if r.Response.BufferLength() > 0 {
 		return
 	}
-	traceID := gctx.CtxId(r.Context())
 	if err := r.GetError(); err != nil {
 		code := gerror.Code(err)
 		r.Response.WriteHeader(statusOf(code.Code()))
@@ -23,7 +27,6 @@ func Response(r *ghttp.Request) {
 			"code":    code.Code(),
 			"message": err.Error(),
 			"data":    nil,
-			"traceId": traceID,
 		})
 		return
 	}
@@ -31,7 +34,6 @@ func Response(r *ghttp.Request) {
 		"code":    0,
 		"message": "OK",
 		"data":    r.GetHandlerResponse(),
-		"traceId": traceID,
 	})
 }
 

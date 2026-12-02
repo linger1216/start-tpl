@@ -20,7 +20,7 @@ type RequestOptions = {
 	signal?: AbortSignal;
 };
 
-type Envelope<T> = { code: number; message: string; data: T; traceId?: string };
+type Envelope<T> = { code: number; message: string; data: T };
 
 export async function apiRequest<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
 	const url = new URL(`/api/v1${path}`, window.location.origin);
@@ -49,7 +49,7 @@ export async function apiRequest<T>(method: string, path: string, options: Reque
 			payload?.code ?? response.status,
 			payload?.message ?? `请求失败(${response.status})`,
 			response.status,
-			payload?.traceId,
+			response.headers.get("X-Trace-Id") ?? undefined,
 		);
 	}
 	return payload.data;
