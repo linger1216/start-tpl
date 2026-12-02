@@ -22,12 +22,13 @@ import (
 const providerCredential = "credential"
 
 type LoginInput struct {
-	Email         string
-	Password      string
-	CaptchaID     string
-	CaptchaAnswer string
-	IP            string
-	UserAgent     string
+	Email     string
+	Password  string
+	CaptchaID string
+	CaptchaX  int
+	CaptchaY  int
+	IP        string
+	UserAgent string
 }
 
 type LoginOutput struct {
@@ -41,7 +42,7 @@ func Login(ctx context.Context, in LoginInput) (*LoginOutput, error) {
 	if email == "" || in.Password == "" {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "邮箱和密码不能为空")
 	}
-	if captcha.Enabled(ctx) && !captcha.Verify(in.CaptchaID, in.CaptchaAnswer) {
+	if captcha.Enabled(ctx) && !captcha.Verify(in.CaptchaID, in.CaptchaX, in.CaptchaY) {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "验证码错误或已过期")
 	}
 	if remaining, err := lockRemaining(ctx, email); err != nil {

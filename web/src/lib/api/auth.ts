@@ -23,10 +23,34 @@ export const sessionQueryOptions = () =>
 		staleTime: 30_000,
 	});
 
+export type CaptchaData = {
+	enabled: boolean;
+	captchaId: string;
+	image: string;
+	thumb: string;
+	thumbX: number;
+	thumbY: number;
+	thumbWidth: number;
+	thumbHeight: number;
+};
+
+export const captchaQueryOptions = () =>
+	queryOptions({
+		queryKey: ["auth", "captcha"],
+		queryFn: () => apiRequest<CaptchaData>("GET", "/auth/captcha"),
+		staleTime: 0,
+		gcTime: 0,
+	});
+
 export const loginMutationOptions = () =>
 	mutationOptions({
-		mutationFn: (input: { email: string; password: string }) =>
-			apiRequest<{ user: SessionUser; expiresAt: string }>("POST", "/auth/login", { body: input }),
+		mutationFn: (input: {
+			email: string;
+			password: string;
+			captchaId?: string;
+			captchaX?: number;
+			captchaY?: number;
+		}) => apiRequest<{ user: SessionUser; expiresAt: string }>("POST", "/auth/login", { body: input }),
 	});
 
 export const logoutMutationOptions = () =>

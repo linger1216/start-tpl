@@ -1,11 +1,17 @@
-// Package captcha 封装 base64Captcha 的数字题,并读取参数开关。
+// Package captcha 封装 go-captcha 滑动验证码:生成、一次性校验、开关读取。
 package captcha
 
 import (
 	"context"
-	"strings"
+	"crypto/rand"
+	"encoding/hex"
+	"errors"
+	"sync"
+	"time"
 
-	"github.com/mojocn/base64Captcha"
+	"github.com/wenlng/go-captcha-assets/resources/imagesv2"
+	"github.com/wenlng/go-captcha-assets/resources/tiles"
+	"github.com/wenlng/go-captcha/v2/slide"
 
 	"stacktpl/server/internal/dao"
 )
@@ -13,17 +19,44 @@ import (
 // ParaKey 是登录验证码开关的参数名;缺省视为开启。
 const ParaKey = "login.captcha_enabled"
 
+const ttl = 3 * time.Minute
+
+// Info 是前端渲染滑块所需的数据;目标坐标不下发。
+type Info struct {
+	ID          string
+	Image       string
+	Thumb       string
+	ThumbX      int
+	ThumbY      int
+	ThumbWidth  int
+	ThumbHeight int
+}
+
+type entry struct {
+	block   *slide.Block
+	expires time.Time
+}
+
+var (
+	once     sync.Once
+	instance slide.Captcha
+	initErr  error
+
+	mu      sync.Mutex
+	entries = make(map[string]entry)
+)
+
 // Enabled 读取 login.captcha_enabled;参数缺失或读取失败时按开启处理。
 func Enabled(ctx context.Context) bool {
 	cols := dao.SysPara.Columns()
 	value, err := dao.SysPara.Ctx(ctx).
 		Where(cols.ParaKey, ParaKey).
-		Where(cols.Status, 1).
+		WhereNull(cols.DeletedAt).
 		Value(cols.ParaValue)
 	if err != nil || value.IsNil() || value.String() == "" {
 		return true
 	}
-	switch strings.ToLower(value.String()) {
+	switch value.String() {
 	case "false", "0":
 		return false
 	default:
@@ -31,21 +64,103 @@ func Enabled(ctx context.Context) bool {
 	}
 }
 
-// Generate 生成一张数字题,返回 captchaId 与 base64 图片。
-func Generate() (id, image string, err error) {
-	driver := base64Captcha.NewDriverMath(
-		48, 120, 2,
-		base64Captcha.OptionShowSineLine,
-		nil, nil, nil,
-	)
-	id, image, _, err = base64Captcha.NewCaptcha(driver, base64Captcha.DefaultMemStore).Generate()
-	return
+// Generate 生成一张滑动验证码并缓存目标坐标,返回前端渲染数据。
+func Generate() (*Info, error) {
+	capt, err := enforcer()
+	if err != nil {
+		return nil, err
+	}
+	data, err := capt.Generate()
+	if err != nil {
+		return nil, err
+	}
+	block := data.GetData()
+	if block == nil {
+		return nil, errEmptyData
+	}
+	master, err := data.GetMasterImage().ToBase64()
+	if err != nil {
+		return nil, err
+	}
+	thumb, err := data.GetTileImage().ToBase64()
+	if err != nil {
+		return nil, err
+	}
+	id, err := randomID()
+	if err != nil {
+		return nil, err
+	}
+
+	mu.Lock()
+	purgeLocked()
+	entries[id] = entry{block: block, expires: time.Now().Add(ttl)}
+	mu.Unlock()
+
+	return &Info{
+		ID:          id,
+		Image:       master,
+		Thumb:       thumb,
+		ThumbX:      block.DX,
+		ThumbY:      block.DY,
+		ThumbWidth:  block.Width,
+		ThumbHeight: block.Height,
+	}, nil
 }
 
-// Verify 校验答案;无论对错都会消费该题。
-func Verify(id, answer string) bool {
-	if id == "" || answer == "" {
+// Verify 校验用户滑动终点;无论对错都消费该验证码。
+func Verify(id string, x, y int) bool {
+	mu.Lock()
+	item, ok := entries[id]
+	delete(entries, id)
+	mu.Unlock()
+	if !ok || time.Now().After(item.expires) {
 		return false
 	}
-	return base64Captcha.DefaultMemStore.Verify(id, answer, true)
+	return slide.Validate(x, y, item.block.X, item.block.Y, 5)
 }
+
+func enforcer() (slide.Captcha, error) {
+	once.Do(func() {
+		builder := slide.NewBuilder()
+		images, err := imagesv2.GetImages()
+		if err != nil {
+			initErr = err
+			return
+		}
+		graphs, err := tiles.GetTiles()
+		if err != nil {
+			initErr = err
+			return
+		}
+		newGraphs := make([]*slide.GraphImage, 0, len(graphs))
+		for _, graph := range graphs {
+			newGraphs = append(newGraphs, &slide.GraphImage{
+				OverlayImage: graph.OverlayImage,
+				MaskImage:    graph.MaskImage,
+				ShadowImage:  graph.ShadowImage,
+			})
+		}
+		builder.SetResources(slide.WithGraphImages(newGraphs), slide.WithBackgrounds(images))
+		instance = builder.Make()
+	})
+	return instance, initErr
+}
+
+func purgeLocked() {
+	now := time.Now()
+	for id, item := range entries {
+		if now.After(item.expires) {
+			delete(entries, id)
+		}
+	}
+}
+
+func randomID() (string, error) {
+	buf := make([]byte, 16)
+	if _, err := rand.Read(buf); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(buf), nil
+}
+
+var errEmptyData = errors.New("验证码生成失败")

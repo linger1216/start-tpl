@@ -29,24 +29,30 @@ func (c *Controller) Captcha(ctx context.Context, req *v1.CaptchaReq) (*v1.Captc
 	if !res.Enabled {
 		return res, nil
 	}
-	id, image, err := captcha.Generate()
+	info, err := captcha.Generate()
 	if err != nil {
 		return nil, err
 	}
-	res.CaptchaId = id
-	res.Image = image
+	res.CaptchaId = info.ID
+	res.Image = info.Image
+	res.Thumb = info.Thumb
+	res.ThumbX = info.ThumbX
+	res.ThumbY = info.ThumbY
+	res.ThumbWidth = info.ThumbWidth
+	res.ThumbHeight = info.ThumbHeight
 	return res, nil
 }
 
 func (c *Controller) Login(ctx context.Context, req *v1.LoginReq) (*v1.LoginRes, error) {
 	r := g.RequestFromCtx(ctx)
 	result, err := authsvc.Login(ctx, authsvc.LoginInput{
-		Email:         req.Email,
-		Password:      req.Password,
-		CaptchaID:     req.CaptchaId,
-		CaptchaAnswer: req.CaptchaAnswer,
-		IP:            r.GetClientIp(),
-		UserAgent:     r.GetHeader("User-Agent"),
+		Email:     req.Email,
+		Password:  req.Password,
+		CaptchaID: req.CaptchaId,
+		CaptchaX:  req.CaptchaX,
+		CaptchaY:  req.CaptchaY,
+		IP:        r.GetClientIp(),
+		UserAgent: r.GetHeader("User-Agent"),
 	})
 	if err != nil {
 		return nil, err

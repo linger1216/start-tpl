@@ -14,6 +14,7 @@ import (
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/library/captcha"
+	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/library/password"
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/service/auth"
@@ -32,6 +33,8 @@ func TestAuthFlow(t *testing.T) {
 		t.Fatalf("ApplyDB: %v", err)
 	}
 	ctx := gctx.New()
+	restoreCaptcha := disableCaptcha(t, ctx)
+	t.Cleanup(restoreCaptcha)
 
 	email := fmt.Sprintf("auth-test-%s@example.com", randomHex(4))
 	userID := randomHex(16)
@@ -143,6 +146,7 @@ func disableCaptcha(t *testing.T, ctx context.Context) func() {
 			t.Fatalf("关闭验证码: %v", err)
 		}
 	} else if _, err = dao.SysPara.Ctx(ctx).Data(do.SysPara{
+		Id:        ids.New(),
 		ParaKey:   captcha.ParaKey,
 		ParaValue: "false",
 		ParaType:  2,

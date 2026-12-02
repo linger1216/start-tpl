@@ -196,9 +196,6 @@ importers:
       '@tanstack/react-table':
         specifier: ^9.2.4
         version: 9.2.4(react-dom@19.2.8(react@19.2.8))(react@19.2.8)
-      captchakit:
-        specifier: ^0.2.5
-        version: 0.2.5(react@19.2.8)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -208,6 +205,9 @@ importers:
       date-fns:
         specifier: ^4.4.0
         version: 4.4.0
+      go-captcha-react:
+        specifier: ^1.0.5
+        version: 1.0.5(react@19.2.8)
       hls.js:
         specifier: ^1.7.4
         version: 1.7.4
@@ -1643,12 +1643,6 @@ packages:
   caniuse-lite@1.0.30001810:
     resolution: {integrity: sha512-TITQPUkaz+aVk5GL6NhOdwk1aEaNTSDPsGFWrTuhKGtjTF70jL/Oht2W4c6rXUe5fu7Ie19VIahAXHIIiWWNeg==}
 
-  captchakit@0.2.5:
-    resolution: {integrity: sha512-L5KlO0FJip0++Y8qAuD1AOyB14zAQqBfa5PdOgf1M1taPrJwbboTIIhbladeWFVV0J+I8IHQkxFJmQWXFXrRnQ==}
-    engines: {node: '>=18'}
-    peerDependencies:
-      react: ^18.0.0 || ^19.0.0
-
   cfb@1.2.2:
     resolution: {integrity: sha512-KfdUZsSOw19/ObEWasvBP/Ac4reZvAGauZhs6S/gqNhXhI7cKwvlH7ulj+dOEYnca4bm4SGo8C1bTAQvnTjgQA==}
     engines: {node: '>=0.8'}
@@ -1666,6 +1660,9 @@ packages:
 
   class-variance-authority@0.7.1:
     resolution: {integrity: sha512-Ka+9Trutv7G8M6WT6SeiRWz792K5qEqIGEGzXKhAE6xOWAY6pPH8U+9IY3oCMv6kqTmLsv7Xh/2w2RigkePMsg==}
+
+  classnames@2.5.1:
+    resolution: {integrity: sha512-saHYOzhIQs6wy2sVxTM6bUDsQO4F50V9RQ22qBpEdCW+I+/Wmke2HOl6lS6dTpdxVhb88/I6+Hs+438c3lfUow==}
 
   cliui@8.0.1:
     resolution: {integrity: sha512-BSeNnyus75C4//NQ9gQt1/csTXyo/8Sb+afLAkzAptFuMsod9HFokGNudZpi/oQV73hnVK+sR+5PVRMd+Dr7YQ==}
@@ -1955,6 +1952,12 @@ packages:
 
   gl-matrix@3.4.4:
     resolution: {integrity: sha512-latSnyDNt/8zYUB6VIJ6PCh2jBjJX6gnDsoCZ7LyW7GkqrD51EWwa9qCoGixj8YqBtETQK/xY7OmpTF8xz1DdQ==}
+
+  go-captcha-react@1.0.5:
+    resolution: {integrity: sha512-lZ84pfJhGxVvA0gZfPylWAH00cD0VwetQgp6mJ2IFLEaNpkAC8hPK2Q+45gb9zxGYjuqXqQe4sJLCGrHhECJCg==}
+    engines: {node: '>=12'}
+    peerDependencies:
+      react: '>=16'
 
   goober@2.1.19:
     resolution: {integrity: sha512-U7veizMqxyKlM58+Z5j2ngJBH/r9siDmxpvNxSw0PylF6WQvrASJEZrxh1hidRBJc2jqoBVSyOban5u8m+6Rxg==}
@@ -4063,10 +4066,6 @@ snapshots:
 
   caniuse-lite@1.0.30001810: {}
 
-  captchakit@0.2.5(react@19.2.8):
-    dependencies:
-      react: 19.2.8
-
   cfb@1.2.2:
     dependencies:
       adler-32: 1.3.1
@@ -4085,6 +4084,8 @@ snapshots:
   class-variance-authority@0.7.1:
     dependencies:
       clsx: 2.1.1
+
+  classnames@2.5.1: {}
 
   cliui@8.0.1:
     dependencies:
@@ -4354,6 +4355,11 @@ snapshots:
   get-caller-file@2.0.5: {}
 
   gl-matrix@3.4.4: {}
+
+  go-captcha-react@1.0.5(react@19.2.8):
+    dependencies:
+      classnames: 2.5.1
+      react: 19.2.8
 
   goober@2.1.19(csstype@3.2.3):
     dependencies:

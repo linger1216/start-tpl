@@ -13,19 +13,25 @@ type CaptchaReq struct {
 }
 
 type CaptchaInfo struct {
-	Enabled   bool   `json:"enabled"`
-	CaptchaId string `json:"captchaId"`
-	Image     string `json:"image"`
+	Enabled     bool   `json:"enabled"`
+	CaptchaId   string `json:"captchaId"`
+	Image       string `json:"image"`
+	Thumb       string `json:"thumb"`
+	ThumbX      int    `json:"thumbX"`
+	ThumbY      int    `json:"thumbY"`
+	ThumbWidth  int    `json:"thumbWidth"`
+	ThumbHeight int    `json:"thumbHeight"`
 }
 
 type CaptchaRes = CaptchaInfo
 
 type LoginReq struct {
-	g.Meta        `path:"/auth/login" method:"post" tags:"Auth" summary:"邮箱密码登录"`
-	Email         string `json:"email"`
-	Password      string `json:"password"`
-	CaptchaId     string `json:"captchaId"`
-	CaptchaAnswer string `json:"captchaAnswer"`
+	g.Meta    `path:"/auth/login" method:"post" tags:"Auth" summary:"邮箱密码登录"`
+	Email     string `json:"email"`
+	Password  string `json:"password"`
+	CaptchaId string `json:"captchaId"`
+	CaptchaX  int    `json:"captchaX"`
+	CaptchaY  int    `json:"captchaY"`
 }
 
 type LoginRes struct {
