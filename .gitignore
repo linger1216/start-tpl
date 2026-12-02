@@ -141,6 +141,10 @@ $RECYCLE.BIN/
 # (new-project.sh 按 .gitignore 派生)。不忽略它,`--strict` 还会被这条工具状态**永久**判成脏。
 .serena/
 
+# Agent skills 安装产物(goframe-v2 等),本地按需 `npx skills add` 还原
+.agents/
+skills-lock.json
+
 .codex
 .cursor
 .gemini

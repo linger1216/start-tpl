@@ -1,0 +1,18 @@
+// =================================================================================
+// Code generated and maintained by GoFrame CLI tool. DO NOT EDIT.
+// =================================================================================
+
+package entity
+
+import (
+	"github.com/gogf/gf/v2/os/gtime"
+)
+
+// SysTagRelation is the golang structure for table sys_tag_relation.
+type SysTagRelation struct {
+	Id        string      `json:"id"        orm:"id"         description:"主键(nanoid,由代码生成)"`                         // 主键(nanoid,由代码生成)
+	TagId     string      `json:"tagId"     orm:"tag_id"     description:"标签 id → sys_tag.id(只允许叶子标签)"`              // 标签 id → sys_tag.id(只允许叶子标签)
+	ObjId     string      `json:"objId"     orm:"obj_id"     description:"业务对象主键(字符串,兼容 nanoid / 编号)"`               // 业务对象主键(字符串,兼容 nanoid / 编号)
+	ObjType   int         `json:"objType"   orm:"obj_type"   description:"业务对象类型(tinyint 码,各业务自己约定;如 1 档案 / 2 数据源)"` // 业务对象类型(tinyint 码,各业务自己约定;如 1 档案 / 2 数据源)
+	CreatedAt *gtime.Time `json:"createdAt" orm:"created_at" description:"创建时间"`                                     // 创建时间
+}

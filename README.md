@@ -1,5 +1,9 @@
 # start-tpl —— TanStack Start 后台模板
 
+> **迁移中**:当前分支 `rewrite/go-spa` 正在把后端迁到 Go(GoFrame v2),前端改为 React SPA。
+> 旧全栈版本封存在 tag `archive/tanstack-start-v1`;目录、命令与进度见 **`doc/重构迁移方案.md`**。
+> 下文描述的是封存版本的形态。
+
 一个人自用的**后台管理系统模板**:React 19 + TanStack Start,自带后台外壳、44 个 UI 原语、17 个跨域展示件、台账页面骨架,以及 tRPC + Drizzle + Better Auth + RBAC(页面级拦截 + 菜单/按钮授权)的完整接线。
 
 模板包含系统设置、任务闭环样本和框架能力示例；系统设置提供可直接派生的后台基础能力，任务闭环展示任务流转，可按需裁剪。所有组件都有**活文档**:工作台 `/` 的 UI 示例逐个给出真实渲染的例子(受控的都给好了 useState),改了组件页面立刻反映,文档不会过期。

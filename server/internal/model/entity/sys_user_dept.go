@@ -1,0 +1,17 @@
+// =================================================================================
+// Code generated and maintained by GoFrame CLI tool. DO NOT EDIT.
+// =================================================================================
+
+package entity
+
+import (
+	"github.com/gogf/gf/v2/os/gtime"
+)
+
+// SysUserDept is the golang structure for table sys_user_dept.
+type SysUserDept struct {
+	Id           string      `json:"id"           orm:"id"            description:"主键(nanoid,由代码生成)"`          // 主键(nanoid,由代码生成)
+	DepartmentId string      `json:"departmentId" orm:"department_id" description:"部门 id → sys_dept.id(级联删除)"` // 部门 id → sys_dept.id(级联删除)
+	UserId       string      `json:"userId"       orm:"user_id"       description:"用户 id → sys_user.id(级联删除)"` // 用户 id → sys_user.id(级联删除)
+	CreatedAt    *gtime.Time `json:"createdAt"    orm:"created_at"    description:"创建时间"`                      // 创建时间
+}

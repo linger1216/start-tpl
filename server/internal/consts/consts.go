@@ -1,0 +1,19 @@
+// Package consts 放跨模块共享的错误码与常量。
+package consts
+
+import "github.com/gogf/gf/v2/errors/gcode"
+
+var (
+	// CodeUnavailable 对应 HTTP 503:依赖未就绪(数据库不可达等)。
+	CodeUnavailable = gcode.New(50300, "服务不可用", nil)
+	// CodeBadRequest 对应 HTTP 400。
+	CodeBadRequest = gcode.New(40000, "请求参数错误", nil)
+	// CodeUnauthorized 对应 HTTP 401。
+	CodeUnauthorized = gcode.New(40100, "请先登录", nil)
+	// CodeForbidden 对应 HTTP 403。
+	CodeForbidden = gcode.New(40300, "没有权限", nil)
+	// CodeNotFound 对应 HTTP 404。
+	CodeNotFound = gcode.New(40400, "资源不存在", nil)
+	// CodeConflict 对应 HTTP 409。
+	CodeConflict = gcode.New(40900, "数据冲突", nil)
+)

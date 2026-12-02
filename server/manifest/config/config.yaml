@@ -1,0 +1,9 @@
+server:
+  address: ":8080"
+  openapiPath: "/api.json"
+  swaggerPath: "/swagger"
+  dumpRouterMap: false
+
+logger:
+  level: "info"
+  stdout: true
