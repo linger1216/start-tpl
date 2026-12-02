@@ -240,6 +240,25 @@ func EnforceAny(ctx context.Context, userID string, codes []string) (bool, error
 	return false, nil
 }
 
+// Allowed 判断用户是否满足任一权限码:未启用放行、管理员放行、否则看 Casbin。
+func Allowed(ctx context.Context, userID string, codes ...string) (bool, error) {
+	snap, err := load(ctx)
+	if err != nil {
+		return false, err
+	}
+	if !snap.configured {
+		return true, nil
+	}
+	admin, err := IsAdmin(ctx, userID)
+	if err != nil {
+		return false, err
+	}
+	if admin {
+		return true, nil
+	}
+	return EnforceAny(ctx, userID, codes)
+}
+
 // MenusFor 返回可见菜单与权限码;perms 为 nil 表示权限体系未启用。
 func MenusFor(ctx context.Context, userID string) ([]entity.SysMenu, []string, error) {
 	snap, err := load(ctx)

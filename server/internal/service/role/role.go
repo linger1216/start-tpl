@@ -1,0 +1,516 @@
+// Package role 实现角色的增删改查与菜单/成员授权。
+package role
+
+import (
+	"context"
+	"strings"
+
+	"github.com/gogf/gf/v2/database/gdb"
+	"github.com/gogf/gf/v2/errors/gerror"
+	"github.com/gogf/gf/v2/frame/g"
+	"github.com/gogf/gf/v2/os/gtime"
+
+	"stacktpl/server/internal/consts"
+	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/ids"
+	"stacktpl/server/internal/library/softdelete"
+	"stacktpl/server/internal/model/do"
+	"stacktpl/server/internal/model/entity"
+	"stacktpl/server/internal/service/authz"
+)
+
+type Row struct {
+	Role        entity.SysRole
+	MemberCount int
+}
+
+type UserRow struct {
+	ID              string
+	UserID          string
+	UserName        string
+	UserEmail       string
+	DepartmentNames []string
+}
+
+func List(ctx context.Context) ([]Row, error) {
+	cols := dao.SysRole.Columns()
+	records, err := dao.SysRole.Ctx(ctx).WhereNull(cols.DeletedAt).OrderAsc(cols.Sort).OrderAsc(cols.Name).All()
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]Row, 0, len(records))
+	for _, record := range records {
+		var role entity.SysRole
+		if err = record.Struct(&role); err != nil {
+			return nil, err
+		}
+		count, err := memberCount(ctx, role.Id)
+		if err != nil {
+			return nil, err
+		}
+		rows = append(rows, Row{Role: role, MemberCount: count})
+	}
+	return rows, nil
+}
+
+func Create(ctx context.Context, name string, sortValue *int, remark *string) (*entity.SysRole, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, gerror.NewCode(consts.CodeBadRequest, "角色名不能为空")
+	}
+	if err := assertNameFree(ctx, name, ""); err != nil {
+		return nil, err
+	}
+	if sortValue == nil {
+		cols := dao.SysRole.Columns()
+		max, err := dao.SysRole.Ctx(ctx).WhereNull(cols.DeletedAt).Max(cols.Sort)
+		if err != nil {
+			return nil, err
+		}
+		next := int(max) + 1
+		sortValue = &next
+	}
+	id := ids.New()
+	_, err := dao.SysRole.Ctx(ctx).Data(do.SysRole{
+		Id:     id,
+		Name:   name,
+		Sort:   *sortValue,
+		Status: 1,
+		Remark: nullable(remark),
+	}).Insert()
+	if err != nil {
+		return nil, err
+	}
+	return getRow(ctx, id)
+}
+
+func Update(ctx context.Context, id, name string, sortValue *int, status bool, remark *string) (*entity.SysRole, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, gerror.NewCode(consts.CodeBadRequest, "角色名不能为空")
+	}
+	if _, err := getAny(ctx, id); err != nil {
+		return nil, err
+	}
+	if err := assertNameFree(ctx, name, id); err != nil {
+		return nil, err
+	}
+	data := do.SysRole{Name: name, Status: boolInt(status), Remark: nullableUpdate(remark)}
+	if sortValue != nil {
+		data.Sort = *sortValue
+	}
+	if _, err := dao.SysRole.Ctx(ctx).Where(dao.SysRole.Columns().Id, id).Data(data).Update(); err != nil {
+		return nil, err
+	}
+	authz.Invalidate()
+	return getAny(ctx, id)
+}
+
+// Remove 批量删除:有用户引用时整体拒绝。
+func Remove(ctx context.Context, roleIDs []string) (int, error) {
+	if len(roleIDs) == 0 {
+		return 0, gerror.NewCode(consts.CodeBadRequest, "至少选一个角色")
+	}
+	if len(roleIDs) > 100 {
+		return 0, gerror.NewCode(consts.CodeBadRequest, "一次最多删 100 个角色")
+	}
+	err := g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		for _, roleID := range roleIDs {
+			role, err := getAnyTx(ctx, tx, roleID)
+			if err != nil {
+				return err
+			}
+			count, err := userRefCountTx(ctx, tx, roleID)
+			if err != nil {
+				return err
+			}
+			if count > 0 {
+				return gerror.NewCodef(consts.CodePreconditionFailed, "还有 %d 个用户在用「%s」,请先给他们换成别的角色", count, role.Name)
+			}
+			if err = removePoliciesTx(ctx, tx, roleID); err != nil {
+				return err
+			}
+			if _, err = dao.SysRole.Ctx(ctx).TX(tx).Where(dao.SysRole.Columns().Id, roleID).Data(do.SysRole{
+				DeletedAt: gtime.Now(),
+				Name:      softdelete.Tombstone(role.Name, role.Id, 32),
+			}).Update(); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	authz.Invalidate()
+	return len(roleIDs), nil
+}
+
+func Users(ctx context.Context, roleID string) ([]UserRow, error) {
+	if _, err := getAny(ctx, roleID); err != nil {
+		return nil, err
+	}
+	userIDs, err := userIDsOfRole(ctx, roleID)
+	if err != nil {
+		return nil, err
+	}
+	if len(userIDs) == 0 {
+		return []UserRow{}, nil
+	}
+	userCols := dao.SysUser.Columns()
+	records, err := dao.SysUser.Ctx(ctx).
+		WhereIn(userCols.Id, userIDs).
+		WhereNull(userCols.DeletedAt).
+		OrderAsc(userCols.Name).
+		All()
+	if err != nil {
+		return nil, err
+	}
+	names, err := departmentNamesOf(ctx, userIDs)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]UserRow, 0, len(records))
+	for _, record := range records {
+		var user entity.SysUser
+		if err = record.Struct(&user); err != nil {
+			return nil, err
+		}
+		depts := names[user.Id]
+		if depts == nil {
+			depts = []string{}
+		}
+		rows = append(rows, UserRow{
+			ID:              user.Id,
+			UserID:          user.Id,
+			UserName:        user.Name,
+			UserEmail:       user.Email,
+			DepartmentNames: depts,
+		})
+	}
+	return rows, nil
+}
+
+func AddUser(ctx context.Context, roleID, userID string) error {
+	if _, err := getAny(ctx, roleID); err != nil {
+		return err
+	}
+	userCols := dao.SysUser.Columns()
+	count, err := dao.SysUser.Ctx(ctx).Where(userCols.Id, userID).WhereNull(userCols.DeletedAt).Count()
+	if err != nil {
+		return err
+	}
+	if count == 0 {
+		return gerror.NewCode(consts.CodeNotFound, "这个用户不存在")
+	}
+	cols := dao.SysCasbinRule.Columns()
+	exists, err := dao.SysCasbinRule.Ctx(ctx).
+		Where(cols.Ptype, "g").
+		Where(cols.V0, "user:"+userID).
+		Where(cols.V1, "role:"+roleID).
+		Count()
+	if err != nil {
+		return err
+	}
+	if exists > 0 {
+		return nil
+	}
+	_, err = dao.SysCasbinRule.Ctx(ctx).Data(do.SysCasbinRule{
+		Id:    ids.New(),
+		Ptype: "g",
+		V0:    "user:" + userID,
+		V1:    "role:" + roleID,
+		V2:    "",
+	}).Insert()
+	if err == nil {
+		authz.Invalidate()
+	}
+	return err
+}
+
+func RemoveUser(ctx context.Context, roleID, userID string) error {
+	if _, err := getAny(ctx, roleID); err != nil {
+		return nil // 角色已删:静默成功
+	}
+	cols := dao.SysCasbinRule.Columns()
+	_, err := dao.SysCasbinRule.Ctx(ctx).
+		Where(cols.Ptype, "g").
+		Where(cols.V0, "user:"+userID).
+		Where(cols.V1, "role:"+roleID).
+		Delete()
+	authz.Invalidate()
+	return err
+}
+
+func MenuIDs(ctx context.Context, roleID string) ([]string, error) {
+	if _, err := getAny(ctx, roleID); err != nil {
+		return nil, err
+	}
+	cols := dao.SysCasbinRule.Columns()
+	records, err := dao.SysCasbinRule.Ctx(ctx).
+		Where(cols.Ptype, "p").
+		Where(cols.V0, "role:"+roleID).
+		Fields(cols.V1).
+		All()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(records))
+	for _, record := range records {
+		out = append(out, strings.TrimPrefix(record[cols.V1].String(), "menu:"))
+	}
+	return out, nil
+}
+
+// SetMenus 全量替换角色的菜单授权;保留角色已持有的通配菜单。
+func SetMenus(ctx context.Context, roleID string, menuIDs []string) (int, error) {
+	if _, err := getAny(ctx, roleID); err != nil {
+		return 0, err
+	}
+	completed, err := withAncestors(ctx, menuIDs)
+	if err != nil {
+		return 0, err
+	}
+	keep, err := wildcardMenuIDs(ctx, roleID)
+	if err != nil {
+		return 0, err
+	}
+	final := unique(append(completed, keep...))
+
+	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		cols := dao.SysCasbinRule.Columns()
+		if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "p").Where(cols.V0, "role:"+roleID).Delete(); err != nil {
+			return err
+		}
+		for _, menuID := range final {
+			if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Data(do.SysCasbinRule{
+				Id:    ids.New(),
+				Ptype: "p",
+				V0:    "role:" + roleID,
+				V1:    "menu:" + menuID,
+				V2:    "access",
+			}).Insert(); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	authz.Invalidate()
+	return len(completed), nil
+}
+
+func getRow(ctx context.Context, id string) (*entity.SysRole, error) {
+	cols := dao.SysRole.Columns()
+	record, err := dao.SysRole.Ctx(ctx).Where(cols.Id, id).WhereNull(cols.DeletedAt).One()
+	if err != nil {
+		return nil, err
+	}
+	if record.IsEmpty() {
+		return nil, gerror.NewCode(consts.CodeNotFound, "这个角色不存在(可能已被删除)")
+	}
+	var role entity.SysRole
+	if err = record.Struct(&role); err != nil {
+		return nil, err
+	}
+	return &role, nil
+}
+
+func getAny(ctx context.Context, id string) (*entity.SysRole, error) {
+	record, err := dao.SysRole.Ctx(ctx).Unscoped().Where(dao.SysRole.Columns().Id, id).One()
+	if err != nil {
+		return nil, err
+	}
+	if record.IsEmpty() {
+		return nil, gerror.NewCode(consts.CodeNotFound, "这个角色不存在(可能已被删除)")
+	}
+	var role entity.SysRole
+	if err = record.Struct(&role); err != nil {
+		return nil, err
+	}
+	return &role, nil
+}
+
+func getAnyTx(ctx context.Context, tx gdb.TX, id string) (*entity.SysRole, error) {
+	record, err := dao.SysRole.Ctx(ctx).TX(tx).Unscoped().Where(dao.SysRole.Columns().Id, id).One()
+	if err != nil {
+		return nil, err
+	}
+	if record.IsEmpty() {
+		return nil, gerror.NewCode(consts.CodeNotFound, "这个角色不存在(可能已被删除)")
+	}
+	var role entity.SysRole
+	if err = record.Struct(&role); err != nil {
+		return nil, err
+	}
+	return &role, nil
+}
+
+func assertNameFree(ctx context.Context, name, exceptID string) error {
+	cols := dao.SysRole.Columns()
+	model := dao.SysRole.Ctx(ctx).Where(cols.Name, name).WhereNull(cols.DeletedAt)
+	if exceptID != "" {
+		model = model.WhereNot(cols.Id, exceptID)
+	}
+	count, err := model.Count()
+	if err != nil {
+		return err
+	}
+	if count > 0 {
+		return gerror.NewCodef(consts.CodeConflict, "角色名「%s」已被占用", name)
+	}
+	return nil
+}
+
+func memberCount(ctx context.Context, roleID string) (int, error) {
+	cols := dao.SysCasbinRule.Columns()
+	return dao.SysCasbinRule.Ctx(ctx).
+		Where(cols.Ptype, "g").
+		WhereLike(cols.V0, "user:%").
+		Where(cols.V1, "role:"+roleID).
+		Count()
+}
+
+func userRefCountTx(ctx context.Context, tx gdb.TX, roleID string) (int, error) {
+	cols := dao.SysCasbinRule.Columns()
+	return dao.SysCasbinRule.Ctx(ctx).TX(tx).
+		Where(cols.Ptype, "g").
+		WhereLike(cols.V0, "user:%").
+		Where(cols.V1, "role:"+roleID).
+		Count()
+}
+
+func userIDsOfRole(ctx context.Context, roleID string) ([]string, error) {
+	cols := dao.SysCasbinRule.Columns()
+	records, err := dao.SysCasbinRule.Ctx(ctx).
+		Where(cols.Ptype, "g").
+		Where(cols.V1, "role:"+roleID).
+		WhereLike(cols.V0, "user:%").
+		Fields(cols.V0).
+		All()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(records))
+	for _, record := range records {
+		out = append(out, strings.TrimPrefix(record[cols.V0].String(), "user:"))
+	}
+	return out, nil
+}
+
+func departmentNamesOf(ctx context.Context, userIDs []string) (map[string][]string, error) {
+	records, err := dao.SysUserDept.Ctx(ctx).
+		LeftJoin("sys_dept", "sys_dept.id = sys_user_dept.department_id").
+		Fields("sys_user_dept.user_id, sys_dept.name AS dept_name").
+		WhereIn("sys_user_dept.user_id", userIDs).
+		WhereNull("sys_dept.deleted_at").
+		All()
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]string)
+	for _, record := range records {
+		userID := record["user_id"].String()
+		out[userID] = append(out[userID], record["dept_name"].String())
+	}
+	return out, nil
+}
+
+func removePoliciesTx(ctx context.Context, tx gdb.TX, roleID string) error {
+	cols := dao.SysCasbinRule.Columns()
+	key := "role:" + roleID
+	if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "p").Where(cols.V0, key).Delete(); err != nil {
+		return err
+	}
+	if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "g").Where(cols.V0, key).Delete(); err != nil {
+		return err
+	}
+	_, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "g").Where(cols.V1, key).Delete()
+	return err
+}
+
+func withAncestors(ctx context.Context, menuIDs []string) ([]string, error) {
+	cols := dao.SysMenu.Columns()
+	records, err := dao.SysMenu.Ctx(ctx).WhereNull(cols.DeletedAt).Fields(cols.Id, cols.ParentId).All()
+	if err != nil {
+		return nil, err
+	}
+	parentOf := make(map[string]string, len(records))
+	for _, record := range records {
+		parentOf[record[cols.Id].String()] = record[cols.ParentId].String()
+	}
+	out := make([]string, 0, len(menuIDs))
+	seen := make(map[string]bool)
+	for _, id := range menuIDs {
+		cursor := id
+		for cursor != "" && !seen[cursor] {
+			seen[cursor] = true
+			out = append(out, cursor)
+			cursor = parentOf[cursor]
+		}
+	}
+	return out, nil
+}
+
+func wildcardMenuIDs(ctx context.Context, roleID string) ([]string, error) {
+	cols := dao.SysMenu.Columns()
+	records, err := dao.SysMenu.Ctx(ctx).
+		WhereNull(cols.DeletedAt).
+		WhereLike(cols.Perm, "%*%").
+		Fields(cols.Id).
+		All()
+	if err != nil {
+		return nil, err
+	}
+	all := make(map[string]bool, len(records))
+	for _, record := range records {
+		all[record[cols.Id].String()] = true
+	}
+	held, err := MenuIDs(ctx, roleID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(held))
+	for _, id := range held {
+		if all[id] {
+			out = append(out, id)
+		}
+	}
+	return out, nil
+}
+
+func unique(items []string) []string {
+	seen := make(map[string]bool, len(items))
+	out := make([]string, 0, len(items))
+	for _, item := range items {
+		if item == "" || seen[item] {
+			continue
+		}
+		seen[item] = true
+		out = append(out, item)
+	}
+	return out
+}
+
+func nullable(value *string) interface{} {
+	if value == nil || strings.TrimSpace(*value) == "" {
+		return nil
+	}
+	return strings.TrimSpace(*value)
+}
+
+func nullableUpdate(value *string) interface{} {
+	if value == nil || strings.TrimSpace(*value) == "" {
+		return gdb.Raw("NULL")
+	}
+	return strings.TrimSpace(*value)
+}
+
+func boolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}

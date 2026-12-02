@@ -1,4 +1,4 @@
-// Package menu 暴露当前用户的可见菜单。
+// Package menu 暴露菜单的读取与维护接口。
 package menu
 
 import (
@@ -9,9 +9,12 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 
 	v1 "stacktpl/server/api/v1"
+	"stacktpl/server/internal/controller/guard"
 	"stacktpl/server/internal/library/session"
+	"stacktpl/server/internal/model/entity"
 	authsvc "stacktpl/server/internal/service/auth"
 	"stacktpl/server/internal/service/authz"
+	menusvc "stacktpl/server/internal/service/menu"
 )
 
 type Controller struct{}
@@ -29,26 +32,112 @@ func (c *Controller) Mine(ctx context.Context, req *v1.MineMenusReq) (*v1.MineMe
 	if err != nil {
 		return nil, err
 	}
-	var items []v1.MenuItem
-	if rows != nil {
-		items = make([]v1.MenuItem, 0, len(rows))
-		for _, row := range rows {
-			items = append(items, v1.MenuItem{
-				Id:         row.Id,
-				ParentId:   optional(row.ParentId),
-				Name:       row.Name,
-				Path:       row.Path,
-				Icon:       optional(row.Icon),
-				Sort:       row.Sort,
-				Visible:    row.Visible,
-				Type:       row.Type,
-				Perm:       optional(row.Perm),
-				CreateTime: timeString(row.CreatedAt),
-				UpdateTime: timeString(row.UpdatedAt),
-			})
-		}
+	return &v1.MineMenusRes{Rows: toItems(rows), Perms: perms}, nil
+}
+
+func (c *Controller) List(ctx context.Context, req *v1.ListMenusReq) (*v1.ListMenusRes, error) {
+	if _, err := guard.Require(ctx, "page:settings_menus:view", "page:settings_roles:view"); err != nil {
+		return nil, err
 	}
-	return &v1.MineMenusRes{Rows: items, Perms: perms}, nil
+	rows, err := menusvc.List(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListMenusRes{Rows: toItems(rows)}, nil
+}
+
+func (c *Controller) Create(ctx context.Context, req *v1.CreateMenuReq) (*v1.MenuRes, error) {
+	if _, err := guard.Require(ctx, "sys:menu:add"); err != nil {
+		return nil, err
+	}
+	visible := true
+	if req.Visible != nil {
+		visible = *req.Visible
+	}
+	kind := 2
+	if req.Type != nil {
+		kind = *req.Type
+	}
+	row, err := menusvc.Create(ctx, menusvc.CreateInput{
+		ParentID: req.ParentId,
+		Name:     req.Name,
+		Path:     req.Path,
+		Icon:     req.Icon,
+		Visible:  visible,
+		Type:     kind,
+		Perm:     req.Perm,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &v1.MenuRes{Menu: toItem(*row)}, nil
+}
+
+func (c *Controller) Update(ctx context.Context, req *v1.UpdateMenuReq) (*v1.MenuRes, error) {
+	if _, err := guard.Require(ctx, "sys:menu:edit"); err != nil {
+		return nil, err
+	}
+	row, err := menusvc.Update(ctx, menusvc.UpdateInput{
+		ID:      req.Id,
+		Name:    req.Name,
+		Path:    req.Path,
+		Icon:    req.Icon,
+		Visible: req.Visible,
+		Type:    req.Type,
+		Perm:    req.Perm,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &v1.MenuRes{Menu: toItem(*row)}, nil
+}
+
+func (c *Controller) Remove(ctx context.Context, req *v1.RemoveMenuReq) (*v1.RemoveMenuRes, error) {
+	if _, err := guard.Require(ctx, "sys:menu:remove"); err != nil {
+		return nil, err
+	}
+	if err := menusvc.Remove(ctx, req.Id); err != nil {
+		return nil, err
+	}
+	return &v1.RemoveMenuRes{}, nil
+}
+
+func (c *Controller) Reorder(ctx context.Context, req *v1.ReorderMenusReq) (*v1.ReorderMenusRes, error) {
+	if _, err := guard.Require(ctx, "sys:menu:sort"); err != nil {
+		return nil, err
+	}
+	updated, rows, err := menusvc.Reorder(ctx, req.ParentId, req.OrderedIds)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ReorderMenusRes{Updated: updated, Rows: toItems(rows)}, nil
+}
+
+func toItems(rows []entity.SysMenu) []v1.MenuItem {
+	if rows == nil {
+		return nil
+	}
+	items := make([]v1.MenuItem, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, toItem(row))
+	}
+	return items
+}
+
+func toItem(row entity.SysMenu) v1.MenuItem {
+	return v1.MenuItem{
+		Id:         row.Id,
+		ParentId:   optional(row.ParentId),
+		Name:       row.Name,
+		Path:       row.Path,
+		Icon:       optional(row.Icon),
+		Sort:       row.Sort,
+		Visible:    row.Visible,
+		Type:       row.Type,
+		Perm:       optional(row.Perm),
+		CreateTime: timeString(row.CreatedAt),
+		UpdateTime: timeString(row.UpdatedAt),
+	}
 }
 
 func optional(value string) *string {
