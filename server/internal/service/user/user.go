@@ -187,6 +187,15 @@ func Update(ctx context.Context, in UpdateInput) error {
 		if _, err := dao.SysUser.Ctx(ctx).TX(tx).Where(dao.SysUser.Columns().Id, in.ID).Data(data).Update(); err != nil {
 			return err
 		}
+		// credential 账号的 account_id 必须跟随登录邮箱,否则账号表与用户表会漂移。
+		accountCols := dao.SysAccount.Columns()
+		if _, err := dao.SysAccount.Ctx(ctx).TX(tx).
+			Where(accountCols.UserId, in.ID).
+			Where(accountCols.ProviderId, "credential").
+			Data(do.SysAccount{AccountId: email}).
+			Update(); err != nil {
+			return err
+		}
 		if err := replaceRolesTx(ctx, tx, in.ID, roleIDs); err != nil {
 			return err
 		}
