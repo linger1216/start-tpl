@@ -5,11 +5,11 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
-	"os"
 	"testing"
 
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/os/gctx"
+	"github.com/joho/godotenv"
 
 	"stacktpl/server/internal/config"
 	"stacktpl/server/internal/consts"
@@ -21,10 +21,18 @@ import (
 )
 
 func TestAuthFlow(t *testing.T) {
-	if os.Getenv("DATABASE_URL") == "" {
-		t.Skip("未设置 DATABASE_URL,跳过认证集成测试")
+	// go test 的工作目录是包目录,这里补一次仓库级 env 加载。
+	_ = godotenv.Load("../../../.env.local", "../../../../.env.local", "../../../../.env")
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
 	}
-	config.ApplyDB(os.Getenv("DATABASE_URL"))
+	if cfg.DatabaseURL == "" {
+		t.Skip("未配置 DATABASE_URL,跳过认证集成测试")
+	}
+	if err = config.ApplyDB(cfg.DatabaseURL); err != nil {
+		t.Fatalf("ApplyDB: %v", err)
+	}
 	ctx := gctx.New()
 
 	email := fmt.Sprintf("auth-test-%s@example.com", randomHex(4))

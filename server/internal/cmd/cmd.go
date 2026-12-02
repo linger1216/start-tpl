@@ -24,8 +24,13 @@ func (c *mainCmd) Run(ctx context.Context) {
 	workerMode := flag.Bool("worker", false, "run background worker instead of HTTP server")
 	flag.Parse()
 
-	cfg := config.Load()
-	config.ApplyDB(cfg.DatabaseURL)
+	cfg, err := config.Load()
+	if err != nil {
+		g.Log().Fatal(ctx, err)
+	}
+	if err = config.ApplyDB(cfg.DatabaseURL); err != nil {
+		g.Log().Fatal(ctx, err)
+	}
 
 	if *workerMode {
 		worker.Run(ctx)
