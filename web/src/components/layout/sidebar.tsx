@@ -1,10 +1,8 @@
-import { useQuery } from "@tanstack/react-query";
 import { Link, useLocation } from "@tanstack/react-router";
 import { ChevronRight, Layers } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { useParaRaw } from "#/hooks/use-para-prefs";
-import { useTRPC } from "#/integrations/trpc/react";
 import { APP_SUBTITLE, APP_TITLE } from "#/lib/app-meta";
 import { parseSidebarCollapseMode, SIDEBAR_MODE_CONFIG_KEY, type SidebarCollapseMode } from "#/lib/sidebar-mode";
 import { cn } from "#/lib/utils";
@@ -48,11 +46,8 @@ export function Sidebar({ collapsed, onExpand }: { collapsed: boolean; onExpand?
 
 	const nodes = useNavNodes();
 
-	// 「我的任务」红点:当前用户的待办动作数 + 未读任务通知(taskClose.menuBadge,30s 轮询兜底;
-	// 新通知由 SSE 举旗 —— useNoticeSse 在收到 notice.new 时也会失效 taskClose 的查询缓存)
-	const trpc = useTRPC();
-	const badgeQuery = useQuery({ ...trpc.taskClose.menuBadge.queryOptions(), refetchInterval: 30_000 });
-	const taskDot = (badgeQuery.data?.count ?? 0) > 0;
+	// 任务闭环尚未迁移:红点先关闭,等 taskClose.menuBadge 接回后恢复。
+	const taskDot = false;
 
 	// 当前路径命中的分组链 —— 决定初始展开哪些分支
 	const trail = useMemo(() => findNavTrailIn(nodes, pathname), [nodes, pathname]);

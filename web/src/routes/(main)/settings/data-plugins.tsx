@@ -1,16 +1,6 @@
-// 系统设置 ▸ 值域插件:数据范围规则里那个「我」包含哪些值
 import { createFileRoute } from "@tanstack/react-router";
-
-import { SettingsDataPluginsPage } from "#/components/modules/settings/data-plugins/page";
-import { ensurePageSize } from "#/hooks/use-para-prefs";
+import { ModulePlaceholder } from "#/components/layout/module-placeholder";
 
 export const Route = createFileRoute("/(main)/settings/data-plugins")({
-	/** 预取插件清单 + 表格每页条数参数(与其余列表页同一口径:SSR 首帧直出) */
-	loader: async ({ context }) => {
-		await Promise.all([
-			ensurePageSize(context),
-			context.queryClient.ensureQueryData(context.trpc.dataPlugin.list.queryOptions()),
-		]);
-	},
-	component: SettingsDataPluginsPage,
+	component: () => <ModulePlaceholder title="值域插件" />,
 });

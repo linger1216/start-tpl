@@ -10,7 +10,7 @@
  */
 import { useQuery } from "@tanstack/react-query";
 
-import { useTRPC } from "#/integrations/trpc/react";
+import { useTRPC } from "#/lib/api/trpc-compat";
 
 export function useHasPerm(code: string): boolean {
 	const trpc = useTRPC();

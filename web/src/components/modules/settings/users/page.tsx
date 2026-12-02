@@ -26,8 +26,8 @@ import { useLedgerDialogs } from "#/hooks/use-ledger-dialogs";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { usePageSize } from "#/hooks/use-para-prefs";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { isShareTokenExpired } from "#/lib/share-token-spec";
 import { matchKeyword } from "#/lib/table";
 

@@ -4,11 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import tailwindcss from "@tailwindcss/vite";
 import { devtools } from "@tanstack/devtools-vite";
-
-import { tanstackStart } from "@tanstack/react-start/plugin/vite";
-
 import viteReact from "@vitejs/plugin-react";
-import { nitro } from "nitro/vite";
 import { defineConfig } from "vite";
 
 /**
@@ -38,7 +34,12 @@ const config = defineConfig({
 			{ find: /^pdfjs-worker/, replacement: pdfWorkerPath },
 		],
 	},
-	plugins: [devtools(), nitro(), tailwindcss(), tanstackStart(), viteReact()],
+	plugins: [devtools(), tailwindcss(), viteReact()],
+	server: {
+		proxy: {
+			"/api": "http://127.0.0.1:8090",
+		},
+	},
 });
 
 export default config;

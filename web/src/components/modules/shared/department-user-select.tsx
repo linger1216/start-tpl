@@ -5,7 +5,7 @@ import { Checkbox } from "#/components/ui/checkbox";
 import { Input } from "#/components/ui/input";
 import type { MultiSelectOption } from "#/components/ui/multi-select";
 import { TagList } from "#/components/ui/tag-list";
-import { useTRPC } from "#/integrations/trpc/react";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { cn } from "#/lib/utils";
 
 type Department = { id: string; parentId: string | null; name: string };

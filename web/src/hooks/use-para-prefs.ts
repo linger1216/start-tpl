@@ -1,9 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { TRPCOptionsProxy } from "@trpc/tanstack-react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
-import { useTRPC } from "#/integrations/trpc/react";
-import type { TRPCRouter } from "#/integrations/trpc/router";
+import { apiTables, useTRPC } from "#/lib/api/trpc-compat";
 import { PAGE_SIZES } from "#/lib/constants";
 import type { TableRowData, useAppTable } from "#/lib/table";
 
@@ -199,6 +197,6 @@ export function usePageSize(): number {
  * 收成这一个函数后,"还有哪些必要预取"才是各页 loader 的唯一差异点。
  * `context` 的形状与 `routes/__root.tsx` 的 `MyRouterContext` 相同(此处用结构类型,不让 hooks 依赖 routes)。
  */
-export async function ensurePageSize(context: { queryClient: QueryClient; trpc: TRPCOptionsProxy<TRPCRouter> }) {
-	await context.queryClient.ensureQueryData(context.trpc.para.byKey.queryOptions({ key: PAGE_SIZE_KEY }));
+export async function ensurePageSize(context: { queryClient: QueryClient }) {
+	await context.queryClient.ensureQueryData(apiTables.para.byKey.queryOptions({ key: PAGE_SIZE_KEY }));
 }

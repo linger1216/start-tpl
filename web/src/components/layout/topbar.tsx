@@ -14,13 +14,11 @@ import {
 	DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
 import { Tag } from "#/components/ui/tag";
-import { authClient } from "#/lib/auth-client";
+import { apiRequest } from "#/lib/api/client";
 import { THEME_STORAGE_KEY } from "#/lib/constants";
 import { CommandPalette, useCommandPaletteShortcut } from "./command-palette";
 import { buildCrumbs } from "./nav-config";
 import { useNavTrail } from "./nav-data";
-import { NotificationBell } from "./notification-bell";
-import { UserSwitcher } from "./user-switcher";
 
 /** 当前登录用户(由 `(main)/route.tsx` 的 beforeLoad 在服务端取回,经外壳传下来) */
 export type SessionUser = { id: string; name: string; email: string };
@@ -64,11 +62,7 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 		try {
 			// ⚠️ 这里必须 try/catch:authClient 返回 { error } 也会**抛**(网络/解析失败),
 			// 只判 error 的话异常会变成一个没人管的 rejection —— 用户看到的就是"点了没反应"。
-			const { error } = await authClient.signOut();
-			if (error) {
-				toast.error(error.message ?? "退出失败,请重试");
-				return;
-			}
+			await apiRequest("POST", "/auth/logout", { body: {} });
 		} catch (e) {
 			toast.error(e instanceof Error ? e.message : "退出失败,请重试");
 			return;
@@ -79,7 +73,7 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 		// 先 invalidate 把当前路由的数据/守卫结果作废,再**明确跳**登录页 ——
 		// 不依赖"守卫因为 invalidate 而抛出重定向"这条路(那条依赖路由内部行为,不好保证)。
 		await router.invalidate();
-		await router.navigate({ to: "/login", replace: true });
+		window.location.assign("/login");
 	};
 
 	return (
@@ -140,7 +134,6 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 				</Button>
 
 				{/* 通知:未读数 + 点开看最近 10 条 + 点一条跳到对应页面(见 doc/通知中心.md) */}
-				<NotificationBell />
 
 				{/* 主题:切换时图标原地转着换出来(icon-swap 绑 key 重挂载) */}
 				<Button variant="ghost" size="icon" aria-label="切换主题" onClick={toggleTheme} className="size-8">
@@ -150,8 +143,6 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 				</Button>
 
 				{/* 切换用户(运维):只有拿到「切换用户」权限的人才会渲染 —— 见 lib/menu-spec.ts 的 IMPERSONATE_PERM */}
-				<UserSwitcher currentUser={{ id: user.id, name: user.name || user.email }} />
-
 				<div className="mx-1 h-5 w-px bg-border" />
 
 				{/* 用户菜单 —— 点开:显示姓名/邮箱 + 退出登录 */}

@@ -1,14 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-
-import { SettingsLogsPage } from "#/components/modules/settings/logs/page";
-import { ensurePageSize } from "#/hooks/use-para-prefs";
+import { ModulePlaceholder } from "#/components/layout/module-placeholder";
 
 export const Route = createFileRoute("/(main)/settings/logs")({
-	/**
-	 * 列表数据在路由里预取(与参数 / 字典 / 文件页同一口径):
-	 * 否则 SSR 只直出卡片壳,行要等 hydration 才出现。
-	 */
-	loader: ({ context }) =>
-		Promise.all([ensurePageSize(context), context.queryClient.ensureQueryData(context.trpc.log.list.queryOptions())]),
-	component: SettingsLogsPage,
+	component: () => <ModulePlaceholder title="审计日志" />,
 });

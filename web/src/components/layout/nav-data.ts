@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo } from "react";
 
-import { useTRPC } from "#/integrations/trpc/react";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { findNavTrailIn, NAV_NODES, type NavNode } from "./nav-config";
 import { buildNavTree } from "./nav-menu";
 

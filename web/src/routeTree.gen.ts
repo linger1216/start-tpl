@@ -14,7 +14,6 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as mainIndexRouteImport } from './routes/(main)/index'
 import { Route as mainGlobalEyeRouteImport } from './routes/(main)/global-eye'
 import { Route as mainNoticesRouteImport } from './routes/(main)/notices'
-import { Route as ApiCaptchaRouteImport } from './routes/api.captcha'
 import { Route as mainSettingsIndexRouteImport } from './routes/(main)/settings/index'
 import { Route as mainSettingsDataPluginsRouteImport } from './routes/(main)/settings/data-plugins'
 import { Route as mainSettingsDataScopeRouteImport } from './routes/(main)/settings/data-scope'
@@ -32,9 +31,6 @@ import { Route as mainSettingsUsersRouteImport } from './routes/(main)/settings/
 import { Route as mainTaskCloseIndexRouteImport } from './routes/(main)/task-close/index'
 import { Route as mainTaskCloseReportTemplatesRouteImport } from './routes/(main)/task-close/report-templates'
 import { Route as mainTaskCloseWorkflowsRouteImport } from './routes/(main)/task-close/workflows'
-import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
-import { Route as ApiSseNoticeRouteImport } from './routes/api.sse.notice'
-import { Route as ApiTrpcSplatRouteImport } from './routes/api.trpc.$'
 import { Route as mainTaskCloseTaskIdIndexRouteImport } from './routes/(main)/task-close/$taskId/index'
 
 const mainRouteRoute = mainRouteRouteImport.update({
@@ -60,11 +56,6 @@ const mainNoticesRoute = mainNoticesRouteImport.update({
   id: '/notices',
   path: '/notices',
   getParentRoute: () => mainRouteRoute,
-} as any)
-const ApiCaptchaRoute = ApiCaptchaRouteImport.update({
-  id: '/api/captcha',
-  path: '/api/captcha',
-  getParentRoute: () => rootRouteImport,
 } as any)
 const mainSettingsIndexRoute = mainSettingsIndexRouteImport.update({
   id: '/settings/',
@@ -152,21 +143,6 @@ const mainTaskCloseWorkflowsRoute = mainTaskCloseWorkflowsRouteImport.update({
   path: '/task-close/workflows',
   getParentRoute: () => mainRouteRoute,
 } as any)
-const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
-  id: '/api/auth/$',
-  path: '/api/auth/$',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiSseNoticeRoute = ApiSseNoticeRouteImport.update({
-  id: '/api/sse/notice',
-  path: '/api/sse/notice',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const ApiTrpcSplatRoute = ApiTrpcSplatRouteImport.update({
-  id: '/api/trpc/$',
-  path: '/api/trpc/$',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const mainTaskCloseTaskIdIndexRoute =
   mainTaskCloseTaskIdIndexRouteImport.update({
     id: '/task-close/$taskId/',
@@ -178,7 +154,6 @@ export interface FileRoutesByFullPath {
   '/login': typeof LoginRoute
   '/global-eye': typeof mainGlobalEyeRoute
   '/notices': typeof mainNoticesRoute
-  '/api/captcha': typeof ApiCaptchaRoute
   '/': typeof mainIndexRoute
   '/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/settings/data-scope': typeof mainSettingsDataScopeRoute
@@ -195,9 +170,6 @@ export interface FileRoutesByFullPath {
   '/settings/users': typeof mainSettingsUsersRoute
   '/task-close/report-templates': typeof mainTaskCloseReportTemplatesRoute
   '/task-close/workflows': typeof mainTaskCloseWorkflowsRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/sse/notice': typeof ApiSseNoticeRoute
-  '/api/trpc/$': typeof ApiTrpcSplatRoute
   '/settings/': typeof mainSettingsIndexRoute
   '/task-close/': typeof mainTaskCloseIndexRoute
   '/task-close/$taskId/': typeof mainTaskCloseTaskIdIndexRoute
@@ -206,7 +178,6 @@ export interface FileRoutesByTo {
   '/login': typeof LoginRoute
   '/global-eye': typeof mainGlobalEyeRoute
   '/notices': typeof mainNoticesRoute
-  '/api/captcha': typeof ApiCaptchaRoute
   '/': typeof mainIndexRoute
   '/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/settings/data-scope': typeof mainSettingsDataScopeRoute
@@ -223,9 +194,6 @@ export interface FileRoutesByTo {
   '/settings/users': typeof mainSettingsUsersRoute
   '/task-close/report-templates': typeof mainTaskCloseReportTemplatesRoute
   '/task-close/workflows': typeof mainTaskCloseWorkflowsRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/sse/notice': typeof ApiSseNoticeRoute
-  '/api/trpc/$': typeof ApiTrpcSplatRoute
   '/settings': typeof mainSettingsIndexRoute
   '/task-close': typeof mainTaskCloseIndexRoute
   '/task-close/$taskId': typeof mainTaskCloseTaskIdIndexRoute
@@ -236,7 +204,6 @@ export interface FileRoutesById {
   '/login': typeof LoginRoute
   '/(main)/global-eye': typeof mainGlobalEyeRoute
   '/(main)/notices': typeof mainNoticesRoute
-  '/api/captcha': typeof ApiCaptchaRoute
   '/(main)/': typeof mainIndexRoute
   '/(main)/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/(main)/settings/data-scope': typeof mainSettingsDataScopeRoute
@@ -253,9 +220,6 @@ export interface FileRoutesById {
   '/(main)/settings/users': typeof mainSettingsUsersRoute
   '/(main)/task-close/report-templates': typeof mainTaskCloseReportTemplatesRoute
   '/(main)/task-close/workflows': typeof mainTaskCloseWorkflowsRoute
-  '/api/auth/$': typeof ApiAuthSplatRoute
-  '/api/sse/notice': typeof ApiSseNoticeRoute
-  '/api/trpc/$': typeof ApiTrpcSplatRoute
   '/(main)/settings/': typeof mainSettingsIndexRoute
   '/(main)/task-close/': typeof mainTaskCloseIndexRoute
   '/(main)/task-close/$taskId/': typeof mainTaskCloseTaskIdIndexRoute
@@ -266,7 +230,6 @@ export interface FileRouteTypes {
     | '/login'
     | '/global-eye'
     | '/notices'
-    | '/api/captcha'
     | '/'
     | '/settings/data-plugins'
     | '/settings/data-scope'
@@ -283,9 +246,6 @@ export interface FileRouteTypes {
     | '/settings/users'
     | '/task-close/report-templates'
     | '/task-close/workflows'
-    | '/api/auth/$'
-    | '/api/sse/notice'
-    | '/api/trpc/$'
     | '/settings/'
     | '/task-close/'
     | '/task-close/$taskId/'
@@ -294,7 +254,6 @@ export interface FileRouteTypes {
     | '/login'
     | '/global-eye'
     | '/notices'
-    | '/api/captcha'
     | '/'
     | '/settings/data-plugins'
     | '/settings/data-scope'
@@ -311,9 +270,6 @@ export interface FileRouteTypes {
     | '/settings/users'
     | '/task-close/report-templates'
     | '/task-close/workflows'
-    | '/api/auth/$'
-    | '/api/sse/notice'
-    | '/api/trpc/$'
     | '/settings'
     | '/task-close'
     | '/task-close/$taskId'
@@ -323,7 +279,6 @@ export interface FileRouteTypes {
     | '/login'
     | '/(main)/global-eye'
     | '/(main)/notices'
-    | '/api/captcha'
     | '/(main)/'
     | '/(main)/settings/data-plugins'
     | '/(main)/settings/data-scope'
@@ -340,9 +295,6 @@ export interface FileRouteTypes {
     | '/(main)/settings/users'
     | '/(main)/task-close/report-templates'
     | '/(main)/task-close/workflows'
-    | '/api/auth/$'
-    | '/api/sse/notice'
-    | '/api/trpc/$'
     | '/(main)/settings/'
     | '/(main)/task-close/'
     | '/(main)/task-close/$taskId/'
@@ -351,10 +303,6 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   mainRouteRoute: typeof mainRouteRouteWithChildren
   LoginRoute: typeof LoginRoute
-  ApiCaptchaRoute: typeof ApiCaptchaRoute
-  ApiAuthSplatRoute: typeof ApiAuthSplatRoute
-  ApiSseNoticeRoute: typeof ApiSseNoticeRoute
-  ApiTrpcSplatRoute: typeof ApiTrpcSplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -393,13 +341,6 @@ declare module '@tanstack/react-router' {
       fullPath: '/notices'
       preLoaderRoute: typeof mainNoticesRouteImport
       parentRoute: typeof mainRouteRoute
-    }
-    '/api/captcha': {
-      id: '/api/captcha'
-      path: '/api/captcha'
-      fullPath: '/api/captcha'
-      preLoaderRoute: typeof ApiCaptchaRouteImport
-      parentRoute: typeof rootRouteImport
     }
     '/(main)/settings/': {
       id: '/(main)/settings/'
@@ -520,27 +461,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof mainTaskCloseWorkflowsRouteImport
       parentRoute: typeof mainRouteRoute
     }
-    '/api/auth/$': {
-      id: '/api/auth/$'
-      path: '/api/auth/$'
-      fullPath: '/api/auth/$'
-      preLoaderRoute: typeof ApiAuthSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/sse/notice': {
-      id: '/api/sse/notice'
-      path: '/api/sse/notice'
-      fullPath: '/api/sse/notice'
-      preLoaderRoute: typeof ApiSseNoticeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/api/trpc/$': {
-      id: '/api/trpc/$'
-      path: '/api/trpc/$'
-      fullPath: '/api/trpc/$'
-      preLoaderRoute: typeof ApiTrpcSplatRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/(main)/task-close/$taskId/': {
       id: '/(main)/task-close/$taskId/'
       path: '/task-close/$taskId'
@@ -606,20 +526,7 @@ const mainRouteRouteWithChildren = mainRouteRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   mainRouteRoute: mainRouteRouteWithChildren,
   LoginRoute: LoginRoute,
-  ApiCaptchaRoute: ApiCaptchaRoute,
-  ApiAuthSplatRoute: ApiAuthSplatRoute,
-  ApiSseNoticeRoute: ApiSseNoticeRoute,
-  ApiTrpcSplatRoute: ApiTrpcSplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
-import type { getRouter } from './router.tsx'
-import type { createStart } from '@tanstack/react-start'
-declare module '@tanstack/react-start' {
-  interface Register {
-    ssr: true
-    router: Awaited<ReturnType<typeof getRouter>>
-  }
-}

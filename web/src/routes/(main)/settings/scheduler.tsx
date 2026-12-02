@@ -1,12 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { SettingsSchedulerPage } from "#/components/modules/settings/scheduler/page";
-import { ensurePageSize } from "#/hooks/use-para-prefs";
+import { ModulePlaceholder } from "#/components/layout/module-placeholder";
 
 export const Route = createFileRoute("/(main)/settings/scheduler")({
-	loader: ({ context }) =>
-		Promise.all([
-			ensurePageSize(context),
-			context.queryClient.ensureQueryData(context.trpc.scheduler.list.queryOptions()),
-		]),
-	component: SettingsSchedulerPage,
+	component: () => <ModulePlaceholder title="调度管理" />,
 });
