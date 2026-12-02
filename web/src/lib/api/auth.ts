@@ -14,7 +14,9 @@ export const sessionQueryOptions = () =>
 				const data = await apiRequest<{ user: SessionUser }>("GET", "/auth/me");
 				return data.user;
 			} catch (error) {
-				if (error instanceof ApiError && error.status === 401) return null;
+				// 401 = 未登录;5xx = 后端没起/挂了 —— 都按「没有会话」处理,让登录页正常渲染,
+				// 提交登录时再把真实错误 toast 出来,不至于整页掉进错误边界。
+				if (error instanceof ApiError && (error.status === 401 || error.status >= 500)) return null;
 				throw error;
 			}
 		},
