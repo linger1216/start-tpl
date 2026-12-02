@@ -37,7 +37,7 @@ func TestSmokeSeed(t *testing.T) {
 		t.Fatalf("insert user: %v", err)
 	}
 	if _, err = dao.SysAccount.Ctx(ctx).Data(do.SysAccount{
-		Id: ids.New(), AccountId: email, ProviderId: "credential", UserId: userID, Password: hash,
+		Id: ids.New(), Identifier: email, Provider: "credential", UserId: userID, Password: hash,
 	}).Insert(); err != nil {
 		t.Fatalf("insert account: %v", err)
 	}

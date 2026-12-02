@@ -12,10 +12,10 @@ import (
 // SysVerification is the golang structure of table sys_verification for DAO operations like Where/Data.
 type SysVerification struct {
 	g.Meta     `orm:"table:sys_verification, do:true"`
-	Id         any         // 主键(better-auth 生成)
+	Id         any         // 主键(nanoid)
 	Identifier any         // 要对谁验证(邮箱 / 手机号等)
 	Value      any         // 验证码 / 一次性令牌的值
 	ExpiresAt  *gtime.Time // 过期时间
-	CreatedAt  *gtime.Time // 创建时间(better-auth 口径)
-	UpdatedAt  *gtime.Time // 更新时间(better-auth 口径)
+	CreatedAt  *gtime.Time // 创建时间
+	UpdatedAt  *gtime.Time // 更新时间
 }

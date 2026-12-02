@@ -21,9 +21,9 @@ type SysAccountDao struct {
 
 // SysAccountColumns defines and stores column names for the table sys_account.
 type SysAccountColumns struct {
-	Id                    string // 主键(better-auth 生成)
-	AccountId             string // 外部账号标识(邮箱密码登录时 = 邮箱)
-	ProviderId            string // 登录方式标识(邮箱密码 = 'credential';第三方 = 厂商名)
+	Id                    string // 主键(nanoid)
+	Identifier            string // 登录标识(本地密码登录时为邮箱)
+	Provider              string // 登录方式(本地密码 = credential)
 	UserId                string // 用户 id → sys_user.id(级联删除)
 	AccessToken           string // OAuth 访问令牌(邮箱密码登录时为 null)
 	RefreshToken          string // OAuth 刷新令牌
@@ -31,9 +31,9 @@ type SysAccountColumns struct {
 	AccessTokenExpiresAt  string // 访问令牌过期时间
 	RefreshTokenExpiresAt string // 刷新令牌过期时间
 	Scope                 string // OAuth 授权范围
-	Password              string // 密码哈希(better-auth 自己的 scrypt;**不可与其它系统的哈希混用**)
-	CreatedAt             string // 创建时间(better-auth 口径)
-	UpdatedAt             string // 更新时间(better-auth 口径)
+	Password              string // 密码哈希(scrypt)
+	CreatedAt             string // 创建时间
+	UpdatedAt             string // 更新时间
 	CreatedBy             string // 创建人 id
 	UpdatedBy             string // 最后修改人 id
 	Status                string // 0 停用 / 1 启用
@@ -43,8 +43,8 @@ type SysAccountColumns struct {
 // sysAccountColumns holds the columns for the table sys_account.
 var sysAccountColumns = SysAccountColumns{
 	Id:                    "id",
-	AccountId:             "account_id",
-	ProviderId:            "provider_id",
+	Identifier:            "identifier",
+	Provider:              "provider",
 	UserId:                "user_id",
 	AccessToken:           "access_token",
 	RefreshToken:          "refresh_token",

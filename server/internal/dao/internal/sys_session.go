@@ -21,26 +21,26 @@ type SysSessionDao struct {
 
 // SysSessionColumns defines and stores column names for the table sys_session.
 type SysSessionColumns struct {
-	Id        string // 主键(better-auth 生成)
-	ExpiresAt string // 过期时间(过了它 better-auth 就不再认这条会话)
-	Token     string // 会话令牌(浏览器 cookie 里带的就是它;唯一)
-	IpAddress string // 登录来源 IP(可空)
-	UserAgent string // 登录来源 UA(可空)
-	UserId    string // 用户 id → sys_user.id(级联删除)
-	CreatedAt string // 创建时间(better-auth 口径)
-	UpdatedAt string // 更新时间(better-auth 口径)
+	Id           string // 主键(nanoid)
+	ExpiresAt    string // 过期时间
+	SessionToken string // 会话令牌(唯一)
+	IpAddress    string // 登录来源 IP(可空)
+	UserAgent    string // 登录来源 UA(可空)
+	UserId       string // 用户 id → sys_user.id(级联删除)
+	CreatedAt    string // 创建时间
+	UpdatedAt    string // 更新时间
 }
 
 // sysSessionColumns holds the columns for the table sys_session.
 var sysSessionColumns = SysSessionColumns{
-	Id:        "id",
-	ExpiresAt: "expires_at",
-	Token:     "token",
-	IpAddress: "ip_address",
-	UserAgent: "user_agent",
-	UserId:    "user_id",
-	CreatedAt: "created_at",
-	UpdatedAt: "updated_at",
+	Id:           "id",
+	ExpiresAt:    "expires_at",
+	SessionToken: "session_token",
+	IpAddress:    "ip_address",
+	UserAgent:    "user_agent",
+	UserId:       "user_id",
+	CreatedAt:    "created_at",
+	UpdatedAt:    "updated_at",
 }
 
 // NewSysSessionDao creates and returns a new DAO object for table data access.

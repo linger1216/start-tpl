@@ -123,8 +123,8 @@ func Create(ctx context.Context, name, email, plainPassword, actorID string) (*e
 		}
 		_, err := dao.SysAccount.Ctx(ctx).TX(tx).Data(do.SysAccount{
 			Id:         ids.New(),
-			AccountId:  email,
-			ProviderId: "credential",
+			Identifier: email,
+			Provider:   "credential",
 			UserId:     userID,
 			Password:   hash,
 			CreatedBy:  convert.NullableActor(actorID),
@@ -197,8 +197,8 @@ func Update(ctx context.Context, in UpdateInput) error {
 		accountCols := dao.SysAccount.Columns()
 		if _, err := dao.SysAccount.Ctx(ctx).TX(tx).
 			Where(accountCols.UserId, in.ID).
-			Where(accountCols.ProviderId, "credential").
-			Data(do.SysAccount{AccountId: email, UpdatedBy: convert.NullableActor(in.CallerID)}).
+			Where(accountCols.Provider, "credential").
+			Data(do.SysAccount{Identifier: email, UpdatedBy: convert.NullableActor(in.CallerID)}).
 			Update(); err != nil {
 			return err
 		}

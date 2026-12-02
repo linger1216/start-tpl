@@ -21,13 +21,13 @@ type SysUserDao struct {
 
 // SysUserColumns defines and stores column names for the table sys_user.
 type SysUserColumns struct {
-	Id            string // 主键(better-auth 生成的字符串)
+	Id            string // 主键(nanoid)
 	Name          string // 显示名(顶栏用户菜单展示的就是它)
 	Email         string // 邮箱(登录标识;唯一)
 	EmailVerified string // 邮箱是否已验证(0 未验证 / 1 已验证;drizzle 侧映射成布尔)
 	Image         string // 头像 URL(可空)
-	CreatedAt     string // 创建时间(better-auth 口径,注意不是 create_time)
-	UpdatedAt     string // 更新时间(better-auth 口径)
+	CreatedAt     string // 创建时间
+	UpdatedAt     string // 更新时间
 	DeletedAt     string // 软删除时间(null = 未删除);列表 / 查重 / 鉴权都要过滤它,见 lib/soft-delete.ts
 	Phone         string // 短信通知电话
 	CreatedBy     string // 创建人 id

@@ -52,8 +52,8 @@ func TestAuthFlow(t *testing.T) {
 	}
 	if _, err = dao.SysAccount.Ctx(ctx).Data(do.SysAccount{
 		Id:         randomHex(16),
-		AccountId:  email,
-		ProviderId: "credential",
+		Identifier: email,
+		Provider:   "credential",
 		UserId:     userID,
 		Password:   hash,
 	}).Insert(); err != nil {

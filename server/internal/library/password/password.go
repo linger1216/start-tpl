@@ -1,4 +1,4 @@
-// Package password 实现与 @better-auth/utils 完全一致的密码哈希,
+// Package password 实现与旧库完全一致的 scrypt 密码哈希,
 // 让 Go 后端可以直接校验旧库中已有的 scrypt 哈希,不需要强制重置。
 package password
 
@@ -14,7 +14,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 )
 
-// 参数与 node:crypto scrypt 的 better-auth 实现保持一致。
+// 参数与旧库的 node:crypto scrypt 实现保持一致。
 const (
 	scryptN     = 16384
 	scryptR     = 16
@@ -54,7 +54,7 @@ func Hash(plain string) (string, error) {
 }
 
 func derive(plain, saltHex string) ([]byte, error) {
-	// better-auth 先做 NFKC 归一,再做 scrypt;盐按 UTF-8 字符串参与运算。
+	// 旧库先做 NFKC 归一,再做 scrypt;盐按 UTF-8 字符串参与运算。
 	normalized := norm.NFKC.String(plain)
 	key, err := scrypt.Key([]byte(normalized), []byte(saltHex), scryptN, scryptR, scryptP, scryptDKLen)
 	if err != nil {

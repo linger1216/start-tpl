@@ -21,12 +21,12 @@ type SysVerificationDao struct {
 
 // SysVerificationColumns defines and stores column names for the table sys_verification.
 type SysVerificationColumns struct {
-	Id         string // 主键(better-auth 生成)
+	Id         string // 主键(nanoid)
 	Identifier string // 要对谁验证(邮箱 / 手机号等)
 	Value      string // 验证码 / 一次性令牌的值
 	ExpiresAt  string // 过期时间
-	CreatedAt  string // 创建时间(better-auth 口径)
-	UpdatedAt  string // 更新时间(better-auth 口径)
+	CreatedAt  string // 创建时间
+	UpdatedAt  string // 更新时间
 }
 
 // sysVerificationColumns holds the columns for the table sys_verification.

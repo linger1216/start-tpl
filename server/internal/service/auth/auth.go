@@ -149,7 +149,7 @@ func accountOf(ctx context.Context, userID string) (*entity.SysAccount, error) {
 	cols := dao.SysAccount.Columns()
 	record, err := dao.SysAccount.Ctx(ctx).
 		Where(cols.UserId, userID).
-		Where(cols.ProviderId, providerCredential).
+		Where(cols.Provider, providerCredential).
 		One()
 	if err != nil || record.IsEmpty() {
 		return nil, err

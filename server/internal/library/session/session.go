@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	// CookieName 是下发会话的 cookie 名。
-	CookieName = "sid"
+	// CookieName 是下发会话的 cookie 名(通用命名)。
+	CookieName = "session_id"
 	// TTL 是会话有效期。
 	TTL = 7 * 24 * time.Hour
 )
@@ -48,12 +48,12 @@ func Issue(ctx context.Context, userID, ip, userAgent string) (string, *gtime.Ti
 	}
 	expires := gtime.New(time.Now().Add(TTL))
 	_, err = dao.SysSession.Ctx(ctx).Data(do.SysSession{
-		Id:        id,
-		ExpiresAt: expires,
-		Token:     token,
-		IpAddress: ip,
-		UserAgent: userAgent,
-		UserId:    userID,
+		Id:           id,
+		ExpiresAt:    expires,
+		SessionToken: token,
+		IpAddress:    ip,
+		UserAgent:    userAgent,
+		UserId:       userID,
 	}).Insert()
 	if err != nil {
 		return "", nil, err
@@ -68,7 +68,7 @@ func Resolve(ctx context.Context, token string) (*Identity, error) {
 	}
 	cols := dao.SysSession.Columns()
 	record, err := dao.SysSession.Ctx(ctx).
-		Where(cols.Token, token).
+		Where(cols.SessionToken, token).
 		WhereGT(cols.ExpiresAt, gtime.Now()).
 		One()
 	if err != nil {
@@ -105,7 +105,7 @@ func Revoke(ctx context.Context, token string) error {
 	if token == "" {
 		return nil
 	}
-	_, err := dao.SysSession.Ctx(ctx).Where(dao.SysSession.Columns().Token, token).Unscoped().Delete()
+	_, err := dao.SysSession.Ctx(ctx).Where(dao.SysSession.Columns().SessionToken, token).Unscoped().Delete()
 	return err
 }
 
@@ -114,7 +114,7 @@ func RevokeOthers(ctx context.Context, userID, keepToken string) error {
 	cols := dao.SysSession.Columns()
 	model := dao.SysSession.Ctx(ctx).Where(cols.UserId, userID)
 	if keepToken != "" {
-		model = model.WhereNot(cols.Token, keepToken)
+		model = model.WhereNot(cols.SessionToken, keepToken)
 	}
 	_, err := model.Unscoped().Delete()
 	return err
