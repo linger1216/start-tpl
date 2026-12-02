@@ -12,6 +12,6 @@ gfcli:
     dao:
       - link: "mysql:user:password@tcp(127.0.0.1:3306)/stack_tpl_go"
         # 生成目录:dao/do/entity 落到 server/internal 下
-        path: "server/internal"
+        path: "internal"
         descriptionTag: true
         clear: true
