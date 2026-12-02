@@ -25,6 +25,7 @@ type PageUsersReq struct {
 	Keyword  string `json:"keyword"`
 	Page     int    `json:"page"`
 	PageSize int    `json:"pageSize"`
+	Status   *int   `json:"status"`
 }
 
 type PageUsersRes struct {
@@ -48,6 +49,23 @@ type CreateUserReq struct {
 	Password string `json:"password"`
 }
 
+type ImportUsersReq struct {
+	g.Meta `path:"/users/import" method:"post" tags:"User" summary:"批量导入账号"`
+	Rows   []map[string]string `json:"rows"`
+}
+
+type ImportFeedback struct {
+	Index   int    `json:"index"`
+	Message string `json:"message"`
+}
+
+type ImportUsersRes struct {
+	Total      int              `json:"total"`
+	Created    int              `json:"created"`
+	Errors     []ImportFeedback `json:"errors"`
+	Duplicates []ImportFeedback `json:"duplicates"`
+}
+
 type CreateUserRes struct {
 	Id    string `json:"id"`
 	Name  string `json:"name"`
@@ -61,6 +79,7 @@ type UpdateUserReq struct {
 	Email         string   `json:"email"`
 	Phone         *string  `json:"phone"`
 	Image         *string  `json:"image"`
+	Status        *int     `json:"status"`
 	EmailVerified bool     `json:"emailVerified"`
 	RoleIds       []string `json:"roleIds"`
 	DepartmentIds []string `json:"departmentIds"`
@@ -95,4 +114,14 @@ type UserRoleItem struct {
 
 type UserRolesRes struct {
 	Rows []UserRoleItem `json:"rows"`
+}
+
+type ResetUserPasswordReq struct {
+	g.Meta   `path:"/users/{id}/password" method:"put" tags:"User" summary:"重置用户密码"`
+	Id       string `json:"id" in:"path"`
+	Password string `json:"password"`
+}
+
+type ResetUserPasswordRes struct {
+	Success bool `json:"success"`
 }

@@ -16,7 +16,6 @@
     "web/src/components/modules/settings/files",
     "web/src/components/modules/settings/logs",
     "web/src/components/modules/settings/parameters",
-    "web/src/components/modules/settings/profile",
     "web/src/components/modules/settings/scheduler",
     "web/src/components/modules/settings/tags",
     "web/src/components/layout/notification-bell.tsx",

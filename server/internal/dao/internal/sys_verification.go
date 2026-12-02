@@ -22,7 +22,9 @@ type SysVerificationDao struct {
 // SysVerificationColumns defines and stores column names for the table sys_verification.
 type SysVerificationColumns struct {
 	Id         string // 主键(nanoid)
+	UserId     string // 发起验证的用户 id
 	Identifier string // 要对谁验证(邮箱 / 手机号等)
+	Purpose    string // 用途:email_verification / email_change
 	Value      string // 验证码 / 一次性令牌的值
 	ExpiresAt  string // 过期时间
 	CreatedAt  string // 创建时间
@@ -32,7 +34,9 @@ type SysVerificationColumns struct {
 // sysVerificationColumns holds the columns for the table sys_verification.
 var sysVerificationColumns = SysVerificationColumns{
 	Id:         "id",
+	UserId:     "user_id",
 	Identifier: "identifier",
+	Purpose:    "purpose",
 	Value:      "value",
 	ExpiresAt:  "expires_at",
 	CreatedAt:  "created_at",

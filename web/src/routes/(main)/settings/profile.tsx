@@ -1,6 +1,13 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ModulePlaceholder } from "#/components/layout/module-placeholder";
+import { z } from "zod";
+import { SettingsProfilePage } from "#/components/modules/settings/profile/page";
 
 export const Route = createFileRoute("/(main)/settings/profile")({
-	component: () => <ModulePlaceholder title="个人资料" />,
+	validateSearch: z.object({ verifyToken: z.string().optional() }),
+	component: ProfileRoute,
 });
+
+function ProfileRoute() {
+	const { verifyToken } = Route.useSearch();
+	return <SettingsProfilePage verifyToken={verifyToken} />;
+}

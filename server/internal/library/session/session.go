@@ -85,6 +85,7 @@ func Resolve(ctx context.Context, token string) (*Identity, error) {
 	userCols := dao.SysUser.Columns()
 	userRecord, err := dao.SysUser.Ctx(ctx).
 		Where(userCols.Id, s.UserId).
+		Where(userCols.Status, 1).
 		WhereNull(userCols.DeletedAt).
 		One()
 	if err != nil {
@@ -98,6 +99,65 @@ func Resolve(ctx context.Context, token string) (*Identity, error) {
 		return nil, err
 	}
 	return &Identity{ID: u.Id, Name: u.Name, Email: u.Email}, nil
+}
+
+// Device 是个人资料页展示的一条登录会话。
+type Device struct {
+	ID        string
+	IP        string
+	UserAgent string
+	CreatedAt *gtime.Time
+	ExpiresAt *gtime.Time
+	Current   bool
+}
+
+// ListDevices 列出用户当前有效会话。
+func ListDevices(ctx context.Context, userID, currentToken string) ([]Device, error) {
+	cols := dao.SysSession.Columns()
+	records, err := dao.SysSession.Ctx(ctx).
+		Where(cols.UserId, userID).
+		WhereGT(cols.ExpiresAt, gtime.Now()).
+		OrderDesc(cols.CreatedAt).
+		All()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Device, 0, len(records))
+	for _, record := range records {
+		var item entity.SysSession
+		if err = record.Struct(&item); err != nil {
+			return nil, err
+		}
+		out = append(out, Device{
+			ID:        item.Id,
+			IP:        item.IpAddress,
+			UserAgent: item.UserAgent,
+			CreatedAt: item.CreatedAt,
+			ExpiresAt: item.ExpiresAt,
+			Current:   item.SessionToken == currentToken,
+		})
+	}
+	return out, nil
+}
+
+// RevokeDevice 删除本人指定会话;返回被删的是否为当前会话。
+func RevokeDevice(ctx context.Context, userID, id, currentToken string) (bool, error) {
+	cols := dao.SysSession.Columns()
+	record, err := dao.SysSession.Ctx(ctx).
+		Where(cols.Id, id).
+		Where(cols.UserId, userID).
+		One()
+	if err != nil {
+		return false, err
+	}
+	if record.IsEmpty() {
+		return false, nil
+	}
+	current := record[cols.SessionToken].String() == currentToken
+	if _, err = dao.SysSession.Ctx(ctx).Where(cols.Id, id).Where(cols.UserId, userID).Unscoped().Delete(); err != nil {
+		return false, err
+	}
+	return current, nil
 }
 
 // Revoke 删除指定令牌对应的会话;不存在时静默成功。

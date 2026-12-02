@@ -197,6 +197,15 @@ func IsAdmin(ctx context.Context, userID string) (bool, error) {
 	return false, nil
 }
 
+// IsAdminRole 判断某个角色是否「系统管理员」。
+func IsAdminRole(ctx context.Context, roleID string) (bool, error) {
+	snap, err := load(ctx)
+	if err != nil {
+		return false, err
+	}
+	return snap.adminRoles[roleID], nil
+}
+
 // ObjectsOf 返回用户实际拥有的 obj(菜单、按钮码、页面码)。
 func ObjectsOf(ctx context.Context, userID string) ([]string, error) {
 	snap, err := load(ctx)

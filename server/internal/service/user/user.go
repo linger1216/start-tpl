@@ -3,6 +3,7 @@ package user
 
 import (
 	"context"
+	"regexp"
 	"strings"
 
 	"github.com/gogf/gf/v2/database/gdb"
@@ -15,6 +16,7 @@ import (
 	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/library/password"
+	"stacktpl/server/internal/library/session"
 	"stacktpl/server/internal/library/softdelete"
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
@@ -38,6 +40,7 @@ type PageInput struct {
 	Keyword   string
 	Page      int
 	PageSize  int
+	Status    *int
 	ShowPhone bool
 }
 
@@ -56,7 +59,13 @@ func Page(ctx context.Context, in PageInput) (*PageResult, error) {
 	}
 	cols := dao.SysUser.Columns()
 	base := dao.SysUser.Ctx(ctx).WhereNull(cols.DeletedAt)
+	if in.Status != nil && *in.Status != 0 && *in.Status != 1 {
+		return nil, gerror.NewCode(consts.CodeBadRequest, "状态只能是 0 或 1")
+	}
 	keyword := strings.TrimSpace(in.Keyword)
+	if in.Status != nil {
+		base = base.Where(cols.Status, *in.Status)
+	}
 	if keyword != "" {
 		pattern := "%" + keyword + "%"
 		base = base.Where("(name LIKE ? OR email LIKE ?)", pattern, pattern)
@@ -81,6 +90,34 @@ func Page(ctx context.Context, in PageInput) (*PageResult, error) {
 	return &PageResult{Items: items, Total: total, Stats: stats}, nil
 }
 
+// Get 读取单个用户及其角色/部门,供个人资料页复用。
+func Get(ctx context.Context, id string, showPhone bool) (*Row, error) {
+	user, err := getUser(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if !showPhone {
+		user.Phone = ""
+	}
+	depts, err := departmentsOf(ctx, []string{id})
+	if err != nil {
+		return nil, err
+	}
+	roles, err := rolesOf(ctx, []string{id})
+	if err != nil {
+		return nil, err
+	}
+	targetDepts := depts[id]
+	targetRoles := roles[id]
+	return &Row{
+		User:            *user,
+		DepartmentIDs:   nonNil(targetDepts.IDs),
+		DepartmentNames: nonNil(targetDepts.Names),
+		RoleIDs:         nonNil(targetRoles.IDs),
+		RoleNames:       nonNil(targetRoles.Names),
+	}, nil
+}
+
 func List(ctx context.Context, showPhone bool) ([]Row, error) {
 	cols := dao.SysUser.Columns()
 	records, err := dao.SysUser.Ctx(ctx).WhereNull(cols.DeletedAt).
@@ -94,14 +131,11 @@ func List(ctx context.Context, showPhone bool) ([]Row, error) {
 func Create(ctx context.Context, name, email, plainPassword, actorID string) (*entity.SysUser, error) {
 	name = strings.TrimSpace(name)
 	email = strings.ToLower(strings.TrimSpace(email))
-	if name == "" {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "姓名不能为空")
+	if err := validateProfile(name, email, nil, nil); err != nil {
+		return nil, err
 	}
-	if email == "" {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "邮箱不能为空")
-	}
-	if len([]rune(plainPassword)) < 8 {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "密码至少8位")
+	if err := validatePassword(plainPassword); err != nil {
+		return nil, err
 	}
 	if err := assertEmailFree(ctx, email, ""); err != nil {
 		return nil, err
@@ -144,6 +178,7 @@ type UpdateInput struct {
 	Email         string
 	Phone         *string
 	Image         *string
+	Status        *int
 	EmailVerified bool
 	RoleIDs       []string
 	DepartmentIDs []string
@@ -154,11 +189,14 @@ type UpdateInput struct {
 func Update(ctx context.Context, in UpdateInput) error {
 	name := strings.TrimSpace(in.Name)
 	email := strings.ToLower(strings.TrimSpace(in.Email))
-	if name == "" {
-		return gerror.NewCode(consts.CodeBadRequest, "姓名不能为空")
+	if err := validateProfile(name, email, in.Phone, in.Image); err != nil {
+		return err
 	}
-	if email == "" {
-		return gerror.NewCode(consts.CodeBadRequest, "邮箱不能为空")
+	if in.Status != nil && *in.Status != 0 && *in.Status != 1 {
+		return gerror.NewCode(consts.CodeBadRequest, "状态只能是 0 或 1")
+	}
+	if in.Status != nil && *in.Status == 0 && in.ID == in.CallerID {
+		return gerror.NewCode(consts.CodeBadRequest, "不能停用当前登录的账号")
 	}
 	targetIsAdmin, err := authz.IsAdmin(ctx, in.ID)
 	if err != nil {
@@ -178,6 +216,17 @@ func Update(ctx context.Context, in UpdateInput) error {
 	if err != nil {
 		return err
 	}
+	if !in.CallerIsAdmin {
+		for _, roleID := range roleIDs {
+			adminRole, err := authz.IsAdminRole(ctx, roleID)
+			if err != nil {
+				return err
+			}
+			if adminRole {
+				return gerror.NewCode(consts.CodeForbidden, "只有系统管理员才能分配管理员角色")
+			}
+		}
+	}
 
 	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		data := do.SysUser{
@@ -189,6 +238,9 @@ func Update(ctx context.Context, in UpdateInput) error {
 		}
 		if in.Phone != nil {
 			data.Phone = convert.NullableString(in.Phone)
+		}
+		if in.Status != nil {
+			data.Status = *in.Status
 		}
 		if _, err := dao.SysUser.Ctx(ctx).TX(tx).Where(dao.SysUser.Columns().Id, in.ID).Data(data).Update(); err != nil {
 			return err
@@ -211,7 +263,55 @@ func Update(ctx context.Context, in UpdateInput) error {
 		return err
 	}
 	authz.Invalidate()
+	if in.Status != nil && *in.Status == 0 {
+		// 停用即踢下线
+		if err := session.RevokeOthers(ctx, in.ID, ""); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// ResetPassword 管理员重置他人密码,成功后吊销该用户全部会话。
+func ResetPassword(ctx context.Context, userID, newPassword, actorID string, actorIsAdmin bool) error {
+	if userID == actorID {
+		return gerror.NewCode(consts.CodeForbidden, "不能重置当前登录账号的密码,请使用个人资料修改")
+	}
+	if err := validatePassword(newPassword); err != nil {
+		return err
+	}
+	user, err := getUser(ctx, userID)
+	if err != nil {
+		return err
+	}
+	admin, err := authz.IsAdmin(ctx, userID)
+	if err != nil {
+		return err
+	}
+	if admin && !actorIsAdmin {
+		return gerror.NewCode(consts.CodeForbidden, "只有系统管理员才能修改管理员账号")
+	}
+	hash, err := password.Hash(newPassword)
+	if err != nil {
+		return err
+	}
+	cols := dao.SysAccount.Columns()
+	result, err := dao.SysAccount.Ctx(ctx).
+		Where(cols.UserId, user.Id).
+		Where(cols.Provider, "credential").
+		Data(do.SysAccount{Password: hash, UpdatedBy: convert.NullableActor(actorID)}).
+		Update()
+	if err != nil {
+		return err
+	}
+	if affected, _ := result.RowsAffected(); affected == 0 {
+		return gerror.NewCode(consts.CodeNotFound, "账号不存在")
+	}
+	// 重置成功后解除登录锁定,否则用户仍会被 429 挡住。
+	_, _ = dao.SysAccountLockout.Ctx(ctx).
+		Where(dao.SysAccountLockout.Columns().Email, user.Email).
+		Delete()
+	return session.RevokeOthers(ctx, userID, "")
 }
 
 func Remove(ctx context.Context, userIDs []string, callerID string, callerIsAdmin bool) (int, error) {
@@ -250,6 +350,9 @@ func Remove(ctx context.Context, userIDs []string, callerID string, callerIsAdmi
 				return err
 			}
 			if _, err := dao.SysUserDept.Ctx(ctx).TX(tx).Where(dao.SysUserDept.Columns().UserId, item.Id).Unscoped().Delete(); err != nil {
+				return err
+			}
+			if _, err := dao.SysVerification.Ctx(ctx).TX(tx).Where(dao.SysVerification.Columns().UserId, item.Id).Delete(); err != nil {
 				return err
 			}
 			ruleCols := dao.SysCasbinRule.Columns()
@@ -457,7 +560,7 @@ func replaceRolesTx(ctx context.Context, tx gdb.TX, userID string, roleIDs []str
 	if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).
 		Where(cols.Ptype, "g").
 		Where(cols.V0, "user:"+userID).
-		Delete(); err != nil {
+		Unscoped().Delete(); err != nil {
 		return err
 	}
 	for _, roleID := range roleIDs {
@@ -603,6 +706,67 @@ func getUser(ctx context.Context, id string) (*entity.SysUser, error) {
 		return nil, err
 	}
 	return &user, nil
+}
+
+var (
+	emailPattern = regexp.MustCompile(`^[^\s@]+@[^\s@]+\.[^\s@]+$`)
+	phonePattern = regexp.MustCompile(`^\+?[0-9][0-9 -]{5,30}$`)
+)
+
+func validateProfile(name, email string, phone, image *string) error {
+	if strings.TrimSpace(name) == "" {
+		return gerror.NewCode(consts.CodeBadRequest, "姓名不能为空")
+	}
+	if len([]rune(name)) > 128 {
+		return gerror.NewCode(consts.CodeBadRequest, "姓名不能超过 128 个字符")
+	}
+	if email == "" {
+		return gerror.NewCode(consts.CodeBadRequest, "邮箱不能为空")
+	}
+	if len(email) > 255 {
+		return gerror.NewCode(consts.CodeBadRequest, "邮箱不能超过 255 个字符")
+	}
+	if !emailPattern.MatchString(email) {
+		return gerror.NewCode(consts.CodeBadRequest, "请输入有效的邮箱地址")
+	}
+	if phone != nil {
+		value := strings.TrimSpace(*phone)
+		if value != "" && (len(value) > 32 || !phonePattern.MatchString(value)) {
+			return gerror.NewCode(consts.CodeBadRequest, "请输入有效的电话号码")
+		}
+	}
+	if image != nil && len(strings.TrimSpace(*image)) > 512 {
+		return gerror.NewCode(consts.CodeBadRequest, "头像地址不能超过 512 个字符")
+	}
+	return nil
+}
+
+// ValidEmail 判断邮箱格式与长度是否可用(供认证侧复用)。
+func ValidEmail(email string) bool {
+	return len(email) <= 255 && emailPattern.MatchString(email)
+}
+
+// AssertEmailFree 确认邮箱未被其他存活账号占用。
+func AssertEmailFree(ctx context.Context, email, exceptID string) error {
+	return assertEmailFree(ctx, email, exceptID)
+}
+
+func validatePassword(value string) error {
+	length := len([]rune(value))
+	if length < 8 {
+		return gerror.NewCode(consts.CodeBadRequest, "密码至少8位")
+	}
+	if length > 128 {
+		return gerror.NewCode(consts.CodeBadRequest, "密码不能超过 128 位")
+	}
+	return nil
+}
+
+func nonNil(items []string) []string {
+	if items == nil {
+		return []string{}
+	}
+	return items
 }
 
 func unique(items []string) []string {

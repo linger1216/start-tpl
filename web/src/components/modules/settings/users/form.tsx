@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { UserRow } from "#/components/modules/settings/users/table";
 import { DetailMeta } from "#/components/modules/shared/detail-dialog";
+import { PasswordInput } from "#/components/modules/shared/password-input";
 import { Avatar } from "#/components/ui/avatar";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
@@ -24,9 +25,10 @@ export type UserFormPayload = {
 	name: string;
 	email: string;
 	phone: string;
-	/** 只有新建时有意义;编辑时改密码走 Better Auth 自己的流程 */
+	/** 新建时为初始密码;编辑时为管理员重置密码(留空表示不改) */
 	password: string;
 	image: string;
+	status: number;
 	emailVerified: boolean;
 	roleIds: string[];
 	departmentIds: string[];
@@ -72,6 +74,7 @@ export function SettingsUsersForm({
 	const [phone, setPhone] = useState("");
 	const [password, setPassword] = useState("");
 	const [image, setImage] = useState("");
+	const [status, setStatus] = useState(1);
 
 	const [emailVerified, setEmailVerified] = useState(false);
 	const [roleIds, setRoleIds] = useState<string[]>([]);
@@ -86,13 +89,17 @@ export function SettingsUsersForm({
 		setPhone(user?.phone ?? "");
 		setPassword("");
 		setImage(user?.image ?? "");
+		setStatus(user?.status ?? 1);
 		setEmailVerified(user?.emailVerified ?? false);
 		setRoleIds(user?.roleIds ?? []);
 		setDepartmentIds(user?.departmentIds ?? []);
 		setTab("basic");
 	}, [open, user]);
 
-	const invalid = name.trim().length === 0 || email.trim().length === 0 || (creating && password.length < 8);
+	const invalid =
+		name.trim().length === 0 ||
+		email.trim().length === 0 ||
+		(creating ? password.length < 8 : password.length > 0 && password.length < 8);
 
 	function submit() {
 		onSubmit({
@@ -101,6 +108,7 @@ export function SettingsUsersForm({
 			phone: phone.trim(),
 			password,
 			image: image.trim(),
+			status,
 			emailVerified,
 			roleIds,
 			departmentIds,
@@ -181,9 +189,8 @@ export function SettingsUsersForm({
 							</DetailRow>
 							{creating ? (
 								<DetailRow label="初始密码(至少 8 位)" htmlFor="user-form-password">
-									<Input
+									<PasswordInput
 										id="user-form-password"
-										type="password"
 										value={password}
 										placeholder="交给本人后让他自己改"
 										className="h-8 text-sm"
@@ -198,6 +205,22 @@ export function SettingsUsersForm({
 									</DetailRow>
 									<DetailRow label="邮箱已验证" htmlFor="user-form-emailVerified">
 										<Switch aria-label="邮箱已验证" checked={emailVerified} onCheckedChange={setEmailVerified} />
+									</DetailRow>
+									<DetailRow label="启用账号" htmlFor="user-form-status">
+										<Switch
+											aria-label="启用账号"
+											checked={status === 1}
+											onCheckedChange={(next) => setStatus(next ? 1 : 0)}
+										/>
+									</DetailRow>
+									<DetailRow label="重置密码(留空不改)" htmlFor="user-form-password">
+										<PasswordInput
+											id="user-form-password"
+											value={password}
+											placeholder="至少 8 位,保存后该用户需重新登录"
+											className="h-8 text-sm"
+											onChange={(event) => setPassword(event.target.value)}
+										/>
 									</DetailRow>
 								</>
 							)}

@@ -44,7 +44,10 @@ var (
 
 	mu      sync.Mutex
 	entries = make(map[string]entry)
+	proofs  = make(map[string]time.Time)
 )
+
+const proofTTL = 5 * time.Minute
 
 // Enabled 读取 login.captcha_enabled;参数缺失或读取失败时按开启处理。
 func Enabled(ctx context.Context) bool {
@@ -117,6 +120,46 @@ func Verify(id string, x, y int) bool {
 		return false
 	}
 	return slide.Validate(x, y, item.block.X, item.block.Y, 5)
+}
+
+// VerifyAndIssueProof 校验坐标并返回一次性凭证;无论对错都消费该验证码。
+func VerifyAndIssueProof(id string, x, y int) (string, bool) {
+	mu.Lock()
+	item, ok := entries[id]
+	delete(entries, id)
+	mu.Unlock()
+	if !ok || time.Now().After(item.expires) {
+		return "", false
+	}
+	if !slide.Validate(x, y, item.block.X, item.block.Y, 5) {
+		return "", false
+	}
+	token, err := randomID()
+	if err != nil {
+		return "", false
+	}
+	mu.Lock()
+	now := time.Now()
+	for key, expires := range proofs {
+		if now.After(expires) {
+			delete(proofs, key)
+		}
+	}
+	proofs[token] = now.Add(proofTTL)
+	mu.Unlock()
+	return token, true
+}
+
+// ConsumeProof 消费一次性验证凭证。
+func ConsumeProof(token string) bool {
+	if token == "" {
+		return false
+	}
+	mu.Lock()
+	expires, ok := proofs[token]
+	delete(proofs, token)
+	mu.Unlock()
+	return ok && time.Now().Before(expires)
 }
 
 func enforcer() (slide.Captcha, error) {

@@ -60,6 +60,7 @@ export type UserRow = {
 	name: string;
 	email: string;
 	phone: string | null;
+	status: number;
 	emailVerified: boolean;
 	image: string | null;
 	createdAt: string | null;

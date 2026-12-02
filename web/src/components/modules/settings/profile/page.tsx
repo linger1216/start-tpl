@@ -1,84 +1,193 @@
-import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { BadgeCheck, MailWarning } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
+import { PasswordInput } from "#/components/modules/shared/password-input";
 import { Button } from "#/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card";
 import { DetailRow } from "#/components/ui/detail-row";
+import {
+	DIALOG_FIT,
+	Dialog,
+	DialogBody,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
 import { Tag } from "#/components/ui/tag";
-import { useTRPC } from "#/integrations/trpc/react";
+import {
+	changeEmailMutationOptions,
+	changePasswordMutationOptions,
+	profileQueryOptions,
+	revokeOtherSessionsMutationOptions,
+	revokeSessionMutationOptions,
+	sendEmailVerificationMutationOptions,
+	sessionQueryKey,
+	sessionsQueryOptions,
+	updateProfileMutationOptions,
+	verifyEmailMutationOptions,
+} from "#/lib/api/auth";
 import { toastApiError } from "#/lib/api/error";
-import { authClient } from "#/lib/auth-client";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import { formatLocalMinute } from "#/lib/time";
 
 /**
- * 系统设置 ▸ 个人资料 —— **任何登录者都能进自己的这一页**。
+ * 个人资料 —— 任何登录者都能进,入口在顶栏用户菜单。
  *
- * 页面刻意**不挂菜单授权**(`doc/界面约定.md` 的"不在菜单表里的页面只要求登录"):
- * 入口在顶栏用户菜单里,不是侧边栏 —— "改自己密码"不该要求先被授予"系统设置"菜单。
- *
- * 四块内容,分属两条通道(这是本页最需要注意的地方):
- *  - **读**:`user.profile`(tRPC,SQL 按 `ctx.user.id` 自限);
- *  - **写**:姓名 / 密码 / 邮箱全是 **BA 的表** ⇒ 走 BA 客户端接口(`authClient.*`),不走 tRPC。
- *    理由:密码哈希、邮箱唯一性、会话吊销都是 BA 的职责;自己 update 只会写出一个登不进去的账号
- *    (与 `routers/user.ts` 建账号绕到 BA 是同一个理由)。
- *
- * 改邮箱是**邮件往返**(BA 默认这么做):提交后要给新邮箱发确认信才真的换 —— 所以按钮文案
- * 是「发确认邮件」而不是「保存」。开发态那封信打在服务端终端(见 `lib/mailer.ts`)。
+ * 只读本人数据(后端按会话取);姓名(非管理员)可自助修改,
+ * 邮箱与密码通过文字按钮弹窗修改,邮箱、角色、部门仍由管理员在用户台账里维护。
  */
-export function SettingsProfilePage() {
-	const trpc = useTRPC();
+export function SettingsProfilePage({ verifyToken }: { verifyToken?: string }) {
 	const queryClient = useQueryClient();
-	const router = useRouter();
-
-	const profileQuery = useQuery(trpc.user.profile.queryOptions());
+	const navigate = useNavigate();
+	const handledToken = useRef<string | null>(null);
+	const profileQuery = useQuery(profileQueryOptions());
 	const profile = profileQuery.data;
+	const sessionsQuery = useQuery(sessionsQueryOptions());
+	const sessions = sessionsQuery.data ?? [];
 
-	// 姓名
 	const [name, setName] = useState("");
-	const [savingName, setSavingName] = useState(false);
-	// 密码
+	const [emailOpen, setEmailOpen] = useState(false);
+	const [newEmail, setNewEmail] = useState("");
+	const [emailPassword, setEmailPassword] = useState("");
+	const [passwordOpen, setPasswordOpen] = useState(false);
 	const [currentPassword, setCurrentPassword] = useState("");
 	const [newPassword, setNewPassword] = useState("");
 	const [confirmPassword, setConfirmPassword] = useState("");
-	const [savingPassword, setSavingPassword] = useState(false);
-	// 邮箱
-	const [newEmail, setNewEmail] = useState("");
-	const [mailing, setMailing] = useState(false);
 
-	/** 改姓名 —— BA 的 `updateUser`,只动 `sys_user.name` */
-	const handleSaveName = async () => {
+	useEffect(() => {
+		if (profile) setName(profile.name);
+	}, [profile]);
+
+	const invalidate = async () => {
+		await Promise.all([
+			queryClient.invalidateQueries({ queryKey: ["auth", "profile"] }),
+			queryClient.invalidateQueries({ queryKey: sessionQueryKey }),
+		]);
+	};
+
+	const updateName = useMutation({
+		...updateProfileMutationOptions(),
+		onSuccess: async () => {
+			await invalidate();
+			toast.success("姓名已更新");
+		},
+		onError: toastApiError,
+	});
+
+	const changePassword = useMutation({
+		...changePasswordMutationOptions(),
+		onSuccess: () => {
+			setCurrentPassword("");
+			setNewPassword("");
+			setConfirmPassword("");
+			setPasswordOpen(false);
+			toast.success("密码已修改", { description: "其它设备上的登录已失效" });
+		},
+		onError: toastApiError,
+	});
+
+	const sendVerification = useMutation({
+		...sendEmailVerificationMutationOptions(),
+		onSuccess: () => toast.success("验证邮件已发送", { description: "请到当前邮箱查收" }),
+		onError: toastApiError,
+	});
+
+	const changeEmail = useMutation({
+		...changeEmailMutationOptions(),
+		onError: toastApiError,
+	});
+
+	const revokeSession = useMutation({
+		...revokeSessionMutationOptions(),
+		onSuccess: async () => {
+			await queryClient.invalidateQueries({ queryKey: ["auth", "sessions"] });
+			toast.success("已退出该设备");
+		},
+		onError: toastApiError,
+	});
+
+	const revokeOtherSessions = useMutation({
+		...revokeOtherSessionsMutationOptions(),
+		onSuccess: async () => {
+			await queryClient.invalidateQueries({ queryKey: ["auth", "sessions"] });
+			toast.success("其它设备已全部退出");
+		},
+		onError: toastApiError,
+	});
+
+	const verifyEmail = useMutation({
+		...verifyEmailMutationOptions(),
+		onSuccess: async (data) => {
+			await invalidate();
+			toast.success("邮箱已验证", { description: data.email });
+			navigate({ to: "/settings/profile", search: {}, replace: true });
+		},
+		onError: (error) => {
+			toastApiError(error);
+			navigate({ to: "/settings/profile", search: {}, replace: true });
+		},
+	});
+
+	// 邮件链接回来时消费一次性令牌;StrictMode 下只处理一次。
+	useEffect(() => {
+		if (!verifyToken || handledToken.current === verifyToken) return;
+		handledToken.current = verifyToken;
+		verifyEmail.mutate({ token: verifyToken });
+	}, [verifyToken, verifyEmail]);
+
+	function saveName() {
 		const next = name.trim();
 		if (!next) {
 			toast.error("姓名不能为空");
 			return;
 		}
-		setSavingName(true);
-		try {
-			const { error } = await authClient.updateUser({ name: next });
-			if (error) {
-				toast.error(error.message ?? "保存失败");
-				return;
-			}
-			await queryClient.invalidateQueries(trpc.user.pathFilter());
-			// 顶栏的姓名来自路由上下文(服务端 beforeLoad 读的会话),所以改名后要重跑一次
-			await router.invalidate();
-			setName("");
-			toast.success("姓名已更新");
-		} catch (error) {
-			toastApiError(error);
-		} finally {
-			setSavingName(false);
-		}
-	};
+		updateName.mutate({ name: next });
+	}
 
-	/** 改密码 —— 必须给旧密码;`revokeOtherSessions` 让其它设备上的会话立刻失效 */
-	const handleSavePassword = async () => {
+	function openEmailDialog() {
+		setNewEmail("");
+		setEmailPassword("");
+		setEmailOpen(true);
+	}
+
+	function saveEmail() {
+		const next = newEmail.trim();
+		if (!next) {
+			toast.error("请输入新邮箱");
+			return;
+		}
+		if (!emailPassword) {
+			toast.error("请输入当前密码");
+			return;
+		}
+		changeEmail.mutate(
+			{ email: next, password: emailPassword },
+			{
+				onSuccess: () => {
+					setEmailOpen(false);
+					setNewEmail("");
+					setEmailPassword("");
+					toast.success("确认邮件已发出", { description: `请到 ${next} 查收并点击链接` });
+				},
+			},
+		);
+	}
+
+	function openPasswordDialog() {
+		setCurrentPassword("");
+		setNewPassword("");
+		setConfirmPassword("");
+		setPasswordOpen(true);
+	}
+
+	function savePassword() {
 		if (newPassword.length < 8) {
 			toast.error("新密码至少 8 位");
 			return;
@@ -87,77 +196,12 @@ export function SettingsProfilePage() {
 			toast.error("两次输入的新密码不一致");
 			return;
 		}
-		setSavingPassword(true);
-		try {
-			const { error } = await authClient.changePassword({
-				currentPassword,
-				newPassword,
-				revokeOtherSessions: true,
-			});
-			if (error) {
-				toast.error(error.message ?? "修改失败");
-				return;
-			}
-			setCurrentPassword("");
-			setNewPassword("");
-			setConfirmPassword("");
-			toast.success("密码已修改", { description: "其它设备上的登录已失效" });
-		} catch (error) {
-			toastApiError(error);
-		} finally {
-			setSavingPassword(false);
-		}
-	};
-
-	/** 重发验证邮件 —— 收件人固定为当前账号的邮箱(BA 自己取会话里的 user) */
-	const handleSendVerification = async () => {
-		if (!profile) return;
-		setMailing(true);
-		try {
-			const { error } = await authClient.sendVerificationEmail({
-				email: profile.email,
-				callbackURL: "/settings/profile",
-			});
-			if (error) {
-				toast.error(error.message ?? "发送失败");
-				return;
-			}
-			toast.success("验证邮件已发送", { description: "开发态请到运行 `pnpm dev` 的终端里取链接" });
-		} catch (error) {
-			toastApiError(error);
-		} finally {
-			setMailing(false);
-		}
-	};
-
-	/** 改邮箱 —— BA 发确认信到**新**邮箱,点链接后才真的换 */
-	const handleChangeEmail = async () => {
-		const next = newEmail.trim();
-		if (!next || next === profile?.email) {
-			toast.error("请填一个不同的邮箱地址");
-			return;
-		}
-		setMailing(true);
-		try {
-			const { error } = await authClient.changeEmail({ newEmail: next, callbackURL: "/settings/profile" });
-			if (error) {
-				toast.error(error.message ?? "发送失败");
-				return;
-			}
-			setNewEmail("");
-			toast.success("确认邮件已发出", {
-				description: `点开寄到 ${next} 的那封信里的链接,邮箱才会真的换掉`,
-			});
-		} catch (error) {
-			toastApiError(error);
-		} finally {
-			setMailing(false);
-		}
-	};
+		changePassword.mutate({ oldPassword: currentPassword, newPassword });
+	}
 
 	return (
 		<PageFrame className="mx-auto w-full max-w-3xl">
-			<PageHeader title="个人资料" description="查看自己的账号信息,修改姓名、密码与邮箱。" />
+			<PageHeader title="个人资料" description="查看自己的账号信息,修改姓名、邮箱与密码。" />
 
 			<Card>
 				<CardHeader>
@@ -185,6 +229,17 @@ export function SettingsProfilePage() {
 										未验证
 									</Tag>
 								)}
+								{profile.emailVerified ? null : (
+									<Button
+										variant="ghost"
+										size="sm"
+										className="ml-1 h-6 px-2 text-xs"
+										disabled={sendVerification.isPending}
+										onClick={() => sendVerification.mutate()}
+									>
+										发送验证邮件
+									</Button>
+								)}
 							</DetailRow>
 							<DetailRow label="角色">
 								{profile.roles.length === 0 ? (
@@ -194,108 +249,180 @@ export function SettingsProfilePage() {
 								)}
 							</DetailRow>
 							<DetailRow label="所属部门">
-								{profile.depts.length === 0 ? (
+								{profile.departments.length === 0 ? (
 									<span className="text-muted-foreground">(没有部门)</span>
 								) : (
-									<span>{profile.depts.map((dept) => dept.name).join("、")}</span>
+									<span>{profile.departments.map((dept) => dept.name).join("、")}</span>
 								)}
 							</DetailRow>
-							<DetailRow label="创建时间">{formatLocalMinute(profile.createTime) || PLACEHOLDER_EMPTY}</DetailRow>
+							<DetailRow label="创建时间">{formatLocalMinute(profile.createdAt) || PLACEHOLDER_EMPTY}</DetailRow>
+							<div className="mt-4 flex flex-wrap gap-1 border-t border-border pt-3">
+								<Button variant="ghost" size="sm" onClick={openEmailDialog}>
+									更换邮箱
+								</Button>
+								<Button variant="ghost" size="sm" onClick={openPasswordDialog}>
+									修改密码
+								</Button>
+							</div>
 						</>
 					)}
 				</CardContent>
 			</Card>
 
-			<Card>
-				<CardHeader>
-					<CardTitle>修改姓名</CardTitle>
-					<CardDescription>只改显示名;登录邮箱见下一张卡。</CardDescription>
-				</CardHeader>
-				<CardContent className="flex flex-col gap-3 pt-0 sm:flex-row sm:items-end">
-					<Input
-						aria-label="新姓名"
-						value={name}
-						onChange={(event) => setName(event.target.value)}
-						placeholder={profile?.name || "输入新姓名"}
-					/>
-					<Button onClick={() => void handleSaveName()} disabled={savingName || name.trim() === ""}>
-						保存
-					</Button>
-				</CardContent>
-			</Card>
-
-			<Card>
-				<CardHeader>
-					<CardTitle>修改密码</CardTitle>
-					<CardDescription>需要先验证当前密码;改完其它设备上的登录会立刻失效。</CardDescription>
-				</CardHeader>
-				<CardContent className="flex flex-col gap-3 pt-0">
-					<Input
-						type="password"
-						aria-label="当前密码"
-						autoComplete="current-password"
-						value={currentPassword}
-						onChange={(event) => setCurrentPassword(event.target.value)}
-						placeholder="当前密码"
-					/>
-					<Input
-						type="password"
-						aria-label="新密码"
-						autoComplete="new-password"
-						value={newPassword}
-						onChange={(event) => setNewPassword(event.target.value)}
-						placeholder="新密码(至少 8 位)"
-					/>
-					<Input
-						type="password"
-						aria-label="确认新密码"
-						autoComplete="new-password"
-						value={confirmPassword}
-						onChange={(event) => setConfirmPassword(event.target.value)}
-						placeholder="再输一次新密码"
-					/>
-					<div>
+			{profile && !profile.isAdmin ? (
+				<Card>
+					<CardHeader>
+						<CardTitle>修改姓名</CardTitle>
+						<CardDescription>只改显示名;登录邮箱由管理员维护。</CardDescription>
+					</CardHeader>
+					<CardContent className="flex flex-col gap-3 pt-0 sm:flex-row sm:items-end">
+						<Input
+							aria-label="姓名"
+							value={name}
+							onChange={(event) => setName(event.target.value)}
+							placeholder="输入姓名"
+						/>
 						<Button
-							onClick={() => void handleSavePassword()}
-							disabled={savingPassword || !currentPassword || !newPassword || !confirmPassword}
+							onClick={saveName}
+							disabled={updateName.isPending || name.trim() === "" || name.trim() === profile.name}
 						>
-							修改密码
+							{updateName.isPending ? "保存中…" : "保存"}
 						</Button>
-					</div>
-				</CardContent>
-			</Card>
+					</CardContent>
+				</Card>
+			) : null}
 
 			<Card>
 				<CardHeader>
-					<CardTitle>邮箱验证与换邮箱</CardTitle>
-					<CardDescription>
-						这两步都要点邮件里的链接才算数 —— 开发态邮件不会真发,链接打在运行 <code>pnpm dev</code> 的终端里。
-					</CardDescription>
+					<CardTitle>登录设备</CardTitle>
+					<CardDescription>当前账号的有效会话;退出后该设备需要重新登录。</CardDescription>
 				</CardHeader>
 				<CardContent className="flex flex-col gap-3 pt-0">
-					<div className="flex flex-wrap items-center gap-2">
-						<Button variant="outline" onClick={() => void handleSendVerification()} disabled={mailing || !profile}>
-							{profile?.emailVerified ? "重新发送验证邮件" : "发送验证邮件"}
-						</Button>
-					</div>
-					<div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+					{sessions.length === 0 ? (
+						<p className="text-sm text-muted-foreground">暂无有效会话</p>
+					) : (
+						sessions.map((device) => (
+							<div
+								key={device.id}
+								className="flex items-start justify-between gap-3 rounded-md border border-border px-3 py-2"
+							>
+								<div className="min-w-0">
+									<p className="text-sm font-medium">
+										{device.ip || "未知 IP"}
+										{device.current ? <span className="ml-2 text-xs text-primary">当前设备</span> : null}
+									</p>
+									<p className="truncate text-xs text-muted-foreground">{device.userAgent || "未知设备"}</p>
+									<p className="text-xs text-muted-foreground">
+										登录于 {formatLocalMinute(device.createdAt) || PLACEHOLDER_EMPTY}
+									</p>
+								</div>
+								{device.current ? null : (
+									<Button
+										variant="ghost"
+										size="sm"
+										disabled={revokeSession.isPending}
+										onClick={() => revokeSession.mutate({ id: device.id })}
+									>
+										退出
+									</Button>
+								)}
+							</div>
+						))
+					)}
+					{sessions.some((device) => !device.current) ? (
+						<div>
+							<Button
+								variant="outline"
+								size="sm"
+								disabled={revokeOtherSessions.isPending}
+								onClick={() => revokeOtherSessions.mutate()}
+							>
+								退出其它设备
+							</Button>
+						</div>
+					) : null}
+				</CardContent>
+			</Card>
+
+			<Dialog open={emailOpen} onOpenChange={(next) => (changeEmail.isPending ? undefined : setEmailOpen(next))}>
+				<DialogContent className={`${DIALOG_FIT} sm:max-w-md`}>
+					<DialogHeader>
+						<DialogTitle>更换邮箱</DialogTitle>
+						<DialogDescription>需要当前密码确认;确认邮件会发到新邮箱,点开链接后才会真正换绑。</DialogDescription>
+					</DialogHeader>
+					<DialogBody className="flex flex-col gap-3">
 						<Input
 							type="email"
 							aria-label="新邮箱"
+							autoComplete="email"
 							value={newEmail}
 							onChange={(event) => setNewEmail(event.target.value)}
-							placeholder="换成新邮箱,例如 you@example.com"
+							placeholder="新邮箱,例如 you@example.com"
 						/>
-						<Button
-							variant="outline"
-							onClick={() => void handleChangeEmail()}
-							disabled={mailing || newEmail.trim() === ""}
-						>
-							发确认邮件
+						<PasswordInput
+							aria-label="当前密码"
+							autoComplete="current-password"
+							value={emailPassword}
+							onChange={(event) => setEmailPassword(event.target.value)}
+							placeholder="当前密码(安全确认)"
+						/>
+					</DialogBody>
+					<DialogFooter>
+						<Button variant="ghost" disabled={changeEmail.isPending} onClick={() => setEmailOpen(false)}>
+							取消
 						</Button>
-					</div>
-				</CardContent>
-			</Card>
+						<Button onClick={saveEmail} disabled={changeEmail.isPending || !newEmail.trim() || !emailPassword}>
+							{changeEmail.isPending ? "发送中…" : "发确认邮件"}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
+
+			<Dialog
+				open={passwordOpen}
+				onOpenChange={(next) => (changePassword.isPending ? undefined : setPasswordOpen(next))}
+			>
+				<DialogContent className={`${DIALOG_FIT} sm:max-w-md`}>
+					<DialogHeader>
+						<DialogTitle>修改密码</DialogTitle>
+						<DialogDescription>需要先验证当前密码;改完其它设备上的登录会立刻失效。</DialogDescription>
+					</DialogHeader>
+					<DialogBody className="flex flex-col gap-3">
+						<PasswordInput
+							aria-label="当前密码"
+							autoComplete="current-password"
+							value={currentPassword}
+							onChange={(event) => setCurrentPassword(event.target.value)}
+							placeholder="当前密码"
+						/>
+						<PasswordInput
+							aria-label="新密码"
+							autoComplete="new-password"
+							value={newPassword}
+							onChange={(event) => setNewPassword(event.target.value)}
+							placeholder="新密码(至少 8 位)"
+						/>
+						<PasswordInput
+							aria-label="确认新密码"
+							autoComplete="new-password"
+							value={confirmPassword}
+							onChange={(event) => setConfirmPassword(event.target.value)}
+							placeholder="再输一次新密码"
+						/>
+					</DialogBody>
+					<DialogFooter>
+						<Button variant="ghost" disabled={changePassword.isPending} onClick={() => setPasswordOpen(false)}>
+							取消
+						</Button>
+						<Button
+							onClick={savePassword}
+							disabled={changePassword.isPending || !currentPassword || !newPassword || !confirmPassword}
+						>
+							{changePassword.isPending ? "修改中…" : "修改密码"}
+						</Button>
+					</DialogFooter>
+				</DialogContent>
+			</Dialog>
 		</PageFrame>
 	);
 }

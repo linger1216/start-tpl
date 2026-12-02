@@ -13,6 +13,7 @@ export type UserRow = {
 	name: string;
 	email: string;
 	phone: string | null;
+	status: number;
 	emailVerified: boolean;
 	image: string | null;
 	createdAt: string | null;
@@ -87,6 +88,15 @@ export function userColumns({
 			cell: (ctx) => (
 				<Tag variant={ctx.getValue() ? "secondary" : "outline"} className="text-xs">
 					{ctx.getValue() ? "已验证" : "未验证"}
+				</Tag>
+			),
+		}),
+		columnHelper.accessor("status", {
+			header: "状态",
+			size: 80,
+			cell: (ctx) => (
+				<Tag variant={ctx.getValue() === 1 ? "secondary" : "outline"} className="text-xs">
+					{ctx.getValue() === 1 ? "启用" : "停用"}
 				</Tag>
 			),
 		}),

@@ -160,7 +160,7 @@ export const apiTables = {
 	user: {
 		pathFilter: () => filter("user"),
 		page: {
-			queryOptions: (input: { keyword?: string; page?: number; pageSize?: number }) =>
+			queryOptions: (input: { keyword?: string; page?: number; pageSize?: number; status?: number }) =>
 				query<UserPage>(["user", "page", input], () => apiRequest<UserPage>("GET", "/users", { query: input })),
 		},
 		list: {
@@ -181,6 +181,13 @@ export const apiTables = {
 				return apiRequest<{ id: string; name: string; email: string }>("PUT", `/users/${id}`, { body });
 			}),
 		},
+		resetPassword: {
+			mutationOptions: mutation((input: { id: string; password: string }) =>
+				apiRequest<{ success: boolean }>("PUT", `/users/${input.id}/password`, {
+					body: { password: input.password },
+				}),
+			),
+		},
 		remove: {
 			mutationOptions: mutation((input: { ids: string[] }) =>
 				apiRequest<{ removed: number }>("DELETE", "/users", { query: { ids: input.ids.join(",") } }),
@@ -194,8 +201,13 @@ export const apiTables = {
 				),
 		},
 		import: {
-			mutationOptions: mutation((_input: { rows: Record<string, string>[] }) =>
-				Promise.reject(new Error("用户导入暂未迁移")),
+			mutationOptions: mutation((input: { rows: Record<string, string>[] }) =>
+				apiRequest<{
+					total: number;
+					created: number;
+					errors: { index: number; message: string }[];
+					duplicates: { index: number; message: string }[];
+				}>("POST", "/users/import", { body: input }),
 			),
 		},
 		// 访客外链模块尚未迁移:页面暂时拿到空列表。

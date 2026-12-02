@@ -13,22 +13,26 @@ import (
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/library/captcha"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/password"
+	"stacktpl/server/internal/library/ratelimit"
 	"stacktpl/server/internal/library/session"
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
+	"stacktpl/server/internal/service/authz"
 )
 
 const providerCredential = "credential"
 
 type LoginInput struct {
-	Email     string
-	Password  string
-	CaptchaID string
-	CaptchaX  int
-	CaptchaY  int
-	IP        string
-	UserAgent string
+	Email        string
+	Password     string
+	CaptchaID    string
+	CaptchaX     int
+	CaptchaY     int
+	CaptchaProof string
+	IP           string
+	UserAgent    string
 }
 
 type LoginOutput struct {
@@ -42,8 +46,14 @@ func Login(ctx context.Context, in LoginInput) (*LoginOutput, error) {
 	if email == "" || in.Password == "" {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "邮箱和密码不能为空")
 	}
-	if captcha.Enabled(ctx) && !captcha.Verify(in.CaptchaID, in.CaptchaX, in.CaptchaY) {
+	if captcha.Enabled(ctx) && !captcha.ConsumeProof(in.CaptchaProof) && !captcha.Verify(in.CaptchaID, in.CaptchaX, in.CaptchaY) {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "验证码错误或已过期")
+	}
+	limitKey := ratelimit.LoginKey(in.IP)
+	if allowed, err := ratelimit.Allowed(ctx, limitKey, ratelimit.LoginLimit); err != nil {
+		return nil, err
+	} else if !allowed {
+		return nil, gerror.NewCode(consts.CodeTooManyRequests, "登录尝试过于频繁,请稍后再试")
 	}
 	if remaining, err := lockRemaining(ctx, email); err != nil {
 		return nil, err
@@ -58,11 +68,13 @@ func Login(ctx context.Context, in LoginInput) (*LoginOutput, error) {
 	}
 	if user == nil || hash == "" {
 		_ = recordFailure(ctx, email, in.IP)
+		_ = ratelimit.Hit(ctx, limitKey)
 		return nil, errBadCredentials()
 	}
 	ok, err := password.Verify(hash, in.Password)
 	if err != nil || !ok {
 		_ = recordFailure(ctx, email, in.IP)
+		_ = ratelimit.Hit(ctx, limitKey)
 		return nil, errBadCredentials()
 	}
 	if err = clearFailures(ctx, email); err != nil {
@@ -123,6 +135,33 @@ func ChangePassword(ctx context.Context, token, oldPassword, newPassword string)
 		return err
 	}
 	return session.RevokeOthers(ctx, identity.ID, token)
+}
+
+// UpdateProfile 只允许改自己的显示名;邮箱与角色仍由管理员维护。
+func UpdateProfile(ctx context.Context, token, name string) error {
+	identity, err := Me(ctx, token)
+	if err != nil {
+		return err
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return gerror.NewCode(consts.CodeBadRequest, "姓名不能为空")
+	}
+	if utf8.RuneCountInString(name) > 128 {
+		return gerror.NewCode(consts.CodeBadRequest, "姓名不能超过 128 个字符")
+	}
+	admin, err := authz.IsAdmin(ctx, identity.ID)
+	if err != nil {
+		return err
+	}
+	if admin {
+		return gerror.NewCode(consts.CodeForbidden, "管理员姓名不可修改")
+	}
+	_, err = dao.SysUser.Ctx(ctx).
+		Where(dao.SysUser.Columns().Id, identity.ID).
+		Data(do.SysUser{Name: name, UpdatedBy: convert.NullableActor(identity.ID)}).
+		Update()
+	return err
 }
 
 func credentialsOf(ctx context.Context, email string) (*session.Identity, string, error) {

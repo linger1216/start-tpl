@@ -21,6 +21,7 @@ import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards
 import { Button } from "#/components/ui/button";
 import type { MultiSelectOption } from "#/components/ui/multi-select";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { useLedgerDialogs } from "#/hooks/use-ledger-dialogs";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
@@ -33,6 +34,12 @@ import { matchKeyword } from "#/lib/table";
 
 /** 这一页的主分区:用户台账 / 访客管理(Base UI 只挂当前面板,弹窗 state 都不放进面板) */
 type UserPageTab = "users" | "guests";
+
+const STATUS_FILTERS = [
+	{ value: "all", label: "全部状态" },
+	{ value: "1", label: "已启用" },
+	{ value: "0", label: "已停用" },
+] as const;
 
 /**
  * 系统设置 ▸ 用户管理 —— **台账布局 + 主分区 Tab**(`ui/tabs` 的 underline 形态):
@@ -50,8 +57,14 @@ export function SettingsUsersPage() {
 	const defaultPageSize = usePageSize();
 	const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: defaultPageSize });
 	const [keyword, setKeyword] = useState("");
+	const [statusFilter, setStatusFilter] = useState<(typeof STATUS_FILTERS)[number]["value"]>("all");
 	const usersQuery = useQuery(
-		trpc.user.page.queryOptions({ keyword, page: pagination.pageIndex + 1, pageSize: pagination.pageSize }),
+		trpc.user.page.queryOptions({
+			keyword,
+			page: pagination.pageIndex + 1,
+			pageSize: pagination.pageSize,
+			status: statusFilter === "all" ? undefined : Number(statusFilter),
+		}),
 	);
 	const users = (usersQuery.data?.items ?? []) as UserRow[];
 	useEffect(() => {
@@ -105,6 +118,16 @@ export function SettingsUsersPage() {
 				close: () => dialogs.setEditing(null),
 				message: (u) => `已保存 ${u.name}`,
 			}),
+			onError: toastApiError,
+		}),
+	);
+
+	const resetPasswordMutation = useMutation(
+		trpc.user.resetPassword.mutationOptions({
+			onSuccess: async () => {
+				await invalidate();
+				toast.success("密码已重置,该用户需重新登录");
+			},
 			onError: toastApiError,
 		}),
 	);
@@ -325,6 +348,25 @@ export function SettingsUsersPage() {
 						searchPlaceholder="搜索姓名 / 邮箱…"
 						actions={
 							<>
+								<Select
+									items={STATUS_FILTERS}
+									value={statusFilter}
+									onValueChange={(value) => {
+										setStatusFilter(value as typeof statusFilter);
+										table.setPageIndex(0);
+									}}
+								>
+									<SelectTrigger size="sm" className="w-28" aria-label="按状态筛选">
+										<SelectValue />
+									</SelectTrigger>
+									<SelectContent>
+										{STATUS_FILTERS.map((item) => (
+											<SelectItem key={item.value} value={item.value}>
+												{item.label}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
 								<ColumnToggle table={table} onPersist={persistColumns} />
 								<ExcelExportButton
 									columns={USER_EXCEL_COLUMNS}
@@ -402,7 +444,7 @@ export function SettingsUsersPage() {
 				user={dialogs.editing}
 				creating={dialogs.editing === null}
 				open={dialogs.formOpen}
-				pending={createMutation.isPending || updateMutation.isPending}
+				pending={createMutation.isPending || updateMutation.isPending || resetPasswordMutation.isPending}
 				roles={roles}
 				departments={departmentOptions}
 				onOpenChange={(next) => {
@@ -413,16 +455,25 @@ export function SettingsUsersPage() {
 				onSubmit={(payload: UserFormPayload) => {
 					if (dialogs.editing) {
 						// 覆盖式:角色与部门传进去的就是最终状态
-						updateMutation.mutate({
-							id: dialogs.editing.id,
-							name: payload.name,
-							email: payload.email,
-							phone: payload.phone,
-							image: payload.image,
-							emailVerified: payload.emailVerified,
-							roleIds: payload.roleIds,
-							departmentIds: payload.departmentIds,
-						});
+						const id = dialogs.editing.id;
+						updateMutation.mutate(
+							{
+								id,
+								name: payload.name,
+								email: payload.email,
+								phone: payload.phone,
+								image: payload.image,
+								status: payload.status,
+								emailVerified: payload.emailVerified,
+								roleIds: payload.roleIds,
+								departmentIds: payload.departmentIds,
+							},
+							{
+								onSuccess: () => {
+									if (payload.password) resetPasswordMutation.mutate({ id, password: payload.password });
+								},
+							},
+						);
 					} else {
 						// 新建只开账号(密码归 BA);角色 / 部门建完在「编辑」里分配
 						createMutation.mutate({

@@ -48,6 +48,7 @@ export function SettingsUsersDetail({
 						<span className="text-sm font-medium">{row.name}</span>
 					</DetailRow>
 					<DetailRow label="邮箱">{row.email}</DetailRow>
+					<DetailRow label="状态">{row.status === 1 ? "启用" : "停用"}</DetailRow>
 					<DetailRow label="邮箱已验证">{row.emailVerified ? "是" : "否"}</DetailRow>
 					<DetailRow label="头像">
 						<div className="flex items-center gap-2">

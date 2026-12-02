@@ -50,12 +50,106 @@ export const loginMutationOptions = () =>
 			captchaId?: string;
 			captchaX?: number;
 			captchaY?: number;
+			captchaProof?: string;
 		}) => apiRequest<{ user: SessionUser; expiresAt: string }>("POST", "/auth/login", { body: input }),
+	});
+
+export const captchaVerifyMutationOptions = () =>
+	mutationOptions({
+		mutationFn: (input: { captchaId: string; captchaX: number; captchaY: number }) =>
+			apiRequest<{ verified: boolean; proof: string }>("POST", "/auth/captcha/verify", { body: input }),
 	});
 
 export const logoutMutationOptions = () =>
 	mutationOptions({
 		mutationFn: () => apiRequest("POST", "/auth/logout", { body: {} }),
+	});
+
+export type ProfileRef = { id: string; name: string };
+
+export type ProfileInfo = {
+	id: string;
+	name: string;
+	email: string;
+	phone: string | null;
+	image: string | null;
+	emailVerified: boolean;
+	isAdmin: boolean;
+	roles: ProfileRef[];
+	departments: ProfileRef[];
+	createdAt: string | null;
+	updatedAt: string | null;
+};
+
+export const profileQueryOptions = () =>
+	queryOptions({
+		queryKey: ["auth", "profile"],
+		queryFn: () => apiRequest<ProfileInfo>("GET", "/auth/profile"),
+	});
+
+export const updateProfileMutationOptions = () =>
+	mutationOptions({
+		mutationFn: (input: { name: string }) => apiRequest<ProfileInfo>("PUT", "/auth/profile", { body: input }),
+	});
+
+export const sendEmailVerificationMutationOptions = () =>
+	mutationOptions({
+		mutationFn: () => apiRequest<{ sent: boolean }>("POST", "/auth/email/verification", { body: {} }),
+	});
+
+export const changeEmailMutationOptions = () =>
+	mutationOptions({
+		mutationFn: (input: { email: string; password: string }) =>
+			apiRequest<{ sent: boolean }>("POST", "/auth/email/change", { body: input }),
+	});
+
+export const forgotPasswordMutationOptions = () =>
+	mutationOptions({
+		mutationFn: (input: { email: string }) => apiRequest("POST", "/auth/password/forgot", { body: input }),
+	});
+
+export const resetPasswordMutationOptions = () =>
+	mutationOptions({
+		mutationFn: (input: { token: string; newPassword: string }) =>
+			apiRequest("POST", "/auth/password/reset", { body: input }),
+	});
+
+export const verifyEmailMutationOptions = () =>
+	mutationOptions({
+		mutationFn: (input: { token: string }) =>
+			apiRequest<{ verified: boolean; email: string }>("POST", "/auth/email/verify", { body: input }),
+	});
+
+export type SessionDevice = {
+	id: string;
+	ip: string;
+	userAgent: string;
+	createdAt: string | null;
+	expiresAt: string | null;
+	current: boolean;
+};
+
+export const sessionsQueryOptions = () =>
+	queryOptions({
+		queryKey: ["auth", "sessions"],
+		queryFn: async () => (await apiRequest<{ rows: SessionDevice[] }>("GET", "/auth/sessions")).rows,
+	});
+
+export const revokeSessionMutationOptions = () =>
+	mutationOptions({
+		mutationFn: (input: { id: string }) =>
+			apiRequest<{ success: boolean; current: boolean }>("DELETE", `/auth/sessions/${input.id}`),
+	});
+
+export const revokeOtherSessionsMutationOptions = () =>
+	mutationOptions({
+		mutationFn: () => apiRequest<{ success: boolean }>("DELETE", "/auth/sessions/others"),
+	});
+
+export const changePasswordMutationOptions = () =>
+	mutationOptions({
+		mutationFn: (input: { oldPassword: string; newPassword: string }) =>
+			apiRequest("POST", "/auth/password", { body: input }),
 	});
 
 export const accessQueryOptions = (path: string) =>
