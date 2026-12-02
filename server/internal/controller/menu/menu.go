@@ -31,7 +31,7 @@ func (c *Controller) Mine(ctx context.Context, req *v1.MineMenusReq) (*v1.MineMe
 	if err != nil {
 		return nil, err
 	}
-	return &v1.MineMenusRes{Item: toItems(rows), Perms: perms}, nil
+	return &v1.MineMenusRes{Rows: toItems(rows), Perms: perms}, nil
 }
 
 func (c *Controller) List(ctx context.Context, req *v1.ListMenusReq) (*v1.ListMenusRes, error) {
@@ -42,7 +42,7 @@ func (c *Controller) List(ctx context.Context, req *v1.ListMenusReq) (*v1.ListMe
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ListMenusRes{Item: toItems(rows)}, nil
+	return &v1.ListMenusRes{Rows: toItems(rows)}, nil
 }
 
 func (c *Controller) Create(ctx context.Context, req *v1.CreateMenuReq) (*v1.MenuRes, error) {
@@ -71,7 +71,8 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateMenuReq) (*v1.Men
 	if err != nil {
 		return nil, err
 	}
-	return &v1.MenuRes{Item: toItem(*row)}, nil
+	item := toItem(*row)
+	return &item, nil
 }
 
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateMenuReq) (*v1.MenuRes, error) {
@@ -92,7 +93,8 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateMenuReq) (*v1.Men
 	if err != nil {
 		return nil, err
 	}
-	return &v1.MenuRes{Item: toItem(*row)}, nil
+	item := toItem(*row)
+	return &item, nil
 }
 
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveMenuReq) (*v1.RemoveMenuRes, error) {
@@ -114,7 +116,7 @@ func (c *Controller) Reorder(ctx context.Context, req *v1.ReorderMenusReq) (*v1.
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ReorderMenusRes{Updated: updated, Item: toItems(rows)}, nil
+	return &v1.ReorderMenusRes{Updated: updated, Rows: toItems(rows)}, nil
 }
 
 func toItems(rows []entity.SysMenu) []v1.MenuItem {

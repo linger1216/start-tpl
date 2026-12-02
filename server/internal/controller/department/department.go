@@ -35,7 +35,7 @@ func (c *Controller) List(ctx context.Context, req *v1.ListDepartmentsReq) (*v1.
 	for _, row := range rows {
 		items = append(items, toItem(row))
 	}
-	return &v1.ListDepartmentsRes{Item: items}, nil
+	return &v1.ListDepartmentsRes{Rows: items}, nil
 }
 
 func (c *Controller) Create(ctx context.Context, req *v1.CreateDepartmentReq) (*v1.DepartmentRes, error) {
@@ -47,7 +47,8 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateDepartmentReq) (*
 	if err != nil {
 		return nil, err
 	}
-	return &v1.DepartmentRes{Item: toItem(*row)}, nil
+	item := toItem(*row)
+	return &item, nil
 }
 
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateDepartmentReq) (*v1.DepartmentRes, error) {
@@ -66,7 +67,8 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateDepartmentReq) (*
 	if err != nil {
 		return nil, err
 	}
-	return &v1.DepartmentRes{Item: toItem(*row)}, nil
+	item := toItem(*row)
+	return &item, nil
 }
 
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveDepartmentReq) (*v1.SuccessRes, error) {
@@ -77,7 +79,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveDepartmentReq) (*
 	if err := deptsvc.Remove(ctx, req.Id, identity.ID); err != nil {
 		return nil, err
 	}
-	return &v1.SuccessRes{Item: true}, nil
+	return &v1.SuccessRes{Success: true}, nil
 }
 
 func (c *Controller) Reorder(ctx context.Context, req *v1.ReorderDepartmentsReq) (*v1.ReorderDepartmentsRes, error) {
@@ -109,7 +111,7 @@ func (c *Controller) Members(ctx context.Context, req *v1.DepartmentMembersReq) 
 			RoleNames: row.RoleNames,
 		})
 	}
-	return &v1.DepartmentMembersRes{Item: items}, nil
+	return &v1.DepartmentMembersRes{Rows: items}, nil
 }
 
 func (c *Controller) AddMember(ctx context.Context, req *v1.AddDepartmentMemberReq) (*v1.SuccessRes, error) {
@@ -120,7 +122,7 @@ func (c *Controller) AddMember(ctx context.Context, req *v1.AddDepartmentMemberR
 	if err := deptsvc.AddMember(ctx, req.Id, req.UserId, identity.ID); err != nil {
 		return nil, err
 	}
-	return &v1.SuccessRes{Item: true}, nil
+	return &v1.SuccessRes{Success: true}, nil
 }
 
 func (c *Controller) RemoveMember(ctx context.Context, req *v1.RemoveDepartmentMemberReq) (*v1.SuccessRes, error) {
@@ -130,7 +132,7 @@ func (c *Controller) RemoveMember(ctx context.Context, req *v1.RemoveDepartmentM
 	if err := deptsvc.RemoveMember(ctx, req.Id, req.UserId); err != nil {
 		return nil, err
 	}
-	return &v1.SuccessRes{Item: true}, nil
+	return &v1.SuccessRes{Success: true}, nil
 }
 
 func toItem(row entity.SysDept) v1.DepartmentItem {

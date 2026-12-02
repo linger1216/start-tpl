@@ -28,7 +28,7 @@ type PageUsersReq struct {
 }
 
 type PageUsersRes struct {
-	Item  []UserItem `json:"item"`
+	Items []UserItem `json:"items"`
 	Total int        `json:"total"`
 	Stats UserStats  `json:"stats"`
 }
@@ -38,7 +38,7 @@ type ListUsersReq struct {
 }
 
 type ListUsersRes struct {
-	Item []UserItem `json:"item"`
+	Rows []UserItem `json:"rows"`
 }
 
 type CreateUserReq struct {
@@ -48,14 +48,10 @@ type CreateUserReq struct {
 	Password string `json:"password"`
 }
 
-type UserBrief struct {
+type CreateUserRes struct {
 	Id    string `json:"id"`
 	Name  string `json:"name"`
 	Email string `json:"email"`
-}
-
-type CreateUserRes struct {
-	Item UserBrief `json:"item"`
 }
 
 type UpdateUserReq struct {
@@ -71,7 +67,11 @@ type UpdateUserReq struct {
 }
 
 type UpdateUserRes struct {
-	Item UserBrief `json:"item"`
+	Id            string   `json:"id"`
+	Name          string   `json:"name"`
+	Email         string   `json:"email"`
+	RoleIds       []string `json:"roleIds"`
+	DepartmentIds []string `json:"departmentIds"`
 }
 
 type RemoveUsersReq struct {
@@ -80,7 +80,7 @@ type RemoveUsersReq struct {
 }
 
 type RemoveUsersRes struct {
-	Item int `json:"item"`
+	Removed int `json:"removed"`
 }
 
 type UserRolesReq struct {
@@ -94,5 +94,5 @@ type UserRoleItem struct {
 }
 
 type UserRolesRes struct {
-	Item []UserRoleItem `json:"item"`
+	Rows []UserRoleItem `json:"rows"`
 }

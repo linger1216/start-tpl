@@ -36,7 +36,7 @@ func (c *Controller) Page(ctx context.Context, req *v1.PageUsersReq) (*v1.PageUs
 		return nil, err
 	}
 	return &v1.PageUsersRes{
-		Item:  toItems(result.Items),
+		Items: toItems(result.Items),
 		Total: result.Total,
 		Stats: v1.UserStats{Total: result.Stats.Total, Assigned: result.Stats.Assigned},
 	}, nil
@@ -55,7 +55,7 @@ func (c *Controller) List(ctx context.Context, req *v1.ListUsersReq) (*v1.ListUs
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ListUsersRes{Item: toItems(rows)}, nil
+	return &v1.ListUsersRes{Rows: toItems(rows)}, nil
 }
 
 func (c *Controller) Create(ctx context.Context, req *v1.CreateUserReq) (*v1.CreateUserRes, error) {
@@ -67,7 +67,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateUserReq) (*v1.Cre
 	if err != nil {
 		return nil, err
 	}
-	return &v1.CreateUserRes{Item: v1.UserBrief{Id: row.Id, Name: row.Name, Email: row.Email}}, nil
+	return &v1.CreateUserRes{Id: row.Id, Name: row.Name, Email: row.Email}, nil
 }
 
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateUserReq) (*v1.UpdateUserRes, error) {
@@ -93,7 +93,13 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateUserReq) (*v1.Upd
 	}); err != nil {
 		return nil, err
 	}
-	return &v1.UpdateUserRes{Item: v1.UserBrief{Id: req.Id, Name: req.Name, Email: req.Email}}, nil
+	return &v1.UpdateUserRes{
+		Id:            req.Id,
+		Name:          req.Name,
+		Email:         req.Email,
+		RoleIds:       req.RoleIds,
+		DepartmentIds: req.DepartmentIds,
+	}, nil
 }
 
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveUsersReq) (*v1.RemoveUsersRes, error) {
@@ -109,7 +115,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveUsersReq) (*v1.Re
 	if err != nil {
 		return nil, err
 	}
-	return &v1.RemoveUsersRes{Item: removed}, nil
+	return &v1.RemoveUsersRes{Removed: removed}, nil
 }
 
 func (c *Controller) Roles(ctx context.Context, req *v1.UserRolesReq) (*v1.UserRolesRes, error) {
@@ -124,7 +130,7 @@ func (c *Controller) Roles(ctx context.Context, req *v1.UserRolesReq) (*v1.UserR
 	for _, row := range rows {
 		items = append(items, v1.UserRoleItem{RoleId: row.RoleID, RoleName: row.RoleName})
 	}
-	return &v1.UserRolesRes{Item: items}, nil
+	return &v1.UserRolesRes{Rows: items}, nil
 }
 
 func toItems(rows []usersvc.Row) []v1.UserItem {

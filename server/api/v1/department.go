@@ -15,7 +15,7 @@ type ListDepartmentsReq struct {
 }
 
 type ListDepartmentsRes struct {
-	Item []DepartmentItem `json:"item"`
+	Rows []DepartmentItem `json:"rows"`
 }
 
 type CreateDepartmentReq struct {
@@ -25,9 +25,7 @@ type CreateDepartmentReq struct {
 	Remark   *string `json:"remark"`
 }
 
-type DepartmentRes struct {
-	Item DepartmentItem `json:"item"`
-}
+type DepartmentRes = DepartmentItem
 
 type UpdateDepartmentReq struct {
 	g.Meta   `path:"/departments/{id}" method:"put" tags:"Department" summary:"修改部门"`
@@ -67,7 +65,7 @@ type DepartmentMember struct {
 }
 
 type DepartmentMembersRes struct {
-	Item []DepartmentMember `json:"item"`
+	Rows []DepartmentMember `json:"rows"`
 }
 
 type AddDepartmentMemberReq struct {
@@ -83,5 +81,5 @@ type RemoveDepartmentMemberReq struct {
 }
 
 type SuccessRes struct {
-	Item bool `json:"item"`
+	Success bool `json:"success"`
 }

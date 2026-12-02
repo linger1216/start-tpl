@@ -15,7 +15,7 @@ type ListRolesReq struct {
 }
 
 type ListRolesRes struct {
-	Item []RoleItem `json:"item"`
+	Rows []RoleItem `json:"rows"`
 }
 
 type CreateRoleReq struct {
@@ -25,9 +25,7 @@ type CreateRoleReq struct {
 	Remark *string `json:"remark"`
 }
 
-type RoleRes struct {
-	Item RoleItem `json:"item"`
-}
+type RoleRes = RoleItem
 
 type UpdateRoleReq struct {
 	g.Meta `path:"/roles/{id}" method:"put" tags:"Role" summary:"修改角色"`
@@ -44,7 +42,7 @@ type RemoveRolesReq struct {
 }
 
 type RemoveRolesRes struct {
-	Item int `json:"item"`
+	Removed int `json:"removed"`
 }
 
 type RoleUsersReq struct {
@@ -61,7 +59,7 @@ type RoleUserItem struct {
 }
 
 type RoleUsersRes struct {
-	Item []RoleUserItem `json:"item"`
+	Rows []RoleUserItem `json:"rows"`
 }
 
 type AddRoleUserReq struct {
@@ -82,7 +80,7 @@ type RoleMenuIdsReq struct {
 }
 
 type RoleMenuIdsRes struct {
-	Item []string `json:"item"`
+	Ids []string `json:"ids"`
 }
 
 type SetRoleMenusReq struct {
@@ -92,5 +90,5 @@ type SetRoleMenusReq struct {
 }
 
 type SetRoleMenusRes struct {
-	Item int `json:"item"`
+	Count int `json:"count"`
 }

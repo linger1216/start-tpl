@@ -19,7 +19,7 @@ type MenuItem struct {
 }
 
 type MineMenusRes struct {
-	Item  []MenuItem `json:"item"`
+	Rows  []MenuItem `json:"rows"`
 	Perms []string   `json:"perms"`
 }
 
@@ -28,7 +28,7 @@ type ListMenusReq struct {
 }
 
 type ListMenusRes struct {
-	Item []MenuItem `json:"item"`
+	Rows []MenuItem `json:"rows"`
 }
 
 type CreateMenuReq struct {
@@ -42,9 +42,7 @@ type CreateMenuReq struct {
 	Perm     *string `json:"perm"`
 }
 
-type MenuRes struct {
-	Item MenuItem `json:"item"`
-}
+type MenuRes = MenuItem
 
 type UpdateMenuReq struct {
 	g.Meta  `path:"/menus/{id}" method:"put" tags:"Menu" summary:"修改菜单"`
@@ -72,5 +70,5 @@ type ReorderMenusReq struct {
 
 type ReorderMenusRes struct {
 	Updated int        `json:"updated"`
-	Item    []MenuItem `json:"item"`
+	Rows    []MenuItem `json:"rows"`
 }

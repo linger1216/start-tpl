@@ -39,21 +39,20 @@ export const apiTables = {
 				}),
 		},
 		create: {
-			mutationOptions: mutation(
-				async (input: Record<string, unknown>) =>
-					(await apiRequest<{ item: MenuRow }>("POST", "/menus", { body: input })).item,
+			mutationOptions: mutation(async (input: Record<string, unknown>) =>
+				apiRequest<MenuRow>("POST", "/menus", { body: input }),
 			),
 		},
 		update: {
 			mutationOptions: mutation(async (input: { id: string } & Record<string, unknown>) => {
 				const { id, ...body } = input;
-				return (await apiRequest<{ item: MenuRow }>("PUT", `/menus/${id}`, { body })).item;
+				return apiRequest<MenuRow>("PUT", `/menus/${id}`, { body });
 			}),
 		},
 		remove: { mutationOptions: mutation((input: { id: string }) => apiRequest("DELETE", `/menus/${input.id}`)) },
 		reorder: {
 			mutationOptions: mutation((input: { parentId: string | null; orderedIds: string[] }) =>
-				apiRequest<{ updated: number; item: MenuRow[] }>("POST", "/menus/reorder", { body: input }),
+				apiRequest<{ updated: number; rows: MenuRow[] }>("POST", "/menus/reorder", { body: input }),
 			),
 		},
 	},
@@ -75,15 +74,14 @@ export const apiTables = {
 				),
 		},
 		create: {
-			mutationOptions: mutation(
-				async (input: Record<string, unknown>) =>
-					(await apiRequest<{ item: DepartmentRow }>("POST", "/departments", { body: input })).item,
+			mutationOptions: mutation(async (input: Record<string, unknown>) =>
+				apiRequest<DepartmentRow>("POST", "/departments", { body: input }),
 			),
 		},
 		update: {
 			mutationOptions: mutation(async (input: { id: string } & Record<string, unknown>) => {
 				const { id, ...body } = input;
-				return (await apiRequest<{ item: DepartmentRow }>("PUT", `/departments/${id}`, { body })).item;
+				return apiRequest<DepartmentRow>("PUT", `/departments/${id}`, { body });
 			}),
 		},
 		remove: { mutationOptions: mutation((input: { id: string }) => apiRequest("DELETE", `/departments/${input.id}`)) },
@@ -110,15 +108,14 @@ export const apiTables = {
 				query<RoleRow[]>(["role", "list"], async () => (await apiRequest<{ item: RoleRow[] }>("GET", "/roles")).item),
 		},
 		create: {
-			mutationOptions: mutation(
-				async (input: Record<string, unknown>) =>
-					(await apiRequest<{ item: RoleRow }>("POST", "/roles", { body: input })).item,
+			mutationOptions: mutation(async (input: Record<string, unknown>) =>
+				apiRequest<RoleRow>("POST", "/roles", { body: input }),
 			),
 		},
 		update: {
 			mutationOptions: mutation(async (input: { id: string } & Record<string, unknown>) => {
 				const { id, ...body } = input;
-				return (await apiRequest<{ item: RoleRow }>("PUT", `/roles/${id}`, { body })).item;
+				return apiRequest<RoleRow>("PUT", `/roles/${id}`, { body });
 			}),
 		},
 		remove: {
@@ -149,7 +146,7 @@ export const apiTables = {
 			queryOptions: (input: { roleId: string }) =>
 				query<string[]>(
 					["role", "menuIds", input.roleId],
-					async () => (await apiRequest<{ item: string[] }>("GET", `/roles/${input.roleId}/menu-ids`)).item,
+					async () => (await apiRequest<{ ids: string[] }>("GET", `/roles/${input.roleId}/menu-ids`)).ids,
 				),
 		},
 		setMenus: {
@@ -254,7 +251,7 @@ export const apiTables = {
 		byKey: {
 			queryOptions: (input: { key: string }) =>
 				query<{ value: string }>(["para", "byKey", input.key], () =>
-					apiRequest<{ item: string }>("GET", `/params/${input.key}`).then((data) => ({ value: data.item })),
+					apiRequest<{ value: string }>("GET", `/params/${input.key}`),
 				),
 		},
 		update: {

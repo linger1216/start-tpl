@@ -18,9 +18,7 @@ type CaptchaInfo struct {
 	Image     string `json:"image"`
 }
 
-type CaptchaRes struct {
-	Item CaptchaInfo `json:"item"`
-}
+type CaptchaRes = CaptchaInfo
 
 type LoginReq struct {
 	g.Meta        `path:"/auth/login" method:"post" tags:"Auth" summary:"邮箱密码登录"`
@@ -31,7 +29,7 @@ type LoginReq struct {
 }
 
 type LoginRes struct {
-	Item      UserInfo `json:"item"`
+	User      UserInfo `json:"user"`
 	ExpiresAt string   `json:"expiresAt"`
 }
 
@@ -45,9 +43,7 @@ type MeReq struct {
 	g.Meta `path:"/auth/me" method:"get" tags:"Auth" summary:"当前登录用户"`
 }
 
-type MeRes struct {
-	Item UserInfo `json:"item"`
-}
+type MeRes = UserInfo
 
 type PasswordReq struct {
 	g.Meta      `path:"/auth/password" method:"post" tags:"Auth" summary:"修改密码"`
@@ -67,6 +63,4 @@ type AccessInfo struct {
 	PageName *string `json:"pageName"`
 }
 
-type AccessRes struct {
-	Item AccessInfo `json:"item"`
-}
+type AccessRes = AccessInfo

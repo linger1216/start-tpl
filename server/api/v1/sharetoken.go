@@ -15,7 +15,7 @@ type ListShareTokensReq struct {
 }
 
 type ListShareTokensRes struct {
-	Item []ShareTokenItem `json:"item"`
+	Rows []ShareTokenItem `json:"rows"`
 }
 
 type ShareTokenInput struct {
@@ -31,9 +31,7 @@ type CreateShareTokenReq struct {
 	ExpiresAt    *string  `json:"expiresAt"`
 }
 
-type ShareTokenRes struct {
-	Item ShareTokenItem `json:"item"`
-}
+type ShareTokenRes = ShareTokenItem
 
 type UpdateShareTokenReq struct {
 	g.Meta       `path:"/share-tokens/{id}" method:"put" tags:"ShareToken" summary:"修改访客令牌"`
@@ -50,7 +48,7 @@ type ToggleShareTokenReq struct {
 }
 
 type ToggleShareTokenRes struct {
-	Item int `json:"item"`
+	Status int `json:"status"`
 }
 
 type RemoveShareTokenReq struct {

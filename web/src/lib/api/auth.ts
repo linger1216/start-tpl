@@ -11,8 +11,8 @@ export const sessionQueryOptions = () =>
 		queryKey: sessionQueryKey,
 		queryFn: async (): Promise<SessionUser | null> => {
 			try {
-				const data = await apiRequest<{ item: SessionUser }>("GET", "/auth/me");
-				return data.item;
+				const data = await apiRequest<SessionUser>("GET", "/auth/me");
+				return data;
 			} catch (error) {
 				// 401 = 未登录;5xx = 后端没起/挂了 —— 都按「没有会话」处理,让登录页正常渲染,
 				// 提交登录时再把真实错误 toast 出来,不至于整页掉进错误边界。

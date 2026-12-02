@@ -28,7 +28,7 @@ func (c *Controller) List(ctx context.Context, req *v1.ListShareTokensReq) (*v1.
 	for _, row := range rows {
 		items = append(items, toItem(row))
 	}
-	return &v1.ListShareTokensRes{Item: items}, nil
+	return &v1.ListShareTokensRes{Rows: items}, nil
 }
 
 func (c *Controller) Create(ctx context.Context, req *v1.CreateShareTokenReq) (*v1.ShareTokenRes, error) {
@@ -40,7 +40,8 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateShareTokenReq) (*
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ShareTokenRes{Item: toItem(*row)}, nil
+	item := toItem(*row)
+	return &item, nil
 }
 
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateShareTokenReq) (*v1.ShareTokenRes, error) {
@@ -61,7 +62,7 @@ func (c *Controller) Toggle(ctx context.Context, req *v1.ToggleShareTokenReq) (*
 	if err := sharesvc.Toggle(ctx, req.Id, req.Status == 1); err != nil {
 		return nil, err
 	}
-	return &v1.ToggleShareTokenRes{Item: req.Status}, nil
+	return &v1.ToggleShareTokenRes{Status: req.Status}, nil
 }
 
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveShareTokenReq) (*v1.SuccessRes, error) {
@@ -71,7 +72,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveShareTokenReq) (*
 	if err := sharesvc.Remove(ctx, req.Id); err != nil {
 		return nil, err
 	}
-	return &v1.SuccessRes{Item: true}, nil
+	return &v1.SuccessRes{Success: true}, nil
 }
 
 func toItem(row sharesvc.Row) v1.ShareTokenItem {
