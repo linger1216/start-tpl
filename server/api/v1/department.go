@@ -42,7 +42,7 @@ type RemoveDepartmentReq struct {
 }
 
 type ReorderDepartmentsReq struct {
-	g.Meta     `path:"/departments/reorder" method:"post" tags:"Department" summary:"同级重排"`
+	g.Meta     `path:"/departments/order" method:"put" tags:"Department" summary:"同级重排"`
 	ParentId   *string  `json:"parentId"`
 	OrderedIds []string `json:"orderedIds"`
 }

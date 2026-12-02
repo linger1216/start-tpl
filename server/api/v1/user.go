@@ -21,7 +21,7 @@ type UserStats struct {
 }
 
 type PageUsersReq struct {
-	g.Meta   `path:"/users/page" method:"get" tags:"User" summary:"用户分页"`
+	g.Meta   `path:"/users" method:"get" tags:"User" summary:"用户分页"`
 	Keyword  string `json:"keyword"`
 	Page     int    `json:"page"`
 	PageSize int    `json:"pageSize"`
@@ -33,8 +33,8 @@ type PageUsersRes struct {
 	Stats UserStats  `json:"stats"`
 }
 
-type ListUsersReq struct {
-	g.Meta `path:"/users" method:"get" tags:"User" summary:"全部用户"`
+type AllUsersReq struct {
+	g.Meta `path:"/users/all" method:"get" tags:"User" summary:"全部用户"`
 }
 
 type ListUsersRes struct {
@@ -75,8 +75,8 @@ type UpdateUserRes struct {
 }
 
 type RemoveUsersReq struct {
-	g.Meta `path:"/users/batch-delete" method:"post" tags:"User" summary:"批量删除账号"`
-	Ids    []string `json:"ids"`
+	g.Meta `path:"/users" method:"delete" tags:"User" summary:"批量删除账号"`
+	Ids    string `json:"ids" in:"query"`
 }
 
 type RemoveUsersRes struct {

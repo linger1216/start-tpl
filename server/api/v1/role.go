@@ -37,8 +37,8 @@ type UpdateRoleReq struct {
 }
 
 type RemoveRolesReq struct {
-	g.Meta `path:"/roles/batch-delete" method:"post" tags:"Role" summary:"批量删除角色"`
-	Ids    []string `json:"ids"`
+	g.Meta `path:"/roles" method:"delete" tags:"Role" summary:"批量删除角色"`
+	Ids    string `json:"ids" in:"query"`
 }
 
 type RemoveRolesRes struct {
@@ -75,7 +75,7 @@ type RemoveRoleUserReq struct {
 }
 
 type RoleMenuIdsReq struct {
-	g.Meta `path:"/roles/{id}/menu-ids" method:"get" tags:"Role" summary:"角色已授权菜单"`
+	g.Meta `path:"/roles/{id}/menus" method:"get" tags:"Role" summary:"角色已授权菜单"`
 	Id     string `json:"id" in:"path"`
 }
 

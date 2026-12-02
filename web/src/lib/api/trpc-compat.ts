@@ -51,7 +51,7 @@ export const apiTables = {
 		remove: { mutationOptions: mutation((input: { id: string }) => apiRequest("DELETE", `/menus/${input.id}`)) },
 		reorder: {
 			mutationOptions: mutation((input: { parentId: string | null; orderedIds: string[] }) =>
-				apiRequest<{ updated: number; rows: MenuRow[] }>("POST", "/menus/reorder", { body: input }),
+				apiRequest<{ updated: number; rows: MenuRow[] }>("PUT", "/menus/order", { body: input }),
 			),
 		},
 	},
@@ -86,7 +86,7 @@ export const apiTables = {
 		remove: { mutationOptions: mutation((input: { id: string }) => apiRequest("DELETE", `/departments/${input.id}`)) },
 		reorder: {
 			mutationOptions: mutation((input: { parentId: string | null; orderedIds: string[] }) =>
-				apiRequest("POST", "/departments/reorder", { body: input }),
+				apiRequest("PUT", "/departments/order", { body: input }),
 			),
 		},
 		addMember: {
@@ -119,7 +119,7 @@ export const apiTables = {
 		},
 		remove: {
 			mutationOptions: mutation((input: { ids: string[] }) =>
-				apiRequest<{ removed: number }>("POST", "/roles/batch-delete", { body: input }),
+				apiRequest<{ removed: number }>("DELETE", "/roles", { query: { ids: input.ids.join(",") } }),
 			),
 		},
 		users: {
@@ -143,7 +143,7 @@ export const apiTables = {
 			queryOptions: (input: { roleId: string }) =>
 				query<string[]>(
 					["role", "menuIds", input.roleId],
-					async () => (await apiRequest<{ ids: string[] }>("GET", `/roles/${input.roleId}/menu-ids`)).ids,
+					async () => (await apiRequest<{ ids: string[] }>("GET", `/roles/${input.roleId}/menus`)).ids,
 				),
 		},
 		setMenus: {
@@ -161,11 +161,11 @@ export const apiTables = {
 		pathFilter: () => filter("user"),
 		page: {
 			queryOptions: (input: { keyword?: string; page?: number; pageSize?: number }) =>
-				query<UserPage>(["user", "page", input], () => apiRequest<UserPage>("GET", "/users/page", { query: input })),
+				query<UserPage>(["user", "page", input], () => apiRequest<UserPage>("GET", "/users", { query: input })),
 		},
 		list: {
 			queryOptions: () =>
-				query<UserRow[]>(["user", "list"], async () => (await apiRequest<{ rows: UserRow[] }>("GET", "/users")).rows),
+				query<UserRow[]>(["user", "list"], async () => (await apiRequest<{ rows: UserRow[] }>("GET", "/users/all")).rows),
 		},
 		create: {
 			mutationOptions: mutation((input: { name: string; email: string; password: string }) =>
@@ -180,7 +180,7 @@ export const apiTables = {
 		},
 		remove: {
 			mutationOptions: mutation((input: { ids: string[] }) =>
-				apiRequest<{ removed: number }>("POST", "/users/batch-delete", { body: input }),
+				apiRequest<{ removed: number }>("DELETE", "/users", { query: { ids: input.ids.join(",") } }),
 			),
 		},
 		roles: {
@@ -221,7 +221,7 @@ export const apiTables = {
 		},
 		toggle: {
 			mutationOptions: mutation((input: { id: string; status: number }) =>
-				apiRequest<{ status: number }>("POST", `/share-tokens/${input.id}/toggle`, {
+				apiRequest<{ status: number }>("PUT", `/share-tokens/${input.id}/status`, {
 					body: { status: input.status },
 				}),
 			),

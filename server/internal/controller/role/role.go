@@ -3,6 +3,7 @@ package role
 
 import (
 	"context"
+	"strings"
 
 	v1 "stacktpl/server/api/v1"
 	"stacktpl/server/internal/controller/guard"
@@ -68,7 +69,8 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveRolesReq) (*v1.Re
 	if err != nil {
 		return nil, err
 	}
-	removed, err := rolesvc.Remove(ctx, req.Ids, identity.ID)
+	idsValue := strings.Split(req.Ids, ",")
+	removed, err := rolesvc.Remove(ctx, idsValue, identity.ID)
 	if err != nil {
 		return nil, err
 	}

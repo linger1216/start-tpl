@@ -41,13 +41,13 @@ type UpdateShareTokenReq struct {
 	ExpiresAt    *string  `json:"expiresAt"`
 }
 
-type ToggleShareTokenReq struct {
-	g.Meta `path:"/share-tokens/{id}/toggle" method:"post" tags:"ShareToken" summary:"启停访客令牌"`
+type SetShareTokenStatusReq struct {
+	g.Meta `path:"/share-tokens/{id}/status" method:"put" tags:"ShareToken" summary:"启停访客令牌"`
 	Id     string `json:"id" in:"path"`
 	Status int    `json:"status"`
 }
 
-type ToggleShareTokenRes struct {
+type SetShareTokenStatusRes struct {
 	Status int `json:"status"`
 }
 

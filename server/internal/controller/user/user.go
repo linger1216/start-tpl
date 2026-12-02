@@ -3,6 +3,7 @@ package user
 
 import (
 	"context"
+	"strings"
 
 	v1 "stacktpl/server/api/v1"
 	"stacktpl/server/internal/controller/guard"
@@ -42,7 +43,7 @@ func (c *Controller) Page(ctx context.Context, req *v1.PageUsersReq) (*v1.PageUs
 	}, nil
 }
 
-func (c *Controller) List(ctx context.Context, req *v1.ListUsersReq) (*v1.ListUsersRes, error) {
+func (c *Controller) List(ctx context.Context, req *v1.AllUsersReq) (*v1.ListUsersRes, error) {
 	identity, err := guard.Identity(ctx)
 	if err != nil {
 		return nil, err
@@ -111,7 +112,8 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveUsersReq) (*v1.Re
 	if err != nil {
 		return nil, err
 	}
-	removed, err := usersvc.Remove(ctx, req.Ids, identity.ID, callerAdmin)
+	idsValue := strings.Split(req.Ids, ",")
+	removed, err := usersvc.Remove(ctx, idsValue, identity.ID, callerAdmin)
 	if err != nil {
 		return nil, err
 	}

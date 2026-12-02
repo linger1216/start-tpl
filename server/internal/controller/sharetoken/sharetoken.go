@@ -55,14 +55,14 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateShareTokenReq) (*
 	return &v1.ShareTokenRes{}, nil
 }
 
-func (c *Controller) Toggle(ctx context.Context, req *v1.ToggleShareTokenReq) (*v1.ToggleShareTokenRes, error) {
+func (c *Controller) SetStatus(ctx context.Context, req *v1.SetShareTokenStatusReq) (*v1.SetShareTokenStatusRes, error) {
 	if _, err := guard.Require(ctx, "sys:shareToken:edit"); err != nil {
 		return nil, err
 	}
 	if err := sharesvc.Toggle(ctx, req.Id, req.Status == 1); err != nil {
 		return nil, err
 	}
-	return &v1.ToggleShareTokenRes{Status: req.Status}, nil
+	return &v1.SetShareTokenStatusRes{Status: req.Status}, nil
 }
 
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveShareTokenReq) (*v1.SuccessRes, error) {

@@ -63,7 +63,7 @@ type RemoveMenuReq struct {
 type RemoveMenuRes struct{}
 
 type ReorderMenusReq struct {
-	g.Meta     `path:"/menus/reorder" method:"post" tags:"Menu" summary:"同级重排"`
+	g.Meta     `path:"/menus/order" method:"put" tags:"Menu" summary:"同级重排"`
 	ParentId   *string  `json:"parentId"`
 	OrderedIds []string `json:"orderedIds"`
 }
