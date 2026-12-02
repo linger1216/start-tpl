@@ -6,14 +6,17 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"strings"
 
+	_ "github.com/gogf/gf/contrib/drivers/mysql/v2"
 	"github.com/gogf/gf/v2/database/gdb"
 )
 
 type Config struct {
-	Addr        string
-	Port        int
-	DatabaseURL string
+	Addr          string
+	Port          int
+	DatabaseURL   string
+	PublicOrigins []string
 }
 
 func Load() Config {
@@ -29,7 +32,13 @@ func Load() Config {
 	if addr == "" {
 		addr = "0.0.0.0"
 	}
-	return Config{Addr: addr, Port: port, DatabaseURL: os.Getenv("DATABASE_URL")}
+	var origins []string
+	for _, item := range strings.Split(os.Getenv("PUBLIC_ORIGIN"), ",") {
+		if item = strings.TrimSpace(item); item != "" {
+			origins = append(origins, item)
+		}
+	}
+	return Config{Addr: addr, Port: port, DatabaseURL: os.Getenv("DATABASE_URL"), PublicOrigins: origins}
 }
 
 // ApplyDB 把 DATABASE_URL 注册成 GoFrame 的默认数据库节点。

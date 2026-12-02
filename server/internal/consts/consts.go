@@ -16,4 +16,6 @@ var (
 	CodeNotFound = gcode.New(40400, "资源不存在", nil)
 	// CodeConflict 对应 HTTP 409。
 	CodeConflict = gcode.New(40900, "数据冲突", nil)
+	// CodeTooManyRequests 对应 HTTP 429。
+	CodeTooManyRequests = gcode.New(42900, "请求过于频繁", nil)
 )

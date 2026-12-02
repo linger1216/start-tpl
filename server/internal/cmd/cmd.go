@@ -9,7 +9,9 @@ import (
 	"github.com/gogf/gf/v2/net/ghttp"
 
 	"stacktpl/server/internal/config"
+	authctl "stacktpl/server/internal/controller/auth"
 	"stacktpl/server/internal/controller/health"
+	"stacktpl/server/internal/middleware"
 	"stacktpl/server/internal/worker"
 )
 
@@ -34,8 +36,8 @@ func (c *mainCmd) Run(ctx context.Context) {
 	s.SetAddr(cfg.Addr)
 	s.SetPort(cfg.Port)
 	s.Group("/", func(group *ghttp.RouterGroup) {
-		group.Middleware(ghttp.MiddlewareHandlerResponse)
-		group.Bind(health.New())
+		group.Middleware(middleware.Response, middleware.Origin(cfg.PublicOrigins))
+		group.Bind(health.New(), authctl.New())
 	})
 	s.Run()
 }
