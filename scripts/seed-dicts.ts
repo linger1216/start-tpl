@@ -15,10 +15,10 @@ import "dotenv/config";
 
 import { and, eq } from "drizzle-orm";
 
-import { sysDict } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { newId } from "../src/lib/ids.ts";
-import { alive } from "../src/lib/soft-delete.ts";
+import { sysDict } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { newId } from "../web/src/lib/ids.ts";
+import { alive } from "../web/src/lib/soft-delete.ts";
 
 /** 闵行街镇及片区:同名片区按所属街镇区分,重复来源行只保留一次。 */
 const minhangAreas = [

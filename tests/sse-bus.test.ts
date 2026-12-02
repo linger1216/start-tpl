@@ -10,7 +10,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { publish, resetSseBus, subscribe } from "../src/lib/sse-bus.ts";
+import { publish, resetSseBus, subscribe } from "../web/src/lib/sse-bus.ts";
 
 test("publish:同频道多订阅者都能收到", () => {
 	resetSseBus();

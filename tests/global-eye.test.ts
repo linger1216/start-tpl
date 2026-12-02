@@ -8,7 +8,7 @@ import {
 	globalEyeSignature,
 	readGlobalEyeConfig,
 	toGlobalEyeTreeRows,
-} from "../src/lib/global-eye.ts";
+} from "../web/src/lib/global-eye.ts";
 
 describe("全球眼:登录签名(5 次 MD5)", () => {
 	it("顺序 / 拼接与 Python 版一致", () => {

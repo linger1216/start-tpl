@@ -2,11 +2,11 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 
 import { eq, inArray, like } from "drizzle-orm";
-import { sysMenu, sysNotification, sysNotificationDelivery, sysUser } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { createCallerFactory } from "../src/integrations/trpc/init.ts";
-import { trpcRouter } from "../src/integrations/trpc/router.ts";
-import { notify } from "../src/lib/notice.ts";
+import { sysMenu, sysNotification, sysNotificationDelivery, sysUser } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { createCallerFactory } from "../web/src/integrations/trpc/init.ts";
+import { trpcRouter } from "../web/src/integrations/trpc/router.ts";
+import { notify } from "../web/src/lib/notice.ts";
 import { anonymousCaller, assertRejects, caller, closeDb, TEST_USER, uniqueSuffix } from "./helpers.ts";
 
 /**

@@ -7,7 +7,7 @@ import {
 	parseLocalDateText,
 	parseLocalDateTime,
 	toLocalMinuteInput,
-} from "../src/lib/time.ts";
+} from "../web/src/lib/time.ts";
 
 /** 用**本地**构造再转 ISO:期望值不依赖跑测试的时区(与实现同一套口径) */
 const localIso = (y: number, m: number, d: number, h = 0, min = 0, s = 0) =>

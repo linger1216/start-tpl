@@ -13,7 +13,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
-import { sendMail } from "../src/lib/mailer.ts";
+import { sendMail } from "../web/src/lib/mailer.ts";
 
 const MAIL_ENV_KEYS = [
 	"MAIL_DRIVER",

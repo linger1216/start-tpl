@@ -12,8 +12,8 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import { eq, inArray } from "drizzle-orm";
-import { sysTag } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
+import { sysTag } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
 import { assertNanoid, assertRejects, caller, closeDb, TEST_PREFIX, uniqueSuffix } from "./helpers.ts";
 
 const SUFFIX = uniqueSuffix();

@@ -13,12 +13,12 @@ import { after, test } from "node:test";
 
 import { and, eq, inArray, isNotNull, like } from "drizzle-orm";
 
-import { sysPara } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { PAGE_SIZE_KEY, parsePageSize } from "../src/hooks/use-para-prefs.ts";
-import { PAGE_SIZES } from "../src/lib/constants.ts";
-import { PARA_TYPE } from "../src/lib/para-spec.ts";
-import { getParaMap, PARA_DEFAULTS } from "../src/lib/sys-para.ts";
+import { sysPara } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { PAGE_SIZE_KEY, parsePageSize } from "../web/src/hooks/use-para-prefs.ts";
+import { PAGE_SIZES } from "../web/src/lib/constants.ts";
+import { PARA_TYPE } from "../web/src/lib/para-spec.ts";
+import { getParaMap, PARA_DEFAULTS } from "../web/src/lib/sys-para.ts";
 import { assertRejects, caller, closeDb, TEST_PREFIX, uniqueSuffix } from "./helpers.ts";
 
 const SUFFIX = uniqueSuffix();

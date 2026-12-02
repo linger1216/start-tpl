@@ -14,9 +14,9 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 
 import { eq, inArray, like } from "drizzle-orm";
-import { sysAccount, sysAccountLockout, sysSession, sysUser } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { auth } from "../src/lib/auth.ts";
+import { sysAccount, sysAccountLockout, sysSession, sysUser } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { auth } from "../web/src/lib/auth.ts";
 import {
 	clearSignInFailures,
 	isAccountLocked,
@@ -25,7 +25,7 @@ import {
 	recordSignInFailure,
 	resetLockoutConfig,
 	setLockoutConfig,
-} from "../src/lib/auth-lockout.ts";
+} from "../web/src/lib/auth-lockout.ts";
 import { captchaHeaders, closeDb, TEST_PREFIX } from "./helpers.ts";
 
 const PASSWORD = "Passw0rd!123";

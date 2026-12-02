@@ -15,12 +15,12 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import { and, eq, inArray } from "drizzle-orm";
-import { sysAccount, sysCasbinRule, sysMenu, sysRole, sysSession, sysUser } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { auth } from "../src/lib/auth.ts";
-import { clearCasbinCache } from "../src/lib/casbin.ts";
-import { newId } from "../src/lib/ids.ts";
-import { IMPERSONATE_PERM, MENU_TYPE } from "../src/lib/menu-spec.ts";
+import { sysAccount, sysCasbinRule, sysMenu, sysRole, sysSession, sysUser } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { auth } from "../web/src/lib/auth.ts";
+import { clearCasbinCache } from "../web/src/lib/casbin.ts";
+import { newId } from "../web/src/lib/ids.ts";
+import { IMPERSONATE_PERM, MENU_TYPE } from "../web/src/lib/menu-spec.ts";
 import { captchaHeaders, closeDb, purgeCasbinByUserIds, purgeRoles, TEST_PREFIX } from "./helpers.ts";
 
 const SUFFIX = `${Date.now().toString(36)}`;

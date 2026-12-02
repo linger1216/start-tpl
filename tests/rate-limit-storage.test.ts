@@ -16,13 +16,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { eq } from "drizzle-orm";
-import { sysRateLimit } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
+import { sysRateLimit } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
 import {
 	purgeExpiredRateLimits,
 	purgeExpiredRateLimitsThrottled,
 	rateLimitStorage,
-} from "../src/lib/rate-limit-storage.ts";
+} from "../web/src/lib/rate-limit-storage.ts";
 import { closeDb, TEST_PREFIX } from "./helpers.ts";
 
 /** 给测试用的唯一 key —— 用随机后缀避免 suite 之间互相踩。 */

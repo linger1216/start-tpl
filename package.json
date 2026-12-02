@@ -7,7 +7,7 @@
     "node": ">=20.19.0"
   },
   "imports": {
-    "#/*": "./src/*"
+    "#/*": "./web/src/*"
   },
   "scripts": {
     "dev": "dotenv -e .env.local -- vite dev --port 3000 --host",
@@ -39,7 +39,10 @@
     "db:seed:tags": "dotenv -e .env.local -- tsx scripts/seed-tags.ts",
     "db:seed:rbac": "dotenv -e .env.local -- tsx scripts/seed-rbac.ts",
     "check:legacy": "node scripts/check-legacy.mjs",
-    "file-viewer:assets": "file-viewer-copy-assets ./public/file-viewer",
+    "file-viewer:assets": "file-viewer-copy-assets ./web/public/file-viewer",
+    "server": "go run ./server",
+    "server:worker": "go run ./server --worker",
+    "go:test": "go test ./server/...",
     "db:dm:create-ba": "dotenv -e .env.local -- tsx scripts/create-better-auth-tables-dm.ts",
     "db:seed:demo": "dotenv -e .env.local -- tsx scripts/seed-demo.ts",
     "db:seed:task-close": "dotenv -e .env.local -- tsx scripts/seed-task-close.ts"

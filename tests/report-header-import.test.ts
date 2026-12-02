@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { reportFieldsFromHeaders } from "../src/lib/task/report-header-import.ts";
+import { reportFieldsFromHeaders } from "../web/src/lib/task/report-header-import.ts";
 
 describe("Excel 表头生成填报字段", () => {
 	it("清理空表头并保留其余列名", () => {

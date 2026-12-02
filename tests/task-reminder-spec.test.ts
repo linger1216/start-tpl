@@ -10,8 +10,8 @@ import {
 	reminderSummaryOf,
 	taskReminderConfigSchema,
 	type WorkdayFilter,
-} from "../src/lib/task/reminder-spec.ts";
-import { isWorkingDay } from "../src/lib/workday.ts";
+} from "../web/src/lib/task/reminder-spec.ts";
+import { isWorkingDay } from "../web/src/lib/workday.ts";
 
 /** 真实工作日判据(默认口径);「节假日 / 调休」那些用例自己注入假日历 */
 const realCalendar = { isWorkday: isWorkingDay };

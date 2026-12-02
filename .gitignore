@@ -8,7 +8,7 @@ jspm_packages
 
 # ─── file-viewer 运行时资产 ─────────────────────────────
 # Worker / WASM / 字体共约 200MB,由 `pnpm file-viewer:assets` 生成,不入库
-public/file-viewer
+web/public/file-viewer
 
 # ─── 构建产物 ───────────────────────────────────────────
 # Nitro 产物目录是 .output/,不是 dist/
@@ -25,7 +25,7 @@ vite.config.*.timestamp-*
 # ─── 框架 / 工具缓存 ────────────────────────────────────
 # TanStack Router / Devtools 的临时目录
 .tanstack
-# 注意:生成物 src/routeTree.gen.ts 属于源码要入库,不要在这里忽略它
+# 注意:生成物 web/src/routeTree.gen.ts 属于源码要入库,不要在这里忽略它
 .turbo
 .wrangler
 __unconfig*
@@ -127,6 +127,7 @@ $RECYCLE.BIN/
 *.xlsx
 !doc/测试数据/*.xlsx
 *.html
+!web/index.html
 
 # ─── AI / 编辑器工具的本地状态 ──────────────────────────
 # ⚠️ 这两个目录**此前已有文件入库**(.commandcode/taste/taste.md、.workbuddy/memory/*.md):

@@ -29,14 +29,14 @@
 import "dotenv/config";
 
 import { and, asc, eq } from "drizzle-orm";
-import { sysMenu, sysRole, sysSession, sysUser } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { auth } from "../src/lib/auth.ts";
-import { ADMIN_ROLE_NAME, addUserRole, grantedMenuIdsOf, roleIdsOf, setRoleMenus } from "../src/lib/casbin.ts";
-import { newId } from "../src/lib/ids.ts";
-import { IMPERSONATE_PERM, MENU_TYPE } from "../src/lib/menu-spec.ts";
-import { effectiveMenusFor, withAncestorIds } from "../src/lib/rbac.ts";
-import { alive } from "../src/lib/soft-delete.ts";
+import { sysMenu, sysRole, sysSession, sysUser } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { auth } from "../web/src/lib/auth.ts";
+import { ADMIN_ROLE_NAME, addUserRole, grantedMenuIdsOf, roleIdsOf, setRoleMenus } from "../web/src/lib/casbin.ts";
+import { newId } from "../web/src/lib/ids.ts";
+import { IMPERSONATE_PERM, MENU_TYPE } from "../web/src/lib/menu-spec.ts";
+import { effectiveMenusFor, withAncestorIds } from "../web/src/lib/rbac.ts";
+import { alive } from "../web/src/lib/soft-delete.ts";
 
 /**
  * ⚠️ **只用于首次初始化演示数据,不要拿它去"修"数据。**

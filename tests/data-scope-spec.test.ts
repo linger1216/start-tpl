@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { isIdent, parseItems, parseSubject, validatePolicyCombo } from "../src/lib/data-scope-spec.ts";
+import { isIdent, parseItems, parseSubject, validatePolicyCombo } from "../web/src/lib/data-scope-spec.ts";
 
 // ───────────────────────────── 纯规格层(不碰库) ─────────────────────────────
 

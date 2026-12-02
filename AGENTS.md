@@ -9,6 +9,9 @@ Before editing files for a substantial task:
 - Multiple matches: prefer the most specific local skill for the package or concern you are changing; load additional skills only when the task spans multiple packages or concerns.
 <!-- intent-skills:end -->
 
+> **迁移中**:本文件描述的是封存基线(tag `archive/tanstack-start-v1`)的规则。
+> 当前分支 `rewrite/go-spa` 正迁移为 React SPA + Go 后端,目录与架构见 **`doc/重构迁移方案.md`**;两者冲突时以迁移方案为准。
+
 ---
 
 # start-tpl 项目约定

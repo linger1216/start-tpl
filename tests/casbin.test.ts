@@ -21,8 +21,8 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { sysCasbinRule, sysMenu, sysRole, sysUser } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
+import { sysCasbinRule, sysMenu, sysRole, sysUser } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
 import {
 	addRoleMenus,
 	addUserRole,
@@ -33,11 +33,11 @@ import {
 	isPermissionConfigured,
 	roleIdsOf,
 	setRoleMenus,
-} from "../src/lib/casbin.ts";
-import { newId } from "../src/lib/ids.ts";
-import { MENU_TYPE } from "../src/lib/menu-spec.ts";
-import { pagePermOf } from "../src/lib/perm-code.ts";
-import { withAncestorIds } from "../src/lib/rbac.ts";
+} from "../web/src/lib/casbin.ts";
+import { newId } from "../web/src/lib/ids.ts";
+import { MENU_TYPE } from "../web/src/lib/menu-spec.ts";
+import { pagePermOf } from "../web/src/lib/perm-code.ts";
+import { withAncestorIds } from "../web/src/lib/rbac.ts";
 import {
 	caller,
 	closeDb,

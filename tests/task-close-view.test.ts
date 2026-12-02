@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { orderHintOf, peopleOptionsOf } from "../src/lib/task/close-view.ts";
+import { orderHintOf, peopleOptionsOf } from "../web/src/lib/task/close-view.ts";
 
 it("候选人去重并排除非管理员本人", () => {
 	const input = {

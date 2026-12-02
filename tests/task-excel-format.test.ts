@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import JSZip from "jszip";
 import * as XLSX from "xlsx";
-import { mergeTaskExcelWorkbooks } from "../src/lib/task/report-excel";
+import { mergeTaskExcelWorkbooks } from "../web/src/lib/task/report-excel";
 
 test("Excel 汇总保留模板文件及数据行格式", async () => {
 	const book = XLSX.utils.book_new();

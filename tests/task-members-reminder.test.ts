@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { TaskMembers } from "../src/components/modules/task-close/task-members.tsx";
+import { TaskMembers } from "../web/src/components/modules/task-close/task-members.tsx";
 
 test("任务创建人和各成员行均提供针对个人的提醒入口", () => {
 	const html = renderToStaticMarkup(

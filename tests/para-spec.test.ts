@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { formatParaJson } from "../src/lib/para-spec.ts";
+import { formatParaJson } from "../web/src/lib/para-spec.ts";
 
 test("格式化 JSON 时保留数字精度、转义字符和空容器", () => {
 	const input =

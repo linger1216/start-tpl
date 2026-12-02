@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 import tailwindcss from "@tailwindcss/vite";
 import { devtools } from "@tanstack/devtools-vite";
@@ -25,10 +26,17 @@ const require = createRequire(import.meta.url);
 const reactPdfDir = path.dirname(require.resolve("react-pdf/package.json"));
 const pdfWorkerPath = require.resolve("pdfjs-dist/build/pdf.worker.min.mjs", { paths: [reactPdfDir] });
 
+const webRoot = fileURLToPath(new URL("./web", import.meta.url));
+
 const config = defineConfig({
+	root: webRoot,
 	resolve: {
 		tsconfigPaths: true,
-		alias: [{ find: /^pdfjs-worker/, replacement: pdfWorkerPath }],
+		alias: [
+			// 前端源码在 web/ 下;显式别名不依赖 tsconfig 的查找位置。
+			{ find: /^#\//, replacement: `${path.join(webRoot, "src")}/` },
+			{ find: /^pdfjs-worker/, replacement: pdfWorkerPath },
+		],
 	},
 	plugins: [devtools(), nitro(), tailwindcss(), tanstackStart(), viteReact()],
 });

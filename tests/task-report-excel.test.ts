@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import * as XLSX from "xlsx";
-import { createReportWorkbook, previewReportWorkbook } from "../src/lib/task/report-excel.ts";
-import { taskReportSchema } from "../src/lib/task/report-spec.ts";
+import { createReportWorkbook, previewReportWorkbook } from "../web/src/lib/task/report-excel.ts";
+import { taskReportSchema } from "../web/src/lib/task/report-spec.ts";
 
 const schema = taskReportSchema.parse({
 	id: "report",

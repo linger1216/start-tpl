@@ -13,10 +13,10 @@
  */
 import "dotenv/config";
 
-import { sysTag } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { newId } from "../src/lib/ids.ts";
-import { alive } from "../src/lib/soft-delete.ts";
+import { sysTag } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { newId } from "../web/src/lib/ids.ts";
+import { alive } from "../web/src/lib/soft-delete.ts";
 import { TAG_DIMENSION_SEED, TAG_SEED } from "./tag-seed-data.ts";
 
 type ExistingRow = { id: string; parent_id: string | null; label: string };

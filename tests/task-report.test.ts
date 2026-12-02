@@ -11,8 +11,8 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { and, eq } from "drizzle-orm";
 import * as XLSX from "xlsx";
-import { sysFile, taskReportTemplateTable, taskTable } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
+import { sysFile, taskReportTemplateTable, taskTable } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
 import { assertRejects, callerAs, closeDb } from "./helpers.ts";
 import { createTaskFixture, FORM_SCHEMA, TABLE_SCHEMA, type TaskFixture } from "./task-fixtures.ts";
 

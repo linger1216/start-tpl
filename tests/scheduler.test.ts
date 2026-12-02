@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { eq, inArray } from "drizzle-orm";
-import { sysJobExecution, sysScheduledJob } from "../src/db/data-base-schema.ts";
-import { db, dmPool } from "../src/db/index.ts";
-import { newId } from "../src/lib/ids.ts";
-import { nextJobRun, registerJob, runScheduledJob } from "../src/lib/scheduler.ts";
+import { sysJobExecution, sysScheduledJob } from "../web/src/db/data-base-schema.ts";
+import { db, dmPool } from "../web/src/db/index.ts";
+import { newId } from "../web/src/lib/ids.ts";
+import { nextJobRun, registerJob, runScheduledJob } from "../web/src/lib/scheduler.ts";
 import { anonymousCaller, assertRejects, caller, callerAs } from "./helpers.ts";
 
 const ids: string[] = [];

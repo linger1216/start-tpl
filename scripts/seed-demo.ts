@@ -14,11 +14,11 @@
 import { existsSync } from "node:fs";
 import { eq } from "drizzle-orm";
 import * as XLSXNS from "xlsx";
-import { sysDemoGrid, sysDept, sysNotificationDelivery, sysUser } from "../src/db/data-base-schema.ts";
-import { db, dmPool } from "../src/db/index.ts";
-import { newId } from "../src/lib/ids.ts";
-import { notify } from "../src/lib/notice.ts";
-import { alive } from "../src/lib/soft-delete.ts";
+import { sysDemoGrid, sysDept, sysNotificationDelivery, sysUser } from "../web/src/db/data-base-schema.ts";
+import { db, dmPool } from "../web/src/db/index.ts";
+import { newId } from "../web/src/lib/ids.ts";
+import { notify } from "../web/src/lib/notice.ts";
+import { alive } from "../web/src/lib/soft-delete.ts";
 
 // ── 一、演示通知 ────────────────────────────────────────────────
 

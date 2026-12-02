@@ -1,5 +1,5 @@
-import { db, dmPool } from "../src/db/index.ts";
-import { runScheduledTaskReminders } from "../src/lib/task/scheduled-reminders.ts";
+import { db, dmPool } from "../web/src/db/index.ts";
+import { runScheduledTaskReminders } from "../web/src/lib/task/scheduled-reminders.ts";
 
 const handlers: Record<string, () => Promise<unknown>> = {
 	"task-close.unviewed": runScheduledTaskReminders,

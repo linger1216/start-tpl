@@ -7,9 +7,9 @@ import (
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gctx"
 
-	"stacktpl/internal/config"
-	"stacktpl/internal/web"
-	"stacktpl/internal/worker"
+	"stacktpl/server/internal/config"
+	"stacktpl/server/internal/web"
+	"stacktpl/server/internal/worker"
 )
 
 func main() {

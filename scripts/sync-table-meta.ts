@@ -27,7 +27,7 @@ import "dotenv/config";
 
 import { sql } from "drizzle-orm";
 
-import { db } from "../src/db/index.ts";
+import { db } from "../web/src/db/index.ts";
 
 /** 表注释(39 张系统表 + `todos` 示例表全要有;`create-system-tables.ts` 只建系统 39 张) */
 const TABLE_COMMENTS: Record<string, string> = {

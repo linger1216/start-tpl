@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { ReportValueView } from "../src/components/modules/task-close/report-readonly";
-import { textControlAttrs } from "../src/components/modules/task-close/report-types";
+import { ReportValueView } from "../web/src/components/modules/task-close/report-readonly";
+import { textControlAttrs } from "../web/src/components/modules/task-close/report-types";
 
 test("数字填报的零值在汇总中显示为 0，空值显示占位符", () => {
 	for (const type of ["integer", "decimal"] as const) {

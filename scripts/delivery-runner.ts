@@ -1,12 +1,12 @@
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { db, dmPool } from "../src/db/index.ts";
+import { db, dmPool } from "../web/src/db/index.ts";
 import {
 	type DeliveryProvider,
 	defaultDeliveryProviders,
 	processNotificationDeliveries,
-} from "../src/lib/notification-delivery.ts";
-import { consoleSmsProvider } from "../src/lib/sms-console-provider.ts";
+} from "../web/src/lib/notification-delivery.ts";
+import { consoleSmsProvider } from "../web/src/lib/sms-console-provider.ts";
 
 const onDisconnect = () => process.exit(1);
 if (process.connected) process.once("disconnect", onDisconnect);

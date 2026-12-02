@@ -12,9 +12,9 @@ import "dotenv/config";
 
 import { eq } from "drizzle-orm";
 
-import { taskWorkflowTable } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { DEFAULT_WORKFLOW_ID } from "../src/lib/task/close-spec.ts";
+import { taskWorkflowTable } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { DEFAULT_WORKFLOW_ID } from "../web/src/lib/task/close-spec.ts";
 
 const rows = [
 	{

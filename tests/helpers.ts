@@ -14,12 +14,12 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { createChallenge, verifyCaptcha } from "captchakit/server";
 import { and, eq, inArray } from "drizzle-orm";
-import { sysCasbinRule, sysLog, sysRole } from "../src/db/data-base-schema.ts";
-import { db, dmPool } from "../src/db/index.ts";
-import { createCallerFactory } from "../src/integrations/trpc/init.ts";
-import { trpcRouter } from "../src/integrations/trpc/router.ts";
-import { ensureCaptchaSecret } from "../src/lib/captcha-secret.ts";
-import { flushAuditWrites } from "../src/lib/global-audit.ts";
+import { sysCasbinRule, sysLog, sysRole } from "../web/src/db/data-base-schema.ts";
+import { db, dmPool } from "../web/src/db/index.ts";
+import { createCallerFactory } from "../web/src/integrations/trpc/init.ts";
+import { trpcRouter } from "../web/src/integrations/trpc/router.ts";
+import { ensureCaptchaSecret } from "../web/src/lib/captcha-secret.ts";
+import { flushAuditWrites } from "../web/src/lib/global-audit.ts";
 
 /** 测试数据统一前缀:方便一眼认出、也方便误留时清理 */
 export const TEST_PREFIX = "__test__";

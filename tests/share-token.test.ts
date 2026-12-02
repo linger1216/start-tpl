@@ -3,12 +3,12 @@ import { after, describe, it } from "node:test";
 
 import { and, eq, inArray } from "drizzle-orm";
 
-import { sysLog, sysShareToken } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { createCallerFactory } from "../src/integrations/trpc/init.ts";
-import { trpcRouter } from "../src/integrations/trpc/router.ts";
-import { flushAuditWrites } from "../src/lib/global-audit.ts";
-import { clearShareTokenCache, matchShareToken } from "../src/lib/share-access.ts";
+import { sysLog, sysShareToken } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { createCallerFactory } from "../web/src/integrations/trpc/init.ts";
+import { trpcRouter } from "../web/src/integrations/trpc/router.ts";
+import { flushAuditWrites } from "../web/src/lib/global-audit.ts";
+import { clearShareTokenCache, matchShareToken } from "../web/src/lib/share-access.ts";
 import { assertRejects, caller, closeDb, TEST_PREFIX, testId, uniqueSuffix } from "./helpers.ts";
 
 /**

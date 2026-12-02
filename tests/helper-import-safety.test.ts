@@ -4,8 +4,8 @@ import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { eq } from "drizzle-orm";
-import { sysPara, sysRateLimit } from "../src/db/data-base-schema.ts";
-import { db, dmPool } from "../src/db/index.ts";
+import { sysPara, sysRateLimit } from "../web/src/db/data-base-schema.ts";
+import { db, dmPool } from "../web/src/db/index.ts";
 
 const execFileAsync = promisify(execFile);
 

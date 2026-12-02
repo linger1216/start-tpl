@@ -7,7 +7,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { filePreviewKind } from "../src/lib/file-preview.ts";
+import { filePreviewKind } from "../web/src/lib/file-preview.ts";
 
 test("图片:按 MIME 的 image/ 前缀认(后缀不参与)", () => {
 	assert.equal(filePreviewKind({ contentType: "image/png", ext: "png" }), "image");

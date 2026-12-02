@@ -33,11 +33,11 @@ import { after, before, test } from "node:test";
 
 import { createChallenge, verifyCaptcha } from "captchakit/server";
 import { inArray, like } from "drizzle-orm";
-import { sysAccount, sysAccountLockout, sysSession, sysUser } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { createAuth } from "../src/lib/auth.ts";
-import { recordSignInFailure } from "../src/lib/auth-lockout.ts";
-import { ensureCaptchaSecret } from "../src/lib/captcha-secret.ts";
+import { sysAccount, sysAccountLockout, sysSession, sysUser } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { createAuth } from "../web/src/lib/auth.ts";
+import { recordSignInFailure } from "../web/src/lib/auth-lockout.ts";
+import { ensureCaptchaSecret } from "../web/src/lib/captcha-secret.ts";
 import { closeDb, TEST_PREFIX, uniqueSuffix } from "./helpers.ts";
 
 let captchaEnabled = true;

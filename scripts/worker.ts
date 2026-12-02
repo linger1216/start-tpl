@@ -1,9 +1,9 @@
 import { type ChildProcess, spawn } from "node:child_process";
-import { db, dmPool } from "../src/db/index.ts";
+import { db, dmPool } from "../web/src/db/index.ts";
 // 命名空间导入是为了裁剪:**任务闭环**功能要删掉 `registerJob(...)` 那一行,
 // 而 `runDueJobs` 必须留下。写成具名导入的话,删调用就得改 import 行(两条规则、互相牵连);
 // 命名空间导入让删掉调用后 import 仍然有用,一条规则即可自洽。
-import * as scheduler from "../src/lib/scheduler.ts";
+import * as scheduler from "../web/src/lib/scheduler.ts";
 
 const children = new Set<ChildProcess>();
 let stopping = false;

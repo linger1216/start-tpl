@@ -8,7 +8,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { buildCrumbs, findNavTrailIn, type NavNode, navNodeContains } from "../src/components/layout/nav-config.ts";
+import { buildCrumbs, findNavTrailIn, type NavNode, navNodeContains } from "../web/src/components/layout/nav-config.ts";
 
 const tree: NavNode[] = [
 	{

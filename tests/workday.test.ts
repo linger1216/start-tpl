@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isWorkingDay, shiftToWorkingDay, WORKDAY_DATA_LAST_YEAR, workdayKnown } from "../src/lib/workday.ts";
+import { isWorkingDay, shiftToWorkingDay, WORKDAY_DATA_LAST_YEAR, workdayKnown } from "../web/src/lib/workday.ts";
 
 const at = (y: number, m: number, d: number, h = 9, min = 0) => new Date(y, m - 1, d, h, min);
 

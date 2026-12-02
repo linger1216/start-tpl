@@ -15,9 +15,9 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import { eq } from "drizzle-orm";
-import { sysAccount, sysSession, sysUser } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { auth } from "../src/lib/auth.ts";
+import { sysAccount, sysSession, sysUser } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { auth } from "../web/src/lib/auth.ts";
 import { captchaHeaders, closeDb, TEST_PREFIX } from "./helpers.ts";
 
 const EMAIL = `${TEST_PREFIX}ba_${Date.now()}@example.com`;

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DELETED_SUFFIX, fromTombstone, softDeleted, tombstone } from "../src/lib/soft-delete.ts";
+import { DELETED_SUFFIX, fromTombstone, softDeleted, tombstone } from "../web/src/lib/soft-delete.ts";
 
 /**
  * 统一软删里**纯函数**那一半(墓碑让位)。

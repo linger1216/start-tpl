@@ -24,11 +24,11 @@ import {
 	sysSession,
 	sysUser,
 	sysUserDept,
-} from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { auth } from "../src/lib/auth.ts";
-import { addUserRole, clearCasbinCache, setRoleMenus } from "../src/lib/casbin.ts";
-import { newId } from "../src/lib/ids.ts";
+} from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { auth } from "../web/src/lib/auth.ts";
+import { addUserRole, clearCasbinCache, setRoleMenus } from "../web/src/lib/casbin.ts";
+import { newId } from "../web/src/lib/ids.ts";
 import {
 	assertRejects,
 	caller,

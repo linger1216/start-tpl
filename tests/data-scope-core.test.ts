@@ -3,12 +3,12 @@ import { randomBytes } from "node:crypto";
 import { test } from "node:test";
 import { and, eq, inArray } from "drizzle-orm";
 
-import { sysDataPlugin, sysDataPolicy, sysDept } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { clearDataScopeCache, scopeWhere } from "../src/lib/data-scope.ts";
-import { clearPluginCache } from "../src/lib/data-scope-plugins.ts";
-import type { PolicyCtx } from "../src/lib/data-scope-spec.ts";
-import { newId } from "../src/lib/ids.ts";
+import { sysDataPlugin, sysDataPolicy, sysDept } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { clearDataScopeCache, scopeWhere } from "../web/src/lib/data-scope.ts";
+import { clearPluginCache } from "../web/src/lib/data-scope-plugins.ts";
+import type { PolicyCtx } from "../web/src/lib/data-scope-spec.ts";
+import { newId } from "../web/src/lib/ids.ts";
 import { closeDb } from "./helpers.ts";
 
 test("数据权限核心:无规则、主体匹配、并集和失效插件", async () => {

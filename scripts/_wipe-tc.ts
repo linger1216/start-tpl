@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { db } from "../src/db/index.ts";
+import { db } from "../web/src/db/index.ts";
 
 /**
  * 一次性:旧任务不做迁移、直接丢弃(用户口径)。

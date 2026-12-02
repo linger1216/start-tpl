@@ -18,10 +18,10 @@
 import "dotenv/config";
 
 import { eq, sql } from "drizzle-orm";
-import { sysPara } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { newId } from "../src/lib/ids.ts";
-import { PARA_TYPE, type ParaType, validateParaValue } from "../src/lib/para-spec.ts";
+import { sysPara } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { newId } from "../web/src/lib/ids.ts";
+import { PARA_TYPE, type ParaType, validateParaValue } from "../web/src/lib/para-spec.ts";
 
 const NANOID_RE = /^[A-Za-z0-9_-]{21}$/;
 

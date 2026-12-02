@@ -12,10 +12,10 @@
  */
 import "dotenv/config";
 
-import { sysPara } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { alive } from "../src/lib/soft-delete.ts";
-import { PARA_DEFAULTS } from "../src/lib/sys-para.ts";
+import { sysPara } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { alive } from "../web/src/lib/soft-delete.ts";
+import { PARA_DEFAULTS } from "../web/src/lib/sys-para.ts";
 
 // 只认活着的行:参数被软删之后要能重建(软删时 para_key 被改成 `#d#…`,活着的集合里自然没有它)
 const existing = new Set((await db.select().from(sysPara).where(alive(sysPara))).map((row) => row.para_key));

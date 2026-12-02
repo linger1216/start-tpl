@@ -3,10 +3,10 @@ import { after, describe, it } from "node:test";
 
 import { inArray, sql } from "drizzle-orm";
 
-import { sysLog } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { trpcRouter } from "../src/integrations/trpc/router.ts";
-import { collectLogs, type LogLine, logger, sanitize } from "../src/lib/logger.ts";
+import { sysLog } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { trpcRouter } from "../web/src/integrations/trpc/router.ts";
+import { collectLogs, type LogLine, logger, sanitize } from "../web/src/lib/logger.ts";
 import { anonymousCaller, caller, closeDb } from "./helpers.ts";
 
 /**
@@ -91,7 +91,7 @@ after(async () => {
 
 describe("审计词表守卫", () => {
 	it("每个 mutation 的 labelOf 都翻得出中文 —— 新 router/动词被加进来必须把词表补上", async () => {
-		const { labelOf } = await import("../src/lib/global-audit.ts");
+		const { labelOf } = await import("../web/src/lib/global-audit.ts");
 		const router = trpcRouter as unknown as {
 			_def?: { procedures?: Record<string, { _def?: { type?: string } }> };
 		};

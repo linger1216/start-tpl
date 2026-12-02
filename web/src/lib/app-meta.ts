@@ -1,4 +1,4 @@
-import { app, name as packageName } from "../../package.json";
+import { app, name as packageName } from "../../../package.json";
 
 /**
  * 项目的**标题 / 副标题** —— 唯一真源是 `package.json` 的 `app` 字段:

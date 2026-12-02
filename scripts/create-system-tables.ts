@@ -23,7 +23,7 @@ import "dotenv/config";
 
 import { sql } from "drizzle-orm";
 
-import { db } from "../src/db/index.ts";
+import { db } from "../web/src/db/index.ts";
 import { syncTableMeta } from "./sync-table-meta.ts";
 
 /**

@@ -10,8 +10,8 @@
  */
 import { eq, inArray, sql } from "drizzle-orm";
 
-import { sysPara, sysTag } from "../src/db/data-base-schema.ts";
-import { db, dmPool } from "../src/db/index.ts";
+import { sysPara, sysTag } from "../web/src/db/data-base-schema.ts";
+import { db, dmPool } from "../web/src/db/index.ts";
 
 const results: Array<{ name: string; ok: boolean; detail: string }> = [];
 async function probe(name: string, fn: () => Promise<string>): Promise<void> {

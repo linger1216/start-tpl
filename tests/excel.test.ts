@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import * as XLSX from "xlsx";
-import { writeSheet, writeTemplate } from "../src/lib/excel.ts";
+import { writeSheet, writeTemplate } from "../web/src/lib/excel.ts";
 
 XLSX.set_fs(fs);
 

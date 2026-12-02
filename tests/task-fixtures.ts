@@ -29,10 +29,10 @@ import {
 	taskReportTemplateTable,
 	taskTable,
 	taskWorkflowTable,
-} from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { clearCasbinCache } from "../src/lib/casbin.ts";
-import type { TaskReportSchema } from "../src/lib/task/report-spec.ts";
+} from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { clearCasbinCache } from "../web/src/lib/casbin.ts";
+import type { TaskReportSchema } from "../web/src/lib/task/report-spec.ts";
 import { purgeTestAuditRows, TEST_PREFIX, testId, uniqueSuffix } from "./helpers.ts";
 
 export type FixtureUser = { id: string; name: string };

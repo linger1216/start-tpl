@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { eq, inArray } from "drizzle-orm";
-import { sysNotification, sysNotificationAttempt, sysNotificationDelivery } from "../src/db/data-base-schema.ts";
-import { db, dmPool } from "../src/db/index.ts";
-import { newId } from "../src/lib/ids.ts";
-import { cancelPendingNotifications, NOTIFICATION_TITLE_MAX, sendNotification } from "../src/lib/notification.ts";
-import { type DeliveryProviders, processNotificationDelivery } from "../src/lib/notification-delivery.ts";
+import { sysNotification, sysNotificationAttempt, sysNotificationDelivery } from "../web/src/db/data-base-schema.ts";
+import { db, dmPool } from "../web/src/db/index.ts";
+import { newId } from "../web/src/lib/ids.ts";
+import { cancelPendingNotifications, NOTIFICATION_TITLE_MAX, sendNotification } from "../web/src/lib/notification.ts";
+import { type DeliveryProviders, processNotificationDelivery } from "../web/src/lib/notification-delivery.ts";
 
 const ids: string[] = [];
 async function fixture() {

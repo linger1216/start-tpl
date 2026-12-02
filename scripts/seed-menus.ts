@@ -19,11 +19,11 @@
  */
 import "dotenv/config";
 
-import { NAV_NODES, type NavNode } from "../src/components/layout/nav-config.ts";
-import { sysMenu } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { newId } from "../src/lib/ids.ts";
-import { alive } from "../src/lib/soft-delete.ts";
+import { NAV_NODES, type NavNode } from "../web/src/components/layout/nav-config.ts";
+import { sysMenu } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { newId } from "../web/src/lib/ids.ts";
+import { alive } from "../web/src/lib/soft-delete.ts";
 
 type ExistingRow = { id: string; parent_id: string | null; name: string; path: string };
 type DraftRow = { key: string; parentKey: string | null; name: string; path: string; icon: string };

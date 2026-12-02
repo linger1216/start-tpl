@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import { after, describe, it } from "node:test";
 
 import { and, eq, inArray } from "drizzle-orm";
-import { sysAccount, sysLog, sysMenu, sysRole, sysSession, sysUser } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { createCallerFactory } from "../src/integrations/trpc/init.ts";
-import { trpcRouter } from "../src/integrations/trpc/router.ts";
-import { ADMIN_ROLE_NAME } from "../src/lib/menu-spec.ts";
-import { pagePermOf } from "../src/lib/perm-code.ts";
+import { sysAccount, sysLog, sysMenu, sysRole, sysSession, sysUser } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { createCallerFactory } from "../web/src/integrations/trpc/init.ts";
+import { trpcRouter } from "../web/src/integrations/trpc/router.ts";
+import { ADMIN_ROLE_NAME } from "../web/src/lib/menu-spec.ts";
+import { pagePermOf } from "../web/src/lib/perm-code.ts";
 import {
 	DATA_SCOPE_BY_PATH,
 	effectiveMenusFor,
@@ -15,7 +15,7 @@ import {
 	UNMAPPED_MUTATIONS,
 	UNMAPPED_QUERIES,
 	UNSCOPED_QUERIES,
-} from "../src/lib/rbac.ts";
+} from "../web/src/lib/rbac.ts";
 import {
 	anonymousCaller,
 	assertRejects,

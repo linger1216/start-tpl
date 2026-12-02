@@ -15,7 +15,7 @@ import { after, before, test } from "node:test";
 
 import { and, desc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 
-import { DEFAULT_STREET_NAMES as STREET_NAMES } from "../src/config/data-scope-regions.ts";
+import { DEFAULT_STREET_NAMES as STREET_NAMES } from "../web/src/config/data-scope-regions.ts";
 import {
 	sysCasbinRule,
 	sysDataPlugin,
@@ -24,10 +24,10 @@ import {
 	sysDept,
 	sysMenu,
 	sysRole,
-} from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { addUserRole, clearCasbinCache, setRoleMenus } from "../src/lib/casbin.ts";
-import { clearDataScopeCache } from "../src/lib/data-scope.ts";
+} from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { addUserRole, clearCasbinCache, setRoleMenus } from "../web/src/lib/casbin.ts";
+import { clearDataScopeCache } from "../web/src/lib/data-scope.ts";
 import {
 	BUILTIN_PLUGIN_KEYS,
 	clearDeptCache,
@@ -36,15 +36,15 @@ import {
 	loadDeptNodes,
 	loadPlugins,
 	resolvePluginValues,
-} from "../src/lib/data-scope-plugins.ts";
+} from "../web/src/lib/data-scope-plugins.ts";
 import {
 	PLUGIN_ITEM_KEY_MAX,
 	PLUGIN_ITEM_VALUE_MAX,
 	type PolicyCtx,
 	type PolicyDept,
-} from "../src/lib/data-scope-spec.ts";
-import { newId } from "../src/lib/ids.ts";
-import { collectDescendantIds } from "../src/lib/tree.ts";
+} from "../web/src/lib/data-scope-spec.ts";
+import { newId } from "../web/src/lib/ids.ts";
+import { collectDescendantIds } from "../web/src/lib/tree.ts";
 import { anonymousCaller, assertRejects, caller, callerAs, closeDb, TEST_PREFIX, uniqueSuffix } from "./helpers.ts";
 
 const SUFFIX = uniqueSuffix();

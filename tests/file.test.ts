@@ -13,9 +13,9 @@ import { after, test } from "node:test";
 
 import { eq, inArray } from "drizzle-orm";
 
-import { sysFile } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { bucketFor, getStorage } from "../src/lib/storage.ts";
+import { sysFile } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { bucketFor, getStorage } from "../web/src/lib/storage.ts";
 import { assertRejects, caller, callerAs, closeDb, TEST_PREFIX, uniqueSuffix } from "./helpers.ts";
 
 const SUFFIX = uniqueSuffix();

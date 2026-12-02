@@ -11,14 +11,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { NAV_ICON_MAP, NAV_NODES, type NavNode } from "../src/components/layout/nav-config.ts";
+import { NAV_ICON_MAP, NAV_NODES, type NavNode } from "../web/src/components/layout/nav-config.ts";
 import {
 	ICON_KEYS,
 	ICON_NAMES,
 	PINNED_ICONS,
 	resolveLucideIconKey,
 	toKebabCase,
-} from "../src/components/modules/shared/icons-list.ts";
+} from "../web/src/components/modules/shared/icons-list.ts";
 
 /** 把导航树摊平成所有节点(含子树)—— 只查顶层会漏掉整棵子树的图标。 */
 function flattenNav(nodes: readonly NavNode[]): NavNode[] {

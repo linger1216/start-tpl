@@ -17,13 +17,13 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 
 import { eq, inArray } from "drizzle-orm";
-import { sysCasbinRule, sysDept, sysMenu, sysUser, sysUserDept } from "../src/db/data-base-schema.ts";
-import { db } from "../src/db/index.ts";
-import { clearCasbinCache } from "../src/lib/casbin.ts";
-import { newId } from "../src/lib/ids.ts";
-import { MENU_TYPE } from "../src/lib/menu-spec.ts";
-import { PERM_FORMAT, permMatches } from "../src/lib/perm-code.ts";
-import { effectiveMenusFor } from "../src/lib/rbac.ts";
+import { sysCasbinRule, sysDept, sysMenu, sysUser, sysUserDept } from "../web/src/db/data-base-schema.ts";
+import { db } from "../web/src/db/index.ts";
+import { clearCasbinCache } from "../web/src/lib/casbin.ts";
+import { newId } from "../web/src/lib/ids.ts";
+import { MENU_TYPE } from "../web/src/lib/menu-spec.ts";
+import { PERM_FORMAT, permMatches } from "../web/src/lib/perm-code.ts";
+import { effectiveMenusFor } from "../web/src/lib/rbac.ts";
 import {
 	assertRejects,
 	caller,

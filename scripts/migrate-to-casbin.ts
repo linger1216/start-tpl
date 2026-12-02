@@ -23,8 +23,8 @@ import "dotenv/config";
 
 import { sql } from "drizzle-orm";
 
-import { db } from "../src/db/index.ts";
-import { addRoleMenus, addUserRole } from "../src/lib/casbin.ts";
+import { db } from "../web/src/db/index.ts";
+import { addRoleMenus, addUserRole } from "../web/src/lib/casbin.ts";
 
 const OLD_TABLES = ["sys_user_role", "sys_role_menu"] as const;
 

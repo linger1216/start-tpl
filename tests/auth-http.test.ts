@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { handleAuth } from "../src/routes/api/auth/$.ts";
+import { handleAuth } from "../web/src/routes/api/auth/$.ts";
 
 test("公开认证入口拒绝邮箱注册", async () => {
 	for (const suffix of ["", "/"]) {

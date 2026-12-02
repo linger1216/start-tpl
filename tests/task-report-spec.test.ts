@@ -6,7 +6,7 @@ import {
 	reportRowsOf,
 	taskReportSchema,
 	validateTaskReport,
-} from "../src/lib/task/report-spec.ts";
+} from "../web/src/lib/task/report-spec.ts";
 
 describe("字典选项填入", () => {
 	it("保留已有选项，按顺序追加并去重", () => {
@@ -187,7 +187,7 @@ describe("填报字段类型:手机 / 邮箱 / 附件 / 数组", () => {
 });
 
 it("数据范围按全部条件匹配，并保留无条件范围和空值语义", async () => {
-	const { rowMatchesFilter } = await import("../src/lib/task/report-spec.ts");
+	const { rowMatchesFilter } = await import("../web/src/lib/task/report-spec.ts");
 	assert.equal(rowMatchesFilter(null, []), true);
 	assert.equal(rowMatchesFilter(null, [{ field: "region", value: "东" }]), false);
 	assert.equal(
