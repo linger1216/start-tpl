@@ -26,10 +26,7 @@ export const sessionQueryOptions = () =>
 export const loginMutationOptions = () =>
 	mutationOptions({
 		mutationFn: (input: { email: string; password: string }) =>
-			apiRequest<{ item: SessionUser; expiresAt: string }>("POST", "/auth/login", { body: input }).then((data) => ({
-				user: data.item,
-				expiresAt: data.expiresAt,
-			})),
+			apiRequest<{ user: SessionUser; expiresAt: string }>("POST", "/auth/login", { body: input }),
 	});
 
 export const logoutMutationOptions = () =>
@@ -41,8 +38,8 @@ export const accessQueryOptions = (path: string) =>
 	queryOptions({
 		queryKey: ["auth", "access", path],
 		queryFn: () =>
-			apiRequest<{ item: { allowed: boolean; pageName: string | null } }>("GET", "/auth/access", {
+			apiRequest<{ allowed: boolean; pageName: string | null }>("GET", "/auth/access", {
 				query: { path },
-			}).then((data) => data.item),
+			}),
 		staleTime: 30_000,
 	});

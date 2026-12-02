@@ -29,13 +29,12 @@ export const apiTables = {
 		pathFilter: () => filter("menu"),
 		list: {
 			queryOptions: () =>
-				query<MenuRow[]>(["menu", "list"], async () => (await apiRequest<{ item: MenuRow[] }>("GET", "/menus")).item),
+				query<MenuRow[]>(["menu", "list"], async () => (await apiRequest<{ rows: MenuRow[] }>("GET", "/menus")).rows),
 		},
 		mine: {
 			queryOptions: () =>
 				query<MenuMine>(["menu", "mine"], async () => {
-					const data = await apiRequest<{ item: MenuRow[] | null; perms: string[] | null }>("GET", "/menus/mine");
-					return { rows: data.item, perms: data.perms };
+					return apiRequest<MenuMine>("GET", "/menus/mine");
 				}),
 		},
 		create: {
@@ -62,7 +61,7 @@ export const apiTables = {
 			queryOptions: () =>
 				query<DepartmentRow[]>(
 					["department", "tree"],
-					async () => (await apiRequest<{ item: DepartmentRow[] }>("GET", "/departments")).item,
+					async () => (await apiRequest<{ rows: DepartmentRow[] }>("GET", "/departments")).rows,
 				),
 		},
 		members: {
@@ -70,7 +69,7 @@ export const apiTables = {
 				query<DepartmentMember[]>(
 					["department", "members", input.departmentId],
 					async () =>
-						(await apiRequest<{ item: DepartmentMember[] }>("GET", `/departments/${input.departmentId}/members`)).item,
+						(await apiRequest<{ rows: DepartmentMember[] }>("GET", `/departments/${input.departmentId}/members`)).rows,
 				),
 		},
 		create: {
@@ -105,7 +104,7 @@ export const apiTables = {
 		pathFilter: () => filter("role"),
 		list: {
 			queryOptions: () =>
-				query<RoleRow[]>(["role", "list"], async () => (await apiRequest<{ item: RoleRow[] }>("GET", "/roles")).item),
+				query<RoleRow[]>(["role", "list"], async () => (await apiRequest<{ rows: RoleRow[] }>("GET", "/roles")).rows),
 		},
 		create: {
 			mutationOptions: mutation(async (input: Record<string, unknown>) =>
@@ -120,16 +119,14 @@ export const apiTables = {
 		},
 		remove: {
 			mutationOptions: mutation((input: { ids: string[] }) =>
-				apiRequest<{ item: number }>("POST", "/roles/batch-delete", { body: input }).then((data) => ({
-					removed: data.item,
-				})),
+				apiRequest<{ removed: number }>("POST", "/roles/batch-delete", { body: input }),
 			),
 		},
 		users: {
 			queryOptions: (input: { roleId: string }) =>
 				query<RoleUser[]>(
 					["role", "users", input.roleId],
-					async () => (await apiRequest<{ item: RoleUser[] }>("GET", `/roles/${input.roleId}/users`)).item,
+					async () => (await apiRequest<{ rows: RoleUser[] }>("GET", `/roles/${input.roleId}/users`)).rows,
 				),
 		},
 		addUser: {
@@ -151,9 +148,7 @@ export const apiTables = {
 		},
 		setMenus: {
 			mutationOptions: mutation((input: { roleId: string; menuIds: string[] }) =>
-				apiRequest<{ item: number }>("PUT", `/roles/${input.roleId}/menus`, { body: { menuIds: input.menuIds } }).then(
-					(data) => ({ count: data.item }),
-				),
+				apiRequest<{ count: number }>("PUT", `/roles/${input.roleId}/menus`, { body: { menuIds: input.menuIds } }),
 			),
 		},
 		import: {
@@ -166,43 +161,33 @@ export const apiTables = {
 		pathFilter: () => filter("user"),
 		page: {
 			queryOptions: (input: { keyword?: string; page?: number; pageSize?: number }) =>
-				query<UserPage>(["user", "page", input], () =>
-					apiRequest<{ item: UserPage["items"]; total: number; stats: UserPage["stats"] }>("GET", "/users/page", {
-						query: input,
-					}).then((data) => ({ items: data.item, total: data.total, stats: data.stats })),
-				),
+				query<UserPage>(["user", "page", input], () => apiRequest<UserPage>("GET", "/users/page", { query: input })),
 		},
 		list: {
 			queryOptions: () =>
-				query<UserRow[]>(["user", "list"], async () => (await apiRequest<{ item: UserRow[] }>("GET", "/users")).item),
+				query<UserRow[]>(["user", "list"], async () => (await apiRequest<{ rows: UserRow[] }>("GET", "/users")).rows),
 		},
 		create: {
 			mutationOptions: mutation((input: { name: string; email: string; password: string }) =>
-				apiRequest<{ item: { id: string; name: string; email: string } }>("POST", "/users", { body: input }).then(
-					(data) => data.item,
-				),
+				apiRequest<{ id: string; name: string; email: string }>("POST", "/users", { body: input }),
 			),
 		},
 		update: {
 			mutationOptions: mutation((input: { id: string } & Record<string, unknown>) => {
 				const { id, ...body } = input;
-				return apiRequest<{ item: { id: string; name: string; email: string } }>("PUT", `/users/${id}`, { body }).then(
-					(data) => data.item,
-				);
+				return apiRequest<{ id: string; name: string; email: string }>("PUT", `/users/${id}`, { body });
 			}),
 		},
 		remove: {
 			mutationOptions: mutation((input: { ids: string[] }) =>
-				apiRequest<{ item: number }>("POST", "/users/batch-delete", { body: input }).then((data) => ({
-					removed: data.item,
-				})),
+				apiRequest<{ removed: number }>("POST", "/users/batch-delete", { body: input }),
 			),
 		},
 		roles: {
 			queryOptions: (input: { userId: string }) =>
 				query<UserRoleRef[]>(
 					["user", "roles", input.userId],
-					async () => (await apiRequest<{ item: UserRoleRef[] }>("GET", `/users/${input.userId}/roles`)).item,
+					async () => (await apiRequest<{ rows: UserRoleRef[] }>("GET", `/users/${input.userId}/roles`)).rows,
 				),
 		},
 		import: {
@@ -211,7 +196,6 @@ export const apiTables = {
 			),
 		},
 		// 访客外链模块尚未迁移:页面暂时拿到空列表。
-		shareToken: undefined,
 	},
 	shareToken: {
 		pathFilter: () => filter("shareToken"),
@@ -219,7 +203,7 @@ export const apiTables = {
 			queryOptions: () =>
 				query<ShareTokenRowShape[]>(
 					["shareToken", "list"],
-					async () => (await apiRequest<{ item: ShareTokenRowShape[] }>("GET", "/share-tokens")).item,
+					async () => (await apiRequest<{ rows: ShareTokenRowShape[] }>("GET", "/share-tokens")).rows,
 				),
 		},
 		create: {
