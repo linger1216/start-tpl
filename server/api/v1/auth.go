@@ -46,7 +46,7 @@ type LogoutReq struct {
 type LogoutRes struct{}
 
 type MeReq struct {
-	g.Meta `path:"/auth/me" method:"get" tags:"Auth" summary:"当前登录用户"`
+	g.Meta `path:"/auth/session" method:"get" tags:"Auth" summary:"当前登录用户"`
 }
 
 type MeRes = UserInfo
