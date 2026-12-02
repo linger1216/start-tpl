@@ -17,6 +17,7 @@ import (
 	"stacktpl/server/internal/library/password"
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/service/auth"
+	"stacktpl/server/internal/service/authz"
 )
 
 func TestAuthFlow(t *testing.T) {
@@ -91,6 +92,16 @@ func TestAuthFlow(t *testing.T) {
 	}
 	if identity.Email != email {
 		t.Fatalf("Me 返回邮箱不符: %s", identity.Email)
+	}
+
+	// 权限链路:无权用户拿不到菜单;根路径始终可看。
+	if _, perms, err := authz.MenusFor(ctx, identity.ID); err != nil {
+		t.Fatalf("MenusFor: %v", err)
+	} else if perms != nil && len(perms) != 0 {
+		t.Fatalf("新用户不应有权限码,得到 %v", perms)
+	}
+	if allowed, _, err := authz.CanViewPath(ctx, identity.ID, "/"); err != nil || !allowed {
+		t.Fatalf("根路径应可访问: allowed=%v err=%v", allowed, err)
 	}
 
 	// 改密后旧密码失效、新密码可用。

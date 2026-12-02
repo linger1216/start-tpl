@@ -9,6 +9,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/gogf/gf/v2/net/ghttp"
 	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/dao"
@@ -28,6 +29,11 @@ type Identity struct {
 	ID    string
 	Name  string
 	Email string
+}
+
+// Token 读取请求 cookie 中的会话令牌。
+func Token(r *ghttp.Request) string {
+	return r.Cookie.Get(CookieName).String()
 }
 
 // Issue 新建一条会话并返回令牌。

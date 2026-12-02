@@ -11,6 +11,7 @@ import (
 	"stacktpl/server/internal/config"
 	authctl "stacktpl/server/internal/controller/auth"
 	"stacktpl/server/internal/controller/health"
+	"stacktpl/server/internal/controller/menu"
 	"stacktpl/server/internal/middleware"
 	"stacktpl/server/internal/worker"
 )
@@ -42,7 +43,7 @@ func (c *mainCmd) Run(ctx context.Context) {
 	s.SetPort(cfg.Port)
 	s.Group("/", func(group *ghttp.RouterGroup) {
 		group.Middleware(middleware.Response, middleware.Origin(cfg.PublicOrigins))
-		group.Bind(health.New(), authctl.New())
+		group.Bind(health.New(), authctl.New(), menu.New())
 	})
 	s.Run()
 }

@@ -15,6 +15,7 @@ import (
 	"stacktpl/server/internal/library/captcha"
 	"stacktpl/server/internal/library/session"
 	authsvc "stacktpl/server/internal/service/auth"
+	"stacktpl/server/internal/service/authz"
 )
 
 type Controller struct{}
@@ -59,7 +60,7 @@ func (c *Controller) Login(ctx context.Context, req *v1.LoginReq) (*v1.LoginRes,
 
 func (c *Controller) Logout(ctx context.Context, req *v1.LogoutReq) (*v1.LogoutRes, error) {
 	r := g.RequestFromCtx(ctx)
-	token := r.Cookie.Get(session.CookieName).String()
+	token := session.Token(r)
 	if err := authsvc.Logout(ctx, token); err != nil {
 		return nil, err
 	}
@@ -69,16 +70,29 @@ func (c *Controller) Logout(ctx context.Context, req *v1.LogoutReq) (*v1.LogoutR
 
 func (c *Controller) Me(ctx context.Context, req *v1.MeReq) (*v1.MeRes, error) {
 	r := g.RequestFromCtx(ctx)
-	identity, err := authsvc.Me(ctx, r.Cookie.Get(session.CookieName).String())
+	identity, err := authsvc.Me(ctx, session.Token(r))
 	if err != nil {
 		return nil, err
 	}
 	return &v1.MeRes{User: v1.UserInfo{Id: identity.ID, Name: identity.Name, Email: identity.Email}}, nil
 }
 
+func (c *Controller) Access(ctx context.Context, req *v1.AccessReq) (*v1.AccessRes, error) {
+	r := g.RequestFromCtx(ctx)
+	identity, err := authsvc.Me(ctx, session.Token(r))
+	if err != nil {
+		return nil, err
+	}
+	allowed, pageName, err := authz.CanViewPath(ctx, identity.ID, req.Path)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.AccessRes{Allowed: allowed, PageName: pageName}, nil
+}
+
 func (c *Controller) Password(ctx context.Context, req *v1.PasswordReq) (*v1.PasswordRes, error) {
 	r := g.RequestFromCtx(ctx)
-	if err := authsvc.ChangePassword(ctx, r.Cookie.Get(session.CookieName).String(), req.OldPassword, req.NewPassword); err != nil {
+	if err := authsvc.ChangePassword(ctx, session.Token(r), req.OldPassword, req.NewPassword); err != nil {
 		return nil, err
 	}
 	return &v1.PasswordRes{}, nil

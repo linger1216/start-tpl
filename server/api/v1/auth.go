@@ -52,3 +52,13 @@ type PasswordReq struct {
 }
 
 type PasswordRes struct{}
+
+type AccessReq struct {
+	g.Meta `path:"/auth/access" method:"get" tags:"Auth" summary:"当前用户能否打开指定页面"`
+	Path   string `json:"path"`
+}
+
+type AccessRes struct {
+	Allowed  bool    `json:"allowed"`
+	PageName *string `json:"pageName"`
+}
