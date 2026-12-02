@@ -37,7 +37,8 @@ const config = defineConfig({
 	plugins: [devtools(), tailwindcss(), viteReact()],
 	server: {
 		proxy: {
-			"/api": "http://127.0.0.1:8090",
+			// 后端端口与 dev.sh 的 SERVER_PORT 对齐(默认 8090)。
+			"/api": `http://127.0.0.1:${process.env.SERVER_PORT ?? "8090"}`,
 		},
 	},
 });

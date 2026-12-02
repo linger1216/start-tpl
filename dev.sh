@@ -1,17 +1,23 @@
 #!/usr/bin/env sh
-# 一键起后端(默认 8090)+ 前端(3000)。Ctrl+C 同时退出两者。
-# 8090 已在监听时只起前端,避免端口冲突。
+# 一键起后端 + 前端。Ctrl+C 同时退出两者。
+#
+# 端口约定:
+#   - 后端固定 8090(可用 SERVER_PORT 覆盖);
+#   - 前端默认 3000;若外部注入了 PORT(portless 会注入),前端就用它,
+#     这样 portless 的 https://<name>.localhost 才能正确转发到 Vite。
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 cd "$ROOT"
 
-PORT=${PORT:-8090}
+BACKEND_PORT=${SERVER_PORT:-8090}
+FRONTEND_PORT=${PORT:-3000}
 SERVER_PID=""
 
-if command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP:"$PORT" -sTCP:LISTEN >/dev/null 2>&1; then
-	echo "后端已在 $PORT 监听,跳过启动"
+if command -v lsof >/dev/null 2>&1 && lsof -nP -iTCP:"$BACKEND_PORT" -sTCP:LISTEN >/dev/null 2>&1; then
+	echo "后端已在 $BACKEND_PORT 监听,跳过启动"
 else
-	go run ./server &
+	# 显式覆盖 PORT:portless 注入的 PORT 是给前端的,不能让 Go 抢走。
+	PORT="$BACKEND_PORT" go run ./server &
 	SERVER_PID=$!
 fi
 
@@ -22,4 +28,4 @@ cleanup() {
 }
 trap cleanup EXIT INT TERM
 
-pnpm exec dotenv -e .env.local -- vite dev --port 3000 --host
+SERVER_PORT="$BACKEND_PORT" pnpm exec dotenv -e .env.local -- vite dev --port "$FRONTEND_PORT" --host
