@@ -165,7 +165,10 @@ export const apiTables = {
 		},
 		list: {
 			queryOptions: () =>
-				query<UserRow[]>(["user", "list"], async () => (await apiRequest<{ rows: UserRow[] }>("GET", "/users/all")).rows),
+				query<UserRow[]>(
+					["user", "list"],
+					async () => (await apiRequest<{ rows: UserRow[] }>("GET", "/users/all")).rows,
+				),
 		},
 		create: {
 			mutationOptions: mutation((input: { name: string; email: string; password: string }) =>

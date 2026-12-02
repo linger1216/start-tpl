@@ -61,10 +61,10 @@ export function SettingsUsersPage() {
 			return current.pageIndex > lastPage ? { ...current, pageIndex: lastPage } : current;
 		});
 	}, [usersQuery.data]);
-	const tokensQuery = useQuery(trpc.shareLink.list.queryOptions());
-	const tokens = (tokensQuery.data ?? []) as ShareLinkRow[];
-
 	const [tab, setTab] = useState<UserPageTab>("users");
+	// 访客外链只在切到「访客管理」时拉取,避免打开用户页就发无关请求。
+	const tokensQuery = useQuery({ ...trpc.shareLink.list.queryOptions(), enabled: tab === "guests" });
+	const tokens = (tokensQuery.data ?? []) as ShareLinkRow[];
 	const [guestKeyword, setGuestKeyword] = useState("");
 	// 四态弹窗(viewing / createOpen / editing / pendingDelete)收进统一钩子 —— 7 个台账页同一份样板
 	const dialogs = useLedgerDialogs<UserRow>();
