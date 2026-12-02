@@ -146,9 +146,7 @@ export function SettingsDepartmentsForm({
 						</div>
 
 						{/* 时间行:与菜单 / 标签详情同序 —— 字段 → 时间 → 动作行 */}
-						{node ? (
-							<DetailMeta meta={{ createdAt: node.createTime, updatedAt: node.updateTime, id: node.id }} />
-						) : null}
+						{node ? <DetailMeta meta={{ createdAt: node.createdAt, updatedAt: node.updatedAt, id: node.id }} /> : null}
 					</div>
 
 					{/* 动作行(三棵树统一):保存 / 还原在右,删除这种"记录级"危险动作推到最右、离保存远一点 */}

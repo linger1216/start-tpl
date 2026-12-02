@@ -203,7 +203,7 @@ export function SettingsDepartmentsPage() {
 									id: selected.id,
 									name: values.name,
 									parentId: values.parentId,
-									status: values.status,
+									status: values.status ? 1 : 0,
 									remark: values.remark.trim() || null,
 								});
 							}}

@@ -7,17 +7,15 @@ type MineMenusReq struct {
 }
 
 type MenuItem struct {
-	Id         string  `json:"id"`
-	ParentId   *string `json:"parentId"`
-	Name       string  `json:"name"`
-	Path       string  `json:"path"`
-	Icon       *string `json:"icon"`
-	Sort       int     `json:"sort"`
-	Visible    int     `json:"visible"`
-	Type       int     `json:"type"`
-	Perm       *string `json:"perm"`
-	CreateTime *string `json:"createTime"`
-	UpdateTime *string `json:"updateTime"`
+	CommonDto
+	ParentId *string `json:"parentId"`
+	Name     string  `json:"name"`
+	Path     string  `json:"path"`
+	Icon     *string `json:"icon"`
+	Sort     int     `json:"sort"`
+	Visible  int     `json:"visible"`
+	Type     int     `json:"type"`
+	Perm     *string `json:"perm"`
 }
 
 type MineMenusRes struct {

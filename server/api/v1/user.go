@@ -3,14 +3,12 @@ package v1
 import "github.com/gogf/gf/v2/frame/g"
 
 type UserItem struct {
-	Id              string   `json:"id"`
+	CommonDto
 	Name            string   `json:"name"`
 	Email           string   `json:"email"`
 	Phone           *string  `json:"phone"`
 	EmailVerified   bool     `json:"emailVerified"`
 	Image           *string  `json:"image"`
-	CreatedAt       *string  `json:"createdAt"`
-	UpdatedAt       *string  `json:"updatedAt"`
 	DepartmentIds   []string `json:"departmentIds"`
 	DepartmentNames []string `json:"departmentNames"`
 	RoleIds         []string `json:"roleIds"`

@@ -131,17 +131,15 @@ func toItems(rows []entity.SysMenu) []v1.MenuItem {
 
 func toItem(row entity.SysMenu) v1.MenuItem {
 	return v1.MenuItem{
-		Id:         row.Id,
-		ParentId:   optional(row.ParentId),
-		Name:       row.Name,
-		Path:       row.Path,
-		Icon:       optional(row.Icon),
-		Sort:       row.Sort,
-		Visible:    row.Visible,
-		Type:       row.Type,
-		Perm:       optional(row.Perm),
-		CreateTime: timeString(row.CreatedAt),
-		UpdateTime: timeString(row.UpdatedAt),
+		CommonDto: v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
+		ParentId:  optional(row.ParentId),
+		Name:      row.Name,
+		Path:      row.Path,
+		Icon:      optional(row.Icon),
+		Sort:      row.Sort,
+		Visible:   row.Visible,
+		Type:      row.Type,
+		Perm:      optional(row.Perm),
 	}
 }
 

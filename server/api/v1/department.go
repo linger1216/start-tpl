@@ -3,14 +3,11 @@ package v1
 import "github.com/gogf/gf/v2/frame/g"
 
 type DepartmentItem struct {
-	Id         string  `json:"id"`
-	ParentId   *string `json:"parentId"`
-	Name       string  `json:"name"`
-	Sort       int     `json:"sort"`
-	Status     int     `json:"status"`
-	Remark     *string `json:"remark"`
-	CreateTime *string `json:"createTime"`
-	UpdateTime *string `json:"updateTime"`
+	CommonDto
+	ParentId *string `json:"parentId"`
+	Name     string  `json:"name"`
+	Sort     int     `json:"sort"`
+	Remark   *string `json:"remark"`
 }
 
 type ListDepartmentsReq struct {
@@ -37,7 +34,7 @@ type UpdateDepartmentReq struct {
 	Id       string  `json:"id" in:"path"`
 	ParentId *string `json:"parentId"`
 	Name     string  `json:"name"`
-	Status   bool    `json:"status"`
+	Status   int     `json:"status"`
 	Remark   *string `json:"remark"`
 }
 

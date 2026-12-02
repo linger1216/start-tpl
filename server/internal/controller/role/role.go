@@ -56,7 +56,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateRoleReq) (*v1.Rol
 	if err != nil {
 		return nil, err
 	}
-	row, err := rolesvc.Update(ctx, req.Id, req.Name, req.Sort, req.Status, req.Remark, identity.ID)
+	row, err := rolesvc.Update(ctx, req.Id, req.Name, req.Sort, req.Status == 1, req.Remark, identity.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -142,13 +142,10 @@ func (c *Controller) SetMenus(ctx context.Context, req *v1.SetRoleMenusReq) (*v1
 
 func toItem(row entity.SysRole, memberCount int) v1.RoleItem {
 	return v1.RoleItem{
-		Id:          row.Id,
+		CommonDto:   v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
 		Name:        row.Name,
 		Sort:        row.Sort,
-		Status:      row.Status,
 		Remark:      optional(row.Remark),
-		CreateTime:  timeString(row.CreatedAt),
-		UpdateTime:  timeString(row.UpdatedAt),
 		MemberCount: memberCount,
 	}
 }

@@ -16,7 +16,7 @@ export type ShareTokenRow = {
 	remark: string;
 	allowedPaths: string[];
 	expiresAt: string | null;
-	enabled: boolean;
+	status: number;
 	createdAt: string | null;
 	updatedAt: string | null;
 };
@@ -27,7 +27,7 @@ export function shareTokenStatusOf(row: ShareTokenRow): {
 	variant: "secondary" | "outline";
 	expired: boolean;
 } {
-	if (!row.enabled) return { label: "停用", variant: "outline", expired: false };
+	if (row.status !== 1) return { label: "停用", variant: "outline", expired: false };
 	if (isShareTokenExpired(row.expiresAt)) return { label: "已过期", variant: "outline", expired: true };
 	return { label: "启用", variant: "secondary", expired: false };
 }
@@ -74,7 +74,7 @@ export function shareTokenColumns({
 				return <span className="text-xs tabular-nums text-muted-foreground">{value || "长期有效"}</span>;
 			},
 		}),
-		columnHelper.accessor("enabled", {
+		columnHelper.accessor("status", {
 			header: "状态",
 			size: 96,
 			cell: (ctx) => {
@@ -93,7 +93,7 @@ export function shareTokenColumns({
 			extra: (row) => (
 				<>
 					<ActionButton onClick={() => onCopyLink(row)}>复制链接</ActionButton>
-					<ActionButton onClick={() => onToggle(row)}>{row.enabled ? "停用" : "启用"}</ActionButton>
+					<ActionButton onClick={() => onToggle(row)}>{row.status === 1 ? "停用" : "启用"}</ActionButton>
 				</>
 			),
 			onView,

@@ -9,8 +9,8 @@ export type RoleRow = {
 	sort: number;
 	status: number;
 	remark: string | null;
-	createTime: string | null;
-	updateTime: string | null;
+	createdAt: string | null;
+	updatedAt: string | null;
 	/** 有多少条部门成员分配在用这个角色(由 `role.list` 聚合出来的派生字段,不是表里的列) */
 	memberCount: number;
 };
@@ -75,8 +75,8 @@ export function roleColumns({
 				</span>
 			),
 		}),
-		timeColumn<RoleRow>("createTime", { header: "创建时间", size: 140 }),
-		timeColumn<RoleRow>("updateTime", { header: "更新时间", size: 140 }),
+		timeColumn<RoleRow>("createdAt", { header: "创建时间", size: 140 }),
+		timeColumn<RoleRow>("updatedAt", { header: "更新时间", size: 140 }),
 		columnHelper.accessor("id", {
 			header: "ID",
 			size: 200,

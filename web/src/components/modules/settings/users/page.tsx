@@ -182,7 +182,7 @@ export function SettingsUsersPage() {
 	const tokenToggleMutation = useMutation(
 		trpc.shareToken.toggle.mutationOptions({
 			onSuccess: writeSuccess(invalidateTokens, {
-				message: (r) => (r.enabled ? "已启用,外链恢复有效" : "已停用,外链立即失效"),
+				message: (r) => (r.status === 1 ? "已启用,外链恢复有效" : "已停用,外链立即失效"),
 			}),
 			onError: toastApiError,
 		}),
@@ -201,7 +201,7 @@ export function SettingsUsersPage() {
 		() =>
 			shareTokenColumns({
 				onCopyLink: copyShareLink,
-				onToggle: (row) => tokenToggleMutation.mutate({ id: row.id, enabled: !row.enabled }),
+				onToggle: (row) => tokenToggleMutation.mutate({ id: row.id, status: row.status === 1 ? 0 : 1 }),
 				onView: guestDialogs.setViewing,
 				onEdit: guestDialogs.openEdit,
 				onDelete: guestDialogs.setPendingDelete,
@@ -219,7 +219,7 @@ export function SettingsUsersPage() {
 			{
 				key: "active",
 				label: "启用中",
-				value: tokens.filter((row) => row.enabled && !isShareTokenExpired(row.expiresAt)).length,
+				value: tokens.filter((row) => row.status === 1 && !isShareTokenExpired(row.expiresAt)).length,
 				description: "启用且未过期的令牌 —— 有就是访客开启,全是 0 即访客关闭",
 				Icon: ShieldCheck,
 				tone: "bg-hue-emerald-soft text-hue-emerald-fg",

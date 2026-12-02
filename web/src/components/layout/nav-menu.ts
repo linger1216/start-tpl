@@ -29,8 +29,8 @@ export type MenuRow = {
 	/** 权限标识(只有按钮一定有) */
 	perm: string | null;
 	/** 创建 / 更新时间(ISO 字符串;「编辑」面板底部统一展示) */
-	createTime: string | null;
-	updateTime: string | null;
+	createdAt: string | null;
+	updatedAt: string | null;
 };
 
 /** icon 认不出来时的兜底图标 */

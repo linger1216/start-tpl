@@ -3,13 +3,10 @@ package v1
 import "github.com/gogf/gf/v2/frame/g"
 
 type RoleItem struct {
-	Id          string  `json:"id"`
+	CommonDto
 	Name        string  `json:"name"`
 	Sort        int     `json:"sort"`
-	Status      int     `json:"status"`
 	Remark      *string `json:"remark"`
-	CreateTime  *string `json:"createTime"`
-	UpdateTime  *string `json:"updateTime"`
 	MemberCount int     `json:"memberCount"`
 }
 
@@ -37,7 +34,7 @@ type UpdateRoleReq struct {
 	Id     string  `json:"id" in:"path"`
 	Name   string  `json:"name"`
 	Sort   *int    `json:"sort"`
-	Status bool    `json:"status"`
+	Status int     `json:"status"`
 	Remark *string `json:"remark"`
 }
 

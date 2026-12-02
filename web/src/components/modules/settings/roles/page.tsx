@@ -202,8 +202,9 @@ export function SettingsRolesPage() {
 	);
 
 	function handleSubmit(payload: RoleFormPayload) {
-		if (dialogs.editing) updateMutation.mutate({ id: dialogs.editing.id, ...payload });
-		else createMutation.mutate(payload);
+		const body = { ...payload, status: payload.status ? 1 : 0 };
+		if (dialogs.editing) updateMutation.mutate({ id: dialogs.editing.id, ...body });
+		else createMutation.mutate(body);
 	}
 
 	return (

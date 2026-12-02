@@ -62,7 +62,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateDepartmentReq) (*
 		ID:       req.Id,
 		ParentID: req.ParentId,
 		Name:     req.Name,
-		Status:   req.Status,
+		Status:   req.Status == 1,
 		Remark:   req.Remark,
 	})
 	if err != nil {
@@ -137,14 +137,11 @@ func (c *Controller) RemoveMember(ctx context.Context, req *v1.RemoveDepartmentM
 
 func toItem(row entity.SysDept) v1.DepartmentItem {
 	return v1.DepartmentItem{
-		Id:         row.Id,
-		ParentId:   optional(row.ParentId),
-		Name:       row.Name,
-		Sort:       row.Sort,
-		Status:     row.Status,
-		Remark:     optional(row.Remark),
-		CreateTime: timeString(row.CreatedAt),
-		UpdateTime: timeString(row.UpdatedAt),
+		CommonDto: v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
+		ParentId:  optional(row.ParentId),
+		Name:      row.Name,
+		Sort:      row.Sort,
+		Remark:    optional(row.Remark),
 	}
 }
 

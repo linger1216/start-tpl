@@ -15,8 +15,8 @@ export type DeptRow = {
 	status: number;
 	remark: string | null;
 	/** 创建 / 更新时间(ISO 字符串;编辑面板底部统一展示) */
-	createTime: string | null;
-	updateTime: string | null;
+	createdAt: string | null;
+	updatedAt: string | null;
 };
 
 /** 部门树节点 —— 就是通用节点形态(`lib/tree.ts`),别在这儿再把 depth/children 抄一遍 */

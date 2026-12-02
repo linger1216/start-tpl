@@ -221,9 +221,9 @@ export const apiTables = {
 			),
 		},
 		toggle: {
-			mutationOptions: mutation((input: { id: string; enabled: boolean }) =>
-				apiRequest<{ enabled: boolean }>("POST", `/share-tokens/${input.id}/toggle`, {
-					body: { enabled: input.enabled },
+			mutationOptions: mutation((input: { id: string; status: number }) =>
+				apiRequest<{ status: number }>("POST", `/share-tokens/${input.id}/toggle`, {
+					body: { status: input.status },
 				}),
 			),
 		},

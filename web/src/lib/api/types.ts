@@ -8,10 +8,11 @@ export type MenuRow = {
 	icon: string | null;
 	sort: number;
 	visible: number;
+	status: number;
 	type: number;
 	perm: string | null;
-	createTime: string | null;
-	updateTime: string | null;
+	createdAt: string | null;
+	updatedAt: string | null;
 };
 
 export type MenuMine = { rows: MenuRow[] | null; perms: string[] | null };
@@ -23,8 +24,8 @@ export type DepartmentRow = {
 	sort: number;
 	status: number;
 	remark: string | null;
-	createTime: string | null;
-	updateTime: string | null;
+	createdAt: string | null;
+	updatedAt: string | null;
 };
 
 export type DepartmentMember = {
@@ -41,8 +42,8 @@ export type RoleRow = {
 	sort: number;
 	status: number;
 	remark: string | null;
-	createTime: string | null;
-	updateTime: string | null;
+	createdAt: string | null;
+	updatedAt: string | null;
 	memberCount: number;
 };
 
@@ -83,7 +84,7 @@ export type ShareTokenRowShape = {
 	remark: string;
 	allowedPaths: string[];
 	expiresAt: string | null;
-	enabled: boolean;
+	status: number;
 	createdAt: string | null;
 	updatedAt: string | null;
 };

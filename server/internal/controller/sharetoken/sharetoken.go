@@ -60,10 +60,10 @@ func (c *Controller) Toggle(ctx context.Context, req *v1.ToggleShareTokenReq) (*
 	if _, err := guard.Require(ctx, "sys:shareToken:edit"); err != nil {
 		return nil, err
 	}
-	if err := sharesvc.Toggle(ctx, req.Id, req.Enabled); err != nil {
+	if err := sharesvc.Toggle(ctx, req.Id, req.Status == 1); err != nil {
 		return nil, err
 	}
-	return &v1.ToggleShareTokenRes{Enabled: req.Enabled}, nil
+	return &v1.ToggleShareTokenRes{Status: req.Status}, nil
 }
 
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveShareTokenReq) (*v1.SuccessRes, error) {
@@ -78,14 +78,11 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveShareTokenReq) (*
 
 func toItem(row sharesvc.Row) v1.ShareTokenItem {
 	return v1.ShareTokenItem{
-		Id:           row.Id,
+		CommonDto:    v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
 		Token:        row.Token,
 		Remark:       row.Remark,
 		AllowedPaths: row.AllowedPaths,
 		ExpiresAt:    timeString(row.ExpiresAt),
-		Enabled:      row.Status == 1,
-		CreatedAt:    timeString(row.CreatedAt),
-		UpdatedAt:    timeString(row.UpdatedAt),
 	}
 }
 

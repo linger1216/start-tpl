@@ -146,14 +146,12 @@ func toItems(rows []usersvc.Row) []v1.UserItem {
 func toItem(row usersvc.Row) v1.UserItem {
 	user := row.User
 	return v1.UserItem{
-		Id:              user.Id,
+		CommonDto:       v1.NewCommon(user.Id, user.Status, user.CreatedBy, user.UpdatedBy, user.CreatedAt, user.UpdatedAt),
 		Name:            user.Name,
 		Email:           user.Email,
 		Phone:           optional(user.Phone),
 		EmailVerified:   user.EmailVerified == 1,
 		Image:           optional(user.Image),
-		CreatedAt:       timeString(user.CreatedAt),
-		UpdatedAt:       timeString(user.UpdatedAt),
 		DepartmentIds:   row.DepartmentIDs,
 		DepartmentNames: row.DepartmentNames,
 		RoleIds:         row.RoleIDs,

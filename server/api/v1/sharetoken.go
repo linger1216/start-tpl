@@ -3,14 +3,11 @@ package v1
 import "github.com/gogf/gf/v2/frame/g"
 
 type ShareTokenItem struct {
-	Id           string   `json:"id"`
+	CommonDto
 	Token        string   `json:"token"`
 	Remark       string   `json:"remark"`
 	AllowedPaths []string `json:"allowedPaths"`
 	ExpiresAt    *string  `json:"expiresAt"`
-	Enabled      bool     `json:"enabled"`
-	CreatedAt    *string  `json:"createdAt"`
-	UpdatedAt    *string  `json:"updatedAt"`
 }
 
 type ListShareTokensReq struct {
@@ -47,13 +44,13 @@ type UpdateShareTokenReq struct {
 }
 
 type ToggleShareTokenReq struct {
-	g.Meta  `path:"/share-tokens/{id}/toggle" method:"post" tags:"ShareToken" summary:"启停访客令牌"`
-	Id      string `json:"id" in:"path"`
-	Enabled bool   `json:"enabled"`
+	g.Meta `path:"/share-tokens/{id}/toggle" method:"post" tags:"ShareToken" summary:"启停访客令牌"`
+	Id     string `json:"id" in:"path"`
+	Status int    `json:"status"`
 }
 
 type ToggleShareTokenRes struct {
-	Enabled bool `json:"enabled"`
+	Status int `json:"status"`
 }
 
 type RemoveShareTokenReq struct {

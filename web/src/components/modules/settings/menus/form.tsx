@@ -172,7 +172,7 @@ export function SettingsMenusForm({
 				/>
 			</DetailRow>
 
-			{node ? <DetailMeta meta={{ createdAt: node.createTime, updatedAt: node.updateTime, id: node.id }} /> : null}
+			{node ? <DetailMeta meta={{ createdAt: node.createdAt, updatedAt: node.updatedAt, id: node.id }} /> : null}
 
 			{/* 动作行(三棵树统一):左 = 新增类,右 = 保存 / 还原 / 删除 —— 保存下面不再有别的东西 */}
 			<div className="flex flex-wrap items-center justify-between gap-2 pt-1">
