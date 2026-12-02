@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -13,7 +14,7 @@ import (
 	"github.com/joho/godotenv"
 )
 
-const envHint = "请在 server/.env.local 或 .env.local 中配置 DATABASE_URL(例如 mysql://user:pass@127.0.0.1:3306/stack_tpl_go)"
+const envHint = "请在仓库根 .env.local 中配置 DATABASE_URL(例如 mysql://user:pass@127.0.0.1:3306/stack_tpl_go)"
 
 type Config struct {
 	Addr          string
@@ -22,10 +23,10 @@ type Config struct {
 	PublicOrigins []string
 }
 
-// Load 读取配置。启动时自动加载本地 env 文件:
-// server/.env.local → .env.local → .env;已存在的环境变量优先。
+// Load 读取配置。启动时自动加载仓库根目录的 .env.local / .env;
+// 已存在的环境变量优先。前端与后端共用同一份 env。
 func Load() (Config, error) {
-	_ = godotenv.Load("server/.env.local", ".env.local", ".env")
+	loadEnvFiles()
 
 	port := 8090
 	if raw := os.Getenv("PORT"); raw != "" {
@@ -46,6 +47,32 @@ func Load() (Config, error) {
 		}
 	}
 	return Config{Addr: addr, Port: port, DatabaseURL: os.Getenv("DATABASE_URL"), PublicOrigins: origins}, nil
+}
+
+// loadEnvFiles 从当前目录向上找 go.mod 作为仓库根,加载根目录的 env 文件;
+// 找不到(例如部署后的二进制)则回落到当前目录。
+func loadEnvFiles() {
+	root := ""
+	dir, err := os.Getwd()
+	if err == nil {
+		for {
+			if _, statErr := os.Stat(filepath.Join(dir, "go.mod")); statErr == nil {
+				root = dir
+				break
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+	}
+	if root != "" {
+		_ = godotenv.Load(filepath.Join(root, ".env.local"))
+		_ = godotenv.Load(filepath.Join(root, ".env"))
+	}
+	// 兜底:当前目录。Load 不会覆盖已存在的环境变量。
+	_ = godotenv.Load(".env.local", ".env")
 }
 
 // ApplyDB 把 DATABASE_URL 注册成 GoFrame 的默认数据库节点。

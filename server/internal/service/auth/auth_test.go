@@ -9,7 +9,6 @@ import (
 
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/os/gctx"
-	"github.com/joho/godotenv"
 
 	"stacktpl/server/internal/config"
 	"stacktpl/server/internal/consts"
@@ -21,8 +20,6 @@ import (
 )
 
 func TestAuthFlow(t *testing.T) {
-	// go test 的工作目录是包目录,这里补一次仓库级 env 加载。
-	_ = godotenv.Load("../../../.env.local", "../../../../.env.local", "../../../../.env")
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatalf("Load: %v", err)
