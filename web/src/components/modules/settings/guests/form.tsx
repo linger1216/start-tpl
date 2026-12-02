@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import type { ShareTokenRow } from "#/components/modules/settings/guests/table";
+import type { ShareLinkRow } from "#/components/modules/settings/guests/table";
 import { DetailMeta } from "#/components/modules/shared/detail-dialog";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
@@ -16,7 +16,7 @@ import {
 } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
 import { Textarea } from "#/components/ui/textarea";
-import { parseAllowedPaths, SHARE_EXPIRES_PATTERN, SHARE_PATHS_MAX } from "#/lib/share-token-spec";
+import { parseAllowedPaths, SHARE_EXPIRES_PATTERN, SHARE_PATHS_MAX } from "#/lib/share-link-spec";
 import { formatLocalDate } from "#/lib/time";
 
 export type GuestFormPayload = {
@@ -30,7 +30,7 @@ export type GuestFormPayload = {
  * 访客令牌表单(新建 / 编辑)—— 单 tab,版式对齐用户 / 参数表单:
  * 宽度不动(`sm:max-w-2xl`)、弹窗本体不出滚动条(`DialogBody` 自己滚)、页脚只放时间行。
  *
- * 「链接入口」是**多行文本**(首条用于复制链接),校验真源在 `lib/share-token-spec.ts`
+ * 「链接入口」是**多行文本**(首条用于复制链接),校验真源在 `lib/share-link-spec.ts`
  * (`parseAllowedPaths`,服务端入参同一份口径);problem 存在时保存键置灰。
  */
 export function SettingsGuestsForm({
@@ -42,7 +42,7 @@ export function SettingsGuestsForm({
 	onSubmit,
 }: {
 	/** 编辑哪一行(creating 时忽略) */
-	token: ShareTokenRow | null;
+	token: ShareLinkRow | null;
 	creating: boolean;
 	open: boolean;
 	pending: boolean;

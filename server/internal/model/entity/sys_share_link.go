@@ -8,8 +8,8 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 )
 
-// SysShareToken is the golang structure for table sys_share_token.
-type SysShareToken struct {
+// SysShareLink is the golang structure for table sys_share_link.
+type SysShareLink struct {
 	Id           string      `json:"id"           orm:"id"            description:"主键(nanoid,由代码生成)"`                       // 主键(nanoid,由代码生成)
 	Token        string      `json:"token"        orm:"token"         description:"令牌本体(32 位 hex;外链 ?share= 的值;唯一)"`        // 令牌本体(32 位 hex;外链 ?share= 的值;唯一)
 	Remark       string      `json:"remark"       orm:"remark"        description:"备注(发给谁、看什么)"`                            // 备注(发给谁、看什么)

@@ -1,5 +1,5 @@
-// Package sharetoken 实现外链访客令牌的维护。
-package sharetoken
+// Package sharelink 实现外链访客令牌的维护。
+package sharelink
 
 import (
 	"context"
@@ -23,7 +23,7 @@ import (
 )
 
 type Row struct {
-	entity.SysShareToken
+	entity.SysShareLink
 	AllowedPaths []string
 }
 
@@ -34,17 +34,17 @@ type Input struct {
 }
 
 func List(ctx context.Context) ([]Row, error) {
-	records, err := dao.SysShareToken.Ctx(ctx).OrderDesc(dao.SysShareToken.Columns().CreatedAt).All()
+	records, err := dao.SysShareLink.Ctx(ctx).OrderDesc(dao.SysShareLink.Columns().CreatedAt).All()
 	if err != nil {
 		return nil, err
 	}
 	rows := make([]Row, 0, len(records))
 	for _, record := range records {
-		var row entity.SysShareToken
+		var row entity.SysShareLink
 		if err = record.Struct(&row); err != nil {
 			return nil, err
 		}
-		rows = append(rows, Row{SysShareToken: row, AllowedPaths: parsePaths(row.AllowedPaths)})
+		rows = append(rows, Row{SysShareLink: row, AllowedPaths: parsePaths(row.AllowedPaths)})
 	}
 	return rows, nil
 }
@@ -59,7 +59,7 @@ func Create(ctx context.Context, in Input, actorID string) (*Row, error) {
 		return nil, err
 	}
 	id := ids.New()
-	_, err = dao.SysShareToken.Ctx(ctx).Data(do.SysShareToken{
+	_, err = dao.SysShareLink.Ctx(ctx).Data(do.SysShareLink{
 		Id:           id,
 		Token:        hex.EncodeToString(buf),
 		Remark:       strings.TrimSpace(in.Remark),
@@ -92,7 +92,7 @@ func Update(ctx context.Context, id string, in Input, actorID string) error {
 	if err != nil {
 		return err
 	}
-	cols := dao.SysShareToken.Columns()
+	cols := dao.SysShareLink.Columns()
 	// 过期时间要支持「清空」,只能用 Raw(NULL) 显式写空,DO 的 nil 会被 ORM 忽略。
 	data := g.Map{
 		cols.Remark:       strings.TrimSpace(in.Remark),
@@ -104,7 +104,7 @@ func Update(ctx context.Context, id string, in Input, actorID string) error {
 	} else {
 		data[cols.ExpiresAt] = gdb.Raw("NULL")
 	}
-	_, err = dao.SysShareToken.Ctx(ctx).Where(cols.Id, id).Data(data).Update()
+	_, err = dao.SysShareLink.Ctx(ctx).Where(cols.Id, id).Data(data).Update()
 	return err
 }
 
@@ -112,26 +112,26 @@ func Toggle(ctx context.Context, id string, enabled bool) error {
 	if _, err := get(ctx, id); err != nil {
 		return err
 	}
-	_, err := dao.SysShareToken.Ctx(ctx).Where(dao.SysShareToken.Columns().Id, id).Data(do.SysShareToken{
+	_, err := dao.SysShareLink.Ctx(ctx).Where(dao.SysShareLink.Columns().Id, id).Data(do.SysShareLink{
 		Status: boolInt(enabled),
 	}).Update()
 	return err
 }
 
 func Remove(ctx context.Context, id string) error {
-	_, err := dao.SysShareToken.Ctx(ctx).Where(dao.SysShareToken.Columns().Id, id).Unscoped().Delete()
+	_, err := dao.SysShareLink.Ctx(ctx).Where(dao.SysShareLink.Columns().Id, id).Unscoped().Delete()
 	return err
 }
 
-func get(ctx context.Context, id string) (*entity.SysShareToken, error) {
-	record, err := dao.SysShareToken.Ctx(ctx).Where(dao.SysShareToken.Columns().Id, id).One()
+func get(ctx context.Context, id string) (*entity.SysShareLink, error) {
+	record, err := dao.SysShareLink.Ctx(ctx).Where(dao.SysShareLink.Columns().Id, id).One()
 	if err != nil {
 		return nil, err
 	}
 	if record.IsEmpty() {
 		return nil, gerror.NewCode(consts.CodeNotFound, "令牌不存在")
 	}
-	var row entity.SysShareToken
+	var row entity.SysShareLink
 	if err = record.Struct(&row); err != nil {
 		return nil, err
 	}

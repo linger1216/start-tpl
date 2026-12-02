@@ -1,5 +1,5 @@
-import type { ShareTokenRow } from "#/components/modules/settings/guests/table";
-import { shareTokenStatusOf } from "#/components/modules/settings/guests/table";
+import type { ShareLinkRow } from "#/components/modules/settings/guests/table";
+import { shareLinkStatusOf } from "#/components/modules/settings/guests/table";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Tag } from "#/components/ui/tag";
@@ -7,7 +7,7 @@ import { TagList } from "#/components/ui/tag-list";
 import { formatLocalDate } from "#/lib/time";
 
 /**
- * 访客令牌详情(只读)。字段与 `ShareTokenRow` 的列一一对应;
+ * 访客令牌详情(只读)。字段与 `ShareLinkRow` 的列一一对应;
  * 令牌本体只显示不说明 —— 「复制链接」动作在台账行上(详情里再看一遍 token 是给人核对的)。
  * 点「编辑」交给页面跳到 `SettingsGuestsForm`。
  */
@@ -17,12 +17,12 @@ export function SettingsGuestsDetail({
 	onOpenChange,
 	onEdit,
 }: {
-	row: ShareTokenRow | null;
+	row: ShareLinkRow | null;
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
-	onEdit: (row: ShareTokenRow) => void;
+	onEdit: (row: ShareLinkRow) => void;
 }) {
-	const status = row ? shareTokenStatusOf(row) : null;
+	const status = row ? shareLinkStatusOf(row) : null;
 	return (
 		<DetailDialog
 			open={open}

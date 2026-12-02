@@ -45,7 +45,7 @@ export function parseAllowedPaths(text: string): { paths: string[]; problem: str
 }
 
 /** 令牌是否已过期(null = 长期有效,永不过期)—— 表格 / 详情的状态徽章用它 */
-export function isShareTokenExpired(expiresAt: string | null): boolean {
+export function isShareLinkExpired(expiresAt: string | null): boolean {
 	if (!expiresAt) return false;
 	const at = new Date(expiresAt).getTime();
 	return Number.isFinite(at) && at <= Date.now();

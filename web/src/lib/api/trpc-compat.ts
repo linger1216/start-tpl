@@ -11,7 +11,7 @@ import type {
 	MenuRow,
 	RoleRow,
 	RoleUser,
-	ShareTokenRowShape,
+	ShareLinkRowShape,
 	UserPage,
 	UserRoleRef,
 	UserRow,
@@ -197,37 +197,37 @@ export const apiTables = {
 		},
 		// 访客外链模块尚未迁移:页面暂时拿到空列表。
 	},
-	shareToken: {
-		pathFilter: () => filter("shareToken"),
+	shareLink: {
+		pathFilter: () => filter("shareLink"),
 		list: {
 			queryOptions: () =>
-				query<ShareTokenRowShape[]>(
-					["shareToken", "list"],
-					async () => (await apiRequest<{ rows: ShareTokenRowShape[] }>("GET", "/share-tokens")).rows,
+				query<ShareLinkRowShape[]>(
+					["shareLink", "list"],
+					async () => (await apiRequest<{ rows: ShareLinkRowShape[] }>("GET", "/share-links")).rows,
 				),
 		},
 		create: {
 			mutationOptions: mutation((input: { remark: string; allowedPaths: string[]; expiresAt: string | null }) =>
-				apiRequest("POST", "/share-tokens", { body: input }),
+				apiRequest("POST", "/share-links", { body: input }),
 			),
 		},
 		update: {
 			mutationOptions: mutation(
 				(input: { id: string; remark: string; allowedPaths: string[]; expiresAt: string | null }) => {
 					const { id, ...body } = input;
-					return apiRequest("PUT", `/share-tokens/${id}`, { body });
+					return apiRequest("PUT", `/share-links/${id}`, { body });
 				},
 			),
 		},
 		toggle: {
 			mutationOptions: mutation((input: { id: string; status: number }) =>
-				apiRequest<{ status: number }>("PUT", `/share-tokens/${input.id}/status`, {
+				apiRequest<{ status: number }>("PUT", `/share-links/${input.id}/status`, {
 					body: { status: input.status },
 				}),
 			),
 		},
 		remove: {
-			mutationOptions: mutation((input: { id: string }) => apiRequest("DELETE", `/share-tokens/${input.id}`)),
+			mutationOptions: mutation((input: { id: string }) => apiRequest("DELETE", `/share-links/${input.id}`)),
 		},
 	},
 	para: {

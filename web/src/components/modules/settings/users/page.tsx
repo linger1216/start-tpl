@@ -7,7 +7,7 @@ import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { SettingsGuestsDetail } from "#/components/modules/settings/guests/detail";
 import { type GuestFormPayload, SettingsGuestsForm } from "#/components/modules/settings/guests/form";
-import { type ShareTokenRow, shareTokenColumns } from "#/components/modules/settings/guests/table";
+import { type ShareLinkRow, shareLinkColumns } from "#/components/modules/settings/guests/table";
 import { SettingsUsersDetail } from "#/components/modules/settings/users/detail";
 import { USER_EXCEL_COLUMNS, USER_IMPORT_FIELDS, userExcelRows } from "#/components/modules/settings/users/excel";
 import { SettingsUsersForm, type UserFormPayload } from "#/components/modules/settings/users/form";
@@ -28,7 +28,7 @@ import { writeSuccess } from "#/hooks/use-ledger-write";
 import { usePageSize } from "#/hooks/use-para-prefs";
 import { toastApiError } from "#/lib/api/error";
 import { useTRPC } from "#/lib/api/trpc-compat";
-import { isShareTokenExpired } from "#/lib/share-token-spec";
+import { isShareLinkExpired } from "#/lib/share-link-spec";
 import { matchKeyword } from "#/lib/table";
 
 /** 这一页的主分区:用户台账 / 访客管理(Base UI 只挂当前面板,弹窗 state 都不放进面板) */
@@ -61,14 +61,14 @@ export function SettingsUsersPage() {
 			return current.pageIndex > lastPage ? { ...current, pageIndex: lastPage } : current;
 		});
 	}, [usersQuery.data]);
-	const tokensQuery = useQuery(trpc.shareToken.list.queryOptions());
-	const tokens = (tokensQuery.data ?? []) as ShareTokenRow[];
+	const tokensQuery = useQuery(trpc.shareLink.list.queryOptions());
+	const tokens = (tokensQuery.data ?? []) as ShareLinkRow[];
 
 	const [tab, setTab] = useState<UserPageTab>("users");
 	const [guestKeyword, setGuestKeyword] = useState("");
 	// 四态弹窗(viewing / createOpen / editing / pendingDelete)收进统一钩子 —— 7 个台账页同一份样板
 	const dialogs = useLedgerDialogs<UserRow>();
-	const guestDialogs = useLedgerDialogs<ShareTokenRow>();
+	const guestDialogs = useLedgerDialogs<ShareLinkRow>();
 
 	// 部门 / 角色只在账号表单里用 —— 表单没开就不拉全量候选(与角色页、通知页同一写法)
 	const departmentsQuery = useQuery({
@@ -97,7 +97,7 @@ export function SettingsUsersPage() {
 	const queryClient = useQueryClient();
 	/** 写完数据后让列表重新拉一次(与角色 / 字典页同形) */
 	const invalidate = () => queryClient.invalidateQueries(trpc.user.pathFilter());
-	const invalidateTokens = () => queryClient.invalidateQueries(trpc.shareToken.pathFilter());
+	const invalidateTokens = () => queryClient.invalidateQueries(trpc.shareLink.pathFilter());
 
 	const updateMutation = useMutation(
 		trpc.user.update.mutationOptions({
@@ -161,7 +161,7 @@ export function SettingsUsersPage() {
 	);
 
 	const tokenCreateMutation = useMutation(
-		trpc.shareToken.create.mutationOptions({
+		trpc.shareLink.create.mutationOptions({
 			onSuccess: writeSuccess(invalidateTokens, {
 				close: () => guestDialogs.setCreateOpen(false),
 				message: () => "已生成访客令牌",
@@ -171,7 +171,7 @@ export function SettingsUsersPage() {
 		}),
 	);
 	const tokenUpdateMutation = useMutation(
-		trpc.shareToken.update.mutationOptions({
+		trpc.shareLink.update.mutationOptions({
 			onSuccess: writeSuccess(invalidateTokens, {
 				close: () => guestDialogs.setEditing(null),
 				message: () => "已保存访客令牌",
@@ -180,7 +180,7 @@ export function SettingsUsersPage() {
 		}),
 	);
 	const tokenToggleMutation = useMutation(
-		trpc.shareToken.toggle.mutationOptions({
+		trpc.shareLink.toggle.mutationOptions({
 			onSuccess: writeSuccess(invalidateTokens, {
 				message: (r) => (r.status === 1 ? "已启用,外链恢复有效" : "已停用,外链立即失效"),
 			}),
@@ -188,7 +188,7 @@ export function SettingsUsersPage() {
 		}),
 	);
 	const tokenDeleteMutation = useMutation(
-		trpc.shareToken.remove.mutationOptions({
+		trpc.shareLink.remove.mutationOptions({
 			onSuccess: writeSuccess(invalidateTokens, {
 				close: () => guestDialogs.setPendingDelete(null),
 				message: () => "令牌已删除,外链立即失效",
@@ -199,7 +199,7 @@ export function SettingsUsersPage() {
 
 	const guestColumns = useMemo(
 		() =>
-			shareTokenColumns({
+			shareLinkColumns({
 				onCopyLink: copyShareLink,
 				onToggle: (row) => tokenToggleMutation.mutate({ id: row.id, status: row.status === 1 ? 0 : 1 }),
 				onView: guestDialogs.setViewing,
@@ -219,7 +219,7 @@ export function SettingsUsersPage() {
 			{
 				key: "active",
 				label: "启用中",
-				value: tokens.filter((row) => row.status === 1 && !isShareTokenExpired(row.expiresAt)).length,
+				value: tokens.filter((row) => row.status === 1 && !isShareLinkExpired(row.expiresAt)).length,
 				description: "启用且未过期的令牌 —— 有就是访客开启,全是 0 即访客关闭",
 				Icon: ShieldCheck,
 				tone: "bg-hue-emerald-soft text-hue-emerald-fg",
@@ -491,7 +491,7 @@ export function SettingsUsersPage() {
 }
 
 /** 「复制链接」= 第一个入口路径(为空时用首页)+ 令牌 */
-function copyShareLink(row: ShareTokenRow) {
+function copyShareLink(row: ShareLinkRow) {
 	const path = row.allowedPaths[0] || "/";
 	const url = `${window.location.origin}${path}?share=${row.token}`;
 	void navigator.clipboard.writeText(url).then(

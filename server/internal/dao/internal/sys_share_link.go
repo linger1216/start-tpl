@@ -11,16 +11,16 @@ import (
 	"github.com/gogf/gf/v2/frame/g"
 )
 
-// SysShareTokenDao is the data access object for the table sys_share_token.
-type SysShareTokenDao struct {
-	table    string               // table is the underlying table name of the DAO.
-	group    string               // group is the database configuration group name of the current DAO.
-	columns  SysShareTokenColumns // columns contains all the column names of Table for convenient usage.
-	handlers []gdb.ModelHandler   // handlers for customized model modification.
+// SysShareLinkDao is the data access object for the table sys_share_link.
+type SysShareLinkDao struct {
+	table    string              // table is the underlying table name of the DAO.
+	group    string              // group is the database configuration group name of the current DAO.
+	columns  SysShareLinkColumns // columns contains all the column names of Table for convenient usage.
+	handlers []gdb.ModelHandler  // handlers for customized model modification.
 }
 
-// SysShareTokenColumns defines and stores column names for the table sys_share_token.
-type SysShareTokenColumns struct {
+// SysShareLinkColumns defines and stores column names for the table sys_share_link.
+type SysShareLinkColumns struct {
 	Id           string // 主键(nanoid,由代码生成)
 	Token        string // 令牌本体(32 位 hex;外链 ?share= 的值;唯一)
 	Remark       string // 备注(发给谁、看什么)
@@ -34,8 +34,8 @@ type SysShareTokenColumns struct {
 	DeletedAt    string // 软删除时间(null = 未删除)
 }
 
-// sysShareTokenColumns holds the columns for the table sys_share_token.
-var sysShareTokenColumns = SysShareTokenColumns{
+// sysShareLinkColumns holds the columns for the table sys_share_link.
+var sysShareLinkColumns = SysShareLinkColumns{
 	Id:           "id",
 	Token:        "token",
 	Remark:       "remark",
@@ -49,38 +49,38 @@ var sysShareTokenColumns = SysShareTokenColumns{
 	DeletedAt:    "deleted_at",
 }
 
-// NewSysShareTokenDao creates and returns a new DAO object for table data access.
-func NewSysShareTokenDao(handlers ...gdb.ModelHandler) *SysShareTokenDao {
-	return &SysShareTokenDao{
+// NewSysShareLinkDao creates and returns a new DAO object for table data access.
+func NewSysShareLinkDao(handlers ...gdb.ModelHandler) *SysShareLinkDao {
+	return &SysShareLinkDao{
 		group:    "default",
-		table:    "sys_share_token",
-		columns:  sysShareTokenColumns,
+		table:    "sys_share_link",
+		columns:  sysShareLinkColumns,
 		handlers: handlers,
 	}
 }
 
 // DB retrieves and returns the underlying raw database management object of the current DAO.
-func (dao *SysShareTokenDao) DB() gdb.DB {
+func (dao *SysShareLinkDao) DB() gdb.DB {
 	return g.DB(dao.group)
 }
 
 // Table returns the table name of the current DAO.
-func (dao *SysShareTokenDao) Table() string {
+func (dao *SysShareLinkDao) Table() string {
 	return dao.table
 }
 
 // Columns returns all column names of the current DAO.
-func (dao *SysShareTokenDao) Columns() SysShareTokenColumns {
+func (dao *SysShareLinkDao) Columns() SysShareLinkColumns {
 	return dao.columns
 }
 
 // Group returns the database configuration group name of the current DAO.
-func (dao *SysShareTokenDao) Group() string {
+func (dao *SysShareLinkDao) Group() string {
 	return dao.group
 }
 
 // Ctx creates and returns a Model for the current DAO. It automatically sets the context for the current operation.
-func (dao *SysShareTokenDao) Ctx(ctx context.Context) *gdb.Model {
+func (dao *SysShareLinkDao) Ctx(ctx context.Context) *gdb.Model {
 	model := dao.DB().Model(dao.table)
 	for _, handler := range dao.handlers {
 		model = handler(model)
@@ -94,6 +94,6 @@ func (dao *SysShareTokenDao) Ctx(ctx context.Context) *gdb.Model {
 //
 // Note: Do not commit or roll back the transaction in function f,
 // as it is automatically handled by this function.
-func (dao *SysShareTokenDao) Transaction(ctx context.Context, f func(ctx context.Context, tx gdb.TX) error) (err error) {
+func (dao *SysShareLinkDao) Transaction(ctx context.Context, f func(ctx context.Context, tx gdb.TX) error) (err error) {
 	return dao.Ctx(ctx).Transaction(ctx, f)
 }

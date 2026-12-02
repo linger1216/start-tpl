@@ -2,15 +2,15 @@ import { actionsColumn, timeColumn } from "#/components/modules/shared/table-kit
 import { ActionButton } from "#/components/ui/action-button";
 import { Tag } from "#/components/ui/tag";
 import { TagList } from "#/components/ui/tag-list";
-import { isShareTokenExpired } from "#/lib/share-token-spec";
+import { isShareLinkExpired } from "#/lib/share-link-spec";
 import { createAppColumnHelper } from "#/lib/table";
 import { formatLocalDate } from "#/lib/time";
 
 /**
- * 访客令牌台账的一行(tRPC `shareToken.list` 出参)—— 与 `sys_share_token` 的列一一对应
+ * 访客令牌台账的一行(REST `GET /share-links` 出参)—— 与 `sys_share_link` 的列一一对应
  * (`allowed_paths` 已解析成数组)。`token` 在清单里就带着:行操作「复制链接」要随时拿得到。
  */
-export type ShareTokenRow = {
+export type ShareLinkRow = {
 	id: string;
 	token: string;
 	remark: string;
@@ -22,34 +22,34 @@ export type ShareTokenRow = {
 };
 
 /** 三态:启用(在有效期内)/ 停用 / 已过期 —— 表格与详情共用一份折算 */
-export function shareTokenStatusOf(row: ShareTokenRow): {
+export function shareLinkStatusOf(row: ShareLinkRow): {
 	label: string;
 	variant: "secondary" | "outline";
 	expired: boolean;
 } {
 	if (row.status !== 1) return { label: "停用", variant: "outline", expired: false };
-	if (isShareTokenExpired(row.expiresAt)) return { label: "已过期", variant: "outline", expired: true };
+	if (isShareLinkExpired(row.expiresAt)) return { label: "已过期", variant: "outline", expired: true };
 	return { label: "启用", variant: "secondary", expired: false };
 }
 
-const columnHelper = createAppColumnHelper<ShareTokenRow>();
+const columnHelper = createAppColumnHelper<ShareLinkRow>();
 
 /**
  * 访客令牌台账的列定义 —— 版式对齐用户 / 参数的台账页。
  * 「有效期至」空值显「长期有效」;状态是启用 × 有效期折算出的三态,不是表里的裸 `enabled`。
  */
-export function shareTokenColumns({
+export function shareLinkColumns({
 	onCopyLink,
 	onToggle,
 	onView,
 	onEdit,
 	onDelete,
 }: {
-	onCopyLink: (row: ShareTokenRow) => void;
-	onToggle: (row: ShareTokenRow) => void;
-	onView: (row: ShareTokenRow) => void;
-	onEdit: (row: ShareTokenRow) => void;
-	onDelete: (row: ShareTokenRow) => void;
+	onCopyLink: (row: ShareLinkRow) => void;
+	onToggle: (row: ShareLinkRow) => void;
+	onView: (row: ShareLinkRow) => void;
+	onEdit: (row: ShareLinkRow) => void;
+	onDelete: (row: ShareLinkRow) => void;
 }) {
 	return columnHelper.columns([
 		columnHelper.accessor("remark", {
@@ -78,7 +78,7 @@ export function shareTokenColumns({
 			header: "状态",
 			size: 96,
 			cell: (ctx) => {
-				const status = shareTokenStatusOf(ctx.row.original);
+				const status = shareLinkStatusOf(ctx.row.original);
 				return (
 					<Tag variant={status.variant} className={`text-xs${status.expired ? " text-warn-fg" : ""}`}>
 						{status.label}
@@ -86,8 +86,8 @@ export function shareTokenColumns({
 				);
 			},
 		}),
-		timeColumn<ShareTokenRow>("createdAt", { header: "创建时间", size: 140 }),
-		actionsColumn<ShareTokenRow>({
+		timeColumn<ShareLinkRow>("createdAt", { header: "创建时间", size: 140 }),
+		actionsColumn<ShareLinkRow>({
 			// 行操作:复制链接 / 启停(页面特有)+ 详情 / 编辑 / 删除
 			size: 250,
 			extra: (row) => (

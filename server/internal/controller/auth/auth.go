@@ -52,6 +52,7 @@ func (c *Controller) Login(ctx context.Context, req *v1.LoginReq) (*v1.LoginRes,
 		return nil, err
 	}
 	setSessionCookie(r, result.Token, result.ExpiresAt)
+	clearLegacyCookies(r)
 	return &v1.LoginRes{
 		User:      v1.UserInfo{Id: result.User.ID, Name: result.User.Name, Email: result.User.Email},
 		ExpiresAt: result.ExpiresAt.Time.UTC().Format(time.RFC3339),
@@ -65,6 +66,7 @@ func (c *Controller) Logout(ctx context.Context, req *v1.LogoutReq) (*v1.LogoutR
 		return nil, err
 	}
 	clearSessionCookie(r)
+	clearLegacyCookies(r)
 	return &v1.LogoutRes{}, nil
 }
 
@@ -111,6 +113,21 @@ func setSessionCookie(r *ghttp.Request, token string, expires *gtime.Time) {
 		Expires:  expires.Time,
 		MaxAge:   int(timeUntil(expires)),
 	})
+}
+
+// clearLegacyCookies 清掉旧系统遗留的 cookie,避免浏览器一直带着无关凭据。
+func clearLegacyCookies(r *ghttp.Request) {
+	for _, name := range []string{"better-auth.session_token", "__Secure-better-auth.session_token", "better-auth.session_data", "impersonator_id", "sid"} {
+		r.Cookie.SetHttpCookie(&http.Cookie{
+			Name:     name,
+			Value:    "",
+			Path:     "/",
+			HttpOnly: true,
+			Secure:   isSecure(r),
+			SameSite: http.SameSiteLaxMode,
+			MaxAge:   -1,
+		})
+	}
 }
 
 func clearSessionCookie(r *ghttp.Request) {

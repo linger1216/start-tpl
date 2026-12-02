@@ -8,15 +8,15 @@ import (
 	"stacktpl/server/internal/dao/internal"
 )
 
-// sysShareTokenDao is the data access object for the table sys_share_token.
+// sysShareLinkDao is the data access object for the table sys_share_link.
 // You can define custom methods on it to extend its functionality as needed.
-type sysShareTokenDao struct {
-	*internal.SysShareTokenDao
+type sysShareLinkDao struct {
+	*internal.SysShareLinkDao
 }
 
 var (
-	// SysShareToken is a globally accessible object for table sys_share_token operations.
-	SysShareToken = sysShareTokenDao{internal.NewSysShareTokenDao()}
+	// SysShareLink is a globally accessible object for table sys_share_link operations.
+	SysShareLink = sysShareLinkDao{internal.NewSysShareLinkDao()}
 )
 
 // Add your custom methods and functionality below.

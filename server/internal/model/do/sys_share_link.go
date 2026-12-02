@@ -9,9 +9,9 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 )
 
-// SysShareToken is the golang structure of table sys_share_token for DAO operations like Where/Data.
-type SysShareToken struct {
-	g.Meta       `orm:"table:sys_share_token, do:true"`
+// SysShareLink is the golang structure of table sys_share_link for DAO operations like Where/Data.
+type SysShareLink struct {
+	g.Meta       `orm:"table:sys_share_link, do:true"`
 	Id           any         // 主键(nanoid,由代码生成)
 	Token        any         // 令牌本体(32 位 hex;外链 ?share= 的值;唯一)
 	Remark       any         // 备注(发给谁、看什么)
