@@ -30,6 +30,7 @@ type SysTagRelationColumns struct {
 	UpdatedBy string // 最后修改人 id
 	Status    string // 0 停用 / 1 启用
 	DeletedAt string // 软删除时间(null = 未删除)
+	UpdatedAt string // 更新时间
 }
 
 // sysTagRelationColumns holds the columns for the table sys_tag_relation.
@@ -43,6 +44,7 @@ var sysTagRelationColumns = SysTagRelationColumns{
 	UpdatedBy: "updated_by",
 	Status:    "status",
 	DeletedAt: "deleted_at",
+	UpdatedAt: "updated_at",
 }
 
 // NewSysTagRelationDao creates and returns a new DAO object for table data access.

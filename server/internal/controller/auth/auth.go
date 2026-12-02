@@ -25,16 +25,16 @@ func New() *Controller {
 }
 
 func (c *Controller) Captcha(ctx context.Context, req *v1.CaptchaReq) (*v1.CaptchaRes, error) {
-	res := &v1.CaptchaRes{Enabled: captcha.Enabled(ctx)}
-	if !res.Enabled {
+	res := &v1.CaptchaRes{Item: v1.CaptchaInfo{Enabled: captcha.Enabled(ctx)}}
+	if !res.Item.Enabled {
 		return res, nil
 	}
 	id, image, err := captcha.Generate()
 	if err != nil {
 		return nil, err
 	}
-	res.CaptchaId = id
-	res.Image = image
+	res.Item.CaptchaId = id
+	res.Item.Image = image
 	return res, nil
 }
 
@@ -53,7 +53,7 @@ func (c *Controller) Login(ctx context.Context, req *v1.LoginReq) (*v1.LoginRes,
 	}
 	setSessionCookie(r, result.Token, result.ExpiresAt)
 	return &v1.LoginRes{
-		User:      v1.UserInfo{Id: result.User.ID, Name: result.User.Name, Email: result.User.Email},
+		Item:      v1.UserInfo{Id: result.User.ID, Name: result.User.Name, Email: result.User.Email},
 		ExpiresAt: result.ExpiresAt.Time.UTC().Format(time.RFC3339),
 	}, nil
 }
@@ -74,7 +74,7 @@ func (c *Controller) Me(ctx context.Context, req *v1.MeReq) (*v1.MeRes, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &v1.MeRes{User: v1.UserInfo{Id: identity.ID, Name: identity.Name, Email: identity.Email}}, nil
+	return &v1.MeRes{Item: v1.UserInfo{Id: identity.ID, Name: identity.Name, Email: identity.Email}}, nil
 }
 
 func (c *Controller) Access(ctx context.Context, req *v1.AccessReq) (*v1.AccessRes, error) {
@@ -87,7 +87,7 @@ func (c *Controller) Access(ctx context.Context, req *v1.AccessReq) (*v1.AccessR
 	if err != nil {
 		return nil, err
 	}
-	return &v1.AccessRes{Allowed: allowed, PageName: pageName}, nil
+	return &v1.AccessRes{Item: v1.AccessInfo{Allowed: allowed, PageName: pageName}}, nil
 }
 
 func (c *Controller) Password(ctx context.Context, req *v1.PasswordReq) (*v1.PasswordRes, error) {

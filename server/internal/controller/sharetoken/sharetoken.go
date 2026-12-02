@@ -3,12 +3,10 @@ package sharetoken
 
 import (
 	"context"
-	"time"
-
-	"github.com/gogf/gf/v2/os/gtime"
 
 	v1 "stacktpl/server/api/v1"
 	"stacktpl/server/internal/controller/guard"
+	"stacktpl/server/internal/library/convert"
 	sharesvc "stacktpl/server/internal/service/sharetoken"
 )
 
@@ -30,7 +28,7 @@ func (c *Controller) List(ctx context.Context, req *v1.ListShareTokensReq) (*v1.
 	for _, row := range rows {
 		items = append(items, toItem(row))
 	}
-	return &v1.ListShareTokensRes{Rows: items}, nil
+	return &v1.ListShareTokensRes{Item: items}, nil
 }
 
 func (c *Controller) Create(ctx context.Context, req *v1.CreateShareTokenReq) (*v1.ShareTokenRes, error) {
@@ -42,7 +40,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateShareTokenReq) (*
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ShareTokenRes{Token: toItem(*row)}, nil
+	return &v1.ShareTokenRes{Item: toItem(*row)}, nil
 }
 
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateShareTokenReq) (*v1.ShareTokenRes, error) {
@@ -63,7 +61,7 @@ func (c *Controller) Toggle(ctx context.Context, req *v1.ToggleShareTokenReq) (*
 	if err := sharesvc.Toggle(ctx, req.Id, req.Status == 1); err != nil {
 		return nil, err
 	}
-	return &v1.ToggleShareTokenRes{Status: req.Status}, nil
+	return &v1.ToggleShareTokenRes{Item: req.Status}, nil
 }
 
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveShareTokenReq) (*v1.SuccessRes, error) {
@@ -73,7 +71,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveShareTokenReq) (*
 	if err := sharesvc.Remove(ctx, req.Id); err != nil {
 		return nil, err
 	}
-	return &v1.SuccessRes{Success: true}, nil
+	return &v1.SuccessRes{Item: true}, nil
 }
 
 func toItem(row sharesvc.Row) v1.ShareTokenItem {
@@ -82,14 +80,6 @@ func toItem(row sharesvc.Row) v1.ShareTokenItem {
 		Token:        row.Token,
 		Remark:       row.Remark,
 		AllowedPaths: row.AllowedPaths,
-		ExpiresAt:    timeString(row.ExpiresAt),
+		ExpiresAt:    convert.TimeString(row.ExpiresAt),
 	}
-}
-
-func timeString(value *gtime.Time) *string {
-	if value == nil {
-		return nil
-	}
-	text := value.Time.UTC().Format(time.RFC3339)
-	return &text
 }

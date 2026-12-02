@@ -20,4 +20,5 @@ type SysUserDept struct {
 	UpdatedBy    any         // 最后修改人 id
 	Status       any         // 0 停用 / 1 启用
 	DeletedAt    *gtime.Time // 软删除时间(null = 未删除)
+	UpdatedAt    *gtime.Time // 更新时间
 }

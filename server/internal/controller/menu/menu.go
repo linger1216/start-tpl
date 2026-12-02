@@ -3,13 +3,12 @@ package menu
 
 import (
 	"context"
-	"time"
 
 	"github.com/gogf/gf/v2/frame/g"
-	"github.com/gogf/gf/v2/os/gtime"
 
 	v1 "stacktpl/server/api/v1"
 	"stacktpl/server/internal/controller/guard"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/session"
 	"stacktpl/server/internal/model/entity"
 	authsvc "stacktpl/server/internal/service/auth"
@@ -32,7 +31,7 @@ func (c *Controller) Mine(ctx context.Context, req *v1.MineMenusReq) (*v1.MineMe
 	if err != nil {
 		return nil, err
 	}
-	return &v1.MineMenusRes{Rows: toItems(rows), Perms: perms}, nil
+	return &v1.MineMenusRes{Item: toItems(rows), Perms: perms}, nil
 }
 
 func (c *Controller) List(ctx context.Context, req *v1.ListMenusReq) (*v1.ListMenusRes, error) {
@@ -43,7 +42,7 @@ func (c *Controller) List(ctx context.Context, req *v1.ListMenusReq) (*v1.ListMe
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ListMenusRes{Rows: toItems(rows)}, nil
+	return &v1.ListMenusRes{Item: toItems(rows)}, nil
 }
 
 func (c *Controller) Create(ctx context.Context, req *v1.CreateMenuReq) (*v1.MenuRes, error) {
@@ -72,7 +71,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateMenuReq) (*v1.Men
 	if err != nil {
 		return nil, err
 	}
-	return &v1.MenuRes{Menu: toItem(*row)}, nil
+	return &v1.MenuRes{Item: toItem(*row)}, nil
 }
 
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateMenuReq) (*v1.MenuRes, error) {
@@ -93,7 +92,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateMenuReq) (*v1.Men
 	if err != nil {
 		return nil, err
 	}
-	return &v1.MenuRes{Menu: toItem(*row)}, nil
+	return &v1.MenuRes{Item: toItem(*row)}, nil
 }
 
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveMenuReq) (*v1.RemoveMenuRes, error) {
@@ -115,7 +114,7 @@ func (c *Controller) Reorder(ctx context.Context, req *v1.ReorderMenusReq) (*v1.
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ReorderMenusRes{Updated: updated, Rows: toItems(rows)}, nil
+	return &v1.ReorderMenusRes{Updated: updated, Item: toItems(rows)}, nil
 }
 
 func toItems(rows []entity.SysMenu) []v1.MenuItem {
@@ -132,28 +131,13 @@ func toItems(rows []entity.SysMenu) []v1.MenuItem {
 func toItem(row entity.SysMenu) v1.MenuItem {
 	return v1.MenuItem{
 		CommonDto: v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
-		ParentId:  optional(row.ParentId),
+		ParentId:  convert.Optional(row.ParentId),
 		Name:      row.Name,
 		Path:      row.Path,
-		Icon:      optional(row.Icon),
+		Icon:      convert.Optional(row.Icon),
 		Sort:      row.Sort,
 		Visible:   row.Visible,
 		Type:      row.Type,
-		Perm:      optional(row.Perm),
+		Perm:      convert.Optional(row.Perm),
 	}
-}
-
-func optional(value string) *string {
-	if value == "" {
-		return nil
-	}
-	return &value
-}
-
-func timeString(value *gtime.Time) *string {
-	if value == nil {
-		return nil
-	}
-	text := value.Time.UTC().Format(time.RFC3339)
-	return &text
 }

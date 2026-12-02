@@ -19,7 +19,7 @@ type MenuItem struct {
 }
 
 type MineMenusRes struct {
-	Rows  []MenuItem `json:"rows"`
+	Item  []MenuItem `json:"item"`
 	Perms []string   `json:"perms"`
 }
 
@@ -28,7 +28,7 @@ type ListMenusReq struct {
 }
 
 type ListMenusRes struct {
-	Rows []MenuItem `json:"rows"`
+	Item []MenuItem `json:"item"`
 }
 
 type CreateMenuReq struct {
@@ -43,7 +43,7 @@ type CreateMenuReq struct {
 }
 
 type MenuRes struct {
-	Menu MenuItem `json:"menu"`
+	Item MenuItem `json:"item"`
 }
 
 type UpdateMenuReq struct {
@@ -72,5 +72,5 @@ type ReorderMenusReq struct {
 
 type ReorderMenusRes struct {
 	Updated int        `json:"updated"`
-	Rows    []MenuItem `json:"rows"`
+	Item    []MenuItem `json:"item"`
 }

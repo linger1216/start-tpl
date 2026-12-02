@@ -11,6 +11,7 @@ import (
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
@@ -77,13 +78,13 @@ func Create(ctx context.Context, in CreateInput) (*entity.SysDept, error) {
 	id := ids.New()
 	_, err = dao.SysDept.Ctx(ctx).Data(do.SysDept{
 		Id:        id,
-		ParentId:  nullable(in.ParentID),
+		ParentId:  convert.Nullable(in.ParentID),
 		Name:      name,
 		Sort:      sortValue,
 		Status:    1,
-		Remark:    nullable(in.Remark),
-		CreatedBy: nullableActor(in.ActorID),
-		UpdatedBy: nullableActor(in.ActorID),
+		Remark:    convert.Nullable(in.Remark),
+		CreatedBy: convert.NullableActor(in.ActorID),
+		UpdatedBy: convert.NullableActor(in.ActorID),
 	}).Insert()
 	if err != nil {
 		return nil, err
@@ -116,10 +117,10 @@ func Update(ctx context.Context, in UpdateInput) (*entity.SysDept, error) {
 	}
 	_, err = dao.SysDept.Ctx(ctx).Where(dao.SysDept.Columns().Id, in.ID).Data(do.SysDept{
 		Name:      name,
-		ParentId:  nullable(parentID),
+		ParentId:  convert.Nullable(parentID),
 		Status:    boolInt(in.Status),
-		Remark:    nullableUpdate(in.Remark),
-		UpdatedBy: nullableActor(in.ActorID),
+		Remark:    convert.NullableString(in.Remark),
+		UpdatedBy: convert.NullableActor(in.ActorID),
 	}).Update()
 	if err != nil {
 		return nil, err
@@ -189,7 +190,7 @@ func Remove(ctx context.Context, id string, actorID string) error {
 	if members > 0 {
 		return gerror.NewCodef(consts.CodePreconditionFailed, "「%s」里还有 %d 个成员,请先把人移出去", row.Name, members)
 	}
-	_, err = dao.SysDept.Ctx(ctx).Where(cols.Id, id).Data(do.SysDept{DeletedAt: gtime.Now(), UpdatedBy: nullableActor(actorID)}).Update()
+	_, err = dao.SysDept.Ctx(ctx).Where(cols.Id, id).Data(do.SysDept{DeletedAt: gtime.Now(), UpdatedBy: convert.NullableActor(actorID)}).Update()
 	return err
 }
 
@@ -259,7 +260,7 @@ func AddMember(ctx context.Context, departmentID, userID, actorID string) error 
 		Id:           ids.New(),
 		DepartmentId: departmentID,
 		UserId:       userID,
-		CreatedBy:    nullableActor(actorID),
+		CreatedBy:    convert.NullableActor(actorID),
 	}).Insert()
 	return err
 }
@@ -397,27 +398,6 @@ func roleNamesOf(ctx context.Context) (map[string][]string, error) {
 		}
 	}
 	return out, nil
-}
-
-func nullableActor(id string) interface{} {
-	if id == "" {
-		return nil
-	}
-	return id
-}
-
-func nullable(value *string) interface{} {
-	if value == nil || strings.TrimSpace(*value) == "" {
-		return nil
-	}
-	return strings.TrimSpace(*value)
-}
-
-func nullableUpdate(value *string) interface{} {
-	if value == nil || strings.TrimSpace(*value) == "" {
-		return gdb.Raw("NULL")
-	}
-	return strings.TrimSpace(*value)
 }
 
 func boolInt(value bool) int {

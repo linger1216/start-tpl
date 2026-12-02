@@ -12,6 +12,7 @@ import (
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/library/password"
 	"stacktpl/server/internal/library/softdelete"
@@ -115,8 +116,8 @@ func Create(ctx context.Context, name, email, plainPassword, actorID string) (*e
 			Id:        userID,
 			Name:      name,
 			Email:     email,
-			CreatedBy: nullableActor(actorID),
-			UpdatedBy: nullableActor(actorID),
+			CreatedBy: convert.NullableActor(actorID),
+			UpdatedBy: convert.NullableActor(actorID),
 		}).Insert(); err != nil {
 			return err
 		}
@@ -126,8 +127,8 @@ func Create(ctx context.Context, name, email, plainPassword, actorID string) (*e
 			ProviderId: "credential",
 			UserId:     userID,
 			Password:   hash,
-			CreatedBy:  nullableActor(actorID),
-			UpdatedBy:  nullableActor(actorID),
+			CreatedBy:  convert.NullableActor(actorID),
+			UpdatedBy:  convert.NullableActor(actorID),
 		}).Insert()
 		return err
 	})
@@ -183,11 +184,11 @@ func Update(ctx context.Context, in UpdateInput) error {
 			Name:          name,
 			Email:         email,
 			EmailVerified: boolInt(in.EmailVerified),
-			Image:         nullableUpdate(in.Image),
-			UpdatedBy:     nullableActor(in.CallerID),
+			Image:         convert.NullableString(in.Image),
+			UpdatedBy:     convert.NullableActor(in.CallerID),
 		}
 		if in.Phone != nil {
-			data.Phone = nullableUpdate(in.Phone)
+			data.Phone = convert.NullableString(in.Phone)
 		}
 		if _, err := dao.SysUser.Ctx(ctx).TX(tx).Where(dao.SysUser.Columns().Id, in.ID).Data(data).Update(); err != nil {
 			return err
@@ -197,7 +198,7 @@ func Update(ctx context.Context, in UpdateInput) error {
 		if _, err := dao.SysAccount.Ctx(ctx).TX(tx).
 			Where(accountCols.UserId, in.ID).
 			Where(accountCols.ProviderId, "credential").
-			Data(do.SysAccount{AccountId: email, UpdatedBy: nullableActor(in.CallerID)}).
+			Data(do.SysAccount{AccountId: email, UpdatedBy: convert.NullableActor(in.CallerID)}).
 			Update(); err != nil {
 			return err
 		}
@@ -260,7 +261,7 @@ func Remove(ctx context.Context, userIDs []string, callerID string, callerIsAdmi
 			}
 			if _, err := dao.SysUser.Ctx(ctx).TX(tx).Where(dao.SysUser.Columns().Id, item.Id).Data(do.SysUser{
 				DeletedAt: gtime.Now(),
-				UpdatedBy: nullableActor(callerID),
+				UpdatedBy: convert.NullableActor(callerID),
 				Email:     softdelete.Tombstone(item.Email, item.Id, 255),
 			}).Update(); err != nil {
 				return err
@@ -619,20 +620,6 @@ func unique(items []string) []string {
 
 func uniqueCount(items []string) int {
 	return len(unique(items))
-}
-
-func nullableActor(id string) interface{} {
-	if id == "" {
-		return nil
-	}
-	return id
-}
-
-func nullableUpdate(value *string) interface{} {
-	if value == nil || strings.TrimSpace(*value) == "" {
-		return gdb.Raw("NULL")
-	}
-	return strings.TrimSpace(*value)
 }
 
 func boolInt(value bool) int {

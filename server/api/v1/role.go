@@ -15,7 +15,7 @@ type ListRolesReq struct {
 }
 
 type ListRolesRes struct {
-	Rows []RoleItem `json:"rows"`
+	Item []RoleItem `json:"item"`
 }
 
 type CreateRoleReq struct {
@@ -26,7 +26,7 @@ type CreateRoleReq struct {
 }
 
 type RoleRes struct {
-	Role RoleItem `json:"role"`
+	Item RoleItem `json:"item"`
 }
 
 type UpdateRoleReq struct {
@@ -44,7 +44,7 @@ type RemoveRolesReq struct {
 }
 
 type RemoveRolesRes struct {
-	Removed int `json:"removed"`
+	Item int `json:"item"`
 }
 
 type RoleUsersReq struct {
@@ -61,7 +61,7 @@ type RoleUserItem struct {
 }
 
 type RoleUsersRes struct {
-	Rows []RoleUserItem `json:"rows"`
+	Item []RoleUserItem `json:"item"`
 }
 
 type AddRoleUserReq struct {
@@ -82,7 +82,7 @@ type RoleMenuIdsReq struct {
 }
 
 type RoleMenuIdsRes struct {
-	Ids []string `json:"ids"`
+	Item []string `json:"item"`
 }
 
 type SetRoleMenusReq struct {
@@ -92,5 +92,5 @@ type SetRoleMenusReq struct {
 }
 
 type SetRoleMenusRes struct {
-	Count int `json:"count"`
+	Item int `json:"item"`
 }

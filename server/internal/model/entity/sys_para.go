@@ -11,6 +11,7 @@ import (
 // SysPara is the golang structure for table sys_para.
 type SysPara struct {
 	ParaKey   string      `json:"paraKey"   orm:"para_key"   description:"参数名,如 log.enabled(表的主键)"`                                  // 参数名,如 log.enabled(表的主键)
+	Id        string      `json:"id"        orm:"id"         description:"主键(nanoid)"`                                               // 主键(nanoid)
 	ParaValue string      `json:"paraValue" orm:"para_value" description:"参数值(text,不受 4000 字符列宽限制)"`                                 // 参数值(text,不受 4000 字符列宽限制)
 	ParaType  int         `json:"paraType"  orm:"para_type"  description:"类型码:1:int 2:bool 3:string 4:json(见 lib/para-spec.ts)"`     // 类型码:1:int 2:bool 3:string 4:json(见 lib/para-spec.ts)
 	ParaGroup string      `json:"paraGroup" orm:"para_group" description:"分组(参数管理页按它归堆)"`                                            // 分组(参数管理页按它归堆)

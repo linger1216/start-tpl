@@ -15,7 +15,7 @@ type ListDepartmentsReq struct {
 }
 
 type ListDepartmentsRes struct {
-	Rows []DepartmentItem `json:"rows"`
+	Item []DepartmentItem `json:"item"`
 }
 
 type CreateDepartmentReq struct {
@@ -26,7 +26,7 @@ type CreateDepartmentReq struct {
 }
 
 type DepartmentRes struct {
-	Department DepartmentItem `json:"department"`
+	Item DepartmentItem `json:"item"`
 }
 
 type UpdateDepartmentReq struct {
@@ -67,7 +67,7 @@ type DepartmentMember struct {
 }
 
 type DepartmentMembersRes struct {
-	Rows []DepartmentMember `json:"rows"`
+	Item []DepartmentMember `json:"item"`
 }
 
 type AddDepartmentMemberReq struct {
@@ -83,5 +83,5 @@ type RemoveDepartmentMemberReq struct {
 }
 
 type SuccessRes struct {
-	Success bool `json:"success"`
+	Item bool `json:"item"`
 }

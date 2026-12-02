@@ -10,8 +10,6 @@ import (
 )
 
 // 流水/认证表只保留时间字段,不参与通用字段校验。
-// sys_para 用 para_key 作主键,没有 id 列。
-var noIDTables = map[string]bool{"sys_para": true}
 var flowTables = map[string]bool{
 	"sys_session":               true,
 	"sys_verification":          true,
@@ -64,16 +62,12 @@ func TestUnifiedSchema(t *testing.T) {
 		if flowTables[table] {
 			continue
 		}
-		fields := []string{"created_at", "updated_at", "deleted_at", "created_by", "updated_by", "status"}
-		if !noIDTables[table] {
-			fields = append([]string{"id"}, fields...)
-		}
-		for _, field := range fields {
+		for _, field := range []string{"id", "created_at", "updated_at", "deleted_at", "created_by", "updated_by", "status"} {
 			if byTable[table][field] == nil {
 				t.Errorf("%s 缺少通用字段 %s", table, field)
 			}
 		}
-		if id := byTable[table]["id"]; !noIDTables[table] && id != nil && id["len"].(int) != 36 {
+		if id := byTable[table]["id"]; id != nil && id["len"].(int) != 36 {
 			t.Errorf("%s.id 宽度应为 36,实际 %d", table, id["len"].(int))
 		}
 	}

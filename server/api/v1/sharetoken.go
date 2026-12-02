@@ -15,7 +15,7 @@ type ListShareTokensReq struct {
 }
 
 type ListShareTokensRes struct {
-	Rows []ShareTokenItem `json:"rows"`
+	Item []ShareTokenItem `json:"item"`
 }
 
 type ShareTokenInput struct {
@@ -32,7 +32,7 @@ type CreateShareTokenReq struct {
 }
 
 type ShareTokenRes struct {
-	Token ShareTokenItem `json:"token"`
+	Item ShareTokenItem `json:"item"`
 }
 
 type UpdateShareTokenReq struct {
@@ -50,7 +50,7 @@ type ToggleShareTokenReq struct {
 }
 
 type ToggleShareTokenRes struct {
-	Status int `json:"status"`
+	Item int `json:"item"`
 }
 
 type RemoveShareTokenReq struct {

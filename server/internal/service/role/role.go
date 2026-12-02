@@ -12,6 +12,7 @@ import (
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/library/softdelete"
 	"stacktpl/server/internal/model/do"
@@ -76,9 +77,9 @@ func Create(ctx context.Context, name string, sortValue *int, remark *string, ac
 		Name:      name,
 		Sort:      *sortValue,
 		Status:    1,
-		Remark:    nullable(remark),
-		CreatedBy: nullableActor(actorID),
-		UpdatedBy: nullableActor(actorID),
+		Remark:    convert.Nullable(remark),
+		CreatedBy: convert.NullableActor(actorID),
+		UpdatedBy: convert.NullableActor(actorID),
 	}).Insert()
 	if err != nil {
 		return nil, err
@@ -97,7 +98,7 @@ func Update(ctx context.Context, id, name string, sortValue *int, status bool, r
 	if err := assertNameFree(ctx, name, id); err != nil {
 		return nil, err
 	}
-	data := do.SysRole{Name: name, Status: boolInt(status), Remark: nullableUpdate(remark), UpdatedBy: nullableActor(actorID)}
+	data := do.SysRole{Name: name, Status: boolInt(status), Remark: convert.NullableString(remark), UpdatedBy: convert.NullableActor(actorID)}
 	if sortValue != nil {
 		data.Sort = *sortValue
 	}
@@ -134,7 +135,7 @@ func Remove(ctx context.Context, roleIDs []string, actorID string) (int, error) 
 			}
 			if _, err = dao.SysRole.Ctx(ctx).TX(tx).Where(dao.SysRole.Columns().Id, roleID).Data(do.SysRole{
 				DeletedAt: gtime.Now(),
-				UpdatedBy: nullableActor(actorID),
+				UpdatedBy: convert.NullableActor(actorID),
 				Name:      softdelete.Tombstone(role.Name, role.Id, 32),
 			}).Update(); err != nil {
 				return err
@@ -224,8 +225,8 @@ func AddUser(ctx context.Context, roleID, userID, actorID string) error {
 		V0:        "user:" + userID,
 		V1:        "role:" + roleID,
 		V2:        "",
-		CreatedBy: nullableActor(actorID),
-		UpdatedBy: nullableActor(actorID),
+		CreatedBy: convert.NullableActor(actorID),
+		UpdatedBy: convert.NullableActor(actorID),
 	}).Insert()
 	if err == nil {
 		authz.Invalidate()
@@ -294,8 +295,8 @@ func SetMenus(ctx context.Context, roleID string, menuIDs []string, actorID stri
 				V0:        "role:" + roleID,
 				V1:        "menu:" + menuID,
 				V2:        "access",
-				CreatedBy: nullableActor(actorID),
-				UpdatedBy: nullableActor(actorID),
+				CreatedBy: convert.NullableActor(actorID),
+				UpdatedBy: convert.NullableActor(actorID),
 			}).Insert(); err != nil {
 				return err
 			}
@@ -499,27 +500,6 @@ func unique(items []string) []string {
 		out = append(out, item)
 	}
 	return out
-}
-
-func nullable(value *string) interface{} {
-	if value == nil || strings.TrimSpace(*value) == "" {
-		return nil
-	}
-	return strings.TrimSpace(*value)
-}
-
-func nullableUpdate(value *string) interface{} {
-	if value == nil || strings.TrimSpace(*value) == "" {
-		return gdb.Raw("NULL")
-	}
-	return strings.TrimSpace(*value)
-}
-
-func nullableActor(id string) interface{} {
-	if id == "" {
-		return nil
-	}
-	return id
 }
 
 func boolInt(value bool) int {

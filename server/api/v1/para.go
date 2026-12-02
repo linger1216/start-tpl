@@ -8,7 +8,7 @@ type ParaByKeyReq struct {
 }
 
 type ParaByKeyRes struct {
-	Value string `json:"value"`
+	Item string `json:"item"`
 }
 
 type ParaUpdateReq struct {

@@ -1,12 +1,10 @@
 package v1
 
 import (
-	"time"
-
 	"github.com/gogf/gf/v2/os/gtime"
-)
 
-const timeLayout = time.RFC3339
+	"stacktpl/server/internal/library/convert"
+)
 
 // CommonDto 是所有业务实体的公共返回字段。
 // `deleted_at` 不返回:软删行已被过滤,客户端不需要看墓碑。
@@ -31,24 +29,9 @@ func NewCommon(id string, status int, createdBy, updatedBy string, createdAt, up
 	return CommonDto{
 		Id:        id,
 		Status:    status,
-		CreatedBy: optional(createdBy),
-		UpdatedBy: optional(updatedBy),
-		CreatedAt: timeString(createdAt),
-		UpdatedAt: timeString(updatedAt),
+		CreatedBy: convert.Optional(createdBy),
+		UpdatedBy: convert.Optional(updatedBy),
+		CreatedAt: convert.TimeString(createdAt),
+		UpdatedAt: convert.TimeString(updatedAt),
 	}
-}
-
-func optional(value string) *string {
-	if value == "" {
-		return nil
-	}
-	return &value
-}
-
-func timeString(value *gtime.Time) *string {
-	if value == nil {
-		return nil
-	}
-	text := value.Time.UTC().Format(timeLayout)
-	return &text
 }

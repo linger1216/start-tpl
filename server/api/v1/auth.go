@@ -12,10 +12,14 @@ type CaptchaReq struct {
 	g.Meta `path:"/auth/captcha" method:"get" tags:"Auth" summary:"取登录验证码"`
 }
 
-type CaptchaRes struct {
+type CaptchaInfo struct {
 	Enabled   bool   `json:"enabled"`
 	CaptchaId string `json:"captchaId"`
 	Image     string `json:"image"`
+}
+
+type CaptchaRes struct {
+	Item CaptchaInfo `json:"item"`
 }
 
 type LoginReq struct {
@@ -27,7 +31,7 @@ type LoginReq struct {
 }
 
 type LoginRes struct {
-	User      UserInfo `json:"user"`
+	Item      UserInfo `json:"item"`
 	ExpiresAt string   `json:"expiresAt"`
 }
 
@@ -42,7 +46,7 @@ type MeReq struct {
 }
 
 type MeRes struct {
-	User UserInfo `json:"user"`
+	Item UserInfo `json:"item"`
 }
 
 type PasswordReq struct {
@@ -58,7 +62,11 @@ type AccessReq struct {
 	Path   string `json:"path"`
 }
 
-type AccessRes struct {
+type AccessInfo struct {
 	Allowed  bool    `json:"allowed"`
 	PageName *string `json:"pageName"`
+}
+
+type AccessRes struct {
+	Item AccessInfo `json:"item"`
 }

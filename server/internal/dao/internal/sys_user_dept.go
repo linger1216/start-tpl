@@ -29,6 +29,7 @@ type SysUserDeptColumns struct {
 	UpdatedBy    string // 最后修改人 id
 	Status       string // 0 停用 / 1 启用
 	DeletedAt    string // 软删除时间(null = 未删除)
+	UpdatedAt    string // 更新时间
 }
 
 // sysUserDeptColumns holds the columns for the table sys_user_dept.
@@ -41,6 +42,7 @@ var sysUserDeptColumns = SysUserDeptColumns{
 	UpdatedBy:    "updated_by",
 	Status:       "status",
 	DeletedAt:    "deleted_at",
+	UpdatedAt:    "updated_at",
 }
 
 // NewSysUserDeptDao creates and returns a new DAO object for table data access.

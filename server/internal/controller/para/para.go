@@ -23,7 +23,7 @@ func (c *Controller) ByKey(ctx context.Context, req *v1.ParaByKeyReq) (*v1.ParaB
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ParaByKeyRes{Value: value}, nil
+	return &v1.ParaByKeyRes{Item: value}, nil
 }
 
 func (c *Controller) Update(ctx context.Context, req *v1.ParaUpdateReq) (*v1.ParaUpdateRes, error) {

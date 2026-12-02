@@ -11,8 +11,8 @@ export const sessionQueryOptions = () =>
 		queryKey: sessionQueryKey,
 		queryFn: async (): Promise<SessionUser | null> => {
 			try {
-				const data = await apiRequest<{ user: SessionUser }>("GET", "/auth/me");
-				return data.user;
+				const data = await apiRequest<{ item: SessionUser }>("GET", "/auth/me");
+				return data.item;
 			} catch (error) {
 				// 401 = 未登录;5xx = 后端没起/挂了 —— 都按「没有会话」处理,让登录页正常渲染,
 				// 提交登录时再把真实错误 toast 出来,不至于整页掉进错误边界。
@@ -26,7 +26,10 @@ export const sessionQueryOptions = () =>
 export const loginMutationOptions = () =>
 	mutationOptions({
 		mutationFn: (input: { email: string; password: string }) =>
-			apiRequest<{ user: SessionUser; expiresAt: string }>("POST", "/auth/login", { body: input }),
+			apiRequest<{ item: SessionUser; expiresAt: string }>("POST", "/auth/login", { body: input }).then((data) => ({
+				user: data.item,
+				expiresAt: data.expiresAt,
+			})),
 	});
 
 export const logoutMutationOptions = () =>
@@ -38,6 +41,8 @@ export const accessQueryOptions = (path: string) =>
 	queryOptions({
 		queryKey: ["auth", "access", path],
 		queryFn: () =>
-			apiRequest<{ allowed: boolean; pageName: string | null }>("GET", "/auth/access", { query: { path } }),
+			apiRequest<{ item: { allowed: boolean; pageName: string | null } }>("GET", "/auth/access", {
+				query: { path },
+			}).then((data) => data.item),
 		staleTime: 30_000,
 	});

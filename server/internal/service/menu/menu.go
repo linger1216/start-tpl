@@ -5,12 +5,12 @@ import (
 	"context"
 	"strings"
 
-	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/library/softdelete"
 	"stacktpl/server/internal/model/do"
@@ -87,16 +87,16 @@ func Create(ctx context.Context, in CreateInput) (*entity.SysMenu, error) {
 	id := ids.New()
 	_, err = dao.SysMenu.Ctx(ctx).Data(do.SysMenu{
 		Id:        id,
-		ParentId:  nullable(in.ParentID),
+		ParentId:  convert.Nullable(in.ParentID),
 		Name:      name,
 		Path:      path,
-		Icon:      nullable(in.Icon),
+		Icon:      convert.Nullable(in.Icon),
 		Sort:      sortValue,
 		Visible:   boolInt(in.Visible),
 		Type:      in.Type,
-		Perm:      nullable(in.Perm),
-		CreatedBy: nullableActor(in.ActorID),
-		UpdatedBy: nullableActor(in.ActorID),
+		Perm:      convert.Nullable(in.Perm),
+		CreatedBy: convert.NullableActor(in.ActorID),
+		UpdatedBy: convert.NullableActor(in.ActorID),
 	}).Insert()
 	if err != nil {
 		return nil, err
@@ -123,11 +123,11 @@ func Update(ctx context.Context, in UpdateInput) (*entity.SysMenu, error) {
 	_, err := dao.SysMenu.Ctx(ctx).Where(dao.SysMenu.Columns().Id, in.ID).Data(do.SysMenu{
 		Name:      name,
 		Path:      path,
-		Icon:      nullableUpdate(in.Icon),
+		Icon:      convert.NullableString(in.Icon),
 		Visible:   boolInt(in.Visible),
 		Type:      in.Type,
-		Perm:      nullableUpdate(in.Perm),
-		UpdatedBy: nullableActor(in.ActorID),
+		Perm:      convert.NullableString(in.Perm),
+		UpdatedBy: convert.NullableActor(in.ActorID),
 	}).Update()
 	if err != nil {
 		return nil, err
@@ -161,7 +161,7 @@ func Remove(ctx context.Context, id string, actorID string) error {
 	}
 	_, err = dao.SysMenu.Ctx(ctx).Where(cols.Id, id).Data(do.SysMenu{
 		DeletedAt: gtime.Now(),
-		UpdatedBy: nullableActor(actorID),
+		UpdatedBy: convert.NullableActor(actorID),
 		Path:      softdelete.Tombstone(row.Path, row.Id, 128),
 	}).Update()
 	authz.Invalidate()
@@ -277,28 +277,7 @@ func removePolicies(ctx context.Context, menuID string) error {
 	return err
 }
 
-func nullable(value *string) interface{} {
-	if value == nil || strings.TrimSpace(*value) == "" {
-		return nil
-	}
-	return strings.TrimSpace(*value)
-}
-
 // nullableUpdate 在更新路径把空值显式写成 NULL(DO 的 nil 会被 ORM 忽略)。
-func nullableUpdate(value *string) interface{} {
-	if value == nil || strings.TrimSpace(*value) == "" {
-		return gdb.Raw("NULL")
-	}
-	return strings.TrimSpace(*value)
-}
-
-func nullableActor(id string) interface{} {
-	if id == "" {
-		return nil
-	}
-	return id
-}
-
 func boolInt(value bool) int {
 	if value {
 		return 1

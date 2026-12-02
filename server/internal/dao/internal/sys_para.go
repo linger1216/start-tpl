@@ -22,6 +22,7 @@ type SysParaDao struct {
 // SysParaColumns defines and stores column names for the table sys_para.
 type SysParaColumns struct {
 	ParaKey   string // 参数名,如 log.enabled(表的主键)
+	Id        string // 主键(nanoid)
 	ParaValue string // 参数值(text,不受 4000 字符列宽限制)
 	ParaType  string // 类型码:1:int 2:bool 3:string 4:json(见 lib/para-spec.ts)
 	ParaGroup string // 分组(参数管理页按它归堆)
@@ -38,6 +39,7 @@ type SysParaColumns struct {
 // sysParaColumns holds the columns for the table sys_para.
 var sysParaColumns = SysParaColumns{
 	ParaKey:   "para_key",
+	Id:        "id",
 	ParaValue: "para_value",
 	ParaType:  "para_type",
 	ParaGroup: "para_group",

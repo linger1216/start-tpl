@@ -16,6 +16,7 @@ import (
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
@@ -65,8 +66,8 @@ func Create(ctx context.Context, in Input, actorID string) (*Row, error) {
 		AllowedPaths: paths,
 		ExpiresAt:    expiresValue(in.ExpiresAt),
 		Status:       1,
-		CreatedBy:    nullableActor(actorID),
-		UpdatedBy:    nullableActor(actorID),
+		CreatedBy:    convert.NullableActor(actorID),
+		UpdatedBy:    convert.NullableActor(actorID),
 	}).Insert()
 	if err != nil {
 		return nil, err
@@ -96,7 +97,7 @@ func Update(ctx context.Context, id string, in Input, actorID string) error {
 	data := g.Map{
 		cols.Remark:       strings.TrimSpace(in.Remark),
 		cols.AllowedPaths: paths,
-		cols.UpdatedBy:    nullableActor(actorID),
+		cols.UpdatedBy:    convert.NullableActor(actorID),
 	}
 	if expiry := expiresValue(in.ExpiresAt); expiry != nil {
 		data[cols.ExpiresAt] = expiry
@@ -176,13 +177,6 @@ func expiresValue(raw *string) *gtime.Time {
 		return nil
 	}
 	return gtime.New(t.Add(24*time.Hour - time.Second))
-}
-
-func nullableActor(id string) interface{} {
-	if id == "" {
-		return nil
-	}
-	return id
 }
 
 func boolInt(value bool) int {

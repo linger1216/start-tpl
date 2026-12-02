@@ -3,12 +3,10 @@ package role
 
 import (
 	"context"
-	"time"
-
-	"github.com/gogf/gf/v2/os/gtime"
 
 	v1 "stacktpl/server/api/v1"
 	"stacktpl/server/internal/controller/guard"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/model/entity"
 	rolesvc "stacktpl/server/internal/service/role"
 )
@@ -36,7 +34,7 @@ func (c *Controller) List(ctx context.Context, req *v1.ListRolesReq) (*v1.ListRo
 	for _, row := range rows {
 		items = append(items, toItem(row.Role, row.MemberCount))
 	}
-	return &v1.ListRolesRes{Rows: items}, nil
+	return &v1.ListRolesRes{Item: items}, nil
 }
 
 func (c *Controller) Create(ctx context.Context, req *v1.CreateRoleReq) (*v1.RoleRes, error) {
@@ -48,7 +46,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateRoleReq) (*v1.Rol
 	if err != nil {
 		return nil, err
 	}
-	return &v1.RoleRes{Role: toItem(*row, 0)}, nil
+	return &v1.RoleRes{Item: toItem(*row, 0)}, nil
 }
 
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateRoleReq) (*v1.RoleRes, error) {
@@ -60,7 +58,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateRoleReq) (*v1.Rol
 	if err != nil {
 		return nil, err
 	}
-	return &v1.RoleRes{Role: toItem(*row, 0)}, nil
+	return &v1.RoleRes{Item: toItem(*row, 0)}, nil
 }
 
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveRolesReq) (*v1.RemoveRolesRes, error) {
@@ -72,7 +70,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveRolesReq) (*v1.Re
 	if err != nil {
 		return nil, err
 	}
-	return &v1.RemoveRolesRes{Removed: removed}, nil
+	return &v1.RemoveRolesRes{Item: removed}, nil
 }
 
 func (c *Controller) Users(ctx context.Context, req *v1.RoleUsersReq) (*v1.RoleUsersRes, error) {
@@ -93,7 +91,7 @@ func (c *Controller) Users(ctx context.Context, req *v1.RoleUsersReq) (*v1.RoleU
 			DepartmentNames: row.DepartmentNames,
 		})
 	}
-	return &v1.RoleUsersRes{Rows: items}, nil
+	return &v1.RoleUsersRes{Item: items}, nil
 }
 
 func (c *Controller) AddUser(ctx context.Context, req *v1.AddRoleUserReq) (*v1.SuccessRes, error) {
@@ -104,7 +102,7 @@ func (c *Controller) AddUser(ctx context.Context, req *v1.AddRoleUserReq) (*v1.S
 	if err := rolesvc.AddUser(ctx, req.Id, req.UserId, identity.ID); err != nil {
 		return nil, err
 	}
-	return &v1.SuccessRes{Success: true}, nil
+	return &v1.SuccessRes{Item: true}, nil
 }
 
 func (c *Controller) RemoveUser(ctx context.Context, req *v1.RemoveRoleUserReq) (*v1.SuccessRes, error) {
@@ -114,7 +112,7 @@ func (c *Controller) RemoveUser(ctx context.Context, req *v1.RemoveRoleUserReq) 
 	if err := rolesvc.RemoveUser(ctx, req.Id, req.UserId); err != nil {
 		return nil, err
 	}
-	return &v1.SuccessRes{Success: true}, nil
+	return &v1.SuccessRes{Item: true}, nil
 }
 
 func (c *Controller) MenuIDs(ctx context.Context, req *v1.RoleMenuIdsReq) (*v1.RoleMenuIdsRes, error) {
@@ -125,7 +123,7 @@ func (c *Controller) MenuIDs(ctx context.Context, req *v1.RoleMenuIdsReq) (*v1.R
 	if err != nil {
 		return nil, err
 	}
-	return &v1.RoleMenuIdsRes{Ids: idsValue}, nil
+	return &v1.RoleMenuIdsRes{Item: idsValue}, nil
 }
 
 func (c *Controller) SetMenus(ctx context.Context, req *v1.SetRoleMenusReq) (*v1.SetRoleMenusRes, error) {
@@ -137,7 +135,7 @@ func (c *Controller) SetMenus(ctx context.Context, req *v1.SetRoleMenusReq) (*v1
 	if err != nil {
 		return nil, err
 	}
-	return &v1.SetRoleMenusRes{Count: count}, nil
+	return &v1.SetRoleMenusRes{Item: count}, nil
 }
 
 func toItem(row entity.SysRole, memberCount int) v1.RoleItem {
@@ -145,22 +143,7 @@ func toItem(row entity.SysRole, memberCount int) v1.RoleItem {
 		CommonDto:   v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
 		Name:        row.Name,
 		Sort:        row.Sort,
-		Remark:      optional(row.Remark),
+		Remark:      convert.Optional(row.Remark),
 		MemberCount: memberCount,
 	}
-}
-
-func optional(value string) *string {
-	if value == "" {
-		return nil
-	}
-	return &value
-}
-
-func timeString(value *gtime.Time) *string {
-	if value == nil {
-		return nil
-	}
-	text := value.Time.UTC().Format(time.RFC3339)
-	return &text
 }
