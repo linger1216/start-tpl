@@ -51,8 +51,8 @@ func TestMenuCRUD(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		cols := dao.SysMenu.Columns()
-		_, _ = dao.SysMenu.Ctx(ctx).Where(cols.Id, child.Id).Delete()
-		_, _ = dao.SysMenu.Ctx(ctx).Where(cols.Id, parent.Id).Delete()
+		_, _ = dao.SysMenu.Ctx(ctx).Where(cols.Id, child.Id).Unscoped().Delete()
+		_, _ = dao.SysMenu.Ctx(ctx).Where(cols.Id, parent.Id).Unscoped().Delete()
 	})
 
 	// 重复路径
@@ -61,7 +61,7 @@ func TestMenuCRUD(t *testing.T) {
 	}
 
 	// 有子菜单时拒绝删除
-	if err = menusvc.Remove(ctx, parent.Id); gerror.Code(err).Code() != consts.CodePreconditionFailed.Code() {
+	if err = menusvc.Remove(ctx, parent.Id, ""); gerror.Code(err).Code() != consts.CodePreconditionFailed.Code() {
 		t.Fatalf("有子菜单应 412,得到 %v", err)
 	}
 
@@ -80,10 +80,10 @@ func TestMenuCRUD(t *testing.T) {
 		t.Fatalf("更新子菜单: %v", err)
 	}
 
-	if err = menusvc.Remove(ctx, child.Id); err != nil {
+	if err = menusvc.Remove(ctx, child.Id, ""); err != nil {
 		t.Fatalf("删除子菜单: %v", err)
 	}
-	if err = menusvc.Remove(ctx, parent.Id); err != nil {
+	if err = menusvc.Remove(ctx, parent.Id, ""); err != nil {
 		t.Fatalf("删除父菜单: %v", err)
 	}
 	// 软删:行还在,path 已是墓碑

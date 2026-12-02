@@ -22,4 +22,7 @@ type SysMenu struct {
 	Type      int         `json:"type"      orm:"type"       description:"1 目录 / 2 菜单 / 3 按钮(按钮只是权限点,不进侧边栏)"`                        // 1 目录 / 2 菜单 / 3 按钮(按钮只是权限点,不进侧边栏)
 	Perm      string      `json:"perm"      orm:"perm"       description:"权限标识,如 sys:role:write;前端 useHasPerm() 认它"`                 // 权限标识,如 sys:role:write;前端 useHasPerm() 认它
 	DeletedAt *gtime.Time `json:"deletedAt" orm:"deleted_at" description:"软删除时间(null = 未删除);列表 / 查重 / 鉴权都要过滤它,见 lib/soft-delete.ts"` // 软删除时间(null = 未删除);列表 / 查重 / 鉴权都要过滤它,见 lib/soft-delete.ts
+	CreatedBy string      `json:"createdBy" orm:"created_by" description:"创建人 id"`                                                   // 创建人 id
+	UpdatedBy string      `json:"updatedBy" orm:"updated_by" description:"最后修改人 id"`                                                 // 最后修改人 id
+	Status    int         `json:"status"    orm:"status"     description:"0 停用 / 1 启用"`                                              // 0 停用 / 1 启用
 }

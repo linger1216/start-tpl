@@ -25,4 +25,8 @@ type SysAccount struct {
 	Password              any         // 密码哈希(better-auth 自己的 scrypt;**不可与其它系统的哈希混用**)
 	CreatedAt             *gtime.Time // 创建时间(better-auth 口径)
 	UpdatedAt             *gtime.Time // 更新时间(better-auth 口径)
+	CreatedBy             any         // 创建人 id
+	UpdatedBy             any         // 最后修改人 id
+	Status                any         // 0 停用 / 1 启用
+	DeletedAt             *gtime.Time // 软删除时间(null = 未删除)
 }

@@ -22,9 +22,13 @@ type TcAction struct {
 	Sequence       any         // 同 root_action_id 内顺序 1,2,3... 用于逐级审批
 	CreatorId      any         // 发起人
 	AssigneeId     any         // 处理人;多人处理时每人一条动作
-	Status         any         // queued/active/approved/rejected/withdrawn/cancelled
+	ActionStatus   any         // queued/active/approved/rejected/withdrawn/cancelled
 	ViewedAt       *gtime.Time // 处理人首次查看时间
 	ActivatedAt    *gtime.Time // 动作激活时间
 	CreatedAt      *gtime.Time // 创建时间
 	UpdatedAt      *gtime.Time // 更新时间
+	CreatedBy      any         // 创建人 id
+	UpdatedBy      any         // 最后修改人 id
+	Status         any         // 0 停用 / 1 启用
+	DeletedAt      *gtime.Time // 软删除时间(null = 未删除)
 }

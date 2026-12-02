@@ -28,6 +28,10 @@ type TcTaskReportColumns struct {
 	Revision  string // 工作稿的乐观锁版本
 	CreatedAt string // 创建时间
 	UpdatedAt string // 更新时间
+	CreatedBy string // 创建人 id
+	UpdatedBy string // 最后修改人 id
+	Status    string // 0 停用 / 1 启用
+	DeletedAt string // 软删除时间(null = 未删除)
 }
 
 // tcTaskReportColumns holds the columns for the table tc_task_report.
@@ -39,6 +43,10 @@ var tcTaskReportColumns = TcTaskReportColumns{
 	Revision:  "revision",
 	CreatedAt: "created_at",
 	UpdatedAt: "updated_at",
+	CreatedBy: "created_by",
+	UpdatedBy: "updated_by",
+	Status:    "status",
+	DeletedAt: "deleted_at",
 }
 
 // NewTcTaskReportDao creates and returns a new DAO object for table data access.

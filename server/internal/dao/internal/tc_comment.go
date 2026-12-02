@@ -29,6 +29,9 @@ type TcCommentColumns struct {
 	DeletedAt   string // 软删除时间(null = 未删);服务层 list 过滤,author 或 creator 可删
 	CreatedAt   string // 创建时间
 	UpdatedAt   string // 更新时间(评论允许编辑)
+	CreatedBy   string // 创建人 id
+	UpdatedBy   string // 最后修改人 id
+	Status      string // 0 停用 / 1 启用
 }
 
 // tcCommentColumns holds the columns for the table tc_comment.
@@ -41,6 +44,9 @@ var tcCommentColumns = TcCommentColumns{
 	DeletedAt:   "deleted_at",
 	CreatedAt:   "created_at",
 	UpdatedAt:   "updated_at",
+	CreatedBy:   "created_by",
+	UpdatedBy:   "updated_by",
+	Status:      "status",
 }
 
 // NewTcCommentDao creates and returns a new DAO object for table data access.

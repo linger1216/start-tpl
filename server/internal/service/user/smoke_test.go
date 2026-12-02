@@ -89,17 +89,17 @@ func TestSmokeCleanup(t *testing.T) {
 	}
 	for _, record := range records {
 		id := record[userCols.Id].String()
-		_, _ = dao.SysSession.Ctx(ctx).Where(dao.SysSession.Columns().UserId, id).Delete()
-		_, _ = dao.SysAccount.Ctx(ctx).Where(dao.SysAccount.Columns().UserId, id).Delete()
-		_, _ = dao.SysUserDept.Ctx(ctx).Where(dao.SysUserDept.Columns().UserId, id).Delete()
-		_, _ = dao.SysCasbinRule.Ctx(ctx).Where(dao.SysCasbinRule.Columns().V0, "user:"+id).Delete()
-		_, _ = dao.SysUser.Ctx(ctx).Unscoped().Where(userCols.Id, id).Delete()
+		_, _ = dao.SysSession.Ctx(ctx).Where(dao.SysSession.Columns().UserId, id).Unscoped().Delete()
+		_, _ = dao.SysAccount.Ctx(ctx).Where(dao.SysAccount.Columns().UserId, id).Unscoped().Delete()
+		_, _ = dao.SysUserDept.Ctx(ctx).Where(dao.SysUserDept.Columns().UserId, id).Unscoped().Delete()
+		_, _ = dao.SysCasbinRule.Ctx(ctx).Where(dao.SysCasbinRule.Columns().V0, "user:"+id).Unscoped().Delete()
+		_, _ = dao.SysUser.Ctx(ctx).Unscoped().Where(userCols.Id, id).Unscoped().Delete()
 	}
 	// 冒烟期间创建的业务行也一并清掉(含软删墓碑)。
-	_, _ = dao.SysMenu.Ctx(ctx).Unscoped().WhereLike(dao.SysMenu.Columns().Path, "/smoke-menu-%").Delete()
-	_, _ = dao.SysDept.Ctx(ctx).Unscoped().WhereLike(dao.SysDept.Columns().Name, "冒烟部门%").Delete()
+	_, _ = dao.SysMenu.Ctx(ctx).Unscoped().WhereLike(dao.SysMenu.Columns().Path, "/smoke-menu-%").Unscoped().Delete()
+	_, _ = dao.SysDept.Ctx(ctx).Unscoped().WhereLike(dao.SysDept.Columns().Name, "冒烟部门%").Unscoped().Delete()
 	roleCols := dao.SysRole.Columns()
-	_, _ = dao.SysRole.Ctx(ctx).Unscoped().WhereLike(roleCols.Name, "冒烟角色%").Delete()
+	_, _ = dao.SysRole.Ctx(ctx).Unscoped().WhereLike(roleCols.Name, "冒烟角色%").Unscoped().Delete()
 }
 
 var _ = strings.TrimSpace

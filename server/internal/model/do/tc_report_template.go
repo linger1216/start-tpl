@@ -20,4 +20,7 @@ type TcReportTemplate struct {
 	Payload   any         // 表单结构(kind / fields / rules;原版本表 schema 列并入)
 	Shared    any         // 1 = 分享(所有人可见)/ 0 = 仅自己可见
 	DeletedAt *gtime.Time // 软删除时间(null = 未删除);删除后历史填报仍可读,只是不能再绑定
+	CreatedBy any         // 创建人 id
+	UpdatedBy any         // 最后修改人 id
+	Status    any         // 0 停用 / 1 启用
 }

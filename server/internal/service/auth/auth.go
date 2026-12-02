@@ -128,6 +128,7 @@ func credentialsOf(ctx context.Context, email string) (*session.Identity, string
 	cols := dao.SysUser.Columns()
 	record, err := dao.SysUser.Ctx(ctx).
 		Where(cols.Email, email).
+		Where(cols.Status, 1).
 		WhereNull(cols.DeletedAt).
 		One()
 	if err != nil || record.IsEmpty() {

@@ -90,7 +90,7 @@ func List(ctx context.Context, showPhone bool) ([]Row, error) {
 	return rowsOf(ctx, records, showPhone)
 }
 
-func Create(ctx context.Context, name, email, plainPassword string) (*entity.SysUser, error) {
+func Create(ctx context.Context, name, email, plainPassword, actorID string) (*entity.SysUser, error) {
 	name = strings.TrimSpace(name)
 	email = strings.ToLower(strings.TrimSpace(email))
 	if name == "" {
@@ -112,9 +112,11 @@ func Create(ctx context.Context, name, email, plainPassword string) (*entity.Sys
 	userID := ids.New()
 	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		if _, err := dao.SysUser.Ctx(ctx).TX(tx).Data(do.SysUser{
-			Id:    userID,
-			Name:  name,
-			Email: email,
+			Id:        userID,
+			Name:      name,
+			Email:     email,
+			CreatedBy: nullableActor(actorID),
+			UpdatedBy: nullableActor(actorID),
 		}).Insert(); err != nil {
 			return err
 		}
@@ -124,6 +126,8 @@ func Create(ctx context.Context, name, email, plainPassword string) (*entity.Sys
 			ProviderId: "credential",
 			UserId:     userID,
 			Password:   hash,
+			CreatedBy:  nullableActor(actorID),
+			UpdatedBy:  nullableActor(actorID),
 		}).Insert()
 		return err
 	})
@@ -180,6 +184,7 @@ func Update(ctx context.Context, in UpdateInput) error {
 			Email:         email,
 			EmailVerified: boolInt(in.EmailVerified),
 			Image:         nullableUpdate(in.Image),
+			UpdatedBy:     nullableActor(in.CallerID),
 		}
 		if in.Phone != nil {
 			data.Phone = nullableUpdate(in.Phone)
@@ -192,7 +197,7 @@ func Update(ctx context.Context, in UpdateInput) error {
 		if _, err := dao.SysAccount.Ctx(ctx).TX(tx).
 			Where(accountCols.UserId, in.ID).
 			Where(accountCols.ProviderId, "credential").
-			Data(do.SysAccount{AccountId: email}).
+			Data(do.SysAccount{AccountId: email, UpdatedBy: nullableActor(in.CallerID)}).
 			Update(); err != nil {
 			return err
 		}
@@ -237,13 +242,13 @@ func Remove(ctx context.Context, userIDs []string, callerID string, callerIsAdmi
 
 	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		for _, item := range rows {
-			if _, err := dao.SysSession.Ctx(ctx).TX(tx).Where(dao.SysSession.Columns().UserId, item.Id).Delete(); err != nil {
+			if _, err := dao.SysSession.Ctx(ctx).TX(tx).Where(dao.SysSession.Columns().UserId, item.Id).Unscoped().Delete(); err != nil {
 				return err
 			}
-			if _, err := dao.SysAccount.Ctx(ctx).TX(tx).Where(dao.SysAccount.Columns().UserId, item.Id).Delete(); err != nil {
+			if _, err := dao.SysAccount.Ctx(ctx).TX(tx).Where(dao.SysAccount.Columns().UserId, item.Id).Unscoped().Delete(); err != nil {
 				return err
 			}
-			if _, err := dao.SysUserDept.Ctx(ctx).TX(tx).Where(dao.SysUserDept.Columns().UserId, item.Id).Delete(); err != nil {
+			if _, err := dao.SysUserDept.Ctx(ctx).TX(tx).Where(dao.SysUserDept.Columns().UserId, item.Id).Unscoped().Delete(); err != nil {
 				return err
 			}
 			ruleCols := dao.SysCasbinRule.Columns()
@@ -255,6 +260,7 @@ func Remove(ctx context.Context, userIDs []string, callerID string, callerIsAdmi
 			}
 			if _, err := dao.SysUser.Ctx(ctx).TX(tx).Where(dao.SysUser.Columns().Id, item.Id).Data(do.SysUser{
 				DeletedAt: gtime.Now(),
+				UpdatedBy: nullableActor(callerID),
 				Email:     softdelete.Tombstone(item.Email, item.Id, 255),
 			}).Update(); err != nil {
 				return err
@@ -484,7 +490,7 @@ func diffDepartmentsTx(ctx context.Context, tx gdb.TX, userID string, deptIDs []
 	for id := range current {
 		if !target[id] {
 			if _, err := dao.SysUserDept.Ctx(ctx).TX(tx).
-				Where(cols.UserId, userID).Where(cols.DepartmentId, id).Delete(); err != nil {
+				Where(cols.UserId, userID).Where(cols.DepartmentId, id).Unscoped().Delete(); err != nil {
 				return err
 			}
 		}
@@ -613,6 +619,13 @@ func unique(items []string) []string {
 
 func uniqueCount(items []string) int {
 	return len(unique(items))
+}
+
+func nullableActor(id string) interface{} {
+	if id == "" {
+		return nil
+	}
+	return id
 }
 
 func nullableUpdate(value *string) interface{} {

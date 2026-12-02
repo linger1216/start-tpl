@@ -26,6 +26,10 @@ type SysTagRelationColumns struct {
 	ObjId     string // 业务对象主键(字符串,兼容 nanoid / 编号)
 	ObjType   string // 业务对象类型(tinyint 码,各业务自己约定;如 1 档案 / 2 数据源)
 	CreatedAt string // 创建时间
+	CreatedBy string // 创建人 id
+	UpdatedBy string // 最后修改人 id
+	Status    string // 0 停用 / 1 启用
+	DeletedAt string // 软删除时间(null = 未删除)
 }
 
 // sysTagRelationColumns holds the columns for the table sys_tag_relation.
@@ -35,6 +39,10 @@ var sysTagRelationColumns = SysTagRelationColumns{
 	ObjId:     "obj_id",
 	ObjType:   "obj_type",
 	CreatedAt: "created_at",
+	CreatedBy: "created_by",
+	UpdatedBy: "updated_by",
+	Status:    "status",
+	DeletedAt: "deleted_at",
 }
 
 // NewSysTagRelationDao creates and returns a new DAO object for table data access.

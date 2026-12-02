@@ -21,32 +21,38 @@ type SysDataPolicyDao struct {
 
 // SysDataPolicyColumns defines and stores column names for the table sys_data_policy.
 type SysDataPolicyColumns struct {
-	Id        string // 主键(nanoid,由代码生成)
-	Status    string // 0 停用 / 1 上线(引擎加载)/ 2 启用(还没上线,引擎不加载)
-	Subject   string // 主体:* = 所有人,或 user:<id> / role:<id> / dept:<id>
-	Resource  string // 资源表名(如 demo_grid)
-	Column    string // 配"值"插件时要比的资源列;整类可见 / "整行"插件留空
-	PluginKey string // 值域插件 → sys_data_plugin.plugin_key(内置的见 lib/data-scope-plugins.ts)
-	Remark    string // 备注
-	CreatedAt string // 创建时间
-	UpdatedAt string // 更新时间
-	ValueKey  string // 从插件输出行里取哪个 key 的值去比(id / name / 自建清单的 key);留空 = 老规则按 column 推断
-	DeletedAt string // 软删除时间(null = 未删除);列表 / 查重 / 鉴权都要过滤它,见 lib/soft-delete.ts
+	Id            string // 主键(nanoid,由代码生成)
+	PublishStatus string // 0 停用 / 1 上线(引擎加载)/ 2 启用(还没上线,引擎不加载)
+	Subject       string // 主体:* = 所有人,或 user:<id> / role:<id> / dept:<id>
+	Resource      string // 资源表名(如 demo_grid)
+	Column        string // 配"值"插件时要比的资源列;整类可见 / "整行"插件留空
+	PluginKey     string // 值域插件 → sys_data_plugin.plugin_key(内置的见 lib/data-scope-plugins.ts)
+	Remark        string // 备注
+	CreatedAt     string // 创建时间
+	UpdatedAt     string // 更新时间
+	ValueKey      string // 从插件输出行里取哪个 key 的值去比(id / name / 自建清单的 key);留空 = 老规则按 column 推断
+	DeletedAt     string // 软删除时间(null = 未删除);列表 / 查重 / 鉴权都要过滤它,见 lib/soft-delete.ts
+	CreatedBy     string // 创建人 id
+	UpdatedBy     string // 最后修改人 id
+	Status        string // 0 停用 / 1 启用
 }
 
 // sysDataPolicyColumns holds the columns for the table sys_data_policy.
 var sysDataPolicyColumns = SysDataPolicyColumns{
-	Id:        "id",
-	Status:    "status",
-	Subject:   "subject",
-	Resource:  "resource",
-	Column:    "column",
-	PluginKey: "plugin_key",
-	Remark:    "remark",
-	CreatedAt: "created_at",
-	UpdatedAt: "updated_at",
-	ValueKey:  "value_key",
-	DeletedAt: "deleted_at",
+	Id:            "id",
+	PublishStatus: "publish_status",
+	Subject:       "subject",
+	Resource:      "resource",
+	Column:        "column",
+	PluginKey:     "plugin_key",
+	Remark:        "remark",
+	CreatedAt:     "created_at",
+	UpdatedAt:     "updated_at",
+	ValueKey:      "value_key",
+	DeletedAt:     "deleted_at",
+	CreatedBy:     "created_by",
+	UpdatedBy:     "updated_by",
+	Status:        "status",
 }
 
 // NewSysDataPolicyDao creates and returns a new DAO object for table data access.

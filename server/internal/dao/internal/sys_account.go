@@ -34,6 +34,10 @@ type SysAccountColumns struct {
 	Password              string // 密码哈希(better-auth 自己的 scrypt;**不可与其它系统的哈希混用**)
 	CreatedAt             string // 创建时间(better-auth 口径)
 	UpdatedAt             string // 更新时间(better-auth 口径)
+	CreatedBy             string // 创建人 id
+	UpdatedBy             string // 最后修改人 id
+	Status                string // 0 停用 / 1 启用
+	DeletedAt             string // 软删除时间(null = 未删除)
 }
 
 // sysAccountColumns holds the columns for the table sys_account.
@@ -51,6 +55,10 @@ var sysAccountColumns = SysAccountColumns{
 	Password:              "password",
 	CreatedAt:             "created_at",
 	UpdatedAt:             "updated_at",
+	CreatedBy:             "created_by",
+	UpdatedBy:             "updated_by",
+	Status:                "status",
+	DeletedAt:             "deleted_at",
 }
 
 // NewSysAccountDao creates and returns a new DAO object for table data access.

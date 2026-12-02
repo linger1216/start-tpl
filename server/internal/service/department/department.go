@@ -17,12 +17,14 @@ import (
 )
 
 type CreateInput struct {
+	ActorID  string
 	ParentID *string
 	Name     string
 	Remark   *string
 }
 
 type UpdateInput struct {
+	ActorID  string
 	ID       string
 	ParentID *string
 	Name     string
@@ -74,12 +76,14 @@ func Create(ctx context.Context, in CreateInput) (*entity.SysDept, error) {
 	}
 	id := ids.New()
 	_, err = dao.SysDept.Ctx(ctx).Data(do.SysDept{
-		Id:       id,
-		ParentId: nullable(in.ParentID),
-		Name:     name,
-		Sort:     sortValue,
-		Status:   1,
-		Remark:   nullable(in.Remark),
+		Id:        id,
+		ParentId:  nullable(in.ParentID),
+		Name:      name,
+		Sort:      sortValue,
+		Status:    1,
+		Remark:    nullable(in.Remark),
+		CreatedBy: nullableActor(in.ActorID),
+		UpdatedBy: nullableActor(in.ActorID),
 	}).Insert()
 	if err != nil {
 		return nil, err
@@ -111,10 +115,11 @@ func Update(ctx context.Context, in UpdateInput) (*entity.SysDept, error) {
 		return nil, err
 	}
 	_, err = dao.SysDept.Ctx(ctx).Where(dao.SysDept.Columns().Id, in.ID).Data(do.SysDept{
-		Name:     name,
-		ParentId: nullable(parentID),
-		Status:   boolInt(in.Status),
-		Remark:   nullableUpdate(in.Remark),
+		Name:      name,
+		ParentId:  nullable(parentID),
+		Status:    boolInt(in.Status),
+		Remark:    nullableUpdate(in.Remark),
+		UpdatedBy: nullableActor(in.ActorID),
 	}).Update()
 	if err != nil {
 		return nil, err
@@ -157,7 +162,7 @@ func Reorder(ctx context.Context, parentID *string, orderedIDs []string) (int, e
 	return len(orderedIDs), nil
 }
 
-func Remove(ctx context.Context, id string) error {
+func Remove(ctx context.Context, id string, actorID string) error {
 	row, err := getAny(ctx, id)
 	if err != nil {
 		return err
@@ -184,7 +189,7 @@ func Remove(ctx context.Context, id string) error {
 	if members > 0 {
 		return gerror.NewCodef(consts.CodePreconditionFailed, "「%s」里还有 %d 个成员,请先把人移出去", row.Name, members)
 	}
-	_, err = dao.SysDept.Ctx(ctx).Where(cols.Id, id).Data(do.SysDept{DeletedAt: gtime.Now()}).Update()
+	_, err = dao.SysDept.Ctx(ctx).Where(cols.Id, id).Data(do.SysDept{DeletedAt: gtime.Now(), UpdatedBy: nullableActor(actorID)}).Update()
 	return err
 }
 
@@ -224,7 +229,7 @@ func Members(ctx context.Context, departmentID string) ([]Member, error) {
 	return rows, nil
 }
 
-func AddMember(ctx context.Context, departmentID, userID string) error {
+func AddMember(ctx context.Context, departmentID, userID, actorID string) error {
 	if _, err := getRow(ctx, departmentID); err != nil {
 		return err
 	}
@@ -254,6 +259,7 @@ func AddMember(ctx context.Context, departmentID, userID string) error {
 		Id:           ids.New(),
 		DepartmentId: departmentID,
 		UserId:       userID,
+		CreatedBy:    nullableActor(actorID),
 	}).Insert()
 	return err
 }
@@ -391,6 +397,13 @@ func roleNamesOf(ctx context.Context) (map[string][]string, error) {
 		}
 	}
 	return out, nil
+}
+
+func nullableActor(id string) interface{} {
+	if id == "" {
+		return nil
+	}
+	return id
 }
 
 func nullable(value *string) interface{} {

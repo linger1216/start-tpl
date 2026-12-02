@@ -47,7 +47,8 @@ func (c *Controller) List(ctx context.Context, req *v1.ListMenusReq) (*v1.ListMe
 }
 
 func (c *Controller) Create(ctx context.Context, req *v1.CreateMenuReq) (*v1.MenuRes, error) {
-	if _, err := guard.Require(ctx, "sys:menu:add"); err != nil {
+	identity, err := guard.Require(ctx, "sys:menu:add")
+	if err != nil {
 		return nil, err
 	}
 	visible := true
@@ -59,6 +60,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateMenuReq) (*v1.Men
 		kind = *req.Type
 	}
 	row, err := menusvc.Create(ctx, menusvc.CreateInput{
+		ActorID:  identity.ID,
 		ParentID: req.ParentId,
 		Name:     req.Name,
 		Path:     req.Path,
@@ -74,10 +76,12 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateMenuReq) (*v1.Men
 }
 
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateMenuReq) (*v1.MenuRes, error) {
-	if _, err := guard.Require(ctx, "sys:menu:edit"); err != nil {
+	identity, err := guard.Require(ctx, "sys:menu:edit")
+	if err != nil {
 		return nil, err
 	}
 	row, err := menusvc.Update(ctx, menusvc.UpdateInput{
+		ActorID: identity.ID,
 		ID:      req.Id,
 		Name:    req.Name,
 		Path:    req.Path,
@@ -93,10 +97,11 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateMenuReq) (*v1.Men
 }
 
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveMenuReq) (*v1.RemoveMenuRes, error) {
-	if _, err := guard.Require(ctx, "sys:menu:remove"); err != nil {
+	identity, err := guard.Require(ctx, "sys:menu:remove")
+	if err != nil {
 		return nil, err
 	}
-	if err := menusvc.Remove(ctx, req.Id); err != nil {
+	if err := menusvc.Remove(ctx, req.Id, identity.ID); err != nil {
 		return nil, err
 	}
 	return &v1.RemoveMenuRes{}, nil

@@ -53,7 +53,7 @@ func List(ctx context.Context) ([]Row, error) {
 	return rows, nil
 }
 
-func Create(ctx context.Context, name string, sortValue *int, remark *string) (*entity.SysRole, error) {
+func Create(ctx context.Context, name string, sortValue *int, remark *string, actorID string) (*entity.SysRole, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "角色名不能为空")
@@ -72,11 +72,13 @@ func Create(ctx context.Context, name string, sortValue *int, remark *string) (*
 	}
 	id := ids.New()
 	_, err := dao.SysRole.Ctx(ctx).Data(do.SysRole{
-		Id:     id,
-		Name:   name,
-		Sort:   *sortValue,
-		Status: 1,
-		Remark: nullable(remark),
+		Id:        id,
+		Name:      name,
+		Sort:      *sortValue,
+		Status:    1,
+		Remark:    nullable(remark),
+		CreatedBy: nullableActor(actorID),
+		UpdatedBy: nullableActor(actorID),
 	}).Insert()
 	if err != nil {
 		return nil, err
@@ -84,7 +86,7 @@ func Create(ctx context.Context, name string, sortValue *int, remark *string) (*
 	return getRow(ctx, id)
 }
 
-func Update(ctx context.Context, id, name string, sortValue *int, status bool, remark *string) (*entity.SysRole, error) {
+func Update(ctx context.Context, id, name string, sortValue *int, status bool, remark *string, actorID string) (*entity.SysRole, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "角色名不能为空")
@@ -95,7 +97,7 @@ func Update(ctx context.Context, id, name string, sortValue *int, status bool, r
 	if err := assertNameFree(ctx, name, id); err != nil {
 		return nil, err
 	}
-	data := do.SysRole{Name: name, Status: boolInt(status), Remark: nullableUpdate(remark)}
+	data := do.SysRole{Name: name, Status: boolInt(status), Remark: nullableUpdate(remark), UpdatedBy: nullableActor(actorID)}
 	if sortValue != nil {
 		data.Sort = *sortValue
 	}
@@ -107,7 +109,7 @@ func Update(ctx context.Context, id, name string, sortValue *int, status bool, r
 }
 
 // Remove 批量删除:有用户引用时整体拒绝。
-func Remove(ctx context.Context, roleIDs []string) (int, error) {
+func Remove(ctx context.Context, roleIDs []string, actorID string) (int, error) {
 	if len(roleIDs) == 0 {
 		return 0, gerror.NewCode(consts.CodeBadRequest, "至少选一个角色")
 	}
@@ -132,6 +134,7 @@ func Remove(ctx context.Context, roleIDs []string) (int, error) {
 			}
 			if _, err = dao.SysRole.Ctx(ctx).TX(tx).Where(dao.SysRole.Columns().Id, roleID).Data(do.SysRole{
 				DeletedAt: gtime.Now(),
+				UpdatedBy: nullableActor(actorID),
 				Name:      softdelete.Tombstone(role.Name, role.Id, 32),
 			}).Update(); err != nil {
 				return err
@@ -191,7 +194,7 @@ func Users(ctx context.Context, roleID string) ([]UserRow, error) {
 	return rows, nil
 }
 
-func AddUser(ctx context.Context, roleID, userID string) error {
+func AddUser(ctx context.Context, roleID, userID, actorID string) error {
 	if _, err := getAny(ctx, roleID); err != nil {
 		return err
 	}
@@ -216,11 +219,13 @@ func AddUser(ctx context.Context, roleID, userID string) error {
 		return nil
 	}
 	_, err = dao.SysCasbinRule.Ctx(ctx).Data(do.SysCasbinRule{
-		Id:    ids.New(),
-		Ptype: "g",
-		V0:    "user:" + userID,
-		V1:    "role:" + roleID,
-		V2:    "",
+		Id:        ids.New(),
+		Ptype:     "g",
+		V0:        "user:" + userID,
+		V1:        "role:" + roleID,
+		V2:        "",
+		CreatedBy: nullableActor(actorID),
+		UpdatedBy: nullableActor(actorID),
 	}).Insert()
 	if err == nil {
 		authz.Invalidate()
@@ -263,7 +268,7 @@ func MenuIDs(ctx context.Context, roleID string) ([]string, error) {
 }
 
 // SetMenus 全量替换角色的菜单授权;保留角色已持有的通配菜单。
-func SetMenus(ctx context.Context, roleID string, menuIDs []string) (int, error) {
+func SetMenus(ctx context.Context, roleID string, menuIDs []string, actorID string) (int, error) {
 	if _, err := getAny(ctx, roleID); err != nil {
 		return 0, err
 	}
@@ -279,16 +284,18 @@ func SetMenus(ctx context.Context, roleID string, menuIDs []string) (int, error)
 
 	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		cols := dao.SysCasbinRule.Columns()
-		if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "p").Where(cols.V0, "role:"+roleID).Delete(); err != nil {
+		if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "p").Where(cols.V0, "role:"+roleID).Unscoped().Delete(); err != nil {
 			return err
 		}
 		for _, menuID := range final {
 			if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Data(do.SysCasbinRule{
-				Id:    ids.New(),
-				Ptype: "p",
-				V0:    "role:" + roleID,
-				V1:    "menu:" + menuID,
-				V2:    "access",
+				Id:        ids.New(),
+				Ptype:     "p",
+				V0:        "role:" + roleID,
+				V1:        "menu:" + menuID,
+				V2:        "access",
+				CreatedBy: nullableActor(actorID),
+				UpdatedBy: nullableActor(actorID),
 			}).Insert(); err != nil {
 				return err
 			}
@@ -421,13 +428,13 @@ func departmentNamesOf(ctx context.Context, userIDs []string) (map[string][]stri
 func removePoliciesTx(ctx context.Context, tx gdb.TX, roleID string) error {
 	cols := dao.SysCasbinRule.Columns()
 	key := "role:" + roleID
-	if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "p").Where(cols.V0, key).Delete(); err != nil {
+	if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "p").Where(cols.V0, key).Unscoped().Delete(); err != nil {
 		return err
 	}
-	if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "g").Where(cols.V0, key).Delete(); err != nil {
+	if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "g").Where(cols.V0, key).Unscoped().Delete(); err != nil {
 		return err
 	}
-	_, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "g").Where(cols.V1, key).Delete()
+	_, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "g").Where(cols.V1, key).Unscoped().Delete()
 	return err
 }
 
@@ -506,6 +513,13 @@ func nullableUpdate(value *string) interface{} {
 		return gdb.Raw("NULL")
 	}
 	return strings.TrimSpace(*value)
+}
+
+func nullableActor(id string) interface{} {
+	if id == "" {
+		return nil
+	}
+	return id
 }
 
 func boolInt(value bool) int {

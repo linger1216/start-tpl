@@ -105,7 +105,7 @@ func Revoke(ctx context.Context, token string) error {
 	if token == "" {
 		return nil
 	}
-	_, err := dao.SysSession.Ctx(ctx).Where(dao.SysSession.Columns().Token, token).Delete()
+	_, err := dao.SysSession.Ctx(ctx).Where(dao.SysSession.Columns().Token, token).Unscoped().Delete()
 	return err
 }
 
@@ -116,7 +116,7 @@ func RevokeOthers(ctx context.Context, userID, keepToken string) error {
 	if keepToken != "" {
 		model = model.WhereNot(cols.Token, keepToken)
 	}
-	_, err := model.Delete()
+	_, err := model.Unscoped().Delete()
 	return err
 }
 

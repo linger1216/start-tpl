@@ -21,34 +21,42 @@ type TcTaskReminderDao struct {
 
 // TcTaskReminderColumns defines and stores column names for the table tc_task_reminder.
 type TcTaskReminderColumns struct {
-	Id            string // 主键
-	TaskId        string // 任务 ID
-	ActionId      string // 节点动作 ID;执行人提醒为空
-	RecipientId   string // 提醒接收人 ID
-	Kind          string // 提醒类型:executor 或 node
-	OffsetMinutes string // 距截止时间或节点激活时间的分钟数
-	Channels      string // 提醒渠道列表
-	ScheduledAt   string // 计划执行时间
-	Status        string // 提醒执行状态
-	EventKey      string // 事件幂等键
-	CreatedAt     string // 创建时间
-	UpdatedAt     string // 更新时间
+	Id             string // 主键
+	TaskId         string // 任务 ID
+	ActionId       string // 节点动作 ID;执行人提醒为空
+	RecipientId    string // 提醒接收人 ID
+	Kind           string // 提醒类型:executor 或 node
+	OffsetMinutes  string // 距截止时间或节点激活时间的分钟数
+	Channels       string // 提醒渠道列表
+	ScheduledAt    string // 计划执行时间
+	ReminderStatus string // 提醒执行状态
+	EventKey       string // 事件幂等键
+	CreatedAt      string // 创建时间
+	UpdatedAt      string // 更新时间
+	CreatedBy      string // 创建人 id
+	UpdatedBy      string // 最后修改人 id
+	Status         string // 0 停用 / 1 启用
+	DeletedAt      string // 软删除时间(null = 未删除)
 }
 
 // tcTaskReminderColumns holds the columns for the table tc_task_reminder.
 var tcTaskReminderColumns = TcTaskReminderColumns{
-	Id:            "id",
-	TaskId:        "task_id",
-	ActionId:      "action_id",
-	RecipientId:   "recipient_id",
-	Kind:          "kind",
-	OffsetMinutes: "offset_minutes",
-	Channels:      "channels",
-	ScheduledAt:   "scheduled_at",
-	Status:        "status",
-	EventKey:      "event_key",
-	CreatedAt:     "created_at",
-	UpdatedAt:     "updated_at",
+	Id:             "id",
+	TaskId:         "task_id",
+	ActionId:       "action_id",
+	RecipientId:    "recipient_id",
+	Kind:           "kind",
+	OffsetMinutes:  "offset_minutes",
+	Channels:       "channels",
+	ScheduledAt:    "scheduled_at",
+	ReminderStatus: "reminder_status",
+	EventKey:       "event_key",
+	CreatedAt:      "created_at",
+	UpdatedAt:      "updated_at",
+	CreatedBy:      "created_by",
+	UpdatedBy:      "updated_by",
+	Status:         "status",
+	DeletedAt:      "deleted_at",
 }
 
 // NewTcTaskReminderDao creates and returns a new DAO object for table data access.

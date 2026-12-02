@@ -30,6 +30,8 @@ type SysDataPluginColumns struct {
 	UpdatedAt    string // 更新时间
 	OutputValues string // v2 起:指定清单 = [{key, value}]。引擎按 value 拼 SQL 的 in(...);key 是任意字符串分类标签(如 town_id / risk_level),不参与 SQL 拼接
 	DeletedAt    string // 软删除时间(null = 未删除);列表 / 查重 / 鉴权都要过滤它,见 lib/soft-delete.ts
+	CreatedBy    string // 创建人 id
+	UpdatedBy    string // 最后修改人 id
 }
 
 // sysDataPluginColumns holds the columns for the table sys_data_plugin.
@@ -43,6 +45,8 @@ var sysDataPluginColumns = SysDataPluginColumns{
 	UpdatedAt:    "updated_at",
 	OutputValues: "output_values",
 	DeletedAt:    "deleted_at",
+	CreatedBy:    "created_by",
+	UpdatedBy:    "updated_by",
 }
 
 // NewSysDataPluginDao creates and returns a new DAO object for table data access.

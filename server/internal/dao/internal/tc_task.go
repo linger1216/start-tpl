@@ -34,6 +34,9 @@ type TcTaskColumns struct {
 	DeletedAt   string // 软删除时间(null = 未删除);口径见 lib/soft-delete.ts
 	CreatedAt   string // 创建时间
 	UpdatedAt   string // 更新时间
+	CreatedBy   string // 创建人 id
+	UpdatedBy   string // 最后修改人 id
+	Status      string // 0 停用 / 1 启用
 }
 
 // tcTaskColumns holds the columns for the table tc_task.
@@ -51,6 +54,9 @@ var tcTaskColumns = TcTaskColumns{
 	DeletedAt:   "deleted_at",
 	CreatedAt:   "created_at",
 	UpdatedAt:   "updated_at",
+	CreatedBy:   "created_by",
+	UpdatedBy:   "updated_by",
+	Status:      "status",
 }
 
 // NewTcTaskDao creates and returns a new DAO object for table data access.

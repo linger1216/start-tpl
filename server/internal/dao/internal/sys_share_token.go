@@ -26,9 +26,12 @@ type SysShareTokenColumns struct {
 	Remark       string // 备注(发给谁、看什么)
 	AllowedPaths string // 允许页面的 JSON 数组(路径前缀,如 ["/demo/grid"])
 	ExpiresAt    string // 过期时刻;null = 长期有效
-	Enabled      string // 1 启用 / 0 停用(行级启停就是访客的总开关)
+	Status       string // 1 启用 / 0 停用(行级启停就是访客的总开关)
 	CreatedAt    string // 创建时间
 	UpdatedAt    string // 更新时间
+	CreatedBy    string // 创建人 id
+	UpdatedBy    string // 最后修改人 id
+	DeletedAt    string // 软删除时间(null = 未删除)
 }
 
 // sysShareTokenColumns holds the columns for the table sys_share_token.
@@ -38,9 +41,12 @@ var sysShareTokenColumns = SysShareTokenColumns{
 	Remark:       "remark",
 	AllowedPaths: "allowed_paths",
 	ExpiresAt:    "expires_at",
-	Enabled:      "enabled",
+	Status:       "status",
 	CreatedAt:    "created_at",
 	UpdatedAt:    "updated_at",
+	CreatedBy:    "created_by",
+	UpdatedBy:    "updated_by",
+	DeletedAt:    "deleted_at",
 }
 
 // NewSysShareTokenDao creates and returns a new DAO object for table data access.

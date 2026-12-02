@@ -61,10 +61,11 @@ func (c *Controller) List(ctx context.Context, req *v1.ListUsersReq) (*v1.ListUs
 }
 
 func (c *Controller) Create(ctx context.Context, req *v1.CreateUserReq) (*v1.CreateUserRes, error) {
-	if _, err := guard.Require(ctx, "sys:user:add"); err != nil {
+	identity, err := guard.Require(ctx, "sys:user:add")
+	if err != nil {
 		return nil, err
 	}
-	row, err := usersvc.Create(ctx, req.Name, req.Email, req.Password)
+	row, err := usersvc.Create(ctx, req.Name, req.Email, req.Password, identity.ID)
 	if err != nil {
 		return nil, err
 	}

@@ -29,9 +29,13 @@ type SysFileColumns struct {
 	ContentType string // MIME 类型(以对象存储回的为准)
 	Size        string // 字节数(confirm 时校准)
 	Hash        string // 内容 sha256(仅元数据,不自动去重)
-	Status      string // 0 待确认 / 1 正常 / 2 已删除
+	FileStatus  string // 0 待确认 / 1 正常 / 2 已删除
 	CreatedAt   string // 创建时间
 	UpdatedAt   string // 更新时间
+	CreatedBy   string // 创建人 id
+	UpdatedBy   string // 最后修改人 id
+	Status      string // 0 停用 / 1 启用
+	DeletedAt   string // 软删除时间(null = 未删除)
 }
 
 // sysFileColumns holds the columns for the table sys_file.
@@ -44,9 +48,13 @@ var sysFileColumns = SysFileColumns{
 	ContentType: "content_type",
 	Size:        "size",
 	Hash:        "hash",
-	Status:      "status",
+	FileStatus:  "file_status",
 	CreatedAt:   "created_at",
 	UpdatedAt:   "updated_at",
+	CreatedBy:   "created_by",
+	UpdatedBy:   "updated_by",
+	Status:      "status",
+	DeletedAt:   "deleted_at",
 }
 
 // NewSysFileDao creates and returns a new DAO object for table data access.

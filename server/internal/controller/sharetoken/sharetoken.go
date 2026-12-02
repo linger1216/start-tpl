@@ -34,10 +34,11 @@ func (c *Controller) List(ctx context.Context, req *v1.ListShareTokensReq) (*v1.
 }
 
 func (c *Controller) Create(ctx context.Context, req *v1.CreateShareTokenReq) (*v1.ShareTokenRes, error) {
-	if _, err := guard.Require(ctx, "sys:shareToken:add"); err != nil {
+	identity, err := guard.Require(ctx, "sys:shareToken:add")
+	if err != nil {
 		return nil, err
 	}
-	row, err := sharesvc.Create(ctx, sharesvc.Input{Remark: req.Remark, AllowedPaths: req.AllowedPaths, ExpiresAt: req.ExpiresAt})
+	row, err := sharesvc.Create(ctx, sharesvc.Input{Remark: req.Remark, AllowedPaths: req.AllowedPaths, ExpiresAt: req.ExpiresAt}, identity.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -45,10 +46,11 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateShareTokenReq) (*
 }
 
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateShareTokenReq) (*v1.ShareTokenRes, error) {
-	if _, err := guard.Require(ctx, "sys:shareToken:edit"); err != nil {
+	identity, err := guard.Require(ctx, "sys:shareToken:edit")
+	if err != nil {
 		return nil, err
 	}
-	if err := sharesvc.Update(ctx, req.Id, sharesvc.Input{Remark: req.Remark, AllowedPaths: req.AllowedPaths, ExpiresAt: req.ExpiresAt}); err != nil {
+	if err := sharesvc.Update(ctx, req.Id, sharesvc.Input{Remark: req.Remark, AllowedPaths: req.AllowedPaths, ExpiresAt: req.ExpiresAt}, identity.ID); err != nil {
 		return nil, err
 	}
 	return &v1.ShareTokenRes{}, nil
@@ -81,7 +83,7 @@ func toItem(row sharesvc.Row) v1.ShareTokenItem {
 		Remark:       row.Remark,
 		AllowedPaths: row.AllowedPaths,
 		ExpiresAt:    timeString(row.ExpiresAt),
-		Enabled:      row.Enabled == 1,
+		Enabled:      row.Status == 1,
 		CreatedAt:    timeString(row.CreatedAt),
 		UpdatedAt:    timeString(row.UpdatedAt),
 	}

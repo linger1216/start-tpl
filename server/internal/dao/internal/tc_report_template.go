@@ -29,6 +29,9 @@ type TcReportTemplateColumns struct {
 	Payload   string // 表单结构(kind / fields / rules;原版本表 schema 列并入)
 	Shared    string // 1 = 分享(所有人可见)/ 0 = 仅自己可见
 	DeletedAt string // 软删除时间(null = 未删除);删除后历史填报仍可读,只是不能再绑定
+	CreatedBy string // 创建人 id
+	UpdatedBy string // 最后修改人 id
+	Status    string // 0 停用 / 1 启用
 }
 
 // tcReportTemplateColumns holds the columns for the table tc_report_template.
@@ -41,6 +44,9 @@ var tcReportTemplateColumns = TcReportTemplateColumns{
 	Payload:   "payload",
 	Shared:    "shared",
 	DeletedAt: "deleted_at",
+	CreatedBy: "created_by",
+	UpdatedBy: "updated_by",
+	Status:    "status",
 }
 
 // NewTcReportTemplateDao creates and returns a new DAO object for table data access.

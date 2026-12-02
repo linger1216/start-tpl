@@ -36,7 +36,7 @@ func lockRemaining(ctx context.Context, email string) (time.Duration, error) {
 		return row.LockedUntil.Time.Sub(now.Time), nil
 	}
 	// 过期锁定直接删行;失败计数窗口也已过期,删掉语义等价。
-	_, err = dao.SysAccountLockout.Ctx(ctx).Where(cols.Email, email).Delete()
+	_, err = dao.SysAccountLockout.Ctx(ctx).Where(cols.Email, email).Unscoped().Delete()
 	return 0, err
 }
 

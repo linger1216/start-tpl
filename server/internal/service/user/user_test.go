@@ -32,15 +32,15 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 	suffix := randomHex(4)
 	email := "user-test-" + suffix + "@example.com"
 
-	caller, err := usersvc.Create(ctx, "测试调用者", "caller-"+suffix+"@example.com", "Passw0rd!123")
+	caller, err := usersvc.Create(ctx, "测试调用者", "caller-"+suffix+"@example.com", "Passw0rd!123", "")
 	if err != nil {
 		t.Fatalf("创建调用者: %v", err)
 	}
-	target, err := usersvc.Create(ctx, "测试用户", email, "Passw0rd!123")
+	target, err := usersvc.Create(ctx, "测试用户", email, "Passw0rd!123", "")
 	if err != nil {
 		t.Fatalf("创建用户: %v", err)
 	}
-	role, err := rolesvc.Create(ctx, "测试角色"+suffix, nil, nil)
+	role, err := rolesvc.Create(ctx, "测试角色"+suffix, nil, nil, "")
 	if err != nil {
 		t.Fatalf("创建角色: %v", err)
 	}
@@ -49,9 +49,9 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 		t.Fatalf("创建部门: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = dao.SysUser.Ctx(ctx).Where(dao.SysUser.Columns().Id, caller.Id).Delete()
-		_, _ = dao.SysRole.Ctx(ctx).Where(dao.SysRole.Columns().Id, role.Id).Delete()
-		_, _ = dao.SysDept.Ctx(ctx).Where(dao.SysDept.Columns().Id, dept.Id).Delete()
+		_, _ = dao.SysUser.Ctx(ctx).Where(dao.SysUser.Columns().Id, caller.Id).Unscoped().Delete()
+		_, _ = dao.SysRole.Ctx(ctx).Where(dao.SysRole.Columns().Id, role.Id).Unscoped().Delete()
+		_, _ = dao.SysDept.Ctx(ctx).Where(dao.SysDept.Columns().Id, dept.Id).Unscoped().Delete()
 	})
 
 	// 分页搜索
@@ -81,7 +81,7 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 		t.Fatalf("角色分配未生效: %v %v", roles, err)
 	}
 	// 有成员时角色不可删
-	if _, err = rolesvc.Remove(ctx, []string{role.Id}); gerror.Code(err).Code() != consts.CodePreconditionFailed.Code() {
+	if _, err = rolesvc.Remove(ctx, []string{role.Id}, ""); gerror.Code(err).Code() != consts.CodePreconditionFailed.Code() {
 		t.Fatalf("有成员角色应 412,得到 %v", err)
 	}
 	// 部门成员可见
@@ -108,7 +108,7 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 	}
 
 	// 墓碑让位:同邮箱可重新创建
-	if _, err = usersvc.Create(ctx, "重建用户", email, "Passw0rd!123"); err != nil {
+	if _, err = usersvc.Create(ctx, "重建用户", email, "Passw0rd!123", ""); err != nil {
 		t.Fatalf("删除后同邮箱应可重建: %v", err)
 	}
 }

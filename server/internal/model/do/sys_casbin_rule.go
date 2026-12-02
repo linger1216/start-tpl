@@ -19,4 +19,8 @@ type SysCasbinRule struct {
 	V2        any         // p:access;g:空串
 	CreatedAt *gtime.Time // 创建时间
 	UpdatedAt *gtime.Time // 更新时间
+	CreatedBy any         // 创建人 id
+	UpdatedBy any         // 最后修改人 id
+	Status    any         // 0 停用 / 1 启用
+	DeletedAt *gtime.Time // 软删除时间(null = 未删除)
 }

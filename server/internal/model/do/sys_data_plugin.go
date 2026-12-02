@@ -21,4 +21,6 @@ type SysDataPlugin struct {
 	UpdatedAt    *gtime.Time // 更新时间
 	OutputValues any         // v2 起:指定清单 = [{key, value}]。引擎按 value 拼 SQL 的 in(...);key 是任意字符串分类标签(如 town_id / risk_level),不参与 SQL 拼接
 	DeletedAt    *gtime.Time // 软删除时间(null = 未删除);列表 / 查重 / 鉴权都要过滤它,见 lib/soft-delete.ts
+	CreatedBy    any         // 创建人 id
+	UpdatedBy    any         // 最后修改人 id
 }

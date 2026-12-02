@@ -31,6 +31,8 @@ type SysParaColumns struct {
 	CreatedAt string // 创建时间
 	UpdatedAt string // 更新时间
 	DeletedAt string // 软删除时间(null = 未删除);列表 / 查重 / 鉴权都要过滤它,见 lib/soft-delete.ts
+	CreatedBy string // 创建人 id
+	UpdatedBy string // 最后修改人 id
 }
 
 // sysParaColumns holds the columns for the table sys_para.
@@ -45,6 +47,8 @@ var sysParaColumns = SysParaColumns{
 	CreatedAt: "created_at",
 	UpdatedAt: "updated_at",
 	DeletedAt: "deleted_at",
+	CreatedBy: "created_by",
+	UpdatedBy: "updated_by",
 }
 
 // NewSysParaDao creates and returns a new DAO object for table data access.

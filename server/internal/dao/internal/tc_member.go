@@ -26,6 +26,10 @@ type TcMemberColumns struct {
 	UserId    string // → sys_user.id(不建外键;审计保留已删用户)
 	CreatedAt string // 创建时间
 	UpdatedAt string // 更新时间
+	CreatedBy string // 创建人 id
+	UpdatedBy string // 最后修改人 id
+	Status    string // 0 停用 / 1 启用
+	DeletedAt string // 软删除时间(null = 未删除)
 }
 
 // tcMemberColumns holds the columns for the table tc_member.
@@ -35,6 +39,10 @@ var tcMemberColumns = TcMemberColumns{
 	UserId:    "user_id",
 	CreatedAt: "created_at",
 	UpdatedAt: "updated_at",
+	CreatedBy: "created_by",
+	UpdatedBy: "updated_by",
+	Status:    "status",
+	DeletedAt: "deleted_at",
 }
 
 // NewTcMemberDao creates and returns a new DAO object for table data access.

@@ -18,4 +18,7 @@ type TcComment struct {
 	DeletedAt   *gtime.Time `json:"deletedAt"   orm:"deleted_at"  description:"软删除时间(null = 未删);服务层 list 过滤,author 或 creator 可删"`             // 软删除时间(null = 未删);服务层 list 过滤,author 或 creator 可删
 	CreatedAt   *gtime.Time `json:"createdAt"   orm:"created_at"  description:"创建时间"`                                                         // 创建时间
 	UpdatedAt   *gtime.Time `json:"updatedAt"   orm:"updated_at"  description:"更新时间(评论允许编辑)"`                                                 // 更新时间(评论允许编辑)
+	CreatedBy   string      `json:"createdBy"   orm:"created_by"  description:"创建人 id"`                                                       // 创建人 id
+	UpdatedBy   string      `json:"updatedBy"   orm:"updated_by"  description:"最后修改人 id"`                                                     // 最后修改人 id
+	Status      int         `json:"status"      orm:"status"      description:"0 停用 / 1 启用"`                                                  // 0 停用 / 1 启用
 }

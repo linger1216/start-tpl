@@ -33,6 +33,9 @@ type SysMenuColumns struct {
 	Type      string // 1 目录 / 2 菜单 / 3 按钮(按钮只是权限点,不进侧边栏)
 	Perm      string // 权限标识,如 sys:role:write;前端 useHasPerm() 认它
 	DeletedAt string // 软删除时间(null = 未删除);列表 / 查重 / 鉴权都要过滤它,见 lib/soft-delete.ts
+	CreatedBy string // 创建人 id
+	UpdatedBy string // 最后修改人 id
+	Status    string // 0 停用 / 1 启用
 }
 
 // sysMenuColumns holds the columns for the table sys_menu.
@@ -49,6 +52,9 @@ var sysMenuColumns = SysMenuColumns{
 	Type:      "type",
 	Perm:      "perm",
 	DeletedAt: "deleted_at",
+	CreatedBy: "created_by",
+	UpdatedBy: "updated_by",
+	Status:    "status",
 }
 
 // NewSysMenuDao creates and returns a new DAO object for table data access.

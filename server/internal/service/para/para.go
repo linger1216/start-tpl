@@ -21,9 +21,9 @@ func ByKey(ctx context.Context, key string) (string, error) {
 }
 
 // Update 按键 upsert;页面偏好类参数允许首次写入。
-func Update(ctx context.Context, key, value string) error {
+func Update(ctx context.Context, key, value, actorID string) error {
 	cols := dao.SysPara.Columns()
-	result, err := dao.SysPara.Ctx(ctx).Where(cols.ParaKey, key).Data(do.SysPara{ParaValue: value}).Update()
+	result, err := dao.SysPara.Ctx(ctx).Where(cols.ParaKey, key).Data(do.SysPara{ParaValue: value, UpdatedBy: nullableActor(actorID)}).Update()
 	if err != nil {
 		return err
 	}
@@ -45,6 +45,15 @@ func Update(ctx context.Context, key, value string) error {
 		Status:    1,
 		Editable:  1,
 		Remark:    "页面偏好(自动创建)",
+		CreatedBy: nullableActor(actorID),
+		UpdatedBy: nullableActor(actorID),
 	}).Insert()
 	return err
+}
+
+func nullableActor(id string) interface{} {
+	if id == "" {
+		return nil
+	}
+	return id
 }

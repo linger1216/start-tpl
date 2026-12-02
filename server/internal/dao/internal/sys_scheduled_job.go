@@ -25,7 +25,7 @@ type SysScheduledJobColumns struct {
 	Name              string // 任务名称
 	Handler           string // 处理器名称
 	IntervalSeconds   string // 间隔秒数
-	Enabled           string // 是否启用
+	Status            string // 是否启用
 	NextRunAt         string // 下次执行时间
 	LockedUntil       string // 租约截止时间
 	LockToken         string // 租约令牌
@@ -37,6 +37,9 @@ type SysScheduledJobColumns struct {
 	RetryDelaySeconds string // 重试间隔秒数
 	CronExpression    string // Cron 表达式
 	Timezone          string // Cron 时区
+	CreatedBy         string // 创建人 id
+	UpdatedBy         string // 最后修改人 id
+	DeletedAt         string // 软删除时间(null = 未删除)
 }
 
 // sysScheduledJobColumns holds the columns for the table sys_scheduled_job.
@@ -45,7 +48,7 @@ var sysScheduledJobColumns = SysScheduledJobColumns{
 	Name:              "name",
 	Handler:           "handler",
 	IntervalSeconds:   "interval_seconds",
-	Enabled:           "enabled",
+	Status:            "status",
 	NextRunAt:         "next_run_at",
 	LockedUntil:       "locked_until",
 	LockToken:         "lock_token",
@@ -57,6 +60,9 @@ var sysScheduledJobColumns = SysScheduledJobColumns{
 	RetryDelaySeconds: "retry_delay_seconds",
 	CronExpression:    "cron_expression",
 	Timezone:          "timezone",
+	CreatedBy:         "created_by",
+	UpdatedBy:         "updated_by",
+	DeletedAt:         "deleted_at",
 }
 
 // NewSysScheduledJobDao creates and returns a new DAO object for table data access.

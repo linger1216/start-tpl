@@ -19,6 +19,7 @@ import (
 )
 
 type CreateInput struct {
+	ActorID  string
 	ParentID *string
 	Name     string
 	Path     string
@@ -29,6 +30,7 @@ type CreateInput struct {
 }
 
 type UpdateInput struct {
+	ActorID string
 	ID      string
 	Name    string
 	Path    string
@@ -84,15 +86,17 @@ func Create(ctx context.Context, in CreateInput) (*entity.SysMenu, error) {
 	}
 	id := ids.New()
 	_, err = dao.SysMenu.Ctx(ctx).Data(do.SysMenu{
-		Id:       id,
-		ParentId: nullable(in.ParentID),
-		Name:     name,
-		Path:     path,
-		Icon:     nullable(in.Icon),
-		Sort:     sortValue,
-		Visible:  boolInt(in.Visible),
-		Type:     in.Type,
-		Perm:     nullable(in.Perm),
+		Id:        id,
+		ParentId:  nullable(in.ParentID),
+		Name:      name,
+		Path:      path,
+		Icon:      nullable(in.Icon),
+		Sort:      sortValue,
+		Visible:   boolInt(in.Visible),
+		Type:      in.Type,
+		Perm:      nullable(in.Perm),
+		CreatedBy: nullableActor(in.ActorID),
+		UpdatedBy: nullableActor(in.ActorID),
 	}).Insert()
 	if err != nil {
 		return nil, err
@@ -117,12 +121,13 @@ func Update(ctx context.Context, in UpdateInput) (*entity.SysMenu, error) {
 		return nil, err
 	}
 	_, err := dao.SysMenu.Ctx(ctx).Where(dao.SysMenu.Columns().Id, in.ID).Data(do.SysMenu{
-		Name:    name,
-		Path:    path,
-		Icon:    nullableUpdate(in.Icon),
-		Visible: boolInt(in.Visible),
-		Type:    in.Type,
-		Perm:    nullableUpdate(in.Perm),
+		Name:      name,
+		Path:      path,
+		Icon:      nullableUpdate(in.Icon),
+		Visible:   boolInt(in.Visible),
+		Type:      in.Type,
+		Perm:      nullableUpdate(in.Perm),
+		UpdatedBy: nullableActor(in.ActorID),
 	}).Update()
 	if err != nil {
 		return nil, err
@@ -131,7 +136,7 @@ func Update(ctx context.Context, in UpdateInput) (*entity.SysMenu, error) {
 	return getAlive(ctx, in.ID)
 }
 
-func Remove(ctx context.Context, id string) error {
+func Remove(ctx context.Context, id string, actorID string) error {
 	row, err := getAny(ctx, id)
 	if err != nil {
 		return err
@@ -156,6 +161,7 @@ func Remove(ctx context.Context, id string) error {
 	}
 	_, err = dao.SysMenu.Ctx(ctx).Where(cols.Id, id).Data(do.SysMenu{
 		DeletedAt: gtime.Now(),
+		UpdatedBy: nullableActor(actorID),
 		Path:      softdelete.Tombstone(row.Path, row.Id, 128),
 	}).Update()
 	authz.Invalidate()
@@ -284,6 +290,13 @@ func nullableUpdate(value *string) interface{} {
 		return gdb.Raw("NULL")
 	}
 	return strings.TrimSpace(*value)
+}
+
+func nullableActor(id string) interface{} {
+	if id == "" {
+		return nil
+	}
+	return id
 }
 
 func boolInt(value bool) int {

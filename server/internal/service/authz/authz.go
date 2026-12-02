@@ -349,6 +349,7 @@ func aliveMenus(ctx context.Context) ([]entity.SysMenu, error) {
 	cols := dao.SysMenu.Columns()
 	records, err := dao.SysMenu.Ctx(ctx).
 		WhereNull(cols.DeletedAt).
+		Where(cols.Status, 1).
 		OrderAsc(cols.Sort).
 		OrderAsc(cols.Name).
 		All()

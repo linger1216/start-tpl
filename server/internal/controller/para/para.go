@@ -27,10 +27,11 @@ func (c *Controller) ByKey(ctx context.Context, req *v1.ParaByKeyReq) (*v1.ParaB
 }
 
 func (c *Controller) Update(ctx context.Context, req *v1.ParaUpdateReq) (*v1.ParaUpdateRes, error) {
-	if _, err := guard.Require(ctx, "sys:para:edit"); err != nil {
+	identity, err := guard.Require(ctx, "sys:para:edit")
+	if err != nil {
 		return nil, err
 	}
-	if err := parasvc.Update(ctx, req.Key, req.Value); err != nil {
+	if err := parasvc.Update(ctx, req.Key, req.Value, identity.ID); err != nil {
 		return nil, err
 	}
 	return &v1.ParaUpdateRes{}, nil

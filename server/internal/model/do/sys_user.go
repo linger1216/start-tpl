@@ -21,4 +21,7 @@ type SysUser struct {
 	UpdatedAt     *gtime.Time // 更新时间(better-auth 口径)
 	DeletedAt     *gtime.Time // 软删除时间(null = 未删除);列表 / 查重 / 鉴权都要过滤它,见 lib/soft-delete.ts
 	Phone         any         // 短信通知电话
+	CreatedBy     any         // 创建人 id
+	UpdatedBy     any         // 最后修改人 id
+	Status        any         // 0 停用 / 1 启用
 }

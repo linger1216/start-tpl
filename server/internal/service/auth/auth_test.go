@@ -62,10 +62,10 @@ func TestAuthFlow(t *testing.T) {
 	restorePara := disableCaptcha(t, ctx)
 	t.Cleanup(func() {
 		restorePara()
-		_, _ = dao.SysSession.Ctx(ctx).Where(dao.SysSession.Columns().UserId, userID).Delete()
-		_, _ = dao.SysAccount.Ctx(ctx).Where(dao.SysAccount.Columns().UserId, userID).Delete()
-		_, _ = dao.SysAccountLockout.Ctx(ctx).Where(dao.SysAccountLockout.Columns().Email, email).Delete()
-		_, _ = dao.SysUser.Ctx(ctx).Where(dao.SysUser.Columns().Id, userID).Delete()
+		_, _ = dao.SysSession.Ctx(ctx).Where(dao.SysSession.Columns().UserId, userID).Unscoped().Delete()
+		_, _ = dao.SysAccount.Ctx(ctx).Where(dao.SysAccount.Columns().UserId, userID).Unscoped().Delete()
+		_, _ = dao.SysAccountLockout.Ctx(ctx).Where(dao.SysAccountLockout.Columns().Email, email).Unscoped().Delete()
+		_, _ = dao.SysUser.Ctx(ctx).Where(dao.SysUser.Columns().Id, userID).Unscoped().Delete()
 	})
 
 	// 连续 5 次错误 → 第 6 次返回 429。
@@ -81,7 +81,7 @@ func TestAuthFlow(t *testing.T) {
 	}
 
 	// 清掉锁定,用正确密码登录。
-	_, _ = dao.SysAccountLockout.Ctx(ctx).Where(dao.SysAccountLockout.Columns().Email, email).Delete()
+	_, _ = dao.SysAccountLockout.Ctx(ctx).Where(dao.SysAccountLockout.Columns().Email, email).Unscoped().Delete()
 	out, err := auth.Login(ctx, auth.LoginInput{Email: email, Password: oldPassword})
 	if err != nil {
 		t.Fatalf("正确密码登录失败: %v", err)
@@ -158,7 +158,7 @@ func disableCaptcha(t *testing.T, ctx context.Context) func() {
 			_, _ = dao.SysPara.Ctx(gctx.New()).Where(cols.ParaKey, captcha.ParaKey).Data(do.SysPara{ParaValue: old}).Update()
 			return
 		}
-		_, _ = dao.SysPara.Ctx(gctx.New()).Where(cols.ParaKey, captcha.ParaKey).Delete()
+		_, _ = dao.SysPara.Ctx(gctx.New()).Where(cols.ParaKey, captcha.ParaKey).Unscoped().Delete()
 	}
 }
 

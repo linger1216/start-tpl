@@ -48,7 +48,7 @@ func List(ctx context.Context) ([]Row, error) {
 	return rows, nil
 }
 
-func Create(ctx context.Context, in Input) (*Row, error) {
+func Create(ctx context.Context, in Input, actorID string) (*Row, error) {
 	paths, err := validate(in)
 	if err != nil {
 		return nil, err
@@ -64,7 +64,9 @@ func Create(ctx context.Context, in Input) (*Row, error) {
 		Remark:       strings.TrimSpace(in.Remark),
 		AllowedPaths: paths,
 		ExpiresAt:    expiresValue(in.ExpiresAt),
-		Enabled:      1,
+		Status:       1,
+		CreatedBy:    nullableActor(actorID),
+		UpdatedBy:    nullableActor(actorID),
 	}).Insert()
 	if err != nil {
 		return nil, err
@@ -81,7 +83,7 @@ func Create(ctx context.Context, in Input) (*Row, error) {
 	return nil, gerror.NewCode(consts.CodeNotFound, "令牌不存在")
 }
 
-func Update(ctx context.Context, id string, in Input) error {
+func Update(ctx context.Context, id string, in Input, actorID string) error {
 	if _, err := get(ctx, id); err != nil {
 		return err
 	}
@@ -94,6 +96,7 @@ func Update(ctx context.Context, id string, in Input) error {
 	data := g.Map{
 		cols.Remark:       strings.TrimSpace(in.Remark),
 		cols.AllowedPaths: paths,
+		cols.UpdatedBy:    nullableActor(actorID),
 	}
 	if expiry := expiresValue(in.ExpiresAt); expiry != nil {
 		data[cols.ExpiresAt] = expiry
@@ -109,13 +112,13 @@ func Toggle(ctx context.Context, id string, enabled bool) error {
 		return err
 	}
 	_, err := dao.SysShareToken.Ctx(ctx).Where(dao.SysShareToken.Columns().Id, id).Data(do.SysShareToken{
-		Enabled: boolInt(enabled),
+		Status: boolInt(enabled),
 	}).Update()
 	return err
 }
 
 func Remove(ctx context.Context, id string) error {
-	_, err := dao.SysShareToken.Ctx(ctx).Where(dao.SysShareToken.Columns().Id, id).Delete()
+	_, err := dao.SysShareToken.Ctx(ctx).Where(dao.SysShareToken.Columns().Id, id).Unscoped().Delete()
 	return err
 }
 
@@ -173,6 +176,13 @@ func expiresValue(raw *string) *gtime.Time {
 		return nil
 	}
 	return gtime.New(t.Add(24*time.Hour - time.Second))
+}
+
+func nullableActor(id string) interface{} {
+	if id == "" {
+		return nil
+	}
+	return id
 }
 
 func boolInt(value bool) int {

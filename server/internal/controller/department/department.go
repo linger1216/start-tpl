@@ -41,10 +41,11 @@ func (c *Controller) List(ctx context.Context, req *v1.ListDepartmentsReq) (*v1.
 }
 
 func (c *Controller) Create(ctx context.Context, req *v1.CreateDepartmentReq) (*v1.DepartmentRes, error) {
-	if _, err := guard.Require(ctx, "sys:department:add"); err != nil {
+	identity, err := guard.Require(ctx, "sys:department:add")
+	if err != nil {
 		return nil, err
 	}
-	row, err := deptsvc.Create(ctx, deptsvc.CreateInput{ParentID: req.ParentId, Name: req.Name, Remark: req.Remark})
+	row, err := deptsvc.Create(ctx, deptsvc.CreateInput{ActorID: identity.ID, ParentID: req.ParentId, Name: req.Name, Remark: req.Remark})
 	if err != nil {
 		return nil, err
 	}
@@ -52,10 +53,12 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateDepartmentReq) (*
 }
 
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateDepartmentReq) (*v1.DepartmentRes, error) {
-	if _, err := guard.Require(ctx, "sys:department:edit"); err != nil {
+	identity, err := guard.Require(ctx, "sys:department:edit")
+	if err != nil {
 		return nil, err
 	}
 	row, err := deptsvc.Update(ctx, deptsvc.UpdateInput{
+		ActorID:  identity.ID,
 		ID:       req.Id,
 		ParentID: req.ParentId,
 		Name:     req.Name,
@@ -69,10 +72,11 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateDepartmentReq) (*
 }
 
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveDepartmentReq) (*v1.SuccessRes, error) {
-	if _, err := guard.Require(ctx, "sys:department:remove"); err != nil {
+	identity, err := guard.Require(ctx, "sys:department:remove")
+	if err != nil {
 		return nil, err
 	}
-	if err := deptsvc.Remove(ctx, req.Id); err != nil {
+	if err := deptsvc.Remove(ctx, req.Id, identity.ID); err != nil {
 		return nil, err
 	}
 	return &v1.SuccessRes{Success: true}, nil
@@ -111,10 +115,11 @@ func (c *Controller) Members(ctx context.Context, req *v1.DepartmentMembersReq) 
 }
 
 func (c *Controller) AddMember(ctx context.Context, req *v1.AddDepartmentMemberReq) (*v1.SuccessRes, error) {
-	if _, err := guard.Require(ctx, "sys:department:member"); err != nil {
+	identity, err := guard.Require(ctx, "sys:department:member")
+	if err != nil {
 		return nil, err
 	}
-	if err := deptsvc.AddMember(ctx, req.Id, req.UserId); err != nil {
+	if err := deptsvc.AddMember(ctx, req.Id, req.UserId, identity.ID); err != nil {
 		return nil, err
 	}
 	return &v1.SuccessRes{Success: true}, nil

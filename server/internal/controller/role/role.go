@@ -40,10 +40,11 @@ func (c *Controller) List(ctx context.Context, req *v1.ListRolesReq) (*v1.ListRo
 }
 
 func (c *Controller) Create(ctx context.Context, req *v1.CreateRoleReq) (*v1.RoleRes, error) {
-	if _, err := guard.Require(ctx, "sys:role:add"); err != nil {
+	identity, err := guard.Require(ctx, "sys:role:add")
+	if err != nil {
 		return nil, err
 	}
-	row, err := rolesvc.Create(ctx, req.Name, req.Sort, req.Remark)
+	row, err := rolesvc.Create(ctx, req.Name, req.Sort, req.Remark, identity.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -51,10 +52,11 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateRoleReq) (*v1.Rol
 }
 
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateRoleReq) (*v1.RoleRes, error) {
-	if _, err := guard.Require(ctx, "sys:role:edit"); err != nil {
+	identity, err := guard.Require(ctx, "sys:role:edit")
+	if err != nil {
 		return nil, err
 	}
-	row, err := rolesvc.Update(ctx, req.Id, req.Name, req.Sort, req.Status, req.Remark)
+	row, err := rolesvc.Update(ctx, req.Id, req.Name, req.Sort, req.Status, req.Remark, identity.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -62,10 +64,11 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateRoleReq) (*v1.Rol
 }
 
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveRolesReq) (*v1.RemoveRolesRes, error) {
-	if _, err := guard.Require(ctx, "sys:role:remove"); err != nil {
+	identity, err := guard.Require(ctx, "sys:role:remove")
+	if err != nil {
 		return nil, err
 	}
-	removed, err := rolesvc.Remove(ctx, req.Ids)
+	removed, err := rolesvc.Remove(ctx, req.Ids, identity.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -94,10 +97,11 @@ func (c *Controller) Users(ctx context.Context, req *v1.RoleUsersReq) (*v1.RoleU
 }
 
 func (c *Controller) AddUser(ctx context.Context, req *v1.AddRoleUserReq) (*v1.SuccessRes, error) {
-	if _, err := guard.Require(ctx, "sys:role:user"); err != nil {
+	identity, err := guard.Require(ctx, "sys:role:user")
+	if err != nil {
 		return nil, err
 	}
-	if err := rolesvc.AddUser(ctx, req.Id, req.UserId); err != nil {
+	if err := rolesvc.AddUser(ctx, req.Id, req.UserId, identity.ID); err != nil {
 		return nil, err
 	}
 	return &v1.SuccessRes{Success: true}, nil
@@ -125,10 +129,11 @@ func (c *Controller) MenuIDs(ctx context.Context, req *v1.RoleMenuIdsReq) (*v1.R
 }
 
 func (c *Controller) SetMenus(ctx context.Context, req *v1.SetRoleMenusReq) (*v1.SetRoleMenusRes, error) {
-	if _, err := guard.Require(ctx, "sys:role:perm"); err != nil {
+	identity, err := guard.Require(ctx, "sys:role:perm")
+	if err != nil {
 		return nil, err
 	}
-	count, err := rolesvc.SetMenus(ctx, req.Id, req.MenuIds)
+	count, err := rolesvc.SetMenus(ctx, req.Id, req.MenuIds, identity.ID)
 	if err != nil {
 		return nil, err
 	}

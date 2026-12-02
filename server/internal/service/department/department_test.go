@@ -38,8 +38,8 @@ func TestDepartmentCRUD(t *testing.T) {
 	}
 	t.Cleanup(func() {
 		cols := dao.SysDept.Columns()
-		_, _ = dao.SysDept.Ctx(ctx).Where(cols.Id, child.Id).Delete()
-		_, _ = dao.SysDept.Ctx(ctx).Where(cols.Id, parent.Id).Delete()
+		_, _ = dao.SysDept.Ctx(ctx).Where(cols.Id, child.Id).Unscoped().Delete()
+		_, _ = dao.SysDept.Ctx(ctx).Where(cols.Id, parent.Id).Unscoped().Delete()
 	})
 
 	// 同级重名
@@ -56,16 +56,16 @@ func TestDepartmentCRUD(t *testing.T) {
 		t.Fatalf("挂到自己应 400,得到 %v", err)
 	}
 	// 有子部门时拒绝删除
-	if err = deptsvc.Remove(ctx, parent.Id); gerror.Code(err).Code() != consts.CodePreconditionFailed.Code() {
+	if err = deptsvc.Remove(ctx, parent.Id, ""); gerror.Code(err).Code() != consts.CodePreconditionFailed.Code() {
 		t.Fatalf("有子部门应 412,得到 %v", err)
 	}
 	if _, err = deptsvc.Reorder(ctx, &parent.Id, []string{child.Id}); err != nil {
 		t.Fatalf("重排: %v", err)
 	}
-	if err = deptsvc.Remove(ctx, child.Id); err != nil {
+	if err = deptsvc.Remove(ctx, child.Id, ""); err != nil {
 		t.Fatalf("删除子部门: %v", err)
 	}
-	if err = deptsvc.Remove(ctx, parent.Id); err != nil {
+	if err = deptsvc.Remove(ctx, parent.Id, ""); err != nil {
 		t.Fatalf("删除部门: %v", err)
 	}
 }

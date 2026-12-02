@@ -31,11 +31,15 @@ type TcActionColumns struct {
 	Sequence       string // 同 root_action_id 内顺序 1,2,3... 用于逐级审批
 	CreatorId      string // 发起人
 	AssigneeId     string // 处理人;多人处理时每人一条动作
-	Status         string // queued/active/approved/rejected/withdrawn/cancelled
+	ActionStatus   string // queued/active/approved/rejected/withdrawn/cancelled
 	ViewedAt       string // 处理人首次查看时间
 	ActivatedAt    string // 动作激活时间
 	CreatedAt      string // 创建时间
 	UpdatedAt      string // 更新时间
+	CreatedBy      string // 创建人 id
+	UpdatedBy      string // 最后修改人 id
+	Status         string // 0 停用 / 1 启用
+	DeletedAt      string // 软删除时间(null = 未删除)
 }
 
 // tcActionColumns holds the columns for the table tc_action.
@@ -50,11 +54,15 @@ var tcActionColumns = TcActionColumns{
 	Sequence:       "sequence",
 	CreatorId:      "creator_id",
 	AssigneeId:     "assignee_id",
-	Status:         "status",
+	ActionStatus:   "action_status",
 	ViewedAt:       "viewed_at",
 	ActivatedAt:    "activated_at",
 	CreatedAt:      "created_at",
 	UpdatedAt:      "updated_at",
+	CreatedBy:      "created_by",
+	UpdatedBy:      "updated_by",
+	Status:         "status",
+	DeletedAt:      "deleted_at",
 }
 
 // NewTcActionDao creates and returns a new DAO object for table data access.
