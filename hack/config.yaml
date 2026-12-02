@@ -1,0 +1,17 @@
+# GoFrame CLI 配置(仅开发期使用)。官方文档:https://goframe.org/docs/cli
+#
+# 本地开发:
+#   1. 把 link 改成真实连接(不要提交密码);
+#   2. 在仓库根执行 `gf gen dao`;
+#   3. 生成物在 server/internal/{dao,model},必须提交,禁止手改。
+#
+# 也可以不填本文件,直接传连接串:
+#   gf gen dao -l "mysql:user:pass@tcp(127.0.0.1:3306)/stack_tpl_go"
+gfcli:
+  gen:
+    dao:
+      - link: "mysql:user:password@tcp(127.0.0.1:3306)/stack_tpl_go"
+        # 生成目录:dao/do/entity 落到 server/internal 下
+        path: "server/internal"
+        descriptionTag: true
+        clear: true

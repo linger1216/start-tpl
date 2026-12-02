@@ -165,11 +165,11 @@ func Update(ctx context.Context, in UpdateInput) error {
 	if err = assertEmailFree(ctx, email, in.ID); err != nil {
 		return err
 	}
-	roleIDs, err := aliveIDs(ctx, dao.SysRole.Table(), dao.SysRole.Columns().Id, in.RoleIDs, "这些角色不存在(可能刚被删掉):")
+	roleIDs, err := aliveIDs(ctx, dao.SysRole.Ctx(ctx), dao.SysRole.Columns().Id, in.RoleIDs, "这些角色不存在(可能刚被删掉):")
 	if err != nil {
 		return err
 	}
-	deptIDs, err := aliveIDs(ctx, dao.SysDept.Table(), dao.SysDept.Columns().Id, in.DepartmentIDs, "这些部门不存在(可能刚被删掉):")
+	deptIDs, err := aliveIDs(ctx, dao.SysDept.Ctx(ctx), dao.SysDept.Columns().Id, in.DepartmentIDs, "这些部门不存在(可能刚被删掉):")
 	if err != nil {
 		return err
 	}
@@ -494,12 +494,12 @@ func diffDepartmentsTx(ctx context.Context, tx gdb.TX, userID string, deptIDs []
 	return nil
 }
 
-func aliveIDs(ctx context.Context, table, idColumn string, requested []string, message string) ([]string, error) {
+func aliveIDs(ctx context.Context, model *gdb.Model, idColumn string, requested []string, message string) ([]string, error) {
 	idsValue := unique(requested)
 	if len(idsValue) == 0 {
 		return []string{}, nil
 	}
-	records, err := g.DB().Model(table).WhereIn(idColumn, idsValue).WhereNull("deleted_at").Fields(idColumn).All()
+	records, err := model.Ctx(ctx).WhereIn(idColumn, idsValue).WhereNull("deleted_at").Fields(idColumn).All()
 	if err != nil {
 		return nil, err
 	}
@@ -604,13 +604,6 @@ func unique(items []string) []string {
 
 func uniqueCount(items []string) int {
 	return len(unique(items))
-}
-
-func nullable(value *string) interface{} {
-	if value == nil || strings.TrimSpace(*value) == "" {
-		return nil
-	}
-	return strings.TrimSpace(*value)
 }
 
 func nullableUpdate(value *string) interface{} {
