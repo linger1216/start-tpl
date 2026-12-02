@@ -185,6 +185,18 @@ export function reportRowsOf(schema: TaskReportSchema, payload: unknown): Report
 	return schema.kind === "OBJECT" && isRecord(payload) ? [payload as ReportRow] : [];
 }
 
+/**
+ * 新建任务时填报草稿的初值:Excel 是「未选文件」,表格是空行,表单取字段默认值。
+ * (清空草稿是另一回事 —— 那里表格/表单一律空,见 `reportClearParentDraft`。)
+ */
+export function defaultDraftOf(schema: TaskReportSchema): unknown {
+	if (schema.kind === "EXCEL") return { fileId: null };
+	if (schema.kind === "TABLE") return [];
+	return Object.fromEntries(
+		schema.fields.filter((field) => field.defaultValue !== undefined).map((field) => [field.id, field.defaultValue]),
+	);
+}
+
 /** 只从模板声明的附件字段提取文件 ID，避免把普通文本误当作附件。 */
 export function reportAttachmentIds(schema: TaskReportSchema, rows: readonly unknown[]): string[] {
 	const asIds = (input: unknown) =>

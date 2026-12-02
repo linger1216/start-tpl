@@ -1,17 +1,6 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-	BellRing,
-	CalendarClock,
-	CalendarX,
-	ClipboardList,
-	Flag,
-	Plus,
-	RotateCcw,
-	SearchX,
-	Trash2,
-	Users,
-} from "lucide-react";
-import { useMemo, useState } from "react";
+import { BellRing, CalendarClock, CalendarX, ClipboardList, Flag, Plus, RotateCcw, SearchX, Users } from "lucide-react";
+import { useState } from "react";
 
 import { EmptyState } from "#/components/layout/empty-state";
 import { PageFrame } from "#/components/layout/page-frame";
@@ -20,7 +9,7 @@ import { FilterChipBar, type FilterChipGroup } from "#/components/modules/shared
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
 import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
 import { AsyncState } from "#/components/modules/task-close/async-state";
-import { TaskCard, TaskCardLink } from "#/components/modules/task-close/task-card";
+import { TaskCardTile } from "#/components/modules/task-close/task-card";
 import { type CreateTaskPayload, TaskForm } from "#/components/modules/task-close/task-form";
 import { useConfirm } from "#/components/modules/task-close/use-confirm";
 import { Button } from "#/components/ui/button";
@@ -127,14 +116,8 @@ export function TaskListPage() {
 
 	const workflowsQuery = useQuery(trpc.taskClose.workflowList.queryOptions());
 	const usersQuery = useQuery({ ...trpc.user.list.queryOptions(), enabled: createOpen });
-	const workflowOptions = useMemo(
-		() => (workflowsQuery.data ?? []).map((row) => ({ value: row.id, label: row.name })),
-		[workflowsQuery.data],
-	);
-	const userOptions = useMemo(
-		() => (usersQuery.data ?? []).map((row) => ({ value: row.id, label: row.name })),
-		[usersQuery.data],
-	);
+	const workflowOptions = (workflowsQuery.data ?? []).map((row) => ({ value: row.id, label: row.name }));
+	const userOptions = (usersQuery.data ?? []).map((row) => ({ value: row.id, label: row.name }));
 
 	/** 新建表单的默认值(截止日按工作日口径,服务端算) */
 	const defaultsQuery = useQuery(trpc.taskClose.taskDefaults.queryOptions());
@@ -343,29 +326,11 @@ export function TaskListPage() {
 			) : (
 				<div className="grid grid-cols-[repeat(auto-fill,minmax(min(24rem,100%),1fr))] gap-3">
 					{items.map((item) => (
-						<div key={item.id} className="h-48 min-w-0">
-							{item.canRemove ? (
-								<TaskCard
-									task={item}
-									action={
-										<Button
-											variant="ghost"
-											size="icon-sm"
-											className="size-7 text-muted-foreground hover:text-destructive"
-											aria-label={`删除任务：${item.name}`}
-											title="删除任务"
-											onClick={() => removeTask.ask(item)}
-										>
-											<Trash2 className="size-3.5" aria-hidden />
-										</Button>
-									}
-								/>
-							) : (
-								<TaskCardLink task={item} className="block h-full">
-									<TaskCard task={item} />
-								</TaskCardLink>
-							)}
-						</div>
+						<TaskCardTile
+							key={item.id}
+							task={item}
+							onRemove={item.canRemove ? () => removeTask.ask(item) : undefined}
+						/>
 					))}
 				</div>
 			)}

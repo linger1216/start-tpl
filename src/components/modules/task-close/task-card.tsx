@@ -1,7 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { BellRing, CalendarClock, ClipboardList, Network, User } from "lucide-react";
+import { BellRing, CalendarClock, ClipboardList, Network, Trash2, User } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Avatar } from "#/components/ui/avatar";
+import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Tag } from "#/components/ui/tag.tsx";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
@@ -139,6 +140,46 @@ export function TaskCard({ task, action }: { task: TaskCardItem; action?: ReactN
 			)}
 			{footer}
 		</Card>
+	);
+}
+
+/**
+ * 列表里的一个卡片格子:可删时右上角给删除按钮,否则整卡是链接。
+ * 「我的任务」与详情页「子任务」区共用,保证两种页面同形。
+ */
+export function TaskCardTile({
+	task,
+	removeLabel = "删除任务",
+	onRemove,
+}: {
+	task: TaskCardItem;
+	removeLabel?: string;
+	onRemove?: () => void;
+}) {
+	return (
+		<div className="h-48 min-w-0">
+			{onRemove ? (
+				<TaskCard
+					task={task}
+					action={
+						<Button
+							variant="ghost"
+							size="icon-sm"
+							className="size-7 text-muted-foreground hover:text-destructive"
+							aria-label={`${removeLabel}:${task.name}`}
+							title={removeLabel}
+							onClick={onRemove}
+						>
+							<Trash2 className="size-3.5" aria-hidden />
+						</Button>
+					}
+				/>
+			) : (
+				<TaskCardLink task={task} className="block h-full">
+					<TaskCard task={task} />
+				</TaskCardLink>
+			)}
+		</div>
 	);
 }
 

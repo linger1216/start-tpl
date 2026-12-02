@@ -220,7 +220,9 @@ async function permissionsOf(task: TaskRow, meId: string) {
 	/** 我能发起的「改状态」action 的目标状态(前端「发起审批」弹窗的候选项)—— 模板里枚举好的 `via=action` 边 */
 	const actionTargets: string[] = [];
 	const locked = await isLocked(task.id);
-	for (const edge of workflowOf(task).edges ?? []) {
+	const workflow = workflowOf(task);
+	const terminal = isTerminalStatusOf(statusesOf(workflow), task.status);
+	for (const edge of workflow.edges ?? []) {
 		if (locked) break;
 		if (edge.from !== task.status) continue;
 		// 管理员不受 `who` 限制:当前状态能走的边他都能走
@@ -238,16 +240,11 @@ async function permissionsOf(task: TaskRow, meId: string) {
 		transitions,
 		/** 我能发起「改状态」action 的目标状态(可空) */
 		actionTargets,
-		/**
-		 * 任务相关方(创建者 / 执行人 / 参与者 / 管理员)—— 「加成员」「看填报」都是这一档,
-		 * 与服务端 `assertTaskParticipant` 同一判据。
-		 */
+		/** 任务相关方(创建者 / 执行人 / 参与者 / 管理员)—— 与服务端 `isTaskParticipant` 同一判据 */
 		isParticipant,
 		/** 我能发起「不改状态」的 action(征询)—— 相关方且任务未结束 */
-		canInitiateConsult: isParticipant && !isTerminalStatusOf(statusesOf(workflowOf(task)), task.status),
-		canDispatch:
-			(isAdmin || task.executor_id === meId) && !isTerminalStatusOf(statusesOf(workflowOf(task)), task.status),
-		canViewReport: true,
+		canInitiateConsult: isParticipant && !terminal,
+		canDispatch: (isAdmin || isExecutor) && !terminal,
 		/** 创建者或管理员可以管理任务、成员,也可以删任务 —— 与服务端 `assertCanManage` 同一判据 */
 		canManage: isAdmin || isCreator,
 		/** 父任务创建者、当前执行人或管理员可管理直属子任务。 */

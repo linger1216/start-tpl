@@ -7,7 +7,7 @@ import { newId } from "#/lib/ids";
 import { alive, softDeleted } from "#/lib/soft-delete";
 import { MAX_NAME_LENGTH } from "#/lib/task/close-spec";
 import { isRecord, stableJson } from "#/lib/task/json";
-import { payloadOf } from "#/lib/task/payload";
+import { payloadOf, type TaskReportBinding } from "#/lib/task/payload";
 import { createReportWorkbook, mergeTaskExcelWorkbooks, previewReportWorkbook } from "#/lib/task/report-excel";
 import {
 	MAX_REPORT_BYTES,
@@ -57,6 +57,15 @@ function excelConfigOf(schema: TaskReportSchema) {
 	return schema.excel;
 }
 
+/** 只出空模版:Excel 有模板文件就直接用它,否则按 schema 现生成。 */
+async function templateWorkbookBase64(reader: Pick<typeof db, "select">, schema: TaskReportSchema): Promise<string> {
+	if (schema.kind === "EXCEL") {
+		const config = excelConfigOf(schema);
+		return (await readTaskExcelFile(reader, config.templateFileId)).toString("base64");
+	}
+	return createReportWorkbook(schema).toString("base64");
+}
+
 function assertEitherTaskOrReport(input: { taskId?: string; reportId?: string }) {
 	if (!!input.taskId === !!input.reportId)
 		throw new TRPCError({ code: "BAD_REQUEST", message: "必须且只能指定任务或填报模板" });
@@ -92,10 +101,12 @@ function canEditReport(task: { creator_id: string; executor_id: string | null },
 	return task.creator_id === userId || task.executor_id === userId;
 }
 
-/** `tc_task.payload.report` 上的数据范围。子任务带 filter,父任务没有(没有就是全部行)。 */
-function filterOf(report: unknown): ScopeFilter {
-	const bag = report && typeof report === "object" ? (report as { filter?: unknown }) : null;
-	return Array.isArray(bag?.filter) ? (bag.filter as ScopeFilter) : [];
+/**
+ * `tc_task.payload.report` 上的数据范围。子任务带 filter,父任务没有(没有就是全部行)。
+ * payload 是库里的原始 JSON,`filter` 仍要过 `Array.isArray` 才算数。
+ */
+function filterOf(report: TaskReportBinding | null): ScopeFilter {
+	return Array.isArray(report?.filter) ? (report.filter as ScopeFilter) : [];
 }
 
 /**
@@ -191,10 +202,6 @@ function effectiveValueOf(entries: ReturnType<typeof composedRowsOf>, taskId: st
 	};
 }
 
-function parentParticipationOf(report: unknown): boolean {
-	return isRecord(report) && report.parentParticipates === true;
-}
-
 function excelFileIdsOf(value: unknown): string[] {
 	if (!isRecord(value)) return [];
 	if (Array.isArray(value.fileIds)) return value.fileIds.filter((id): id is string => typeof id === "string");
@@ -250,28 +257,14 @@ export const taskReportRouter = createTRPCRouter({
 			return withExcelError(async () => {
 				if (input.reportId) {
 					const template = await resolveReportTemplate(db, { me, templateId: input.reportId });
-					if (template.schema.kind === "EXCEL") {
-						const config = excelConfigOf(template.schema);
-						return {
-							fileBase64: (await readTaskExcelFile(db, config.templateFileId)).toString("base64"),
-						};
-					}
-					return { fileBase64: createReportWorkbook(template.schema).toString("base64") };
+					return { fileBase64: await templateWorkbookBase64(db, template.schema) };
 				}
 				const task = await getTaskRow(input.taskId ?? "");
 				await assertTaskReadable(task, me.id, "无权导出填报");
 				const own = await reportRowOf(db, task.id);
 				if (!own) throw new TRPCError({ code: "NOT_FOUND", message: "任务没有填报" });
 				const template = await getTaskReportTemplate(task);
-				if (input.templateOnly) {
-					if (template.schema.kind === "EXCEL") {
-						const config = excelConfigOf(template.schema);
-						return {
-							fileBase64: (await readTaskExcelFile(db, config.templateFileId)).toString("base64"),
-						};
-					}
-					return { fileBase64: createReportWorkbook(template.schema).toString("base64") };
-				}
+				if (input.templateOnly) return { fileBase64: await templateWorkbookBase64(db, template.schema) };
 				// 导出与父任务最终汇总同口径,只包含已提交的子任务
 				const submitted = await submittedChildrenOf(db, task.id);
 				if (template.schema.kind === "EXCEL") {
@@ -279,7 +272,7 @@ export const taskReportRouter = createTRPCRouter({
 					const effective = excelSnapshotOf(
 						own.draft,
 						submitted.children,
-						submitted.hasChildren && parentParticipationOf(reportOf(task)),
+						submitted.hasChildren && reportOf(task)?.parentParticipates === true,
 						submitted.hasChildren,
 					);
 					const templateBuffer = await readTaskExcelFile(db, config.templateFileId);
@@ -295,7 +288,7 @@ export const taskReportRouter = createTRPCRouter({
 					template.schema,
 					own.draft,
 					submitted.children,
-					submitted.hasChildren && parentParticipationOf(reportOf(task)),
+					submitted.hasChildren && reportOf(task)?.parentParticipates === true,
 					submitted.hasChildren,
 				);
 				const data = composed.map((entry) => entry.row);
@@ -451,7 +444,7 @@ export const taskReportRouter = createTRPCRouter({
 		const syncedChildren = childReports.filter((child) => child.submitted);
 		// 附件文件名:自己那份 + 子任务当前汇总版本里引用的都要解出来
 		const hasChildren = submitted.hasChildren;
-		const parentParticipates = hasChildren && parentParticipationOf(reportOf(task));
+		const parentParticipates = hasChildren && reportOf(task)?.parentParticipates === true;
 		const composed = composedRowsOf(template.schema, own.draft, childReports, parentParticipates, hasChildren);
 		const ownExcelFileId = isRecord(own.draft) && typeof own.draft.fileId === "string" ? own.draft.fileId : null;
 		const excelSources =
@@ -636,7 +629,7 @@ export const taskReportRouter = createTRPCRouter({
 			if (!own) throw new TRPCError({ code: "NOT_FOUND", message: "任务没有填报" });
 			let pushed = 1;
 			const descendants = await submittedChildrenOf(tx, task.id);
-			const participates = descendants.hasChildren && parentParticipationOf(reportOf(task));
+			const participates = descendants.hasChildren && reportOf(task)?.parentParticipates === true;
 			const composed = composedRowsOf(
 				template.schema,
 				own.draft,

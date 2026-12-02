@@ -1,9 +1,10 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CloudUpload, Download, FileSpreadsheet, Upload } from "lucide-react";
+import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ReportSection } from "#/components/modules/task-close/report-section";
 import type { ReportData } from "#/components/modules/task-close/report-types";
+import { SubmitToParentButton } from "#/components/modules/task-close/submit-to-parent";
 import { TaskReportExcel } from "#/components/modules/task-close/task-report-excel";
 import { useAttachmentPreview } from "#/components/modules/task-close/use-attachment-preview";
 import { Button } from "#/components/ui/button";
@@ -135,9 +136,8 @@ export function TaskReportExcelFile({
 					{parentControls?.(busy || conflicted || remoteChanged || !!pendingFile)}
 					<TaskReportExcel taskId={taskId} schema={schema} canEdit={false} disabled={busy} />
 					{data.canSubmitToParent && data.canEdit ? (
-						<Button
-							variant="ghost"
-							size="sm"
+						<SubmitToParentButton
+							pending={submit.isPending}
 							disabled={
 								busy ||
 								conflicted ||
@@ -146,10 +146,7 @@ export function TaskReportExcelFile({
 								(data.hasChildren ? data.excelSources.length === 0 : !fileId)
 							}
 							onClick={() => submit.mutate({ taskId })}
-						>
-							<CloudUpload className="size-3.5" />
-							{submit.isPending ? "提交中…" : "提交给父任务"}
-						</Button>
+						/>
 					) : null}
 				</div>
 			}

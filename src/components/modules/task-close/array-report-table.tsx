@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { fieldColWidth, type ReportFieldLike, type Value } from "#/components/modules/task-close/report-types";
+import { fieldColMinWidth, type ReportFieldLike, type Value } from "#/components/modules/task-close/report-types";
 import { cn } from "#/lib/utils";
 
 /** 数组填报编辑和只读视图共用表格结构。 */
@@ -33,7 +33,8 @@ export function ArrayReportTable({
 							<th
 								key={field.id}
 								scope="col"
-								className={cn(fieldColWidth(field), "px-2 py-1 font-normal", editable && "border-r border-border/60")}
+								style={{ minWidth: fieldColMinWidth(field) }}
+								className={cn("px-2 py-1 font-normal", editable && "border-r border-border/60")}
 							>
 								{field.label}
 								{editable && field.required ? " *" : ""}

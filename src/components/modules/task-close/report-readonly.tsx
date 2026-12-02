@@ -2,13 +2,14 @@ import { ArrayReportTable } from "#/components/modules/task-close/array-report-t
 import {
 	type ReportFieldLike,
 	type ReportFile,
+	recordArrayOf,
+	stringArrayOf,
 	textValueOf,
 	type Value,
 } from "#/components/modules/task-close/report-types";
 import { AttachmentChip } from "#/components/modules/task-close/task-content-attachments";
 import { useAttachmentPreview } from "#/components/modules/task-close/use-attachment-preview";
 import { useStableKeys } from "#/hooks/use-stable-keys";
-import { isRecord } from "#/lib/task/json";
 import { formatLocalDate } from "#/lib/time";
 
 export function ReportValueView({
@@ -23,7 +24,7 @@ export function ReportValueView({
 	files: readonly ReportFile[];
 }) {
 	if (field.type === "attachment") {
-		const ids = (Array.isArray(value) ? value : []).filter((item): item is string => typeof item === "string");
+		const ids = stringArrayOf(value);
 		if (ids.length === 0) return <>—</>;
 		return <ReportFileChips taskId={taskId} ids={ids} files={files} />;
 	}
@@ -42,7 +43,7 @@ function ReportArrayView({
 	value: Value | undefined;
 	files: readonly ReportFile[];
 }) {
-	const items = (Array.isArray(value) ? value : []).filter((item): item is Record<string, Value> => isRecord(item));
+	const items = recordArrayOf(value);
 	const itemKeys = useStableKeys(items.length, "tc-read");
 	const itemFields = field.itemFields ?? [];
 	if (items.length === 0) return <>—</>;
