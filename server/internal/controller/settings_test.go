@@ -11,6 +11,7 @@ import (
 
 	"github.com/gogf/gf/v2/net/ghttp"
 	"github.com/gogf/gf/v2/os/gctx"
+	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/config"
 	datascopectl "stacktpl/server/internal/controller/datascope"
@@ -131,6 +132,20 @@ func TestSettingsControllers(t *testing.T) {
 	}
 
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	jobID := ids.New()
+	scheduleCols := dao.SysScheduledJob.Columns()
+	executionCols := dao.SysJobExecution.Columns()
+	t.Cleanup(func() {
+		_, _ = dao.SysJobExecution.Ctx(ctx).Where(executionCols.JobId, jobID).Unscoped().Delete()
+		_, _ = dao.SysScheduledJob.Ctx(ctx).Where(scheduleCols.Id, jobID).Unscoped().Delete()
+	})
+	if _, err = dao.SysScheduledJob.Ctx(ctx).Data(do.SysScheduledJob{
+		Id: jobID, Name: "ctl-scheduler-" + suffix, Handler: "ctl.unknown", IntervalSeconds: 60,
+		Status: 1, NextRunAt: gtime.Now(), TimeoutSeconds: 5, MaxAttempts: 2,
+		RetryDelaySeconds: 1, Timezone: "UTC", CreatedAt: gtime.Now(), UpdatedAt: gtime.Now(),
+	}).Insert(); err != nil {
+		t.Fatalf("插入调度任务: %v", err)
+	}
 	dictCode := "ctl_dict_" + suffix
 	if status, payload := call(http.MethodPost, "/dicts", map[string]any{
 		"code": dictCode, "name": "控制器字典", "status": 1,
@@ -192,6 +207,26 @@ func TestSettingsControllers(t *testing.T) {
 	}
 	if status, payload := call(http.MethodDelete, "/data-plugins?pluginKeys="+pluginKey+"&force=true", nil); status != http.StatusOK {
 		t.Fatalf("删除值域插件: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodGet, "/scheduler/jobs/"+jobID+"/executions?limit=5", nil); status != http.StatusOK {
+		t.Fatalf("调度执行记录: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodPut, "/scheduler/jobs/"+jobID+"/schedule", map[string]any{
+		"mode": "interval", "intervalSeconds": 300, "timezone": "UTC",
+	}); status != http.StatusOK {
+		t.Fatalf("修改调度计划: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodPut, "/scheduler/jobs/"+jobID+"/enabled", map[string]any{"enabled": false}); status != http.StatusOK {
+		t.Fatalf("停用调度: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodPost, "/scheduler/jobs/"+jobID+"/trigger", nil); status != http.StatusPreconditionFailed {
+		t.Fatalf("停用后触发应 412: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodPut, "/scheduler/jobs/"+jobID+"/enabled", map[string]any{"enabled": true}); status != http.StatusOK {
+		t.Fatalf("启用调度: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodPost, "/scheduler/jobs/"+jobID+"/trigger", nil); status != http.StatusOK {
+		t.Fatalf("触发调度: %d %v", status, payload)
 	}
 
 	enumKey := "ctl.enum." + suffix

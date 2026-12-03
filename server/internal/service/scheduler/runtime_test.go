@@ -186,3 +186,135 @@ func TestConfigureTriggerAndDisable(t *testing.T) {
 		t.Fatal("停用后触发应失败")
 	}
 }
+
+func TestSeedAndListExecutions(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil || cfg.DatabaseURL == "" {
+		t.Skip("未配置 DATABASE_URL,跳过调度集成测试")
+	}
+	if err = config.ApplyDB(cfg.DatabaseURL); err != nil {
+		t.Fatalf("ApplyDB: %v", err)
+	}
+	ctx := gctx.New()
+	suffix := randomHex(4)
+	name := "test.seed." + suffix
+	handlerName := "test.seed.handler." + suffix
+	if err = Register(handlerName, func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("注册: %v", err)
+	}
+	t.Cleanup(func() {
+		cols := dao.SysScheduledJob.Columns()
+		_, _ = dao.SysScheduledJob.Ctx(ctx).Where(cols.Name, name).Unscoped().Delete()
+	})
+	if err = Seed(ctx, []Definition{{Name: name, Handler: handlerName, IntervalSeconds: 60}}); err != nil {
+		t.Fatalf("Seed: %v", err)
+	}
+	if err = Seed(ctx, []Definition{{Name: name, Handler: handlerName, IntervalSeconds: 60}}); err != nil {
+		t.Fatalf("重复 Seed: %v", err)
+	}
+	rows, err := List(ctx)
+	if err != nil {
+		t.Fatalf("List: %v", err)
+	}
+	found := 0
+	for _, row := range rows {
+		if row.Name == name {
+			found++
+			if row.IntervalSeconds != 60 || !row.Enabled || row.Timezone != "UTC" {
+				t.Fatalf("Seed 结果不正确: %+v", row)
+			}
+		}
+	}
+	if found != 1 {
+		t.Fatalf("Seed 应只插入一条: %d", found)
+	}
+	execs, err := Executions(ctx, rows[0].Id, 10)
+	if err != nil || execs == nil {
+		t.Fatalf("Executions: %v", err)
+	}
+}
+
+func TestExecuteClaimSuccessPanicAndLeaseRecovery(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil || cfg.DatabaseURL == "" {
+		t.Skip("未配置 DATABASE_URL,跳过调度集成测试")
+	}
+	if err = config.ApplyDB(cfg.DatabaseURL); err != nil {
+		t.Fatalf("ApplyDB: %v", err)
+	}
+	ctx := gctx.New()
+	suffix := randomHex(4)
+	successHandler := "test.success." + suffix
+	panicHandler := "test.panic." + suffix
+	if err = Register(successHandler, func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("注册成功 handler: %v", err)
+	}
+	if err = Register(panicHandler, func(context.Context) error { panic("boom") }); err != nil {
+		t.Fatalf("注册 panic handler: %v", err)
+	}
+	makeJob := func(name, handler string) string {
+		id := ids.New()
+		cols := dao.SysScheduledJob.Columns()
+		if _, insertErr := dao.SysScheduledJob.Ctx(ctx).Data(do.SysScheduledJob{
+			Id: id, Name: name, Handler: handler, IntervalSeconds: 60, Status: 1,
+			NextRunAt: gtime.Now().Add(-time.Minute), TimeoutSeconds: 5, MaxAttempts: 1,
+			RetryDelaySeconds: 1, Timezone: "UTC", CreatedAt: gtime.Now(), UpdatedAt: gtime.Now(),
+		}).Insert(); insertErr != nil {
+			t.Fatalf("创建任务: %v", insertErr)
+		}
+		t.Cleanup(func() {
+			_, _ = dao.SysJobExecution.Ctx(ctx).Where(dao.SysJobExecution.Columns().JobId, id).Unscoped().Delete()
+			_, _ = dao.SysScheduledJob.Ctx(ctx).Where(cols.Id, id).Unscoped().Delete()
+		})
+		return id
+	}
+	now := time.Now()
+	successID := makeJob("test.run.success."+suffix, successHandler)
+	claimed, err := claimJob(ctx, successID, now)
+	if err != nil || claimed == nil {
+		t.Fatalf("领取成功任务: %v", err)
+	}
+	executeClaim(ctx, claimed)
+	execCols := dao.SysJobExecution.Columns()
+	status, err := dao.SysJobExecution.Ctx(ctx).Where(execCols.JobId, successID).Value(execCols.Status)
+	if err != nil || status.String() != "success" {
+		t.Fatalf("成功执行记录: %q %v", status.String(), err)
+	}
+
+	panicID := makeJob("test.run.panic."+suffix, panicHandler)
+	claimed, err = claimJob(ctx, panicID, now)
+	if err != nil || claimed == nil {
+		t.Fatalf("领取 panic 任务: %v", err)
+	}
+	executeClaim(ctx, claimed)
+	msg, _ := dao.SysJobExecution.Ctx(ctx).Where(execCols.JobId, panicID).Value(execCols.Error)
+	if msg.String() == "" {
+		t.Fatal("panic 应写执行错误")
+	}
+
+	recoverID := makeJob("test.run.recover."+suffix, successHandler)
+	if _, err = dao.SysScheduledJob.Ctx(ctx).Where(dao.SysScheduledJob.Columns().Id, recoverID).Data(do.SysScheduledJob{
+		LockToken: "expired", LockedUntil: gtime.Now().Add(-time.Minute),
+	}).Update(); err != nil {
+		t.Fatalf("制造过期租约: %v", err)
+	}
+	if _, err = dao.SysJobExecution.Ctx(ctx).Data(do.SysJobExecution{
+		Id: ids.New(), JobId: recoverID, StartedAt: gtime.Now().Add(-time.Minute), Status: "running",
+	}).Insert(); err != nil {
+		t.Fatalf("制造 running 记录: %v", err)
+	}
+	claimed, err = claimJob(ctx, recoverID, now)
+	if err != nil || claimed == nil {
+		t.Fatalf("接管过期租约: %v", err)
+	}
+	failed, err := dao.SysJobExecution.Ctx(ctx).Where(execCols.JobId, recoverID).Where(execCols.Status, "failed").Count()
+	if err != nil || failed == 0 {
+		t.Fatalf("旧 running 应标失败: %d %v", failed, err)
+	}
+}
+
+func TestRunStopsOnCanceledContext(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	Run(ctx)
+}
