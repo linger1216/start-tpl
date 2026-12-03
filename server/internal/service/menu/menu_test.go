@@ -30,22 +30,11 @@ func TestMenuCRUD(t *testing.T) {
 	ctx := gctx.New()
 	suffix := randomHex(4)
 
-	parent, err := menusvc.Create(ctx, menusvc.CreateInput{
-		Name:    "测试父菜单" + suffix,
-		Path:    "/test-parent-" + suffix,
-		Visible: true,
-		Type:    1,
-	})
+	parent, err := menusvc.Create(ctx, "", nil, "测试父菜单"+suffix, "/test-parent-"+suffix, nil, true, 1, nil)
 	if err != nil {
 		t.Fatalf("创建父菜单: %v", err)
 	}
-	child, err := menusvc.Create(ctx, menusvc.CreateInput{
-		ParentID: &parent.Id,
-		Name:     "测试子菜单" + suffix,
-		Path:     "/test-child-" + suffix,
-		Visible:  true,
-		Type:     2,
-	})
+	child, err := menusvc.Create(ctx, "", &parent.Id, "测试子菜单"+suffix, "/test-child-"+suffix, nil, true, 2, nil)
 	if err != nil {
 		t.Fatalf("创建子菜单: %v", err)
 	}
@@ -56,7 +45,7 @@ func TestMenuCRUD(t *testing.T) {
 	})
 
 	// 重复路径
-	if _, err = menusvc.Create(ctx, menusvc.CreateInput{Name: "重复", Path: parent.Path, Visible: true, Type: 1}); gerror.Code(err).Code() != consts.CodeConflict.Code() {
+	if _, err = menusvc.Create(ctx, "", nil, "重复", parent.Path, nil, true, 1, nil); gerror.Code(err).Code() != consts.CodeConflict.Code() {
 		t.Fatalf("重复路径应 409,得到 %v", err)
 	}
 
@@ -70,13 +59,7 @@ func TestMenuCRUD(t *testing.T) {
 		t.Fatalf("重排子节点: %v", err)
 	}
 
-	if _, err = menusvc.Update(ctx, menusvc.UpdateInput{
-		ID:      child.Id,
-		Name:    "改名子菜单",
-		Path:    child.Path,
-		Visible: false,
-		Type:    2,
-	}); err != nil {
+	if _, err = menusvc.Update(ctx, "", child.Id, "改名子菜单", child.Path, nil, false, 2, nil); err != nil {
 		t.Fatalf("更新子菜单: %v", err)
 	}
 

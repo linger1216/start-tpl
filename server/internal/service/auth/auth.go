@@ -24,68 +24,56 @@ import (
 
 const providerCredential = "credential"
 
-type LoginInput struct {
-	Email        string
-	Password     string
-	CaptchaID    string
-	CaptchaX     int
-	CaptchaY     int
-	CaptchaProof string
-	IP           string
-	UserAgent    string
-}
-
-type LoginOutput struct {
-	Token     string
-	ExpiresAt *gtime.Time
-	User      session.Identity
-}
-
-func Login(ctx context.Context, in LoginInput) (*LoginOutput, error) {
-	email := strings.ToLower(strings.TrimSpace(in.Email))
-	if email == "" || in.Password == "" {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "邮箱和密码不能为空")
+func Login(
+	ctx context.Context,
+	email, plainPassword, captchaID string,
+	captchaX, captchaY int,
+	captchaProof, ip, userAgent string,
+) (string, *gtime.Time, session.Identity, error) {
+	email = strings.ToLower(strings.TrimSpace(email))
+	if email == "" || plainPassword == "" {
+		return "", nil, session.Identity{}, gerror.NewCode(consts.CodeBadRequest, "邮箱和密码不能为空")
 	}
-	if captcha.Enabled(ctx) && !captcha.ConsumeProof(in.CaptchaProof) && !captcha.Verify(in.CaptchaID, in.CaptchaX, in.CaptchaY) {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "验证码错误或已过期")
+	if captcha.Enabled(ctx) && !captcha.ConsumeProof(captchaProof) && !captcha.Verify(captchaID, captchaX, captchaY) {
+		return "", nil, session.Identity{}, gerror.NewCode(consts.CodeBadRequest, "验证码错误或已过期")
 	}
-	limitKey := ratelimit.LoginKey(in.IP)
+	limitKey := ratelimit.LoginKey(ip)
 	if allowed, err := ratelimit.Allowed(ctx, limitKey, ratelimit.LoginLimit); err != nil {
-		return nil, err
+		return "", nil, session.Identity{}, err
 	} else if !allowed {
-		return nil, gerror.NewCode(consts.CodeTooManyRequests, "登录尝试过于频繁,请稍后再试")
+		return "", nil, session.Identity{}, gerror.NewCode(consts.CodeTooManyRequests, "登录尝试过于频繁,请稍后再试")
 	}
 	if remaining, err := lockRemaining(ctx, email); err != nil {
-		return nil, err
+		return "", nil, session.Identity{}, err
 	} else if remaining > 0 {
 		seconds := int(math.Ceil(remaining.Seconds()))
-		return nil, gerror.NewCodef(consts.CodeTooManyRequests, "账号已被锁定,请 %d 秒后再试", seconds)
+		return "", nil, session.Identity{}, gerror.NewCodef(consts.CodeTooManyRequests, "账号已被锁定,请 %d 秒后再试", seconds)
 	}
 
 	user, hash, err := credentialsOf(ctx, email)
 	if err != nil {
-		return nil, err
+		return "", nil, session.Identity{}, err
 	}
 	if user == nil || hash == "" {
-		_ = recordFailure(ctx, email, in.IP)
+		_ = recordFailure(ctx, email, ip)
 		_ = ratelimit.Hit(ctx, limitKey)
-		return nil, errBadCredentials()
+		return "", nil, session.Identity{}, errBadCredentials()
 	}
-	ok, err := password.Verify(hash, in.Password)
+	ok, err := password.Verify(hash, plainPassword)
 	if err != nil || !ok {
-		_ = recordFailure(ctx, email, in.IP)
+		_ = recordFailure(ctx, email, ip)
 		_ = ratelimit.Hit(ctx, limitKey)
-		return nil, errBadCredentials()
+		return "", nil, session.Identity{}, errBadCredentials()
 	}
 	if err = clearFailures(ctx, email); err != nil {
-		return nil, err
+		return "", nil, session.Identity{}, err
 	}
 
-	token, expires, err := session.Issue(ctx, user.ID, in.IP, in.UserAgent)
+	token, expires, err := session.Issue(ctx, user.ID, ip, userAgent)
 	if err != nil {
-		return nil, err
+		return "", nil, session.Identity{}, err
 	}
-	return &LoginOutput{Token: token, ExpiresAt: expires, User: *user}, nil
+	return token, expires, *user, nil
 }
 
 // Me 用会话令牌换当前用户;未登录返回 UNAUTHORIZED。

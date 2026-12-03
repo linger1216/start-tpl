@@ -31,13 +31,7 @@ func (c *Controller) Page(ctx context.Context, req *v1.PageUsersReq) (*v1.PageUs
 	if err != nil {
 		return nil, err
 	}
-	result, err := usersvc.Page(ctx, usersvc.PageInput{
-		Keyword:   req.Keyword,
-		Page:      req.Page,
-		PageSize:  req.PageSize,
-		Status:    req.Status,
-		ShowPhone: showPhone,
-	})
+	result, err := usersvc.Page(ctx, req.Keyword, req.Page, req.PageSize, req.Status, showPhone)
 	if err != nil {
 		return nil, err
 	}
@@ -123,19 +117,16 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateUserReq) (*v1.Upd
 	if err != nil {
 		return nil, err
 	}
-	err = usersvc.Update(ctx, usersvc.UpdateInput{
-		ID:            req.Id,
-		Name:          req.Name,
-		Email:         req.Email,
-		Phone:         req.Phone,
-		Image:         req.Image,
-		Status:        req.Status,
-		EmailVerified: req.EmailVerified,
-		RoleIDs:       req.RoleIds,
-		DepartmentIDs: req.DepartmentIds,
-		CallerID:      identity.ID,
-		CallerIsAdmin: callerAdmin,
-	})
+	err = usersvc.Update(
+		ctx,
+		req.Id, req.Name, req.Email,
+		req.Phone, req.Image,
+		req.Status,
+		req.EmailVerified,
+		req.RoleIds, req.DepartmentIds,
+		identity.ID,
+		callerAdmin,
+	)
 	auditUser(ctx, identity.ID, identity.Name, "user.update", "修改账号", req.Id, err)
 	if err != nil {
 		return nil, err

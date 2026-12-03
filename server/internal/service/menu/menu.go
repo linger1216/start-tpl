@@ -18,28 +18,6 @@ import (
 	"stacktpl/server/internal/service/authz"
 )
 
-type CreateInput struct {
-	ActorID  string
-	ParentID *string
-	Name     string
-	Path     string
-	Icon     *string
-	Visible  bool
-	Type     int
-	Perm     *string
-}
-
-type UpdateInput struct {
-	ActorID string
-	ID      string
-	Name    string
-	Path    string
-	Icon    *string
-	Visible bool
-	Type    int
-	Perm    *string
-}
-
 // List 返回全部存活菜单,按 sort / name 排序。
 func List(ctx context.Context) ([]entity.SysMenu, error) {
 	cols := dao.SysMenu.Columns()
@@ -62,17 +40,26 @@ func List(ctx context.Context) ([]entity.SysMenu, error) {
 	return rows, nil
 }
 
-func Create(ctx context.Context, in CreateInput) (*entity.SysMenu, error) {
-	name := strings.TrimSpace(in.Name)
-	path := strings.TrimSpace(in.Path)
+func Create(
+	ctx context.Context,
+	actorID string,
+	parentID *string,
+	name, path string,
+	icon *string,
+	visible bool,
+	menuType int,
+	perm *string,
+) (*entity.SysMenu, error) {
+	name = strings.TrimSpace(name)
+	path = strings.TrimSpace(path)
 	if name == "" {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "菜单名不能为空")
 	}
 	if path == "" {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "路径不能为空(表定义要求 path 非空)")
 	}
-	if in.ParentID != nil && *in.ParentID != "" {
-		if _, err := getAlive(ctx, *in.ParentID); err != nil {
+	if parentID != nil && *parentID != "" {
+		if _, err := getAlive(ctx, *parentID); err != nil {
 			return nil, err
 		}
 	}
@@ -80,23 +67,23 @@ func Create(ctx context.Context, in CreateInput) (*entity.SysMenu, error) {
 		return nil, err
 	}
 
-	sortValue, err := nextSort(ctx, in.ParentID)
+	sortValue, err := nextSort(ctx, parentID)
 	if err != nil {
 		return nil, err
 	}
 	id := ids.New()
 	_, err = dao.SysMenu.Ctx(ctx).Data(do.SysMenu{
 		Id:        id,
-		ParentId:  convert.Nullable(in.ParentID),
+		ParentId:  convert.Nullable(parentID),
 		Name:      name,
 		Path:      path,
-		Icon:      convert.Nullable(in.Icon),
+		Icon:      convert.Nullable(icon),
 		Sort:      sortValue,
-		Visible:   boolInt(in.Visible),
-		Type:      in.Type,
-		Perm:      convert.Nullable(in.Perm),
-		CreatedBy: convert.NullableActor(in.ActorID),
-		UpdatedBy: convert.NullableActor(in.ActorID),
+		Visible:   boolInt(visible),
+		Type:      menuType,
+		Perm:      convert.Nullable(perm),
+		CreatedBy: convert.NullableActor(actorID),
+		UpdatedBy: convert.NullableActor(actorID),
 	}).Insert()
 	if err != nil {
 		return nil, err
@@ -105,35 +92,42 @@ func Create(ctx context.Context, in CreateInput) (*entity.SysMenu, error) {
 	return getAlive(ctx, id)
 }
 
-func Update(ctx context.Context, in UpdateInput) (*entity.SysMenu, error) {
-	if _, err := getAlive(ctx, in.ID); err != nil {
+func Update(
+	ctx context.Context,
+	actorID, id, name, path string,
+	icon *string,
+	visible bool,
+	menuType int,
+	perm *string,
+) (*entity.SysMenu, error) {
+	if _, err := getAlive(ctx, id); err != nil {
 		return nil, err
 	}
-	name := strings.TrimSpace(in.Name)
-	path := strings.TrimSpace(in.Path)
+	name = strings.TrimSpace(name)
+	path = strings.TrimSpace(path)
 	if name == "" {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "菜单名不能为空")
 	}
 	if path == "" {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "路径不能为空(表定义要求 path 非空)")
 	}
-	if err := assertPathFree(ctx, path, in.ID); err != nil {
+	if err := assertPathFree(ctx, path, id); err != nil {
 		return nil, err
 	}
-	_, err := dao.SysMenu.Ctx(ctx).Where(dao.SysMenu.Columns().Id, in.ID).Data(do.SysMenu{
+	_, err := dao.SysMenu.Ctx(ctx).Where(dao.SysMenu.Columns().Id, id).Data(do.SysMenu{
 		Name:      name,
 		Path:      path,
-		Icon:      convert.NullableString(in.Icon),
-		Visible:   boolInt(in.Visible),
-		Type:      in.Type,
-		Perm:      convert.NullableString(in.Perm),
-		UpdatedBy: convert.NullableActor(in.ActorID),
+		Icon:      convert.NullableString(icon),
+		Visible:   boolInt(visible),
+		Type:      menuType,
+		Perm:      convert.NullableString(perm),
+		UpdatedBy: convert.NullableActor(actorID),
 	}).Update()
 	if err != nil {
 		return nil, err
 	}
 	authz.Invalidate()
-	return getAlive(ctx, in.ID)
+	return getAlive(ctx, id)
 }
 
 func Remove(ctx context.Context, id string, actorID string) error {

@@ -36,35 +36,27 @@ type Stats struct {
 	Assigned int
 }
 
-type PageInput struct {
-	Keyword   string
-	Page      int
-	PageSize  int
-	Status    *int
-	ShowPhone bool
-}
-
 type PageResult struct {
 	Items []Row
 	Total int
 	Stats Stats
 }
 
-func Page(ctx context.Context, in PageInput) (*PageResult, error) {
-	if in.Page < 1 {
-		in.Page = 1
+func Page(ctx context.Context, keyword string, page, pageSize int, status *int, showPhone bool) (*PageResult, error) {
+	if page < 1 {
+		page = 1
 	}
-	if in.PageSize < 1 || in.PageSize > 100 {
-		in.PageSize = 20
+	if pageSize < 1 || pageSize > 100 {
+		pageSize = 20
 	}
 	cols := dao.SysUser.Columns()
 	base := dao.SysUser.Ctx(ctx).WhereNull(cols.DeletedAt)
-	if in.Status != nil && *in.Status != 0 && *in.Status != 1 {
+	if status != nil && *status != 0 && *status != 1 {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "状态只能是 0 或 1")
 	}
-	keyword := strings.TrimSpace(in.Keyword)
-	if in.Status != nil {
-		base = base.Where(cols.Status, *in.Status)
+	keyword = strings.TrimSpace(keyword)
+	if status != nil {
+		base = base.Where(cols.Status, *status)
 	}
 	if keyword != "" {
 		pattern := "%" + keyword + "%"
@@ -75,11 +67,11 @@ func Page(ctx context.Context, in PageInput) (*PageResult, error) {
 		return nil, err
 	}
 	records, err := base.OrderAsc(cols.Name).OrderAsc(cols.Email).OrderAsc(cols.Id).
-		Page(in.Page, in.PageSize).All()
+		Page(page, pageSize).All()
 	if err != nil {
 		return nil, err
 	}
-	items, err := rowsOf(ctx, records, in.ShowPhone)
+	items, err := rowsOf(ctx, records, showPhone)
 	if err != nil {
 		return nil, err
 	}
@@ -172,51 +164,46 @@ func Create(ctx context.Context, name, email, plainPassword, actorID string) (*e
 	return getUser(ctx, userID)
 }
 
-type UpdateInput struct {
-	ID            string
-	Name          string
-	Email         string
-	Phone         *string
-	Image         *string
-	Status        *int
-	EmailVerified bool
-	RoleIDs       []string
-	DepartmentIDs []string
-	CallerID      string
-	CallerIsAdmin bool
-}
-
-func Update(ctx context.Context, in UpdateInput) error {
-	name := strings.TrimSpace(in.Name)
-	email := strings.ToLower(strings.TrimSpace(in.Email))
-	if err := validateProfile(name, email, in.Phone, in.Image); err != nil {
+func Update(
+	ctx context.Context,
+	id, name, email string,
+	phone, image *string,
+	status *int,
+	emailVerified bool,
+	roleIDs, departmentIDs []string,
+	callerID string,
+	callerIsAdmin bool,
+) error {
+	name = strings.TrimSpace(name)
+	email = strings.ToLower(strings.TrimSpace(email))
+	if err := validateProfile(name, email, phone, image); err != nil {
 		return err
 	}
-	if in.Status != nil && *in.Status != 0 && *in.Status != 1 {
+	if status != nil && *status != 0 && *status != 1 {
 		return gerror.NewCode(consts.CodeBadRequest, "状态只能是 0 或 1")
 	}
-	if in.Status != nil && *in.Status == 0 && in.ID == in.CallerID {
+	if status != nil && *status == 0 && id == callerID {
 		return gerror.NewCode(consts.CodeBadRequest, "不能停用当前登录的账号")
 	}
-	targetIsAdmin, err := authz.IsAdmin(ctx, in.ID)
+	targetIsAdmin, err := authz.IsAdmin(ctx, id)
 	if err != nil {
 		return err
 	}
-	if targetIsAdmin && !in.CallerIsAdmin {
+	if targetIsAdmin && !callerIsAdmin {
 		return gerror.NewCode(consts.CodeForbidden, "只有系统管理员才能修改管理员账号")
 	}
-	if err = assertEmailFree(ctx, email, in.ID); err != nil {
+	if err = assertEmailFree(ctx, email, id); err != nil {
 		return err
 	}
-	roleIDs, err := aliveIDs(ctx, dao.SysRole.Ctx(ctx), dao.SysRole.Columns().Id, in.RoleIDs, "这些角色不存在(可能刚被删掉):")
+	roleIDs, err = aliveIDs(ctx, dao.SysRole.Ctx(ctx), dao.SysRole.Columns().Id, roleIDs, "这些角色不存在(可能刚被删掉):")
 	if err != nil {
 		return err
 	}
-	deptIDs, err := aliveIDs(ctx, dao.SysDept.Ctx(ctx), dao.SysDept.Columns().Id, in.DepartmentIDs, "这些部门不存在(可能刚被删掉):")
+	deptIDs, err := aliveIDs(ctx, dao.SysDept.Ctx(ctx), dao.SysDept.Columns().Id, departmentIDs, "这些部门不存在(可能刚被删掉):")
 	if err != nil {
 		return err
 	}
-	if !in.CallerIsAdmin {
+	if !callerIsAdmin {
 		for _, roleID := range roleIDs {
 			adminRole, err := authz.IsAdminRole(ctx, roleID)
 			if err != nil {
@@ -232,40 +219,40 @@ func Update(ctx context.Context, in UpdateInput) error {
 		data := do.SysUser{
 			Name:          name,
 			Email:         email,
-			EmailVerified: boolInt(in.EmailVerified),
-			Image:         convert.NullableString(in.Image),
-			UpdatedBy:     convert.NullableActor(in.CallerID),
+			EmailVerified: boolInt(emailVerified),
+			Image:         convert.NullableString(image),
+			UpdatedBy:     convert.NullableActor(callerID),
 		}
-		if in.Phone != nil {
-			data.Phone = convert.NullableString(in.Phone)
+		if phone != nil {
+			data.Phone = convert.NullableString(phone)
 		}
-		if in.Status != nil {
-			data.Status = *in.Status
+		if status != nil {
+			data.Status = *status
 		}
-		if _, err := dao.SysUser.Ctx(ctx).TX(tx).Where(dao.SysUser.Columns().Id, in.ID).Data(data).Update(); err != nil {
+		if _, err := dao.SysUser.Ctx(ctx).TX(tx).Where(dao.SysUser.Columns().Id, id).Data(data).Update(); err != nil {
 			return err
 		}
 		// credential 账号的 account_id 必须跟随登录邮箱,否则账号表与用户表会漂移。
 		accountCols := dao.SysAccount.Columns()
 		if _, err := dao.SysAccount.Ctx(ctx).TX(tx).
-			Where(accountCols.UserId, in.ID).
+			Where(accountCols.UserId, id).
 			Where(accountCols.Provider, "credential").
-			Data(do.SysAccount{Identifier: email, UpdatedBy: convert.NullableActor(in.CallerID)}).
+			Data(do.SysAccount{Identifier: email, UpdatedBy: convert.NullableActor(callerID)}).
 			Update(); err != nil {
 			return err
 		}
-		if err := replaceRolesTx(ctx, tx, in.ID, roleIDs); err != nil {
+		if err := replaceRolesTx(ctx, tx, id, roleIDs); err != nil {
 			return err
 		}
-		return diffDepartmentsTx(ctx, tx, in.ID, deptIDs)
+		return diffDepartmentsTx(ctx, tx, id, deptIDs)
 	})
 	if err != nil {
 		return err
 	}
 	authz.Invalidate()
-	if in.Status != nil && *in.Status == 0 {
+	if status != nil && *status == 0 {
 		// 停用即踢下线
-		if err := session.RevokeOthers(ctx, in.ID, ""); err != nil {
+		if err := session.RevokeOthers(ctx, id, ""); err != nil {
 			return err
 		}
 	}

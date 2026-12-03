@@ -58,16 +58,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateMenuReq) (*v1.Men
 	if req.Type != nil {
 		kind = *req.Type
 	}
-	row, err := menusvc.Create(ctx, menusvc.CreateInput{
-		ActorID:  identity.ID,
-		ParentID: req.ParentId,
-		Name:     req.Name,
-		Path:     req.Path,
-		Icon:     req.Icon,
-		Visible:  visible,
-		Type:     kind,
-		Perm:     req.Perm,
-	})
+	row, err := menusvc.Create(ctx, identity.ID, req.ParentId, req.Name, req.Path, req.Icon, visible, kind, req.Perm)
 	if err != nil {
 		return nil, err
 	}
@@ -80,16 +71,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateMenuReq) (*v1.Men
 	if err != nil {
 		return nil, err
 	}
-	row, err := menusvc.Update(ctx, menusvc.UpdateInput{
-		ActorID: identity.ID,
-		ID:      req.Id,
-		Name:    req.Name,
-		Path:    req.Path,
-		Icon:    req.Icon,
-		Visible: req.Visible,
-		Type:    req.Type,
-		Perm:    req.Perm,
-	})
+	row, err := menusvc.Update(ctx, identity.ID, req.Id, req.Name, req.Path, req.Icon, req.Visible, req.Type, req.Perm)
 	if err != nil {
 		return nil, err
 	}

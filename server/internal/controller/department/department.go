@@ -43,7 +43,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateDepartmentReq) (*
 	if err != nil {
 		return nil, err
 	}
-	row, err := deptsvc.Create(ctx, deptsvc.CreateInput{ActorID: identity.ID, ParentID: req.ParentId, Name: req.Name, Remark: req.Remark})
+	row, err := deptsvc.Create(ctx, identity.ID, req.ParentId, req.Name, req.Remark)
 	if err != nil {
 		return nil, err
 	}
@@ -56,14 +56,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateDepartmentReq) (*
 	if err != nil {
 		return nil, err
 	}
-	row, err := deptsvc.Update(ctx, deptsvc.UpdateInput{
-		ActorID:  identity.ID,
-		ID:       req.Id,
-		ParentID: req.ParentId,
-		Name:     req.Name,
-		Status:   req.Status == 1,
-		Remark:   req.Remark,
-	})
+	row, err := deptsvc.Update(ctx, identity.ID, req.Id, req.ParentId, req.Name, req.Status == 1, req.Remark)
 	if err != nil {
 		return nil, err
 	}

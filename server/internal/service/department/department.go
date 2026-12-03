@@ -17,22 +17,6 @@ import (
 	"stacktpl/server/internal/model/entity"
 )
 
-type CreateInput struct {
-	ActorID  string
-	ParentID *string
-	Name     string
-	Remark   *string
-}
-
-type UpdateInput struct {
-	ActorID  string
-	ID       string
-	ParentID *string
-	Name     string
-	Status   bool
-	Remark   *string
-}
-
 type Member struct {
 	ID        string
 	UserID    string
@@ -58,33 +42,33 @@ func Tree(ctx context.Context) ([]entity.SysDept, error) {
 	return rows, nil
 }
 
-func Create(ctx context.Context, in CreateInput) (*entity.SysDept, error) {
-	name := strings.TrimSpace(in.Name)
+func Create(ctx context.Context, actorID string, parentID *string, name string, remark *string) (*entity.SysDept, error) {
+	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "部门名不能为空")
 	}
-	if in.ParentID != nil && *in.ParentID != "" {
-		if _, err := getRow(ctx, *in.ParentID); err != nil {
+	if parentID != nil && *parentID != "" {
+		if _, err := getRow(ctx, *parentID); err != nil {
 			return nil, err
 		}
 	}
-	if err := assertNameUnique(ctx, in.ParentID, name, ""); err != nil {
+	if err := assertNameUnique(ctx, parentID, name, ""); err != nil {
 		return nil, err
 	}
-	sortValue, err := nextSort(ctx, in.ParentID)
+	sortValue, err := nextSort(ctx, parentID)
 	if err != nil {
 		return nil, err
 	}
 	id := ids.New()
 	_, err = dao.SysDept.Ctx(ctx).Data(do.SysDept{
 		Id:        id,
-		ParentId:  convert.Nullable(in.ParentID),
+		ParentId:  convert.Nullable(parentID),
 		Name:      name,
 		Sort:      sortValue,
 		Status:    1,
-		Remark:    convert.Nullable(in.Remark),
-		CreatedBy: convert.NullableActor(in.ActorID),
-		UpdatedBy: convert.NullableActor(in.ActorID),
+		Remark:    convert.Nullable(remark),
+		CreatedBy: convert.NullableActor(actorID),
+		UpdatedBy: convert.NullableActor(actorID),
 	}).Insert()
 	if err != nil {
 		return nil, err
@@ -92,40 +76,39 @@ func Create(ctx context.Context, in CreateInput) (*entity.SysDept, error) {
 	return getRow(ctx, id)
 }
 
-func Update(ctx context.Context, in UpdateInput) (*entity.SysDept, error) {
-	current, err := getRow(ctx, in.ID)
+func Update(ctx context.Context, actorID, id string, parentID *string, name string, status bool, remark *string) (*entity.SysDept, error) {
+	current, err := getRow(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	name := strings.TrimSpace(in.Name)
+	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "部门名不能为空")
 	}
-	parentID := in.ParentID
 	if parentID != nil && *parentID != "" {
 		if *parentID != current.ParentId {
 			if _, err = getRow(ctx, *parentID); err != nil {
 				return nil, err
 			}
 		}
-		if err = assertNotDescendant(ctx, in.ID, *parentID); err != nil {
+		if err = assertNotDescendant(ctx, id, *parentID); err != nil {
 			return nil, err
 		}
 	}
-	if err = assertNameUnique(ctx, parentID, name, in.ID); err != nil {
+	if err = assertNameUnique(ctx, parentID, name, id); err != nil {
 		return nil, err
 	}
-	_, err = dao.SysDept.Ctx(ctx).Where(dao.SysDept.Columns().Id, in.ID).Data(do.SysDept{
+	_, err = dao.SysDept.Ctx(ctx).Where(dao.SysDept.Columns().Id, id).Data(do.SysDept{
 		Name:      name,
 		ParentId:  convert.Nullable(parentID),
-		Status:    boolInt(in.Status),
-		Remark:    convert.NullableString(in.Remark),
-		UpdatedBy: convert.NullableActor(in.ActorID),
+		Status:    boolInt(status),
+		Remark:    convert.NullableString(remark),
+		UpdatedBy: convert.NullableActor(actorID),
 	}).Update()
 	if err != nil {
 		return nil, err
 	}
-	return getRow(ctx, in.ID)
+	return getRow(ctx, id)
 }
 
 func Reorder(ctx context.Context, parentID *string, orderedIDs []string) (int, error) {

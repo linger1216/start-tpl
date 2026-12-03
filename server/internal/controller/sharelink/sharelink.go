@@ -36,7 +36,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateShareLinkReq) (*v
 	if err != nil {
 		return nil, err
 	}
-	row, err := sharesvc.Create(ctx, sharesvc.Input{Remark: req.Remark, AllowedPaths: req.AllowedPaths, ExpiresAt: req.ExpiresAt}, identity.ID)
+	row, err := sharesvc.Create(ctx, req.Remark, req.AllowedPaths, req.ExpiresAt, identity.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -49,7 +49,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateShareLinkReq) (*v
 	if err != nil {
 		return nil, err
 	}
-	if err := sharesvc.Update(ctx, req.Id, sharesvc.Input{Remark: req.Remark, AllowedPaths: req.AllowedPaths, ExpiresAt: req.ExpiresAt}, identity.ID); err != nil {
+	if err := sharesvc.Update(ctx, req.Id, req.Remark, req.AllowedPaths, req.ExpiresAt, identity.ID); err != nil {
 		return nil, err
 	}
 	return &v1.ShareLinkRes{}, nil

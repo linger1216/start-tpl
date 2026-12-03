@@ -27,12 +27,6 @@ type Row struct {
 	AllowedPaths []string
 }
 
-type Input struct {
-	Remark       string
-	AllowedPaths []string
-	ExpiresAt    *string
-}
-
 func List(ctx context.Context) ([]Row, error) {
 	records, err := dao.SysShareLink.Ctx(ctx).OrderDesc(dao.SysShareLink.Columns().CreatedAt).All()
 	if err != nil {
@@ -49,8 +43,8 @@ func List(ctx context.Context) ([]Row, error) {
 	return rows, nil
 }
 
-func Create(ctx context.Context, in Input, actorID string) (*Row, error) {
-	paths, err := validate(in)
+func Create(ctx context.Context, remark string, allowedPaths []string, expiresAt *string, actorID string) (*Row, error) {
+	paths, err := validate(allowedPaths)
 	if err != nil {
 		return nil, err
 	}
@@ -62,9 +56,9 @@ func Create(ctx context.Context, in Input, actorID string) (*Row, error) {
 	_, err = dao.SysShareLink.Ctx(ctx).Data(do.SysShareLink{
 		Id:           id,
 		Token:        hex.EncodeToString(buf),
-		Remark:       strings.TrimSpace(in.Remark),
+		Remark:       strings.TrimSpace(remark),
 		AllowedPaths: paths,
-		ExpiresAt:    expiresValue(in.ExpiresAt),
+		ExpiresAt:    expiresValue(expiresAt),
 		Status:       1,
 		CreatedBy:    convert.NullableActor(actorID),
 		UpdatedBy:    convert.NullableActor(actorID),
@@ -84,22 +78,22 @@ func Create(ctx context.Context, in Input, actorID string) (*Row, error) {
 	return nil, gerror.NewCode(consts.CodeNotFound, "令牌不存在")
 }
 
-func Update(ctx context.Context, id string, in Input, actorID string) error {
+func Update(ctx context.Context, id, remark string, allowedPaths []string, expiresAt *string, actorID string) error {
 	if _, err := get(ctx, id); err != nil {
 		return err
 	}
-	paths, err := validate(in)
+	paths, err := validate(allowedPaths)
 	if err != nil {
 		return err
 	}
 	cols := dao.SysShareLink.Columns()
 	// 过期时间要支持「清空」,只能用 Raw(NULL) 显式写空,DO 的 nil 会被 ORM 忽略。
 	data := g.Map{
-		cols.Remark:       strings.TrimSpace(in.Remark),
+		cols.Remark:       strings.TrimSpace(remark),
 		cols.AllowedPaths: paths,
 		cols.UpdatedBy:    convert.NullableActor(actorID),
 	}
-	if expiry := expiresValue(in.ExpiresAt); expiry != nil {
+	if expiry := expiresValue(expiresAt); expiry != nil {
 		data[cols.ExpiresAt] = expiry
 	} else {
 		data[cols.ExpiresAt] = gdb.Raw("NULL")
@@ -138,9 +132,9 @@ func get(ctx context.Context, id string) (*entity.SysShareLink, error) {
 	return &row, nil
 }
 
-func validate(in Input) (string, error) {
-	paths := make([]string, 0, len(in.AllowedPaths))
-	for _, path := range in.AllowedPaths {
+func validate(allowedPaths []string) (string, error) {
+	paths := make([]string, 0, len(allowedPaths))
+	for _, path := range allowedPaths {
 		path = strings.TrimSpace(path)
 		if !strings.HasPrefix(path, "/") {
 			return "", gerror.NewCode(consts.CodeBadRequest, "链接入口必须是以 / 开头的路径")

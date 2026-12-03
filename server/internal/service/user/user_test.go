@@ -49,7 +49,7 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("创建角色: %v", err)
 	}
-	dept, err := deptsvc.Create(ctx, deptsvc.CreateInput{Name: "测试部门" + suffix})
+	dept, err := deptsvc.Create(ctx, "", nil, "测试部门"+suffix, nil)
 	if err != nil {
 		t.Fatalf("创建部门: %v", err)
 	}
@@ -60,7 +60,7 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 	})
 
 	// 分页搜索
-	page, err := usersvc.Page(ctx, usersvc.PageInput{Keyword: email, Page: 1, PageSize: 20, ShowPhone: true})
+	page, err := usersvc.Page(ctx, email, 1, 20, nil, true)
 	if err != nil {
 		t.Fatalf("分页: %v", err)
 	}
@@ -69,16 +69,16 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 	}
 
 	// 分配角色与部门
-	if err = usersvc.Update(ctx, usersvc.UpdateInput{
-		ID:            target.Id,
-		Name:          target.Name,
-		Email:         target.Email,
-		EmailVerified: true,
-		RoleIDs:       []string{role.Id},
-		DepartmentIDs: []string{dept.Id},
-		CallerID:      caller.Id,
-		CallerIsAdmin: true,
-	}); err != nil {
+	if err = usersvc.Update(
+		ctx,
+		target.Id, target.Name, target.Email,
+		nil, nil,
+		nil,
+		true,
+		[]string{role.Id}, []string{dept.Id},
+		caller.Id,
+		true,
+	); err != nil {
 		t.Fatalf("更新用户: %v", err)
 	}
 	roles, err := usersvc.Roles(ctx, target.Id)
@@ -103,14 +103,16 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 	if err != nil || adminRoleID.IsNil() {
 		t.Fatalf("读取管理员角色: %v", err)
 	}
-	err = usersvc.Update(ctx, usersvc.UpdateInput{
-		ID:            target.Id,
-		Name:          target.Name,
-		Email:         target.Email,
-		RoleIDs:       []string{adminRoleID.String()},
-		CallerID:      caller.Id,
-		CallerIsAdmin: false,
-	})
+	err = usersvc.Update(
+		ctx,
+		target.Id, target.Name, target.Email,
+		nil, nil,
+		nil,
+		false,
+		[]string{adminRoleID.String()}, nil,
+		caller.Id,
+		false,
+	)
 	if gerror.Code(err).Code() != consts.CodeForbidden.Code() {
 		t.Fatalf("非管理员分配管理员角色应 403,得到 %v", err)
 	}
@@ -123,10 +125,10 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 
 	// 状态筛选
 	zero, one := 0, 1
-	if page, err = usersvc.Page(ctx, usersvc.PageInput{Keyword: email, Page: 1, PageSize: 20, Status: &one}); err != nil || page.Total != 1 {
+	if page, err = usersvc.Page(ctx, email, 1, 20, &one, true); err != nil || page.Total != 1 {
 		t.Fatalf("启用状态应命中 1 条: %v %v", page, err)
 	}
-	if page, err = usersvc.Page(ctx, usersvc.PageInput{Keyword: email, Page: 1, PageSize: 20, Status: &zero}); err != nil || page.Total != 0 {
+	if page, err = usersvc.Page(ctx, email, 1, 20, &zero, true); err != nil || page.Total != 0 {
 		t.Fatalf("停用状态不应命中: %v %v", page, err)
 	}
 
@@ -166,19 +168,19 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 	}
 
 	// 停用账号
-	if err = usersvc.Update(ctx, usersvc.UpdateInput{
-		ID:            target.Id,
-		Name:          target.Name,
-		Email:         target.Email,
-		Status:        &zero,
-		RoleIDs:       []string{role.Id},
-		DepartmentIDs: []string{dept.Id},
-		CallerID:      caller.Id,
-		CallerIsAdmin: true,
-	}); err != nil {
+	if err = usersvc.Update(
+		ctx,
+		target.Id, target.Name, target.Email,
+		nil, nil,
+		&zero,
+		false,
+		[]string{role.Id}, []string{dept.Id},
+		caller.Id,
+		true,
+	); err != nil {
 		t.Fatalf("停用用户: %v", err)
 	}
-	if page, err = usersvc.Page(ctx, usersvc.PageInput{Keyword: email, Page: 1, PageSize: 20, Status: &zero}); err != nil || page.Total != 1 {
+	if page, err = usersvc.Page(ctx, email, 1, 20, &zero, true); err != nil || page.Total != 1 {
 		t.Fatalf("停用状态应命中 1 条: %v %v", page, err)
 	}
 

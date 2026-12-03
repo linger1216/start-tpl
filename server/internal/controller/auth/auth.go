@@ -57,25 +57,23 @@ func (c *Controller) VerifyCaptcha(ctx context.Context, req *v1.VerifyCaptchaReq
 
 func (c *Controller) Login(ctx context.Context, req *v1.LoginReq) (*v1.LoginRes, error) {
 	r := g.RequestFromCtx(ctx)
-	result, err := authsvc.Login(ctx, authsvc.LoginInput{
-		Email:        req.Email,
-		Password:     req.Password,
-		CaptchaID:    req.CaptchaId,
-		CaptchaX:     req.CaptchaX,
-		CaptchaY:     req.CaptchaY,
-		CaptchaProof: req.CaptchaProof,
+	token, expiresAt, user, err := authsvc.Login(
+		ctx,
+		req.Email, req.Password, req.CaptchaId,
+		req.CaptchaX, req.CaptchaY,
+		req.CaptchaProof,
 		// 限流与锁定按 TCP 对端 IP,不信任客户端可伪造的 X-Forwarded-For。
-		IP:        r.GetRemoteIp(),
-		UserAgent: r.GetHeader("User-Agent"),
-	})
+		r.GetRemoteIp(),
+		r.GetHeader("User-Agent"),
+	)
 	if err != nil {
 		return nil, err
 	}
-	setSessionCookie(r, result.Token, result.ExpiresAt)
+	setSessionCookie(r, token, expiresAt)
 	clearLegacyCookies(r)
 	return &v1.LoginRes{
-		User:      v1.UserInfo{Id: result.User.ID, Name: result.User.Name, Email: result.User.Email},
-		ExpiresAt: result.ExpiresAt.Time.UTC().Format(time.RFC3339),
+		User:      v1.UserInfo{Id: user.ID, Name: user.Name, Email: user.Email},
+		ExpiresAt: expiresAt.Time.UTC().Format(time.RFC3339),
 	}, nil
 }
 

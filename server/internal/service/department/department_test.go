@@ -28,11 +28,11 @@ func TestDepartmentCRUD(t *testing.T) {
 	ctx := gctx.New()
 	suffix := randomHex(4)
 
-	parent, err := deptsvc.Create(ctx, deptsvc.CreateInput{Name: "测试部门" + suffix})
+	parent, err := deptsvc.Create(ctx, "", nil, "测试部门"+suffix, nil)
 	if err != nil {
 		t.Fatalf("创建部门: %v", err)
 	}
-	child, err := deptsvc.Create(ctx, deptsvc.CreateInput{ParentID: &parent.Id, Name: "测试子部门" + suffix})
+	child, err := deptsvc.Create(ctx, "", &parent.Id, "测试子部门"+suffix, nil)
 	if err != nil {
 		t.Fatalf("创建子部门: %v", err)
 	}
@@ -43,16 +43,11 @@ func TestDepartmentCRUD(t *testing.T) {
 	})
 
 	// 同级重名
-	if _, err = deptsvc.Create(ctx, deptsvc.CreateInput{Name: parent.Name}); gerror.Code(err).Code() != consts.CodeConflict.Code() {
+	if _, err = deptsvc.Create(ctx, "", nil, parent.Name, nil); gerror.Code(err).Code() != consts.CodeConflict.Code() {
 		t.Fatalf("同级重名应 409,得到 %v", err)
 	}
 	// 不能挂到自己下面
-	if _, err = deptsvc.Update(ctx, deptsvc.UpdateInput{
-		ID:       parent.Id,
-		ParentID: &parent.Id,
-		Name:     parent.Name,
-		Status:   true,
-	}); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+	if _, err = deptsvc.Update(ctx, "", parent.Id, &parent.Id, parent.Name, true, nil); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
 		t.Fatalf("挂到自己应 400,得到 %v", err)
 	}
 	// 有子部门时拒绝删除
