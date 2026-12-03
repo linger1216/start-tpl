@@ -38,13 +38,13 @@ func List(ctx context.Context) ([]Row, error) {
 		if err = record.Struct(&row); err != nil {
 			return nil, err
 		}
-		rows = append(rows, Row{SysShareLink: row, AllowedPaths: parsePaths(row.AllowedPaths)})
+		rows = append(rows, Row{SysShareLink: row, AllowedPaths: decodeAllowedPaths(row.AllowedPaths)})
 	}
 	return rows, nil
 }
 
 func Create(ctx context.Context, remark string, allowedPaths []string, expiresAt *string, actorID string) (*Row, error) {
-	paths, err := validate(allowedPaths)
+	paths, err := encodeAllowedPaths(allowedPaths)
 	if err != nil {
 		return nil, err
 	}
@@ -58,7 +58,7 @@ func Create(ctx context.Context, remark string, allowedPaths []string, expiresAt
 		Token:        hex.EncodeToString(buf),
 		Remark:       strings.TrimSpace(remark),
 		AllowedPaths: paths,
-		ExpiresAt:    expiresValue(expiresAt),
+		ExpiresAt:    parseExpiresAt(expiresAt),
 		Status:       1,
 		CreatedBy:    convert.NullableActor(actorID),
 		UpdatedBy:    convert.NullableActor(actorID),
@@ -79,10 +79,10 @@ func Create(ctx context.Context, remark string, allowedPaths []string, expiresAt
 }
 
 func Update(ctx context.Context, id, remark string, allowedPaths []string, expiresAt *string, actorID string) error {
-	if _, err := get(ctx, id); err != nil {
+	if _, err := getShareLink(ctx, id); err != nil {
 		return err
 	}
-	paths, err := validate(allowedPaths)
+	paths, err := encodeAllowedPaths(allowedPaths)
 	if err != nil {
 		return err
 	}
@@ -93,7 +93,7 @@ func Update(ctx context.Context, id, remark string, allowedPaths []string, expir
 		cols.AllowedPaths: paths,
 		cols.UpdatedBy:    convert.NullableActor(actorID),
 	}
-	if expiry := expiresValue(expiresAt); expiry != nil {
+	if expiry := parseExpiresAt(expiresAt); expiry != nil {
 		data[cols.ExpiresAt] = expiry
 	} else {
 		data[cols.ExpiresAt] = gdb.Raw("NULL")
@@ -103,11 +103,11 @@ func Update(ctx context.Context, id, remark string, allowedPaths []string, expir
 }
 
 func Toggle(ctx context.Context, id string, enabled bool) error {
-	if _, err := get(ctx, id); err != nil {
+	if _, err := getShareLink(ctx, id); err != nil {
 		return err
 	}
 	_, err := dao.SysShareLink.Ctx(ctx).Where(dao.SysShareLink.Columns().Id, id).Data(do.SysShareLink{
-		Status: boolInt(enabled),
+		Status: boolToInt(enabled),
 	}).Update()
 	return err
 }
@@ -117,7 +117,7 @@ func Remove(ctx context.Context, id string) error {
 	return err
 }
 
-func get(ctx context.Context, id string) (*entity.SysShareLink, error) {
+func getShareLink(ctx context.Context, id string) (*entity.SysShareLink, error) {
 	record, err := dao.SysShareLink.Ctx(ctx).Where(dao.SysShareLink.Columns().Id, id).One()
 	if err != nil {
 		return nil, err
@@ -132,7 +132,7 @@ func get(ctx context.Context, id string) (*entity.SysShareLink, error) {
 	return &row, nil
 }
 
-func validate(allowedPaths []string) (string, error) {
+func encodeAllowedPaths(allowedPaths []string) (string, error) {
 	paths := make([]string, 0, len(allowedPaths))
 	for _, path := range allowedPaths {
 		path = strings.TrimSpace(path)
@@ -151,7 +151,7 @@ func validate(allowedPaths []string) (string, error) {
 	return string(body), nil
 }
 
-func parsePaths(raw string) []string {
+func decodeAllowedPaths(raw string) []string {
 	var paths []string
 	if err := json.Unmarshal([]byte(raw), &paths); err != nil {
 		return []string{}
@@ -162,7 +162,7 @@ func parsePaths(raw string) []string {
 	return paths
 }
 
-func expiresValue(raw *string) *gtime.Time {
+func parseExpiresAt(raw *string) *gtime.Time {
 	if raw == nil || strings.TrimSpace(*raw) == "" {
 		return nil
 	}
@@ -173,7 +173,7 @@ func expiresValue(raw *string) *gtime.Time {
 	return gtime.New(t.Add(24*time.Hour - time.Second))
 }
 
-func boolInt(value bool) int {
+func boolToInt(value bool) int {
 	if value {
 		return 1
 	}

@@ -32,17 +32,17 @@ type Identity struct {
 }
 
 // Token 读取请求 cookie 中的会话令牌。
-func Token(r *ghttp.Request) string {
+func TokenFromRequest(r *ghttp.Request) string {
 	return r.Cookie.Get(CookieName).String()
 }
 
-// Issue 新建一条会话并返回令牌。
-func Issue(ctx context.Context, userID, ip, userAgent string) (string, *gtime.Time, error) {
-	token, err := randomHex(32)
+// CreateSession 新建一条会话并返回令牌。
+func CreateSession(ctx context.Context, userID, ip, userAgent string) (string, *gtime.Time, error) {
+	token, err := newSessionToken(32)
 	if err != nil {
 		return "", nil, err
 	}
-	id, err := randomHex(16)
+	id, err := newSessionToken(16)
 	if err != nil {
 		return "", nil, err
 	}
@@ -61,8 +61,8 @@ func Issue(ctx context.Context, userID, ip, userAgent string) (string, *gtime.Ti
 	return token, expires, nil
 }
 
-// Resolve 用令牌换用户;令牌无效或过期返回 nil。
-func Resolve(ctx context.Context, token string) (*Identity, error) {
+// ResolveIdentity 用令牌换用户;令牌无效或过期返回 nil。
+func ResolveIdentity(ctx context.Context, token string) (*Identity, error) {
 	if token == "" {
 		return nil, nil
 	}
@@ -161,7 +161,7 @@ func RevokeDevice(ctx context.Context, userID, id, currentToken string) (bool, e
 }
 
 // Revoke 删除指定令牌对应的会话;不存在时静默成功。
-func Revoke(ctx context.Context, token string) error {
+func RevokeSession(ctx context.Context, token string) error {
 	if token == "" {
 		return nil
 	}
@@ -169,8 +169,8 @@ func Revoke(ctx context.Context, token string) error {
 	return err
 }
 
-// RevokeOthers 吊销该用户除当前令牌外的所有会话(改密后调用)。
-func RevokeOthers(ctx context.Context, userID, keepToken string) error {
+// RevokeOtherSessions 吊销该用户除当前令牌外的所有会话(改密后调用)。
+func RevokeOtherSessions(ctx context.Context, userID, keepToken string) error {
 	cols := dao.SysSession.Columns()
 	model := dao.SysSession.Ctx(ctx).Where(cols.UserId, userID)
 	if keepToken != "" {
@@ -180,7 +180,7 @@ func RevokeOthers(ctx context.Context, userID, keepToken string) error {
 	return err
 }
 
-func randomHex(n int) (string, error) {
+func newSessionToken(n int) (string, error) {
 	buf := make([]byte, n)
 	if _, err := rand.Read(buf); err != nil {
 		return "", errors.New("生成随机令牌失败")

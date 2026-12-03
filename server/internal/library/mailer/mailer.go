@@ -3,6 +3,8 @@ package mailer
 
 import (
 	"context"
+	"fmt"
+	"html"
 	"os"
 	"strconv"
 	"strings"
@@ -48,6 +50,13 @@ func FromEnv() Config {
 		cfg.From = cfg.User
 	}
 	return cfg
+}
+
+// SendNotice 发送纯文本安全通知(标题 + 一段正文)。
+func SendNotice(ctx context.Context, to, title, body string) error {
+	bodyHTML := fmt.Sprintf(`<div style="max-width:520px;margin:0 auto;padding:24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1f2937"><h2 style="margin:0 0 12px;font-size:18px">%s</h2><p style="margin:0;line-height:1.7">%s</p></div>`,
+		html.EscapeString(title), html.EscapeString(body))
+	return Send(ctx, to, title, bodyHTML)
 }
 
 // Send 发送 HTML 邮件;SMTP_HOST 未配置时视为开发模式,只记日志。

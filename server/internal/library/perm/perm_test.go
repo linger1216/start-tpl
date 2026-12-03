@@ -10,8 +10,8 @@ func TestPagePermOf(t *testing.T) {
 		"/settings/data-scope": "page:settings_data_scope:view",
 	}
 	for path, want := range cases {
-		if got := PagePermOf(path); got != want {
-			t.Fatalf("PagePermOf(%q) = %q, want %q", path, got, want)
+		if got := PagePermission(path); got != want {
+			t.Fatalf("PagePermission(%q) = %q, want %q", path, got, want)
 		}
 	}
 }
@@ -30,8 +30,8 @@ func TestMatches(t *testing.T) {
 		{"page:settings_users:view", "page:settings_logs:view", false},
 	}
 	for _, c := range cases {
-		if got := Matches(c.pattern, c.code); got != c.want {
-			t.Fatalf("Matches(%q,%q) = %v, want %v", c.pattern, c.code, got, c.want)
+		if got := MatchPermission(c.pattern, c.code); got != c.want {
+			t.Fatalf("MatchPermission(%q,%q) = %v, want %v", c.pattern, c.code, got, c.want)
 		}
 	}
 }

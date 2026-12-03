@@ -1,5 +1,5 @@
-// Package authz 计算功能权限:菜单可见性 + Casbin 判定。
-package authz
+// Package permission 计算功能权限:菜单可见性 + Casbin 判定。
+package permission
 
 import (
 	"context"
@@ -39,7 +39,7 @@ g = _, _
 e = some(where (p.eft == allow))
 
 [matchers]
-m = (r.sub == p.sub || g(r.sub, p.sub) || p.sub == "*") && r.obj == p.obj && (r.act == p.act || p.act == "*")
+m = (r.sub == p.sub || g(r.sub, p.sub) || p.sub == "*") && (r.obj == p.obj || p.obj == "*") && (r.act == p.act || p.act == "*")
 `
 
 type snapshot struct {
@@ -48,7 +48,6 @@ type snapshot struct {
 	menus      []entity.SysMenu
 	menuByID   map[string]entity.SysMenu
 	pages      map[string]string
-	adminRoles map[string]bool
 	userRoles  map[string][]string
 }
 
@@ -58,45 +57,34 @@ var cache struct {
 	snap *snapshot
 }
 
-// Invalidate 在菜单/角色/授权变更后调用。
-func Invalidate() {
+// InvalidateCache 在菜单/角色/授权变更后调用。
+func InvalidateCache() {
 	cache.Lock()
 	cache.snap = nil
 	cache.Unlock()
 }
 
-func load(ctx context.Context) (*snapshot, error) {
+func loadSnapshot(ctx context.Context) (*snapshot, error) {
 	cache.Lock()
 	defer cache.Unlock()
 	if cache.snap != nil && time.Since(cache.at) < cacheTTL {
 		return cache.snap, nil
 	}
 
-	menus, err := aliveMenus(ctx)
+	menus, err := listAliveMenus(ctx)
 	if err != nil {
 		return nil, err
 	}
 	snap := &snapshot{
-		menus:      menus,
-		menuByID:   make(map[string]entity.SysMenu, len(menus)),
-		pages:      make(map[string]string),
-		adminRoles: map[string]bool{},
-		userRoles:  map[string][]string{},
+		menus:     menus,
+		menuByID:  make(map[string]entity.SysMenu, len(menus)),
+		pages:     make(map[string]string),
+		userRoles: map[string][]string{},
 	}
 	for _, menu := range menus {
 		snap.menuByID[menu.Id] = menu
 		if menu.Type != buttonType && strings.HasPrefix(menu.Path, "/") {
 			snap.pages[menu.Path] = menu.Name
-		}
-	}
-
-	roles, err := aliveRoles(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, role := range roles {
-		if role.Name == adminRoleName {
-			snap.adminRoles[role.Id] = true
 		}
 	}
 
@@ -133,7 +121,7 @@ func load(ctx context.Context) (*snapshot, error) {
 	// 通配权限展开用的全集:所有菜单/按钮码 + 页面合成码。
 	var universe []string
 	for _, menu := range menus {
-		universe = append(universe, perm.PagePermOf(menu.Path))
+		universe = append(universe, perm.PagePermission(menu.Path))
 		if menu.Perm != "" {
 			universe = append(universe, menu.Perm)
 		}
@@ -158,7 +146,7 @@ func load(ctx context.Context) (*snapshot, error) {
 			if menu.Perm != "" {
 				if strings.Contains(menu.Perm, "*") {
 					for _, code := range universe {
-						if perm.Matches(menu.Perm, code) {
+						if perm.MatchPermission(menu.Perm, code) {
 							_, _ = e.AddPolicy(r.V0, code, act)
 						}
 					}
@@ -167,7 +155,7 @@ func load(ctx context.Context) (*snapshot, error) {
 				}
 			}
 			if strings.HasPrefix(menu.Path, "/") {
-				_, _ = e.AddPolicy(r.V0, perm.PagePermOf(menu.Path), act)
+				_, _ = e.AddPolicy(r.V0, perm.PagePermission(menu.Path), act)
 			}
 		}
 	}
@@ -175,6 +163,12 @@ func load(ctx context.Context) (*snapshot, error) {
 		for _, roleID := range roleIDs {
 			_, _ = e.AddGroupingPolicy("user:"+uid, "role:"+roleID)
 		}
+	}
+	// 管理员角色用通配策略表达,权限判定完全走 Casbin。
+	if adminRoleID, found, err := currentAdminRoleID(ctx); err != nil {
+		return nil, err
+	} else if found {
+		_, _ = e.AddPolicy("role:"+adminRoleID, "*", "*")
 	}
 
 	snap.enforcer = e
@@ -185,30 +179,43 @@ func load(ctx context.Context) (*snapshot, error) {
 
 // IsAdmin 判断用户是否有「系统管理员」直接角色。
 func IsAdmin(ctx context.Context, userID string) (bool, error) {
-	snap, err := load(ctx)
-	if err != nil {
+	adminRoleID, found, err := currentAdminRoleID(ctx)
+	if err != nil || !found {
 		return false, err
 	}
-	for _, roleID := range snap.userRoles[userID] {
-		if snap.adminRoles[roleID] {
-			return true, nil
-		}
-	}
-	return false, nil
+	cols := dao.SysCasbinRule.Columns()
+	count, err := dao.SysCasbinRule.Ctx(ctx).
+		Where(cols.Ptype, "g").
+		Where(cols.V0, "user:"+userID).
+		Where(cols.V1, "role:"+adminRoleID).
+		Count()
+	return count > 0, err
 }
 
 // IsAdminRole 判断某个角色是否「系统管理员」。
 func IsAdminRole(ctx context.Context, roleID string) (bool, error) {
-	snap, err := load(ctx)
-	if err != nil {
+	adminRoleID, found, err := currentAdminRoleID(ctx)
+	if err != nil || !found {
 		return false, err
 	}
-	return snap.adminRoles[roleID], nil
+	return roleID == adminRoleID, nil
 }
 
-// ObjectsOf 返回用户实际拥有的 obj(菜单、按钮码、页面码)。
-func ObjectsOf(ctx context.Context, userID string) ([]string, error) {
-	snap, err := load(ctx)
+func currentAdminRoleID(ctx context.Context) (string, bool, error) {
+	cols := dao.SysRole.Columns()
+	value, err := dao.SysRole.Ctx(ctx).
+		Where(cols.Name, adminRoleName).
+		WhereNull(cols.DeletedAt).
+		Value(cols.Id)
+	if err != nil || value.IsNil() {
+		return "", false, err
+	}
+	return value.String(), true, nil
+}
+
+// PermissionObjectsOf 返回用户实际拥有的 obj(菜单、按钮码、页面码)。
+func PermissionObjectsOf(ctx context.Context, userID string) ([]string, error) {
+	snap, err := loadSnapshot(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -231,9 +238,9 @@ func ObjectsOf(ctx context.Context, userID string) ([]string, error) {
 	return objs, nil
 }
 
-// EnforceAny 判断用户是否命中任一权限码。
-func EnforceAny(ctx context.Context, userID string, codes []string) (bool, error) {
-	snap, err := load(ctx)
+// EnforceAnyPermission 判断用户是否命中任一权限码。
+func EnforceAnyPermission(ctx context.Context, userID string, codes []string) (bool, error) {
+	snap, err := loadSnapshot(ctx)
 	if err != nil {
 		return false, err
 	}
@@ -249,28 +256,21 @@ func EnforceAny(ctx context.Context, userID string, codes []string) (bool, error
 	return false, nil
 }
 
-// Allowed 判断用户是否满足任一权限码:未启用放行、管理员放行、否则看 Casbin。
-func Allowed(ctx context.Context, userID string, codes ...string) (bool, error) {
-	snap, err := load(ctx)
+// HasAnyPermission 判断用户是否满足任一权限码:未启用放行、管理员放行、否则看 Casbin。
+func HasAnyPermission(ctx context.Context, userID string, codes ...string) (bool, error) {
+	snap, err := loadSnapshot(ctx)
 	if err != nil {
 		return false, err
 	}
 	if !snap.configured {
 		return true, nil
 	}
-	admin, err := IsAdmin(ctx, userID)
-	if err != nil {
-		return false, err
-	}
-	if admin {
-		return true, nil
-	}
-	return EnforceAny(ctx, userID, codes)
+	return EnforceAnyPermission(ctx, userID, codes)
 }
 
-// MenusFor 返回可见菜单与权限码;perms 为 nil 表示权限体系未启用。
-func MenusFor(ctx context.Context, userID string) ([]entity.SysMenu, []string, error) {
-	snap, err := load(ctx)
+// VisibleMenusAndPermissions 返回可见菜单与权限码;perms 为 nil 表示权限体系未启用。
+func VisibleMenusAndPermissions(ctx context.Context, userID string) ([]entity.SysMenu, []string, error) {
+	snap, err := loadSnapshot(ctx)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -286,26 +286,24 @@ func MenusFor(ctx context.Context, userID string) ([]entity.SysMenu, []string, e
 	if userID == "" {
 		return nil, []string{}, nil
 	}
-	admin, err := IsAdmin(ctx, userID)
+	objs, err := PermissionObjectsOf(ctx, userID)
 	if err != nil {
 		return nil, nil, err
 	}
-	if admin {
-		perms := make([]string, 0, len(snap.menus))
-		for _, menu := range snap.menus {
-			if menu.Perm != "" {
-				perms = append(perms, menu.Perm)
+	for _, obj := range objs {
+		// Casbin 通配策略(管理员)展开为全部菜单与权限码。
+		if obj == "*" {
+			perms := make([]string, 0, len(snap.menus))
+			for _, menu := range snap.menus {
+				if menu.Perm != "" {
+					perms = append(perms, menu.Perm)
+				}
+				if menu.Type != buttonType && strings.HasPrefix(menu.Path, "/") {
+					perms = append(perms, perm.PagePermission(menu.Path))
+				}
 			}
-			if menu.Type != buttonType && strings.HasPrefix(menu.Path, "/") {
-				perms = append(perms, perm.PagePermOf(menu.Path))
-			}
+			return navigable, dedupeStrings(perms), nil
 		}
-		return navigable, unique(perms), nil
-	}
-
-	objs, err := ObjectsOf(ctx, userID)
-	if err != nil {
-		return nil, nil, err
 	}
 	allowed := map[string]bool{}
 	perms := make([]string, 0, len(objs))
@@ -327,15 +325,15 @@ func MenusFor(ctx context.Context, userID string) ([]entity.SysMenu, []string, e
 	}
 	for _, menu := range rows {
 		if strings.HasPrefix(menu.Path, "/") {
-			perms = append(perms, perm.PagePermOf(menu.Path))
+			perms = append(perms, perm.PagePermission(menu.Path))
 		}
 	}
-	return rows, unique(perms), nil
+	return rows, dedupeStrings(perms), nil
 }
 
 // CanViewPath 判断用户能否打开某个页面。
 func CanViewPath(ctx context.Context, userID, path string) (bool, *string, error) {
-	snap, err := load(ctx)
+	snap, err := loadSnapshot(ctx)
 	if err != nil {
 		return false, nil, err
 	}
@@ -347,14 +345,14 @@ func CanViewPath(ctx context.Context, userID, path string) (bool, *string, error
 	if !snap.configured || AlwaysViewable[path] || !known {
 		return true, name, nil
 	}
-	ok, err := EnforceAny(ctx, userID, []string{perm.PagePermOf(path)})
+	ok, err := EnforceAnyPermission(ctx, userID, []string{perm.PagePermission(path)})
 	if err != nil {
 		return false, name, err
 	}
 	return ok, name, nil
 }
 
-func aliveMenus(ctx context.Context) ([]entity.SysMenu, error) {
+func listAliveMenus(ctx context.Context) ([]entity.SysMenu, error) {
 	cols := dao.SysMenu.Columns()
 	records, err := dao.SysMenu.Ctx(ctx).
 		WhereNull(cols.DeletedAt).
@@ -376,27 +374,7 @@ func aliveMenus(ctx context.Context) ([]entity.SysMenu, error) {
 	return menus, nil
 }
 
-func aliveRoles(ctx context.Context) ([]entity.SysRole, error) {
-	cols := dao.SysRole.Columns()
-	records, err := dao.SysRole.Ctx(ctx).
-		WhereNull(cols.DeletedAt).
-		Where(cols.Status, 1).
-		All()
-	if err != nil {
-		return nil, err
-	}
-	roles := make([]entity.SysRole, 0, len(records))
-	for _, record := range records {
-		var role entity.SysRole
-		if err = record.Struct(&role); err != nil {
-			return nil, err
-		}
-		roles = append(roles, role)
-	}
-	return roles, nil
-}
-
-func unique(items []string) []string {
+func dedupeStrings(items []string) []string {
 	seen := make(map[string]struct{}, len(items))
 	out := make([]string, 0, len(items))
 	for _, item := range items {

@@ -6,13 +6,11 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/gogf/gf/v2/frame/g"
-
 	v1 "stacktpl/server/api/v1"
 	"stacktpl/server/internal/controller/guard"
 	"stacktpl/server/internal/library/audit"
 	"stacktpl/server/internal/library/convert"
-	"stacktpl/server/internal/service/authz"
+	"stacktpl/server/internal/service/permission"
 	usersvc "stacktpl/server/internal/service/user"
 )
 
@@ -27,7 +25,7 @@ func (c *Controller) Page(ctx context.Context, req *v1.PageUsersReq) (*v1.PageUs
 	if err != nil {
 		return nil, err
 	}
-	showPhone, err := authz.Allowed(ctx, identity.ID, "sys:user:edit")
+	showPhone, err := permission.HasAnyPermission(ctx, identity.ID, "sys:user:edit")
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +45,7 @@ func (c *Controller) List(ctx context.Context, req *v1.AllUsersReq) (*v1.ListUse
 	if err != nil {
 		return nil, err
 	}
-	showPhone, err := authz.Allowed(ctx, identity.ID, "sys:user:edit")
+	showPhone, err := permission.HasAnyPermission(ctx, identity.ID, "sys:user:edit")
 	if err != nil {
 		return nil, err
 	}
@@ -64,7 +62,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateUserReq) (*v1.Cre
 		return nil, err
 	}
 	row, err := usersvc.Create(ctx, req.Name, req.Email, req.Password, identity.ID)
-	auditUser(ctx, identity.ID, identity.Name, "user.create", "新建账号", fmt.Sprintf("%s <%s>", req.Name, req.Email), err)
+	writeUserAuditLog(ctx, identity.ID, identity.Name, "user.create", "新建账号", fmt.Sprintf("%s <%s>", req.Name, req.Email), err)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +77,7 @@ func (c *Controller) Import(ctx context.Context, req *v1.ImportUsersReq) (*v1.Im
 	if _, err = guard.Require(ctx, "sys:user:edit"); err != nil {
 		return nil, err
 	}
-	callerAdmin, err := authz.IsAdmin(ctx, identity.ID)
+	callerAdmin, err := permission.IsAdmin(ctx, identity.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -88,7 +86,7 @@ func (c *Controller) Import(ctx context.Context, req *v1.ImportUsersReq) (*v1.Im
 	if result != nil {
 		created = result.Created
 	}
-	auditUser(ctx, identity.ID, identity.Name, "user.import", "批量导入账号", fmt.Sprintf("导入 %d 行,成功 %d", len(req.Rows), created), err)
+	writeUserAuditLog(ctx, identity.ID, identity.Name, "user.import", "批量导入账号", fmt.Sprintf("导入 %d 行,成功 %d", len(req.Rows), created), err)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +111,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateUserReq) (*v1.Upd
 	if err != nil {
 		return nil, err
 	}
-	callerAdmin, err := authz.IsAdmin(ctx, identity.ID)
+	callerAdmin, err := permission.IsAdmin(ctx, identity.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +125,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateUserReq) (*v1.Upd
 		identity.ID,
 		callerAdmin,
 	)
-	auditUser(ctx, identity.ID, identity.Name, "user.update", "修改账号", req.Id, err)
+	writeUserAuditLog(ctx, identity.ID, identity.Name, "user.update", "修改账号", req.Id, err)
 	if err != nil {
 		return nil, err
 	}
@@ -145,12 +143,12 @@ func (c *Controller) ResetPassword(ctx context.Context, req *v1.ResetUserPasswor
 	if err != nil {
 		return nil, err
 	}
-	callerAdmin, err := authz.IsAdmin(ctx, identity.ID)
+	callerAdmin, err := permission.IsAdmin(ctx, identity.ID)
 	if err != nil {
 		return nil, err
 	}
 	err = usersvc.ResetPassword(ctx, req.Id, req.Password, identity.ID, callerAdmin)
-	auditUser(ctx, identity.ID, identity.Name, "user.resetPassword", "重置密码", req.Id, err)
+	writeUserAuditLog(ctx, identity.ID, identity.Name, "user.resetPassword", "重置密码", req.Id, err)
 	if err != nil {
 		return nil, err
 	}
@@ -162,13 +160,13 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveUsersReq) (*v1.Re
 	if err != nil {
 		return nil, err
 	}
-	callerAdmin, err := authz.IsAdmin(ctx, identity.ID)
+	callerAdmin, err := permission.IsAdmin(ctx, identity.ID)
 	if err != nil {
 		return nil, err
 	}
 	idsValue := strings.Split(req.Ids, ",")
 	removed, err := usersvc.Remove(ctx, idsValue, identity.ID, callerAdmin)
-	auditUser(ctx, identity.ID, identity.Name, "user.remove", "删除账号", req.Ids, err)
+	writeUserAuditLog(ctx, identity.ID, identity.Name, "user.remove", "删除账号", req.Ids, err)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +177,7 @@ func (c *Controller) Roles(ctx context.Context, req *v1.UserRolesReq) (*v1.UserR
 	if _, err := guard.Identity(ctx); err != nil {
 		return nil, err
 	}
-	rows, err := usersvc.Roles(ctx, req.Id)
+	rows, err := usersvc.DirectRoles(ctx, req.Id)
 	if err != nil {
 		return nil, err
 	}
@@ -190,17 +188,12 @@ func (c *Controller) Roles(ctx context.Context, req *v1.UserRolesReq) (*v1.UserR
 	return &v1.UserRolesRes{Rows: items}, nil
 }
 
-func auditUser(ctx context.Context, operatorID, operatorName, path, label, target string, actionErr error) {
-	ip := ""
-	if request := g.RequestFromCtx(ctx); request != nil {
-		ip = request.GetClientIp()
-	}
+func writeUserAuditLog(ctx context.Context, operatorID, operatorName, path, label, target string, actionErr error) {
 	audit.Write(ctx, audit.Entry{
 		Path:         path,
 		Label:        label,
 		OperatorID:   operatorID,
 		OperatorName: operatorName,
-		IP:           ip,
 		Target:       target,
 		Err:          actionErr,
 	})

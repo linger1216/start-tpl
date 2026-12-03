@@ -2,10 +2,13 @@
 package middleware
 
 import (
+	"github.com/gogf/gf/v2/errors/gcode"
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/net/ghttp"
 	"github.com/gogf/gf/v2/os/gctx"
+
+	"stacktpl/server/internal/consts"
 )
 
 // Response 把控制器返回值与错误统一包成 {code,message,data},
@@ -21,8 +24,12 @@ func Response(r *ghttp.Request) {
 		return
 	}
 	if err := r.GetError(); err != nil {
+		// GoFrame 参数校验失败统一按业务 400 返回。
+		if code := gerror.Code(err).Code(); code == gcode.CodeValidationFailed.Code() || code == gcode.CodeInvalidParameter.Code() {
+			err = gerror.NewCode(consts.CodeBadRequest, err.Error())
+		}
 		code := gerror.Code(err)
-		r.Response.WriteHeader(statusOf(code.Code()))
+		r.Response.WriteHeader(httpStatusOf(code.Code()))
 		r.Response.WriteJson(g.Map{
 			"code":    code.Code(),
 			"message": err.Error(),
@@ -38,7 +45,7 @@ func Response(r *ghttp.Request) {
 }
 
 // statusOf 把业务码(40000/40100/…)映射为 HTTP 状态;未知码按 500。
-func statusOf(code int) int {
+func httpStatusOf(code int) int {
 	status := code / 100
 	if status < 400 || status > 599 {
 		return 500

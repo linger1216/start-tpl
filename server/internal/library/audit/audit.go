@@ -29,13 +29,18 @@ type Entry struct {
 
 // Write 写入一条审计;任何错误都吞掉并打应用日志。
 func Write(ctx context.Context, entry Entry) {
+	if entry.IP == "" {
+		if request := g.RequestFromCtx(ctx); request != nil {
+			entry.IP = request.GetRemoteIp()
+		}
+	}
 	status := 1
 	errorCode := ""
 	errorMessage := ""
 	if entry.Err != nil {
 		status = 0
 		errorCode = strconv.Itoa(gerror.Code(entry.Err).Code())
-		errorMessage = truncate(entry.Err.Error(), 500)
+		errorMessage = truncateRunes(entry.Err.Error(), 500)
 	}
 	_, err := dao.SysLog.Ctx(ctx).Data(do.SysLog{
 		Id:           ids.New(),
@@ -46,11 +51,11 @@ func Write(ctx context.Context, entry Entry) {
 		OperatorId:   entry.OperatorID,
 		OperatorName: entry.OperatorName,
 		Ip:           entry.IP,
-		Target:       truncate(entry.Target, 255),
+		Target:       truncateRunes(entry.Target, 255),
 		Status:       status,
 		ErrorCode:    errorCode,
 		ErrorMessage: errorMessage,
-		Input:        truncate(entry.Input, 2000),
+		Input:        truncateRunes(entry.Input, 2000),
 		DurationMs:   int(entry.Duration.Milliseconds()),
 	}).Insert()
 	if err != nil {
@@ -58,7 +63,7 @@ func Write(ctx context.Context, entry Entry) {
 	}
 }
 
-func truncate(value string, limit int) string {
+func truncateRunes(value string, limit int) string {
 	runes := []rune(value)
 	if len(runes) <= limit {
 		return value

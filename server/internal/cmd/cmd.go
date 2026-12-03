@@ -4,8 +4,11 @@ package cmd
 import (
 	"context"
 	"flag"
+	"os"
+	"path/filepath"
 
 	"github.com/gogf/gf/v2/frame/g"
+	"github.com/gogf/gf/v2/i18n/gi18n"
 	"github.com/gogf/gf/v2/net/ghttp"
 
 	"stacktpl/server/internal/config"
@@ -34,6 +37,7 @@ func (c *mainCmd) Run(ctx context.Context) {
 	if err != nil {
 		g.Log().Fatal(ctx, err)
 	}
+	setupValidationMessages(ctx)
 	if err = config.ApplyDB(cfg.DatabaseURL); err != nil {
 		g.Log().Fatal(ctx, err)
 	}
@@ -55,4 +59,28 @@ func (c *mainCmd) Run(ctx context.Context) {
 		group.Bind(authctl.New(), menu.New(), department.New(), role.New(), user.New(), sharelink.New(), para.New())
 	})
 	s.Run()
+}
+
+// setupValidationMessages 让 GoFrame 的 v 标签校验输出中文。
+func setupValidationMessages(ctx context.Context) {
+	path := "resource/i18n"
+	if dir, err := os.Getwd(); err == nil {
+		for {
+			if _, statErr := os.Stat(filepath.Join(dir, "go.mod")); statErr == nil {
+				path = filepath.Join(dir, "server", "resource", "i18n")
+				break
+			}
+			parent := filepath.Dir(dir)
+			if parent == dir {
+				break
+			}
+			dir = parent
+		}
+	}
+	manager := gi18n.Instance()
+	if err := manager.SetPath(path); err != nil {
+		g.Log().Warningf(ctx, "加载校验文案失败(%s): %v", path, err)
+		return
+	}
+	manager.SetLanguage("zh-CN")
 }

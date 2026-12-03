@@ -15,7 +15,7 @@ import (
 	"stacktpl/server/internal/library/softdelete"
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
-	"stacktpl/server/internal/service/authz"
+	"stacktpl/server/internal/service/permission"
 )
 
 // List 返回全部存活菜单,按 sort / name 排序。
@@ -59,7 +59,7 @@ func Create(
 		return nil, gerror.NewCode(consts.CodeBadRequest, "路径不能为空(表定义要求 path 非空)")
 	}
 	if parentID != nil && *parentID != "" {
-		if _, err := getAlive(ctx, *parentID); err != nil {
+		if _, err := getAliveMenu(ctx, *parentID); err != nil {
 			return nil, err
 		}
 	}
@@ -67,7 +67,7 @@ func Create(
 		return nil, err
 	}
 
-	sortValue, err := nextSort(ctx, parentID)
+	sortValue, err := nextMenuSort(ctx, parentID)
 	if err != nil {
 		return nil, err
 	}
@@ -79,7 +79,7 @@ func Create(
 		Path:      path,
 		Icon:      convert.Nullable(icon),
 		Sort:      sortValue,
-		Visible:   boolInt(visible),
+		Visible:   boolToInt(visible),
 		Type:      menuType,
 		Perm:      convert.Nullable(perm),
 		CreatedBy: convert.NullableActor(actorID),
@@ -88,8 +88,8 @@ func Create(
 	if err != nil {
 		return nil, err
 	}
-	authz.Invalidate()
-	return getAlive(ctx, id)
+	permission.InvalidateCache()
+	return getAliveMenu(ctx, id)
 }
 
 func Update(
@@ -100,7 +100,7 @@ func Update(
 	menuType int,
 	perm *string,
 ) (*entity.SysMenu, error) {
-	if _, err := getAlive(ctx, id); err != nil {
+	if _, err := getAliveMenu(ctx, id); err != nil {
 		return nil, err
 	}
 	name = strings.TrimSpace(name)
@@ -118,7 +118,7 @@ func Update(
 		Name:      name,
 		Path:      path,
 		Icon:      convert.NullableString(icon),
-		Visible:   boolInt(visible),
+		Visible:   boolToInt(visible),
 		Type:      menuType,
 		Perm:      convert.NullableString(perm),
 		UpdatedBy: convert.NullableActor(actorID),
@@ -126,12 +126,12 @@ func Update(
 	if err != nil {
 		return nil, err
 	}
-	authz.Invalidate()
-	return getAlive(ctx, id)
+	permission.InvalidateCache()
+	return getAliveMenu(ctx, id)
 }
 
 func Remove(ctx context.Context, id string, actorID string) error {
-	row, err := getAny(ctx, id)
+	row, err := getMenuIncludingDeleted(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -150,7 +150,7 @@ func Remove(ctx context.Context, id string, actorID string) error {
 	if children > 0 {
 		return gerror.NewCodef(consts.CodePreconditionFailed, "它下面还有 %d 个菜单,请先删子菜单(避免误删整枝)", children)
 	}
-	if err = removePolicies(ctx, id); err != nil {
+	if err = removeMenuPolicies(ctx, id); err != nil {
 		return err
 	}
 	_, err = dao.SysMenu.Ctx(ctx).Where(cols.Id, id).Data(do.SysMenu{
@@ -158,7 +158,7 @@ func Remove(ctx context.Context, id string, actorID string) error {
 		UpdatedBy: convert.NullableActor(actorID),
 		Path:      softdelete.Tombstone(row.Path, row.Id, 128),
 	}).Update()
-	authz.Invalidate()
+	permission.InvalidateCache()
 	return err
 }
 
@@ -199,7 +199,7 @@ func Reorder(ctx context.Context, parentID *string, orderedIDs []string) (int, [
 	return len(orderedIDs), rows, err
 }
 
-func getAlive(ctx context.Context, id string) (*entity.SysMenu, error) {
+func getAliveMenu(ctx context.Context, id string) (*entity.SysMenu, error) {
 	cols := dao.SysMenu.Columns()
 	record, err := dao.SysMenu.Ctx(ctx).Where(cols.Id, id).WhereNull(cols.DeletedAt).One()
 	if err != nil {
@@ -215,7 +215,7 @@ func getAlive(ctx context.Context, id string) (*entity.SysMenu, error) {
 	return &row, nil
 }
 
-func getAny(ctx context.Context, id string) (*entity.SysMenu, error) {
+func getMenuIncludingDeleted(ctx context.Context, id string) (*entity.SysMenu, error) {
 	// Unscoped:删除过程要拿到已软删的行(幂等判断用)。
 	record, err := dao.SysMenu.Ctx(ctx).Unscoped().Where(dao.SysMenu.Columns().Id, id).One()
 	if err != nil {
@@ -247,7 +247,7 @@ func assertPathFree(ctx context.Context, path, exceptID string) error {
 	return nil
 }
 
-func nextSort(ctx context.Context, parentID *string) (int, error) {
+func nextMenuSort(ctx context.Context, parentID *string) (int, error) {
 	cols := dao.SysMenu.Columns()
 	model := dao.SysMenu.Ctx(ctx).WhereNull(cols.DeletedAt)
 	if parentID == nil || *parentID == "" {
@@ -262,7 +262,7 @@ func nextSort(ctx context.Context, parentID *string) (int, error) {
 	return int(value) + 1, nil
 }
 
-func removePolicies(ctx context.Context, menuID string) error {
+func removeMenuPolicies(ctx context.Context, menuID string) error {
 	cols := dao.SysCasbinRule.Columns()
 	_, err := dao.SysCasbinRule.Ctx(ctx).
 		Where(cols.Ptype, "p").
@@ -272,7 +272,7 @@ func removePolicies(ctx context.Context, menuID string) error {
 }
 
 // nullableUpdate 在更新路径把空值显式写成 NULL(DO 的 nil 会被 ORM 忽略)。
-func boolInt(value bool) int {
+func boolToInt(value bool) int {
 	if value {
 		return 1
 	}

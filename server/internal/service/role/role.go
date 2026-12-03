@@ -3,21 +3,22 @@ package role
 
 import (
 	"context"
+	"sort"
 	"strings"
 
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
-	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/library/convert"
+	"stacktpl/server/internal/library/dbtx"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/library/softdelete"
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
-	"stacktpl/server/internal/service/authz"
+	"stacktpl/server/internal/service/permission"
 )
 
 type Row struct {
@@ -45,7 +46,7 @@ func List(ctx context.Context) ([]Row, error) {
 		if err = record.Struct(&role); err != nil {
 			return nil, err
 		}
-		count, err := memberCount(ctx, role.Id)
+		count, err := roleMemberCount(ctx, role.Id)
 		if err != nil {
 			return nil, err
 		}
@@ -59,7 +60,7 @@ func Create(ctx context.Context, name string, sortValue *int, remark *string, ac
 	if name == "" {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "角色名不能为空")
 	}
-	if err := assertNameFree(ctx, name, ""); err != nil {
+	if err := assertRoleNameFree(ctx, name, ""); err != nil {
 		return nil, err
 	}
 	if sortValue == nil {
@@ -84,7 +85,7 @@ func Create(ctx context.Context, name string, sortValue *int, remark *string, ac
 	if err != nil {
 		return nil, err
 	}
-	return getRow(ctx, id)
+	return getAliveRole(ctx, id)
 }
 
 func Update(ctx context.Context, id, name string, sortValue *int, status bool, remark *string, actorID string) (*entity.SysRole, error) {
@@ -92,21 +93,21 @@ func Update(ctx context.Context, id, name string, sortValue *int, status bool, r
 	if name == "" {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "角色名不能为空")
 	}
-	if _, err := getAny(ctx, id); err != nil {
+	if _, err := getRoleIncludingDeleted(ctx, id); err != nil {
 		return nil, err
 	}
-	if err := assertNameFree(ctx, name, id); err != nil {
+	if err := assertRoleNameFree(ctx, name, id); err != nil {
 		return nil, err
 	}
-	data := do.SysRole{Name: name, Status: boolInt(status), Remark: convert.NullableString(remark), UpdatedBy: convert.NullableActor(actorID)}
+	data := do.SysRole{Name: name, Status: boolToInt(status), Remark: convert.NullableString(remark), UpdatedBy: convert.NullableActor(actorID)}
 	if sortValue != nil {
 		data.Sort = *sortValue
 	}
 	if _, err := dao.SysRole.Ctx(ctx).Where(dao.SysRole.Columns().Id, id).Data(data).Update(); err != nil {
 		return nil, err
 	}
-	authz.Invalidate()
-	return getAny(ctx, id)
+	permission.InvalidateCache()
+	return getRoleIncludingDeleted(ctx, id)
 }
 
 // Remove 批量删除:有用户引用时整体拒绝。
@@ -117,20 +118,23 @@ func Remove(ctx context.Context, roleIDs []string, actorID string) (int, error) 
 	if len(roleIDs) > 100 {
 		return 0, gerror.NewCode(consts.CodeBadRequest, "一次最多删 100 个角色")
 	}
-	err := g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+	// 固定加锁顺序,降低并发删除时的死锁概率。
+	roleIDs = dedupeStrings(roleIDs)
+	sort.Strings(roleIDs)
+	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		for _, roleID := range roleIDs {
-			role, err := getAnyTx(ctx, tx, roleID)
+			role, err := getRoleTxIncludingDeleted(ctx, tx, roleID)
 			if err != nil {
 				return err
 			}
-			count, err := userRefCountTx(ctx, tx, roleID)
+			count, err := roleUserCountTx(ctx, tx, roleID)
 			if err != nil {
 				return err
 			}
 			if count > 0 {
 				return gerror.NewCodef(consts.CodePreconditionFailed, "还有 %d 个用户在用「%s」,请先给他们换成别的角色", count, role.Name)
 			}
-			if err = removePoliciesTx(ctx, tx, roleID); err != nil {
+			if err = removeRolePoliciesTx(ctx, tx, roleID); err != nil {
 				return err
 			}
 			if _, err = dao.SysRole.Ctx(ctx).TX(tx).Where(dao.SysRole.Columns().Id, roleID).Data(do.SysRole{
@@ -146,15 +150,15 @@ func Remove(ctx context.Context, roleIDs []string, actorID string) (int, error) 
 	if err != nil {
 		return 0, err
 	}
-	authz.Invalidate()
+	permission.InvalidateCache()
 	return len(roleIDs), nil
 }
 
 func Users(ctx context.Context, roleID string) ([]UserRow, error) {
-	if _, err := getAny(ctx, roleID); err != nil {
+	if _, err := getRoleIncludingDeleted(ctx, roleID); err != nil {
 		return nil, err
 	}
-	userIDs, err := userIDsOfRole(ctx, roleID)
+	userIDs, err := roleUserIDs(ctx, roleID)
 	if err != nil {
 		return nil, err
 	}
@@ -170,7 +174,7 @@ func Users(ctx context.Context, roleID string) ([]UserRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	names, err := departmentNamesOf(ctx, userIDs)
+	names, err := userDepartmentNames(ctx, userIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -196,7 +200,7 @@ func Users(ctx context.Context, roleID string) ([]UserRow, error) {
 }
 
 func AddUser(ctx context.Context, roleID, userID, actorID string) error {
-	if _, err := getAny(ctx, roleID); err != nil {
+	if _, err := getRoleIncludingDeleted(ctx, roleID); err != nil {
 		return err
 	}
 	userCols := dao.SysUser.Columns()
@@ -229,13 +233,13 @@ func AddUser(ctx context.Context, roleID, userID, actorID string) error {
 		UpdatedBy: convert.NullableActor(actorID),
 	}).Insert()
 	if err == nil {
-		authz.Invalidate()
+		permission.InvalidateCache()
 	}
 	return err
 }
 
 func RemoveUser(ctx context.Context, roleID, userID string) error {
-	if _, err := getAny(ctx, roleID); err != nil {
+	if _, err := getRoleIncludingDeleted(ctx, roleID); err != nil {
 		return nil // 角色已删:静默成功
 	}
 	cols := dao.SysCasbinRule.Columns()
@@ -244,12 +248,12 @@ func RemoveUser(ctx context.Context, roleID, userID string) error {
 		Where(cols.V0, "user:"+userID).
 		Where(cols.V1, "role:"+roleID).
 		Delete()
-	authz.Invalidate()
+	permission.InvalidateCache()
 	return err
 }
 
 func MenuIDs(ctx context.Context, roleID string) ([]string, error) {
-	if _, err := getAny(ctx, roleID); err != nil {
+	if _, err := getRoleIncludingDeleted(ctx, roleID); err != nil {
 		return nil, err
 	}
 	cols := dao.SysCasbinRule.Columns()
@@ -270,20 +274,20 @@ func MenuIDs(ctx context.Context, roleID string) ([]string, error) {
 
 // SetMenus 全量替换角色的菜单授权;保留角色已持有的通配菜单。
 func SetMenus(ctx context.Context, roleID string, menuIDs []string, actorID string) (int, error) {
-	if _, err := getAny(ctx, roleID); err != nil {
+	if _, err := getRoleIncludingDeleted(ctx, roleID); err != nil {
 		return 0, err
 	}
-	completed, err := withAncestors(ctx, menuIDs)
+	completed, err := menuIDsWithAncestors(ctx, menuIDs)
 	if err != nil {
 		return 0, err
 	}
-	keep, err := wildcardMenuIDs(ctx, roleID)
+	keep, err := roleWildcardMenuIDs(ctx, roleID)
 	if err != nil {
 		return 0, err
 	}
-	final := unique(append(completed, keep...))
+	final := dedupeStrings(append(completed, keep...))
 
-	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		cols := dao.SysCasbinRule.Columns()
 		if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "p").Where(cols.V0, "role:"+roleID).Unscoped().Delete(); err != nil {
 			return err
@@ -306,11 +310,11 @@ func SetMenus(ctx context.Context, roleID string, menuIDs []string, actorID stri
 	if err != nil {
 		return 0, err
 	}
-	authz.Invalidate()
+	permission.InvalidateCache()
 	return len(completed), nil
 }
 
-func getRow(ctx context.Context, id string) (*entity.SysRole, error) {
+func getAliveRole(ctx context.Context, id string) (*entity.SysRole, error) {
 	cols := dao.SysRole.Columns()
 	record, err := dao.SysRole.Ctx(ctx).Where(cols.Id, id).WhereNull(cols.DeletedAt).One()
 	if err != nil {
@@ -326,7 +330,7 @@ func getRow(ctx context.Context, id string) (*entity.SysRole, error) {
 	return &role, nil
 }
 
-func getAny(ctx context.Context, id string) (*entity.SysRole, error) {
+func getRoleIncludingDeleted(ctx context.Context, id string) (*entity.SysRole, error) {
 	record, err := dao.SysRole.Ctx(ctx).Unscoped().Where(dao.SysRole.Columns().Id, id).One()
 	if err != nil {
 		return nil, err
@@ -341,7 +345,7 @@ func getAny(ctx context.Context, id string) (*entity.SysRole, error) {
 	return &role, nil
 }
 
-func getAnyTx(ctx context.Context, tx gdb.TX, id string) (*entity.SysRole, error) {
+func getRoleTxIncludingDeleted(ctx context.Context, tx gdb.TX, id string) (*entity.SysRole, error) {
 	record, err := dao.SysRole.Ctx(ctx).TX(tx).Unscoped().Where(dao.SysRole.Columns().Id, id).One()
 	if err != nil {
 		return nil, err
@@ -356,7 +360,7 @@ func getAnyTx(ctx context.Context, tx gdb.TX, id string) (*entity.SysRole, error
 	return &role, nil
 }
 
-func assertNameFree(ctx context.Context, name, exceptID string) error {
+func assertRoleNameFree(ctx context.Context, name, exceptID string) error {
 	cols := dao.SysRole.Columns()
 	model := dao.SysRole.Ctx(ctx).Where(cols.Name, name).WhereNull(cols.DeletedAt)
 	if exceptID != "" {
@@ -372,7 +376,7 @@ func assertNameFree(ctx context.Context, name, exceptID string) error {
 	return nil
 }
 
-func memberCount(ctx context.Context, roleID string) (int, error) {
+func roleMemberCount(ctx context.Context, roleID string) (int, error) {
 	cols := dao.SysCasbinRule.Columns()
 	return dao.SysCasbinRule.Ctx(ctx).
 		Where(cols.Ptype, "g").
@@ -381,7 +385,7 @@ func memberCount(ctx context.Context, roleID string) (int, error) {
 		Count()
 }
 
-func userRefCountTx(ctx context.Context, tx gdb.TX, roleID string) (int, error) {
+func roleUserCountTx(ctx context.Context, tx gdb.TX, roleID string) (int, error) {
 	cols := dao.SysCasbinRule.Columns()
 	return dao.SysCasbinRule.Ctx(ctx).TX(tx).
 		Where(cols.Ptype, "g").
@@ -390,7 +394,7 @@ func userRefCountTx(ctx context.Context, tx gdb.TX, roleID string) (int, error) 
 		Count()
 }
 
-func userIDsOfRole(ctx context.Context, roleID string) ([]string, error) {
+func roleUserIDs(ctx context.Context, roleID string) ([]string, error) {
 	cols := dao.SysCasbinRule.Columns()
 	records, err := dao.SysCasbinRule.Ctx(ctx).
 		Where(cols.Ptype, "g").
@@ -408,7 +412,7 @@ func userIDsOfRole(ctx context.Context, roleID string) ([]string, error) {
 	return out, nil
 }
 
-func departmentNamesOf(ctx context.Context, userIDs []string) (map[string][]string, error) {
+func userDepartmentNames(ctx context.Context, userIDs []string) (map[string][]string, error) {
 	records, err := dao.SysUserDept.Ctx(ctx).
 		LeftJoin("sys_dept", "sys_dept.id = sys_user_dept.department_id").
 		Fields("sys_user_dept.user_id, sys_dept.name AS dept_name").
@@ -426,7 +430,7 @@ func departmentNamesOf(ctx context.Context, userIDs []string) (map[string][]stri
 	return out, nil
 }
 
-func removePoliciesTx(ctx context.Context, tx gdb.TX, roleID string) error {
+func removeRolePoliciesTx(ctx context.Context, tx gdb.TX, roleID string) error {
 	cols := dao.SysCasbinRule.Columns()
 	key := "role:" + roleID
 	if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "p").Where(cols.V0, key).Unscoped().Delete(); err != nil {
@@ -439,7 +443,7 @@ func removePoliciesTx(ctx context.Context, tx gdb.TX, roleID string) error {
 	return err
 }
 
-func withAncestors(ctx context.Context, menuIDs []string) ([]string, error) {
+func menuIDsWithAncestors(ctx context.Context, menuIDs []string) ([]string, error) {
 	cols := dao.SysMenu.Columns()
 	records, err := dao.SysMenu.Ctx(ctx).WhereNull(cols.DeletedAt).Fields(cols.Id, cols.ParentId).All()
 	if err != nil {
@@ -462,7 +466,7 @@ func withAncestors(ctx context.Context, menuIDs []string) ([]string, error) {
 	return out, nil
 }
 
-func wildcardMenuIDs(ctx context.Context, roleID string) ([]string, error) {
+func roleWildcardMenuIDs(ctx context.Context, roleID string) ([]string, error) {
 	cols := dao.SysMenu.Columns()
 	records, err := dao.SysMenu.Ctx(ctx).
 		WhereNull(cols.DeletedAt).
@@ -489,7 +493,7 @@ func wildcardMenuIDs(ctx context.Context, roleID string) ([]string, error) {
 	return out, nil
 }
 
-func unique(items []string) []string {
+func dedupeStrings(items []string) []string {
 	seen := make(map[string]bool, len(items))
 	out := make([]string, 0, len(items))
 	for _, item := range items {
@@ -502,7 +506,7 @@ func unique(items []string) []string {
 	return out
 }
 
-func boolInt(value bool) int {
+func boolToInt(value bool) int {
 	if value {
 		return 1
 	}

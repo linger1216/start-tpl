@@ -34,6 +34,7 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 		t.Fatalf("ApplyDB: %v", err)
 	}
 	ctx := gctx.New()
+	t.Setenv("SMTP_HOST", "")
 	suffix := randomHex(4)
 	email := "user-test-" + suffix + "@example.com"
 
@@ -81,7 +82,7 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 	); err != nil {
 		t.Fatalf("更新用户: %v", err)
 	}
-	roles, err := usersvc.Roles(ctx, target.Id)
+	roles, err := usersvc.DirectRoles(ctx, target.Id)
 	if err != nil || len(roles) != 1 || roles[0].RoleID != role.Id {
 		t.Fatalf("角色分配未生效: %v %v", roles, err)
 	}
@@ -118,7 +119,7 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 	}
 
 	// 单人读取(个人资料复用)
-	row, err := usersvc.Get(ctx, target.Id, true)
+	row, err := usersvc.GetByID(ctx, target.Id, true)
 	if err != nil || row.User.Email != target.Email || len(row.RoleIDs) != 1 || len(row.DepartmentIDs) != 1 {
 		t.Fatalf("Get 返回不完整: %+v %v", row, err)
 	}
@@ -191,14 +192,17 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 		{"name": "重复邮箱", "email": target.Email, "password": "Passw0rd!123"},
 		{"name": "非法邮箱", "email": "bad-email", "password": "Passw0rd!123"},
 		{"name": "同批重复", "email": importEmail, "password": "Passw0rd!123"},
+		{"name": "重复调用者", "email": caller.Email, "password": "Passw0rd!123"},
+		{"name": "坏角色", "email": "import-role-" + suffix + "@example.com", "password": "Passw0rd!123", "roles": "不存在角色"},
+		{"name": "坏部门", "email": "import-dept-" + suffix + "@example.com", "password": "Passw0rd!123", "departments": "不存在部门"},
 	}, caller.Id, true)
 	if err != nil {
 		t.Fatalf("导入用户: %v", err)
 	}
-	if importResult.Created != 1 || len(importResult.Duplicates) != 1 || len(importResult.Errors) != 2 {
+	if importResult.Created != 1 || len(importResult.Duplicates) != 2 || len(importResult.Errors) != 4 {
 		t.Fatalf("导入结果不符: %+v", importResult)
 	}
-	imported, err := usersvc.Get(ctx, mustUserIDByEmail(t, ctx, importEmail), true)
+	imported, err := usersvc.GetByID(ctx, mustUserIDByEmail(t, ctx, importEmail), true)
 	if err != nil || len(imported.RoleIDs) != 1 || len(imported.DepartmentIDs) != 1 {
 		t.Fatalf("导入用户的角色/部门未落库: %+v %v", imported, err)
 	}

@@ -8,11 +8,11 @@ import (
 
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
-	"github.com/gogf/gf/v2/frame/g"
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
-	"stacktpl/server/internal/service/authz"
+	"stacktpl/server/internal/library/dbtx"
+	"stacktpl/server/internal/service/permission"
 )
 
 type ImportFeedback struct {
@@ -39,11 +39,11 @@ func Import(ctx context.Context, rows []map[string]string, actorID string, actor
 	}
 	result := &ImportResult{Total: len(rows), Errors: []ImportFeedback{}, Duplicates: []ImportFeedback{}}
 
-	roleIDs, duplicatedRoles, err := idsByName(dao.SysRole.Ctx(ctx), dao.SysRole.Columns().Id, dao.SysRole.Columns().Name)
+	roleIDs, duplicatedRoles, err := aliveIDsByName(dao.SysRole.Ctx(ctx), dao.SysRole.Columns().Id, dao.SysRole.Columns().Name)
 	if err != nil {
 		return nil, err
 	}
-	deptIDs, duplicatedDepts, err := idsByName(dao.SysDept.Ctx(ctx), dao.SysDept.Columns().Id, dao.SysDept.Columns().Name)
+	deptIDs, duplicatedDepts, err := aliveIDsByName(dao.SysDept.Ctx(ctx), dao.SysDept.Columns().Id, dao.SysDept.Columns().Name)
 	if err != nil {
 		return nil, err
 	}
@@ -72,11 +72,11 @@ func Import(ctx context.Context, rows []map[string]string, actorID string, actor
 			result.Errors = append(result.Errors, ImportFeedback{Index: index, Message: message})
 		}
 
-		if err := validateProfile(name, email, nil, nil); err != nil {
+		if err := validateUserProfile(name, email, nil, nil); err != nil {
 			fail(err.Error())
 			continue
 		}
-		if err := validatePassword(password); err != nil {
+		if err := validatePasswordPolicy(password); err != nil {
 			fail(err.Error())
 			continue
 		}
@@ -89,7 +89,7 @@ func Import(ctx context.Context, rows []map[string]string, actorID string, actor
 			result.Duplicates = append(result.Duplicates, ImportFeedback{Index: index, Message: "邮箱 " + email + " 已经存在,已跳过(导入只建不改)"})
 			continue
 		}
-		roles, message := resolveNames(splitNames(row["roles"]), roleIDs, duplicatedRoles, "角色")
+		roles, message := resolveIDsByNames(splitMultiValues(row["roles"]), roleIDs, duplicatedRoles, "角色")
 		if message != "" {
 			fail(message)
 			continue
@@ -97,7 +97,7 @@ func Import(ctx context.Context, rows []map[string]string, actorID string, actor
 		if !actorIsAdmin {
 			adminRole := false
 			for _, roleID := range roles {
-				if isAdmin, err := authz.IsAdminRole(ctx, roleID); err != nil {
+				if isAdmin, err := permission.IsAdminRole(ctx, roleID); err != nil {
 					return nil, err
 				} else if isAdmin {
 					adminRole = true
@@ -109,7 +109,7 @@ func Import(ctx context.Context, rows []map[string]string, actorID string, actor
 				continue
 			}
 		}
-		depts, message := resolveNames(splitNames(row["departments"]), deptIDs, duplicatedDepts, "部门")
+		depts, message := resolveIDsByNames(splitMultiValues(row["departments"]), deptIDs, duplicatedDepts, "部门")
 		if message != "" {
 			fail(message)
 			continue
@@ -129,11 +129,11 @@ func Import(ctx context.Context, rows []map[string]string, actorID string, actor
 		if len(row.roleIDs) == 0 && len(row.deptIDs) == 0 {
 			continue
 		}
-		err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-			if err := replaceRolesTx(ctx, tx, user.Id, row.roleIDs); err != nil {
+		err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+			if err := replaceUserRolesTx(ctx, tx, user.Id, row.roleIDs); err != nil {
 				return err
 			}
-			return diffDepartmentsTx(ctx, tx, user.Id, row.deptIDs)
+			return syncUserDepartmentsTx(ctx, tx, user.Id, row.deptIDs)
 		})
 		if err != nil {
 			result.Errors = append(result.Errors, ImportFeedback{Index: row.index, Message: "账号已创建,但角色/部门分配失败:" + err.Error()})
@@ -142,7 +142,7 @@ func Import(ctx context.Context, rows []map[string]string, actorID string, actor
 		assigned = true
 	}
 	if assigned {
-		authz.Invalidate()
+		permission.InvalidateCache()
 	}
 
 	sort.Slice(result.Errors, func(i, j int) bool { return result.Errors[i].Index < result.Errors[j].Index })
@@ -150,7 +150,7 @@ func Import(ctx context.Context, rows []map[string]string, actorID string, actor
 	return result, nil
 }
 
-func splitNames(raw string) []string {
+func splitMultiValues(raw string) []string {
 	out := make([]string, 0, 4)
 	for _, value := range nameSeparator.Split(raw, -1) {
 		if value = strings.TrimSpace(value); value != "" {
@@ -160,7 +160,7 @@ func splitNames(raw string) []string {
 	return out
 }
 
-func idsByName(model *gdb.Model, idColumn, nameColumn string) (map[string]string, map[string]bool, error) {
+func aliveIDsByName(model *gdb.Model, idColumn, nameColumn string) (map[string]string, map[string]bool, error) {
 	records, err := model.Fields(idColumn, nameColumn).WhereNull("deleted_at").All()
 	if err != nil {
 		return nil, nil, err
@@ -178,7 +178,7 @@ func idsByName(model *gdb.Model, idColumn, nameColumn string) (map[string]string
 	return byName, duplicated, nil
 }
 
-func resolveNames(names []string, idByName map[string]string, duplicated map[string]bool, label string) ([]string, string) {
+func resolveIDsByNames(names []string, idByName map[string]string, duplicated map[string]bool, label string) ([]string, string) {
 	out := make([]string, 0, len(names))
 	for _, name := range names {
 		if duplicated[name] {

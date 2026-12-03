@@ -2,7 +2,7 @@ package v1
 
 import "github.com/gogf/gf/v2/frame/g"
 
-type UserInfo struct {
+type SessionUser struct {
 	Id    string `json:"id"`
 	Name  string `json:"name"`
 	Email string `json:"email"`
@@ -27,7 +27,7 @@ type CaptchaRes = CaptchaInfo
 
 type VerifyCaptchaReq struct {
 	g.Meta    `path:"/auth/captcha/verify" method:"post" tags:"Auth" summary:"校验滑动验证码"`
-	CaptchaId string `json:"captchaId"`
+	CaptchaId string `json:"captchaId" p:"验证码" v:"required"`
 	CaptchaX  int    `json:"captchaX"`
 	CaptchaY  int    `json:"captchaY"`
 }
@@ -39,8 +39,8 @@ type VerifyCaptchaRes struct {
 
 type LoginReq struct {
 	g.Meta       `path:"/auth/login" method:"post" tags:"Auth" summary:"邮箱密码登录"`
-	Email        string `json:"email"`
-	Password     string `json:"password"`
+	Email        string `json:"email" p:"邮箱" v:"required|email|max-length:255"`
+	Password     string `json:"password" p:"密码" v:"required|max-length:128"`
 	CaptchaId    string `json:"captchaId"`
 	CaptchaX     int    `json:"captchaX"`
 	CaptchaY     int    `json:"captchaY"`
@@ -48,8 +48,8 @@ type LoginReq struct {
 }
 
 type LoginRes struct {
-	User      UserInfo `json:"user"`
-	ExpiresAt string   `json:"expiresAt"`
+	User      SessionUser `json:"user"`
+	ExpiresAt string      `json:"expiresAt"`
 }
 
 type LogoutReq struct {
@@ -58,11 +58,11 @@ type LogoutReq struct {
 
 type LogoutRes struct{}
 
-type MeReq struct {
+type SessionReq struct {
 	g.Meta `path:"/auth/session" method:"get" tags:"Auth" summary:"当前登录用户"`
 }
 
-type MeRes = UserInfo
+type SessionRes = SessionUser
 
 type ProfileReq struct {
 	g.Meta `path:"/auth/profile" method:"get" tags:"Auth" summary:"个人资料"`
@@ -89,7 +89,7 @@ type ProfileRes = ProfileInfo
 
 type UpdateProfileReq struct {
 	g.Meta `path:"/auth/profile" method:"put" tags:"Auth" summary:"修改自己的姓名"`
-	Name   string `json:"name"`
+	Name   string `json:"name" p:"姓名" v:"required|max-length:128"`
 }
 
 type UpdateProfileRes = ProfileInfo
@@ -104,8 +104,8 @@ type SendEmailVerificationRes struct {
 
 type ChangeEmailReq struct {
 	g.Meta   `path:"/auth/email/change" method:"post" tags:"Auth" summary:"申请更换邮箱"`
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Email    string `json:"email" p:"新邮箱" v:"required|email|max-length:255"`
+	Password string `json:"password" p:"当前密码" v:"required"`
 }
 
 type ChangeEmailRes struct {
@@ -114,7 +114,7 @@ type ChangeEmailRes struct {
 
 type VerifyEmailReq struct {
 	g.Meta `path:"/auth/email/verify" method:"post" tags:"Auth" summary:"消费邮箱验证令牌"`
-	Token  string `json:"token"`
+	Token  string `json:"token" p:"令牌" v:"required"`
 }
 
 type VerifyEmailRes struct {
@@ -122,11 +122,11 @@ type VerifyEmailRes struct {
 	Email    string `json:"email"`
 }
 
-type SessionsReq struct {
+type ListSessionsReq struct {
 	g.Meta `path:"/auth/sessions" method:"get" tags:"Auth" summary:"我的登录设备"`
 }
 
-type SessionItem struct {
+type SessionDeviceItem struct {
 	Id        string  `json:"id"`
 	Ip        string  `json:"ip"`
 	UserAgent string  `json:"userAgent"`
@@ -135,8 +135,8 @@ type SessionItem struct {
 	Current   bool    `json:"current"`
 }
 
-type SessionsRes struct {
-	Rows []SessionItem `json:"rows"`
+type ListSessionsRes struct {
+	Rows []SessionDeviceItem `json:"rows"`
 }
 
 type RemoveSessionReq struct {
@@ -159,28 +159,28 @@ type RemoveOtherSessionsRes struct {
 
 type ForgotPasswordReq struct {
 	g.Meta `path:"/auth/password/forgot" method:"post" tags:"Auth" summary:"发送重置密码邮件"`
-	Email  string `json:"email"`
+	Email  string `json:"email" p:"邮箱" v:"required|email|max-length:255"`
 }
 
 type ForgotPasswordRes struct{}
 
 type ResetPasswordReq struct {
 	g.Meta      `path:"/auth/password/reset" method:"post" tags:"Auth" summary:"用令牌重置密码"`
-	Token       string `json:"token"`
-	NewPassword string `json:"newPassword"`
+	Token       string `json:"token" p:"令牌" v:"required"`
+	NewPassword string `json:"newPassword" p:"新密码" v:"required|min-length:8|max-length:128"`
 }
 
 type ResetPasswordRes struct{}
 
-type PasswordReq struct {
+type ChangePasswordReq struct {
 	g.Meta      `path:"/auth/password" method:"post" tags:"Auth" summary:"修改密码"`
-	OldPassword string `json:"oldPassword"`
-	NewPassword string `json:"newPassword"`
+	OldPassword string `json:"oldPassword" p:"原密码" v:"required"`
+	NewPassword string `json:"newPassword" p:"新密码" v:"required|min-length:8|max-length:128"`
 }
 
-type PasswordRes struct{}
+type ChangePasswordRes struct{}
 
-type AccessReq struct {
+type AccessCheckReq struct {
 	g.Meta `path:"/auth/access" method:"get" tags:"Auth" summary:"当前用户能否打开指定页面"`
 	Path   string `json:"path"`
 }
@@ -190,4 +190,4 @@ type AccessInfo struct {
 	PageName *string `json:"pageName"`
 }
 
-type AccessRes = AccessInfo
+type AccessCheckRes = AccessInfo

@@ -27,18 +27,18 @@ func TestLoginRateLimit(t *testing.T) {
 		_, _ = dao.SysRateLimit.Ctx(context.Background()).Where(dao.SysRateLimit.Columns().Key, key).Delete()
 	})
 
-	if allowed, err := ratelimit.Allowed(ctx, key, 2); err != nil || !allowed {
+	if allowed, err := ratelimit.IsWithinLimit(ctx, key, 2); err != nil || !allowed {
 		t.Fatalf("初始应允许: %v %v", allowed, err)
 	}
 	for i := 0; i < 2; i++ {
-		if err = ratelimit.Hit(ctx, key); err != nil {
-			t.Fatalf("Hit: %v", err)
+		if err = ratelimit.Increment(ctx, key); err != nil {
+			t.Fatalf("Increment: %v", err)
 		}
 	}
-	if allowed, err := ratelimit.Allowed(ctx, key, 2); err != nil || allowed {
+	if allowed, err := ratelimit.IsWithinLimit(ctx, key, 2); err != nil || allowed {
 		t.Fatalf("达到阈值后应拒绝: %v %v", allowed, err)
 	}
-	if allowed, err := ratelimit.Allowed(ctx, "", 0); err != nil || !allowed {
+	if allowed, err := ratelimit.IsWithinLimit(ctx, "", 0); err != nil || !allowed {
 		t.Fatalf("空 key 应恒允许: %v %v", allowed, err)
 	}
 }

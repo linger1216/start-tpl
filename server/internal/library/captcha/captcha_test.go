@@ -3,7 +3,7 @@ package captcha
 import "testing"
 
 func TestSlideGenerateAndVerifyOnce(t *testing.T) {
-	info, err := Generate()
+	info, err := GenerateChallenge()
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -21,19 +21,19 @@ func TestSlideGenerateAndVerifyOnce(t *testing.T) {
 		t.Fatal("目标坐标未缓存")
 	}
 
-	if !Verify(info.ID, block.X, block.Y) {
+	if !VerifyAndConsume(info.ID, block.X, block.Y) {
 		t.Fatal("正确坐标应通过")
 	}
-	if Verify(info.ID, block.X, block.Y) {
+	if VerifyAndConsume(info.ID, block.X, block.Y) {
 		t.Fatal("验证码只能消费一次")
 	}
-	if Verify("not-exists", 0, 0) {
+	if VerifyAndConsume("not-exists", 0, 0) {
 		t.Fatal("不存在的 id 不应通过")
 	}
 }
 
 func TestVerifyAndIssueProof(t *testing.T) {
-	wrong, err := Generate()
+	wrong, err := GenerateChallenge()
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}
@@ -47,7 +47,7 @@ func TestVerifyAndIssueProof(t *testing.T) {
 		t.Fatal("验证码只能校验一次")
 	}
 
-	info, err := Generate()
+	info, err := GenerateChallenge()
 	if err != nil {
 		t.Fatalf("Generate: %v", err)
 	}

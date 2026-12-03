@@ -6,10 +6,10 @@ import (
 	"time"
 
 	"github.com/gogf/gf/v2/database/gdb"
-	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/dbtx"
 	"stacktpl/server/internal/model/do"
 )
 
@@ -28,8 +28,8 @@ func LoginKey(ip string) string {
 	return "login:ip:" + ip
 }
 
-// Allowed 判断 key 是否仍在限额内;空 key 恒为允许。
-func Allowed(ctx context.Context, key string, limit int) (bool, error) {
+// IsWithinLimit 判断 key 是否仍在限额内;空 key 恒为允许。
+func IsWithinLimit(ctx context.Context, key string, limit int) (bool, error) {
 	if key == "" {
 		return true, nil
 	}
@@ -48,15 +48,15 @@ func Allowed(ctx context.Context, key string, limit int) (bool, error) {
 	return record[cols.Count].Int() < limit, nil
 }
 
-// Hit 记一次失败;窗口过期或不存在时重新开窗。
-func Hit(ctx context.Context, key string) error {
+// Increment 记一次失败;窗口过期或不存在时重新开窗。
+func Increment(ctx context.Context, key string) error {
 	if key == "" {
 		return nil
 	}
 	cols := dao.SysRateLimit.Columns()
 	now := gtime.Now()
 	expires := gtime.New(now.Add(LoginWindow))
-	return g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+	return dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		record, err := dao.SysRateLimit.Ctx(ctx).TX(tx).Where(cols.Key, key).LockUpdate().One()
 		if err != nil {
 			return err

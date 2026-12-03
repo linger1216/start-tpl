@@ -20,7 +20,7 @@ type ListRolesRes struct {
 
 type CreateRoleReq struct {
 	g.Meta `path:"/roles" method:"post" tags:"Role" summary:"新增角色"`
-	Name   string  `json:"name"`
+	Name   string  `json:"name" p:"名称" v:"required|max-length:128"`
 	Sort   *int    `json:"sort"`
 	Remark *string `json:"remark"`
 }
@@ -29,16 +29,16 @@ type RoleRes = RoleItem
 
 type UpdateRoleReq struct {
 	g.Meta `path:"/roles/{id}" method:"put" tags:"Role" summary:"修改角色"`
-	Id     string  `json:"id" in:"path"`
-	Name   string  `json:"name"`
+	Id     string  `json:"id" in:"path" p:"ID" v:"required"`
+	Name   string  `json:"name" p:"名称" v:"required|max-length:128"`
 	Sort   *int    `json:"sort"`
-	Status int     `json:"status"`
+	Status int     `json:"status" p:"状态" v:"in:0,1"`
 	Remark *string `json:"remark"`
 }
 
 type RemoveRolesReq struct {
 	g.Meta `path:"/roles" method:"delete" tags:"Role" summary:"批量删除角色"`
-	Ids    string `json:"ids" in:"query"`
+	Ids    string `json:"ids" in:"query" p:"ID列表" v:"required"`
 }
 
 type RemoveRolesRes struct {
@@ -47,7 +47,7 @@ type RemoveRolesRes struct {
 
 type RoleUsersReq struct {
 	g.Meta `path:"/roles/{id}/users" method:"get" tags:"Role" summary:"角色成员"`
-	Id     string `json:"id" in:"path"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required"`
 }
 
 type RoleUserItem struct {
@@ -64,19 +64,19 @@ type RoleUsersRes struct {
 
 type AddRoleUserReq struct {
 	g.Meta `path:"/roles/{id}/users" method:"post" tags:"Role" summary:"加入角色"`
-	Id     string `json:"id" in:"path"`
-	UserId string `json:"userId"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required"`
+	UserId string `json:"userId" p:"用户ID" v:"required"`
 }
 
 type RemoveRoleUserReq struct {
 	g.Meta `path:"/roles/{id}/users/{userId}" method:"delete" tags:"Role" summary:"移出角色"`
-	Id     string `json:"id" in:"path"`
-	UserId string `json:"userId" in:"path"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required"`
+	UserId string `json:"userId" in:"path" p:"用户ID" v:"required"`
 }
 
 type RoleMenuIdsReq struct {
 	g.Meta `path:"/roles/{id}/menus" method:"get" tags:"Role" summary:"角色已授权菜单"`
-	Id     string `json:"id" in:"path"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required"`
 }
 
 type RoleMenuIdsRes struct {
@@ -85,7 +85,7 @@ type RoleMenuIdsRes struct {
 
 type SetRoleMenusReq struct {
 	g.Meta  `path:"/roles/{id}/menus" method:"put" tags:"Role" summary:"全量替换菜单授权"`
-	Id      string   `json:"id" in:"path"`
+	Id      string   `json:"id" in:"path" p:"ID" v:"required"`
 	MenuIds []string `json:"menuIds"`
 }
 

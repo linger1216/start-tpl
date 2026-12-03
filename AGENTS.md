@@ -43,8 +43,13 @@ DAO 生成:`cd server && gf gen dao`(先填 `server/hack/config.yaml`)。
 - 只用 REST,路径按社区规范:集合复数、分页走 query、批量删除 `DELETE ?ids=`、关系用子资源。
 - Req/Res 命名 `<动作><资源>Req/Res`;响应 `{code,message,data}`,**data 直接给对象,不套 item**。
 - 业务对象嵌 `v1.CommonDto`;时间 `createdAt/updatedAt`;`status` 为 `0/1` 数字;操作人只从会话取。
-- 写接口必须 `guard.Require("sys:*")`;读接口按页面码或仅要求登录。管理员旁路、权限未启用放行见 `service/authz`。
+- 写接口必须 `guard.Require("sys:*")`;读接口按页面码或仅要求登录。管理员旁路、权限未启用放行见 `service/permission`。
 - 公共值转换统一 `internal/library/convert`,不要各 controller/service 重复写 `optional/timeString`。
+- 函数命名必须体现「对象 + 动作」,不用宽泛名:`get`/`validate`/`clearFailures`/`rowsOf` 这类要写明对象
+  (如 `getShareLink`、`encodeAllowedPaths`、`resetLoginLockout`、`rowsFromRecords`)。
+- 所有 `api/v1` Req 的必填/格式/长度用 GoFrame `v:"required|email|max-length:..."` 声明,中文别名用 `p:"..."`;
+  校验失败由 `middleware.Response` 统一转 `40000/400`。controller 不再手写参数存在性/格式判断;
+  service 只保留业务不变量(唯一性、锁定、权限等)。中文文案在 `server/resource/i18n/zh-CN/validation.toml`。
 
 **数据库**
 - `dao/internal`、`model/do`、`model/entity` 只能 `gf gen dao` 生成,禁止手写/手改;外层 `dao/*.go` 可加自定义方法。

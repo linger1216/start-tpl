@@ -14,11 +14,12 @@ import (
 
 	v1 "stacktpl/server/api/v1"
 	"stacktpl/server/internal/consts"
+	"stacktpl/server/internal/library/audit"
 	"stacktpl/server/internal/library/captcha"
 	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/session"
 	authsvc "stacktpl/server/internal/service/auth"
-	"stacktpl/server/internal/service/authz"
+	"stacktpl/server/internal/service/permission"
 	usersvc "stacktpl/server/internal/service/user"
 )
 
@@ -29,11 +30,11 @@ func New() *Controller {
 }
 
 func (c *Controller) Captcha(ctx context.Context, req *v1.CaptchaReq) (*v1.CaptchaRes, error) {
-	res := &v1.CaptchaRes{Enabled: captcha.Enabled(ctx)}
+	res := &v1.CaptchaRes{Enabled: captcha.IsEnabled(ctx)}
 	if !res.Enabled {
 		return res, nil
 	}
-	info, err := captcha.Generate()
+	info, err := captcha.GenerateChallenge()
 	if err != nil {
 		return nil, err
 	}
@@ -67,44 +68,53 @@ func (c *Controller) Login(ctx context.Context, req *v1.LoginReq) (*v1.LoginRes,
 		r.GetHeader("User-Agent"),
 	)
 	if err != nil {
+		writeAuthAudit(ctx, "auth.login", "登录", "", "", req.Email, err)
 		return nil, err
 	}
+	writeAuthAudit(ctx, "auth.login", "登录", user.ID, user.Name, user.Email, nil)
 	setSessionCookie(r, token, expiresAt)
 	clearLegacyCookies(r)
 	return &v1.LoginRes{
-		User:      v1.UserInfo{Id: user.ID, Name: user.Name, Email: user.Email},
+		User:      v1.SessionUser{Id: user.ID, Name: user.Name, Email: user.Email},
 		ExpiresAt: expiresAt.Time.UTC().Format(time.RFC3339),
 	}, nil
 }
 
 func (c *Controller) Logout(ctx context.Context, req *v1.LogoutReq) (*v1.LogoutRes, error) {
 	r := g.RequestFromCtx(ctx)
-	token := session.Token(r)
+	token := session.TokenFromRequest(r)
+	identity, _ := authsvc.CurrentIdentity(ctx, token)
+	operatorID, operatorName, target := "", "", ""
+	if identity != nil {
+		operatorID, operatorName, target = identity.ID, identity.Name, identity.Email
+	}
 	if err := authsvc.Logout(ctx, token); err != nil {
+		writeAuthAudit(ctx, "auth.logout", "登出", operatorID, operatorName, target, err)
 		return nil, err
 	}
+	writeAuthAudit(ctx, "auth.logout", "登出", operatorID, operatorName, target, nil)
 	clearSessionCookie(r)
 	clearLegacyCookies(r)
 	return &v1.LogoutRes{}, nil
 }
 
-func (c *Controller) Me(ctx context.Context, req *v1.MeReq) (*v1.MeRes, error) {
+func (c *Controller) Session(ctx context.Context, req *v1.SessionReq) (*v1.SessionRes, error) {
 	r := g.RequestFromCtx(ctx)
-	identity, err := authsvc.Me(ctx, session.Token(r))
+	identity, err := authsvc.CurrentIdentity(ctx, session.TokenFromRequest(r))
 	if err != nil {
 		return nil, err
 	}
-	user := v1.UserInfo{Id: identity.ID, Name: identity.Name, Email: identity.Email}
+	user := v1.SessionUser{Id: identity.ID, Name: identity.Name, Email: identity.Email}
 	return &user, nil
 }
 
-func (c *Controller) Access(ctx context.Context, req *v1.AccessReq) (*v1.AccessRes, error) {
+func (c *Controller) AccessCheck(ctx context.Context, req *v1.AccessCheckReq) (*v1.AccessCheckRes, error) {
 	r := g.RequestFromCtx(ctx)
-	identity, err := authsvc.Me(ctx, session.Token(r))
+	identity, err := authsvc.CurrentIdentity(ctx, session.TokenFromRequest(r))
 	if err != nil {
 		return nil, err
 	}
-	allowed, pageName, err := authz.CanViewPath(ctx, identity.ID, req.Path)
+	allowed, pageName, err := permission.CanViewPath(ctx, identity.ID, req.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -114,37 +124,37 @@ func (c *Controller) Access(ctx context.Context, req *v1.AccessReq) (*v1.AccessR
 
 func (c *Controller) Profile(ctx context.Context, req *v1.ProfileReq) (*v1.ProfileRes, error) {
 	r := g.RequestFromCtx(ctx)
-	identity, err := authsvc.Me(ctx, session.Token(r))
+	identity, err := authsvc.CurrentIdentity(ctx, session.TokenFromRequest(r))
 	if err != nil {
 		return nil, err
 	}
-	row, err := usersvc.Get(ctx, identity.ID, true)
+	row, err := usersvc.GetByID(ctx, identity.ID, true)
 	if err != nil {
 		return nil, err
 	}
-	info := profileOf(ctx, row)
+	info := profileInfoOf(ctx, row)
 	return &info, nil
 }
 
 func (c *Controller) UpdateProfile(ctx context.Context, req *v1.UpdateProfileReq) (*v1.UpdateProfileRes, error) {
 	r := g.RequestFromCtx(ctx)
-	token := session.Token(r)
+	token := session.TokenFromRequest(r)
 	if err := authsvc.UpdateProfile(ctx, token, req.Name); err != nil {
 		return nil, err
 	}
-	identity, err := authsvc.Me(ctx, token)
+	identity, err := authsvc.CurrentIdentity(ctx, token)
 	if err != nil {
 		return nil, err
 	}
-	row, err := usersvc.Get(ctx, identity.ID, true)
+	row, err := usersvc.GetByID(ctx, identity.ID, true)
 	if err != nil {
 		return nil, err
 	}
-	info := profileOf(ctx, row)
+	info := profileInfoOf(ctx, row)
 	return &info, nil
 }
 
-func profileOf(ctx context.Context, row *usersvc.Row) v1.ProfileInfo {
+func profileInfoOf(ctx context.Context, row *usersvc.Row) v1.ProfileInfo {
 	roles := make([]v1.ProfileRef, 0, len(row.RoleIDs))
 	for i, id := range row.RoleIDs {
 		name := ""
@@ -162,7 +172,7 @@ func profileOf(ctx context.Context, row *usersvc.Row) v1.ProfileInfo {
 		departments = append(departments, v1.ProfileRef{Id: id, Name: name})
 	}
 	user := row.User
-	isAdmin, _ := authz.IsAdmin(ctx, user.Id)
+	isAdmin, _ := permission.IsAdmin(ctx, user.Id)
 	return v1.ProfileInfo{
 		CommonDto:     v1.NewCommon(user.Id, user.Status, user.CreatedBy, user.UpdatedBy, user.CreatedAt, user.UpdatedAt),
 		Name:          user.Name,
@@ -178,7 +188,13 @@ func profileOf(ctx context.Context, row *usersvc.Row) v1.ProfileInfo {
 
 func (c *Controller) SendEmailVerification(ctx context.Context, req *v1.SendEmailVerificationReq) (*v1.SendEmailVerificationRes, error) {
 	r := g.RequestFromCtx(ctx)
-	if _, err := authsvc.SendEmailVerification(ctx, session.Token(r)); err != nil {
+	identity, err := authsvc.CurrentIdentity(ctx, session.TokenFromRequest(r))
+	if err != nil {
+		return nil, err
+	}
+	_, err = authsvc.SendEmailVerification(ctx, session.TokenFromRequest(r))
+	writeAuthAudit(ctx, "auth.sendVerification", "发送验证邮件", identity.ID, identity.Name, identity.Email, err)
+	if err != nil {
 		return nil, err
 	}
 	return &v1.SendEmailVerificationRes{Sent: true}, nil
@@ -186,24 +202,32 @@ func (c *Controller) SendEmailVerification(ctx context.Context, req *v1.SendEmai
 
 func (c *Controller) ChangeEmail(ctx context.Context, req *v1.ChangeEmailReq) (*v1.ChangeEmailRes, error) {
 	r := g.RequestFromCtx(ctx)
-	if _, err := authsvc.RequestEmailChange(ctx, session.Token(r), req.Email, req.Password); err != nil {
+	token := session.TokenFromRequest(r)
+	identity, err := authsvc.CurrentIdentity(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	_, err = authsvc.RequestEmailChange(ctx, token, req.Email, req.Password)
+	writeAuthAudit(ctx, "auth.changeEmail", "申请换绑邮箱", identity.ID, identity.Name, req.Email, err)
+	if err != nil {
 		return nil, err
 	}
 	return &v1.ChangeEmailRes{Sent: true}, nil
 }
 
 func (c *Controller) VerifyEmail(ctx context.Context, req *v1.VerifyEmailReq) (*v1.VerifyEmailRes, error) {
-	email, err := authsvc.VerifyEmail(ctx, req.Token)
+	userID, email, err := authsvc.VerifyEmail(ctx, req.Token)
+	writeAuthAudit(ctx, "auth.verifyEmail", "验证邮箱", userID, "", email, err)
 	if err != nil {
 		return nil, err
 	}
 	return &v1.VerifyEmailRes{Verified: true, Email: email}, nil
 }
 
-func (c *Controller) Sessions(ctx context.Context, req *v1.SessionsReq) (*v1.SessionsRes, error) {
+func (c *Controller) ListSessions(ctx context.Context, req *v1.ListSessionsReq) (*v1.ListSessionsRes, error) {
 	r := g.RequestFromCtx(ctx)
-	token := session.Token(r)
-	identity, err := authsvc.Me(ctx, token)
+	token := session.TokenFromRequest(r)
+	identity, err := authsvc.CurrentIdentity(ctx, token)
 	if err != nil {
 		return nil, err
 	}
@@ -211,9 +235,9 @@ func (c *Controller) Sessions(ctx context.Context, req *v1.SessionsReq) (*v1.Ses
 	if err != nil {
 		return nil, err
 	}
-	rows := make([]v1.SessionItem, 0, len(devices))
+	rows := make([]v1.SessionDeviceItem, 0, len(devices))
 	for _, device := range devices {
-		rows = append(rows, v1.SessionItem{
+		rows = append(rows, v1.SessionDeviceItem{
 			Id:        device.ID,
 			Ip:        device.IP,
 			UserAgent: device.UserAgent,
@@ -222,13 +246,13 @@ func (c *Controller) Sessions(ctx context.Context, req *v1.SessionsReq) (*v1.Ses
 			Current:   device.Current,
 		})
 	}
-	return &v1.SessionsRes{Rows: rows}, nil
+	return &v1.ListSessionsRes{Rows: rows}, nil
 }
 
 func (c *Controller) RemoveSession(ctx context.Context, req *v1.RemoveSessionReq) (*v1.RemoveSessionRes, error) {
 	r := g.RequestFromCtx(ctx)
-	token := session.Token(r)
-	identity, err := authsvc.Me(ctx, token)
+	token := session.TokenFromRequest(r)
+	identity, err := authsvc.CurrentIdentity(ctx, token)
 	if err != nil {
 		return nil, err
 	}
@@ -244,37 +268,60 @@ func (c *Controller) RemoveSession(ctx context.Context, req *v1.RemoveSessionReq
 
 func (c *Controller) RemoveOtherSessions(ctx context.Context, req *v1.RemoveOtherSessionsReq) (*v1.RemoveOtherSessionsRes, error) {
 	r := g.RequestFromCtx(ctx)
-	token := session.Token(r)
-	identity, err := authsvc.Me(ctx, token)
+	token := session.TokenFromRequest(r)
+	identity, err := authsvc.CurrentIdentity(ctx, token)
 	if err != nil {
 		return nil, err
 	}
-	if err = session.RevokeOthers(ctx, identity.ID, token); err != nil {
+	if err = session.RevokeOtherSessions(ctx, identity.ID, token); err != nil {
 		return nil, err
 	}
 	return &v1.RemoveOtherSessionsRes{Success: true}, nil
 }
 
 func (c *Controller) ForgotPassword(ctx context.Context, req *v1.ForgotPasswordReq) (*v1.ForgotPasswordRes, error) {
-	if _, err := authsvc.RequestPasswordReset(ctx, req.Email); err != nil {
+	_, err := authsvc.RequestPasswordReset(ctx, req.Email)
+	writeAuthAudit(ctx, "auth.forgotPassword", "申请重置密码", "", "", req.Email, err)
+	if err != nil {
 		return nil, err
 	}
 	return &v1.ForgotPasswordRes{}, nil
 }
 
 func (c *Controller) ResetPassword(ctx context.Context, req *v1.ResetPasswordReq) (*v1.ResetPasswordRes, error) {
-	if err := authsvc.ResetPasswordByToken(ctx, req.Token, req.NewPassword); err != nil {
+	userID, email, err := authsvc.ResetPasswordByToken(ctx, req.Token, req.NewPassword)
+	writeAuthAudit(ctx, "auth.resetPassword", "重置密码", userID, "", email, err)
+	if err != nil {
 		return nil, err
 	}
 	return &v1.ResetPasswordRes{}, nil
 }
 
-func (c *Controller) Password(ctx context.Context, req *v1.PasswordReq) (*v1.PasswordRes, error) {
+func (c *Controller) ChangePassword(ctx context.Context, req *v1.ChangePasswordReq) (*v1.ChangePasswordRes, error) {
 	r := g.RequestFromCtx(ctx)
-	if err := authsvc.ChangePassword(ctx, session.Token(r), req.OldPassword, req.NewPassword); err != nil {
+	token := session.TokenFromRequest(r)
+	identity, _ := authsvc.CurrentIdentity(ctx, token)
+	operatorID, operatorName, target := "", "", ""
+	if identity != nil {
+		operatorID, operatorName, target = identity.ID, identity.Name, identity.Email
+	}
+	err := authsvc.ChangePassword(ctx, token, req.OldPassword, req.NewPassword)
+	writeAuthAudit(ctx, "auth.changePassword", "修改密码", operatorID, operatorName, target, err)
+	if err != nil {
 		return nil, err
 	}
-	return &v1.PasswordRes{}, nil
+	return &v1.ChangePasswordRes{}, nil
+}
+
+func writeAuthAudit(ctx context.Context, path, label, operatorID, operatorName, target string, actionErr error) {
+	audit.Write(ctx, audit.Entry{
+		Path:         path,
+		Label:        label,
+		OperatorID:   operatorID,
+		OperatorName: operatorName,
+		Target:       target,
+		Err:          actionErr,
+	})
 }
 
 func setSessionCookie(r *ghttp.Request, token string, expires *gtime.Time) {

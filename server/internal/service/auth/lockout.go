@@ -17,8 +17,8 @@ const (
 	failureWindow    = 5 * time.Minute
 )
 
-// lockRemaining 返回剩余锁定时间;0 表示未锁。顺手清理已过期的锁定。
-func lockRemaining(ctx context.Context, email string) (time.Duration, error) {
+// loginLockRemaining 返回剩余锁定时间;0 表示未锁。顺手清理已过期的锁定。
+func loginLockRemaining(ctx context.Context, email string) (time.Duration, error) {
 	cols := dao.SysAccountLockout.Columns()
 	record, err := dao.SysAccountLockout.Ctx(ctx).Where(cols.Email, email).One()
 	if err != nil || record.IsEmpty() {
@@ -40,8 +40,8 @@ func lockRemaining(ctx context.Context, email string) (time.Duration, error) {
 	return 0, err
 }
 
-// recordFailure 累加一次失败;达到阈值时锁定 15 分钟。
-func recordFailure(ctx context.Context, email, ip string) error {
+// recordLoginFailure 累加一次失败;达到阈值时锁定 15 分钟。
+func recordLoginFailure(ctx context.Context, email, ip string) error {
 	cols := dao.SysAccountLockout.Columns()
 	now := gtime.Now()
 	windowStart := gtime.New(now.Time.Add(-failureWindow))
@@ -87,8 +87,8 @@ func recordFailure(ctx context.Context, email, ip string) error {
 	return nil
 }
 
-// clearFailures 登录成功后清零并解除锁定。
-func clearFailures(ctx context.Context, email string) error {
+// resetLoginLockout 登录成功后清零并解除锁定。
+func resetLoginLockout(ctx context.Context, email string) error {
 	_, err := dao.SysAccountLockout.Ctx(ctx).
 		Where(dao.SysAccountLockout.Columns().Email, email).
 		Delete()

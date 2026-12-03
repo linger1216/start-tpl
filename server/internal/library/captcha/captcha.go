@@ -49,8 +49,8 @@ var (
 
 const proofTTL = 5 * time.Minute
 
-// Enabled 读取 login.captcha_enabled;参数缺失或读取失败时按开启处理。
-func Enabled(ctx context.Context) bool {
+// IsEnabled 读取 login.captcha_enabled;参数缺失或读取失败时按开启处理。
+func IsEnabled(ctx context.Context) bool {
 	cols := dao.SysPara.Columns()
 	value, err := dao.SysPara.Ctx(ctx).
 		Where(cols.ParaKey, ParaKey).
@@ -67,9 +67,9 @@ func Enabled(ctx context.Context) bool {
 	}
 }
 
-// Generate 生成一张滑动验证码并缓存目标坐标,返回前端渲染数据。
-func Generate() (*Info, error) {
-	capt, err := enforcer()
+// GenerateChallenge 生成一张滑动验证码并缓存目标坐标,返回前端渲染数据。
+func GenerateChallenge() (*Info, error) {
+	capt, err := ensureEnforcer()
 	if err != nil {
 		return nil, err
 	}
@@ -89,13 +89,13 @@ func Generate() (*Info, error) {
 	if err != nil {
 		return nil, err
 	}
-	id, err := randomID()
+	id, err := randomEntryID()
 	if err != nil {
 		return nil, err
 	}
 
 	mu.Lock()
-	purgeLocked()
+	purgeExpiredEntries()
 	entries[id] = entry{block: block, expires: time.Now().Add(ttl)}
 	mu.Unlock()
 
@@ -110,8 +110,8 @@ func Generate() (*Info, error) {
 	}, nil
 }
 
-// Verify 校验用户滑动终点;无论对错都消费该验证码。
-func Verify(id string, x, y int) bool {
+// VerifyAndConsume 校验用户滑动终点;无论对错都消费该验证码。
+func VerifyAndConsume(id string, x, y int) bool {
 	mu.Lock()
 	item, ok := entries[id]
 	delete(entries, id)
@@ -134,7 +134,7 @@ func VerifyAndIssueProof(id string, x, y int) (string, bool) {
 	if !slide.Validate(x, y, item.block.X, item.block.Y, 5) {
 		return "", false
 	}
-	token, err := randomID()
+	token, err := randomEntryID()
 	if err != nil {
 		return "", false
 	}
@@ -162,7 +162,7 @@ func ConsumeProof(token string) bool {
 	return ok && time.Now().Before(expires)
 }
 
-func enforcer() (slide.Captcha, error) {
+func ensureEnforcer() (slide.Captcha, error) {
 	once.Do(func() {
 		builder := slide.NewBuilder()
 		images, err := imagesv2.GetImages()
@@ -189,7 +189,7 @@ func enforcer() (slide.Captcha, error) {
 	return instance, initErr
 }
 
-func purgeLocked() {
+func purgeExpiredEntries() {
 	now := time.Now()
 	for id, item := range entries {
 		if now.After(item.expires) {
@@ -198,7 +198,7 @@ func purgeLocked() {
 	}
 }
 
-func randomID() (string, error) {
+func randomEntryID() (string, error) {
 	buf := make([]byte, 16)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err

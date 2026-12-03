@@ -20,7 +20,7 @@ import (
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
 	"stacktpl/server/internal/service/auth"
-	"stacktpl/server/internal/service/authz"
+	"stacktpl/server/internal/service/permission"
 )
 
 func TestAuthFlow(t *testing.T) {
@@ -95,16 +95,16 @@ func TestAuthFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("正确密码登录失败: %v", err)
 	}
-	identity, err := auth.Me(ctx, token)
+	identity, err := auth.CurrentIdentity(ctx, token)
 	if err != nil {
-		t.Fatalf("Me: %v", err)
+		t.Fatalf("CurrentIdentity: %v", err)
 	}
 	if identity.Email != email {
-		t.Fatalf("Me 返回邮箱不符: %s", identity.Email)
+		t.Fatalf("CurrentIdentity 返回邮箱不符: %s", identity.Email)
 	}
 
 	// 登录设备:能列出当前会话并吊销另一台。
-	otherToken, _, err := session.Issue(ctx, identity.ID, "10.0.0.2", "device-test")
+	otherToken, _, err := session.CreateSession(ctx, identity.ID, "10.0.0.2", "device-test")
 	if err != nil {
 		t.Fatalf("Issue 第二会话: %v", err)
 	}
@@ -127,7 +127,7 @@ func TestAuthFlow(t *testing.T) {
 	if devices, err = session.ListDevices(ctx, identity.ID, token); err != nil || len(devices) != 1 {
 		t.Fatalf("吊销后应剩 1 条: %+v %v", devices, err)
 	}
-	if _, err = session.Resolve(ctx, otherToken); err != nil {
+	if _, err = session.ResolveIdentity(ctx, otherToken); err != nil {
 		t.Fatalf("Resolve 已吊销会话: %v", err)
 	}
 
@@ -135,7 +135,7 @@ func TestAuthFlow(t *testing.T) {
 	if err = auth.UpdateProfile(ctx, token, "  新名字  "); err != nil {
 		t.Fatalf("UpdateProfile: %v", err)
 	}
-	if identity, err = auth.Me(ctx, token); err != nil || identity.Name != "新名字" {
+	if identity, err = auth.CurrentIdentity(ctx, token); err != nil || identity.Name != "新名字" {
 		t.Fatalf("改名未生效: %v %v", identity, err)
 	}
 	if err = auth.UpdateProfile(ctx, token, "   "); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
@@ -143,13 +143,16 @@ func TestAuthFlow(t *testing.T) {
 	}
 
 	// 权限链路:无权用户拿不到菜单;根路径始终可看。
-	if _, perms, err := authz.MenusFor(ctx, identity.ID); err != nil {
+	if _, perms, err := permission.VisibleMenusAndPermissions(ctx, identity.ID); err != nil {
 		t.Fatalf("MenusFor: %v", err)
 	} else if perms != nil && len(perms) != 0 {
 		t.Fatalf("新用户不应有权限码,得到 %v", perms)
 	}
-	if allowed, _, err := authz.CanViewPath(ctx, identity.ID, "/"); err != nil || !allowed {
+	if allowed, _, err := permission.CanViewPath(ctx, identity.ID, "/"); err != nil || !allowed {
 		t.Fatalf("根路径应可访问: allowed=%v err=%v", allowed, err)
+	}
+	if allowed, err := permission.HasAnyPermission(ctx, identity.ID, "sys:user:edit"); err != nil || allowed {
+		t.Fatalf("普通用户不应有权限码: allowed=%v err=%v", allowed, err)
 	}
 
 	// 管理员姓名不可自行修改。
@@ -165,11 +168,18 @@ func TestAuthFlow(t *testing.T) {
 	}).Insert(); err != nil {
 		t.Fatalf("授予管理员角色: %v", err)
 	}
-	authz.Invalidate()
+	permission.InvalidateCache()
 	if err = auth.UpdateProfile(ctx, token, "管理员改名"); gerror.Code(err).Code() != consts.CodeForbidden.Code() {
 		t.Fatalf("管理员改名应 403,得到 %v", err)
 	}
-	authz.Invalidate()
+	// 管理员权限通过 Casbin 通配策略生效。
+	if allowed, err := permission.HasAnyPermission(ctx, identity.ID, "sys:user:edit"); err != nil || !allowed {
+		t.Fatalf("管理员应命中通配权限: allowed=%v err=%v", allowed, err)
+	}
+	if _, perms, err := permission.VisibleMenusAndPermissions(ctx, identity.ID); err != nil || len(perms) == 0 {
+		t.Fatalf("管理员应看到全部权限码: %d %v", len(perms), err)
+	}
+	permission.InvalidateCache()
 
 	// 改密后旧密码失效、新密码可用。
 	if err = auth.ChangePassword(ctx, token, oldPassword, newPassword); err != nil {
@@ -187,11 +197,11 @@ func TestAuthFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("发送验证邮件: %v", err)
 	}
-	confirmed, err := auth.VerifyEmail(ctx, verifyToken)
+	_, confirmed, err := auth.VerifyEmail(ctx, verifyToken)
 	if err != nil || confirmed != email {
 		t.Fatalf("邮箱验证失败: %q %v", confirmed, err)
 	}
-	if _, err = auth.VerifyEmail(ctx, verifyToken); err == nil {
+	if _, _, err = auth.VerifyEmail(ctx, verifyToken); err == nil {
 		t.Fatal("验证令牌应只能消费一次")
 	}
 	var verifiedUser entity.SysUser
@@ -208,7 +218,7 @@ func TestAuthFlow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("申请换邮箱: %v", err)
 	}
-	if confirmed, err = auth.VerifyEmail(ctx, changeToken); err != nil || confirmed != newEmail {
+	if _, confirmed, err = auth.VerifyEmail(ctx, changeToken); err != nil || confirmed != newEmail {
 		t.Fatalf("换邮箱失败: %q %v", confirmed, err)
 	}
 	if _, _, _, err = auth.Login(ctx, email, newPassword, "", 0, 0, "", "", ""); err == nil {
@@ -222,7 +232,7 @@ func TestAuthFlow(t *testing.T) {
 	if err = auth.Logout(ctx, token); err != nil {
 		t.Fatalf("Logout: %v", err)
 	}
-	if _, err = auth.Me(ctx, token); gerror.Code(err).Code() != consts.CodeUnauthorized.Code() {
+	if _, err = auth.CurrentIdentity(ctx, token); gerror.Code(err).Code() != consts.CodeUnauthorized.Code() {
 		t.Fatalf("登出后应 401,得到 %v", err)
 	}
 
@@ -235,10 +245,10 @@ func TestAuthFlow(t *testing.T) {
 		t.Fatalf("申请重置密码: %q %v", resetToken, err)
 	}
 	const resetPassword = "ResetPassw0rd!789"
-	if err = auth.ResetPasswordByToken(ctx, resetToken, resetPassword); err != nil {
+	if _, _, err = auth.ResetPasswordByToken(ctx, resetToken, resetPassword); err != nil {
 		t.Fatalf("重置密码: %v", err)
 	}
-	if err = auth.ResetPasswordByToken(ctx, resetToken, resetPassword); err == nil {
+	if _, _, err = auth.ResetPasswordByToken(ctx, resetToken, resetPassword); err == nil {
 		t.Fatal("重置令牌应只能消费一次")
 	}
 	if _, _, _, err = auth.Login(ctx, newEmail, newPassword, "", 0, 0, "", "", ""); err == nil {
@@ -255,7 +265,7 @@ func TestAuthFlow(t *testing.T) {
 		Update(); err != nil {
 		t.Fatalf("停用用户: %v", err)
 	}
-	if identity, err := session.Resolve(ctx, disabledToken); err != nil || identity != nil {
+	if identity, err := session.ResolveIdentity(ctx, disabledToken); err != nil || identity != nil {
 		t.Fatalf("停用账号的会话应失效: %+v %v", identity, err)
 	}
 	if _, err = dao.SysUser.Ctx(ctx).

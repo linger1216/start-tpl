@@ -18,16 +18,10 @@ type ListShareLinksRes struct {
 	Rows []ShareLinkItem `json:"rows"`
 }
 
-type ShareLinkInput struct {
-	Remark       string   `json:"remark"`
-	AllowedPaths []string `json:"allowedPaths"`
-	ExpiresAt    *string  `json:"expiresAt"`
-}
-
 type CreateShareLinkReq struct {
 	g.Meta       `path:"/share-links" method:"post" tags:"ShareLink" summary:"签发访客令牌"`
-	Remark       string   `json:"remark"`
-	AllowedPaths []string `json:"allowedPaths"`
+	Remark       string   `json:"remark" p:"备注" v:"max-length:255"`
+	AllowedPaths []string `json:"allowedPaths" p:"链接入口" v:"required|min-length:1"`
 	ExpiresAt    *string  `json:"expiresAt"`
 }
 
@@ -35,16 +29,16 @@ type ShareLinkRes = ShareLinkItem
 
 type UpdateShareLinkReq struct {
 	g.Meta       `path:"/share-links/{id}" method:"put" tags:"ShareLink" summary:"修改访客令牌"`
-	Id           string   `json:"id" in:"path"`
-	Remark       string   `json:"remark"`
-	AllowedPaths []string `json:"allowedPaths"`
+	Id           string   `json:"id" in:"path" p:"ID" v:"required"`
+	Remark       string   `json:"remark" p:"备注" v:"max-length:255"`
+	AllowedPaths []string `json:"allowedPaths" p:"链接入口" v:"required|min-length:1"`
 	ExpiresAt    *string  `json:"expiresAt"`
 }
 
 type SetShareLinkStatusReq struct {
 	g.Meta `path:"/share-links/{id}/status" method:"put" tags:"ShareLink" summary:"启停访客令牌"`
-	Id     string `json:"id" in:"path"`
-	Status int    `json:"status"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required"`
+	Status int    `json:"status" p:"状态" v:"required|in:0,1"`
 }
 
 type SetShareLinkStatusRes struct {
@@ -53,5 +47,5 @@ type SetShareLinkStatusRes struct {
 
 type RemoveShareLinkReq struct {
 	g.Meta `path:"/share-links/{id}" method:"delete" tags:"ShareLink" summary:"删除访客令牌"`
-	Id     string `json:"id" in:"path"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required"`
 }

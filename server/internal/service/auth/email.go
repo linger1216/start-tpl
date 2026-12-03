@@ -20,6 +20,7 @@ import (
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/library/convert"
+	"stacktpl/server/internal/library/dbtx"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/library/mailer"
 	"stacktpl/server/internal/library/password"
@@ -37,21 +38,21 @@ const (
 
 // SendEmailVerification 给当前登录用户发验证信,返回原始令牌(仅测试用)。
 func SendEmailVerification(ctx context.Context, sessionToken string) (string, error) {
-	identity, err := Me(ctx, sessionToken)
+	identity, err := CurrentIdentity(ctx, sessionToken)
 	if err != nil {
 		return "", err
 	}
-	user, err := userByID(ctx, identity.ID)
+	user, err := findUserByID(ctx, identity.ID)
 	if err != nil {
 		return "", err
 	}
-	raw, err := createVerification(ctx, user.Id, purposeVerifyEmail, user.Email)
+	raw, err := createVerificationToken(ctx, user.Id, purposeVerifyEmail, user.Email)
 	if err != nil {
 		return "", err
 	}
-	link := siteURL() + "/settings/profile?verifyToken=" + url.QueryEscape(raw)
-	if err = mailer.Send(ctx, user.Email, "验证你的邮箱", mailHTML("验证你的邮箱", "点击下面的按钮完成邮箱验证。", link, user.Name)); err != nil {
-		deleteVerification(ctx, user.Id, purposeVerifyEmail)
+	link := siteBaseURL() + "/settings/profile?verifyToken=" + url.QueryEscape(raw)
+	if err = mailer.Send(ctx, user.Email, "验证你的邮箱", verificationMailHTML("验证你的邮箱", "点击下面的按钮完成邮箱验证。", link, user.Name)); err != nil {
+		deleteVerificationToken(ctx, user.Id, purposeVerifyEmail)
 		return "", gerror.Wrap(err, "发送邮件失败")
 	}
 	return raw, nil
@@ -59,11 +60,11 @@ func SendEmailVerification(ctx context.Context, sessionToken string) (string, er
 
 // RequestEmailChange 向新邮箱发确认信;点链接后才会真正换绑。
 func RequestEmailChange(ctx context.Context, sessionToken, newEmail, currentPassword string) (string, error) {
-	identity, err := Me(ctx, sessionToken)
+	identity, err := CurrentIdentity(ctx, sessionToken)
 	if err != nil {
 		return "", err
 	}
-	account, err := accountOf(ctx, identity.ID)
+	account, err := credentialAccountOf(ctx, identity.ID)
 	if err != nil {
 		return "", err
 	}
@@ -75,7 +76,7 @@ func RequestEmailChange(ctx context.Context, sessionToken, newEmail, currentPass
 		return "", gerror.NewCode(consts.CodeBadRequest, "当前密码不正确")
 	}
 	newEmail = strings.ToLower(strings.TrimSpace(newEmail))
-	if !usersvc.ValidEmail(newEmail) {
+	if !usersvc.IsValidEmail(newEmail) {
 		return "", gerror.NewCode(consts.CodeBadRequest, "请输入有效的邮箱地址")
 	}
 	if newEmail == strings.ToLower(identity.Email) {
@@ -84,79 +85,80 @@ func RequestEmailChange(ctx context.Context, sessionToken, newEmail, currentPass
 	if err = usersvc.AssertEmailFree(ctx, newEmail, identity.ID); err != nil {
 		return "", err
 	}
-	raw, err := createVerification(ctx, identity.ID, purposeChangeEmail, newEmail)
+	raw, err := createVerificationToken(ctx, identity.ID, purposeChangeEmail, newEmail)
 	if err != nil {
 		return "", err
 	}
-	link := siteURL() + "/settings/profile?verifyToken=" + url.QueryEscape(raw)
-	if err = mailer.Send(ctx, newEmail, "确认更换邮箱", mailHTML("确认更换邮箱", "你正在把账号邮箱更换为 "+newEmail+",点击下面的按钮确认。", link, identity.Name)); err != nil {
-		deleteVerification(ctx, identity.ID, purposeChangeEmail)
+	link := siteBaseURL() + "/settings/profile?verifyToken=" + url.QueryEscape(raw)
+	if err = mailer.Send(ctx, newEmail, "确认更换邮箱", verificationMailHTML("确认更换邮箱", "你正在把账号邮箱更换为 "+newEmail+",点击下面的按钮确认。", link, identity.Name)); err != nil {
+		deleteVerificationToken(ctx, identity.ID, purposeChangeEmail)
 		return "", gerror.Wrap(err, "发送邮件失败")
 	}
 	return raw, nil
 }
 
-// VerifyEmail 消费令牌:验证当前邮箱或完成邮箱换绑,返回确认后的邮箱。
-func VerifyEmail(ctx context.Context, token string) (string, error) {
+// VerifyEmail 消费令牌:验证当前邮箱或完成邮箱换绑,返回用户 id 与确认后的邮箱。
+func VerifyEmail(ctx context.Context, token string) (string, string, error) {
 	token = strings.TrimSpace(token)
 	if token == "" {
-		return "", gerror.NewCode(consts.CodeBadRequest, "验证链接无效或已过期")
+		return "", "", gerror.NewCode(consts.CodeBadRequest, "验证链接无效或已过期")
 	}
 	cols := dao.SysVerification.Columns()
 	record, err := dao.SysVerification.Ctx(ctx).
-		Where(cols.Value, hashToken(token)).
+		Where(cols.Value, hashVerificationToken(token)).
 		WhereGT(cols.ExpiresAt, gtime.Now()).
 		One()
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	if record.IsEmpty() {
-		return "", gerror.NewCode(consts.CodeBadRequest, "验证链接无效或已过期")
+		return "", "", gerror.NewCode(consts.CodeBadRequest, "验证链接无效或已过期")
 	}
 	var item entity.SysVerification
 	if err = record.Struct(&item); err != nil {
-		return "", err
+		return "", "", err
 	}
-	user, err := userByID(ctx, item.UserId)
+	user, err := findUserByID(ctx, item.UserId)
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
 	switch item.Purpose {
 	case purposeVerifyEmail:
 		if !strings.EqualFold(user.Email, item.Identifier) {
-			return "", gerror.NewCode(consts.CodeBadRequest, "邮箱已变更,请重新发送验证邮件")
+			return "", "", gerror.NewCode(consts.CodeBadRequest, "邮箱已变更,请重新发送验证邮件")
 		}
 		if _, err = dao.SysVerification.Ctx(ctx).Where(cols.Id, item.Id).Delete(); err != nil {
-			return "", err
+			return "", "", err
 		}
 		if _, err = dao.SysUser.Ctx(ctx).
 			Where(dao.SysUser.Columns().Id, user.Id).
 			Data(do.SysUser{EmailVerified: 1, UpdatedBy: convert.NullableActor(user.Id)}).
 			Update(); err != nil {
-			return "", err
+			return "", "", err
 		}
-		return user.Email, nil
+		return user.Id, user.Email, nil
 	case purposeChangeEmail:
 		if err := usersvc.AssertEmailFree(ctx, item.Identifier, user.Id); err != nil {
-			return "", err
+			return "", "", err
 		}
 		if _, err = dao.SysVerification.Ctx(ctx).Where(cols.Id, item.Id).Delete(); err != nil {
-			return "", err
+			return "", "", err
 		}
-		return changeEmail(ctx, user, item.Identifier)
+		confirmed, err := applyEmailChange(ctx, user, item.Identifier)
+		return user.Id, confirmed, err
 	default:
 		_, _ = dao.SysVerification.Ctx(ctx).Where(cols.Id, item.Id).Delete()
-		return "", gerror.NewCode(consts.CodeBadRequest, "验证链接无效或已过期")
+		return "", "", gerror.NewCode(consts.CodeBadRequest, "验证链接无效或已过期")
 	}
 }
 
-func changeEmail(ctx context.Context, user *entity.SysUser, newEmail string) (string, error) {
+func applyEmailChange(ctx context.Context, user *entity.SysUser, newEmail string) (string, error) {
 	if err := usersvc.AssertEmailFree(ctx, newEmail, user.Id); err != nil {
 		return "", err
 	}
 	userCols := dao.SysUser.Columns()
 	accountCols := dao.SysAccount.Columns()
-	err := g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		if _, err := dao.SysUser.Ctx(ctx).TX(tx).
 			Where(userCols.Id, user.Id).
 			Data(do.SysUser{Email: newEmail, EmailVerified: 1, UpdatedBy: convert.NullableActor(user.Id)}).
@@ -179,10 +181,14 @@ func changeEmail(ctx context.Context, user *entity.SysUser, newEmail string) (st
 	if err != nil {
 		return "", err
 	}
+	if err = mailer.SendNotice(ctx, user.Email, "邮箱已变更",
+		fmt.Sprintf("你的登录邮箱已从 %s 变更为 %s。如非本人操作,请立即联系管理员。", user.Email, newEmail)); err != nil {
+		g.Log().Warningf(ctx, "发送换绑通知失败: %v", err)
+	}
 	return newEmail, nil
 }
 
-func createVerification(ctx context.Context, userID, purpose, identifier string) (string, error) {
+func createVerificationToken(ctx context.Context, userID, purpose, identifier string) (string, error) {
 	cols := dao.SysVerification.Columns()
 	// 懒清理:每次发信顺手删过期令牌,避免表无限增长。
 	if _, err := dao.SysVerification.Ctx(ctx).WhereLT(cols.ExpiresAt, gtime.Now()).Delete(); err != nil {
@@ -205,7 +211,7 @@ func createVerification(ctx context.Context, userID, purpose, identifier string)
 		Delete(); err != nil {
 		return "", err
 	}
-	raw, err := randomHex()
+	raw, err := newVerificationToken()
 	if err != nil {
 		return "", err
 	}
@@ -214,7 +220,7 @@ func createVerification(ctx context.Context, userID, purpose, identifier string)
 		UserId:     userID,
 		Identifier: identifier,
 		Purpose:    purpose,
-		Value:      hashToken(raw),
+		Value:      hashVerificationToken(raw),
 		ExpiresAt:  gtime.New(time.Now().Add(verificationTTL)),
 	}).Insert()
 	if err != nil {
@@ -223,7 +229,7 @@ func createVerification(ctx context.Context, userID, purpose, identifier string)
 	return raw, nil
 }
 
-func deleteVerification(ctx context.Context, userID, purpose string) {
+func deleteVerificationToken(ctx context.Context, userID, purpose string) {
 	cols := dao.SysVerification.Columns()
 	_, _ = dao.SysVerification.Ctx(ctx).
 		Where(cols.UserId, userID).
@@ -231,7 +237,7 @@ func deleteVerification(ctx context.Context, userID, purpose string) {
 		Delete()
 }
 
-func userByID(ctx context.Context, id string) (*entity.SysUser, error) {
+func findUserByID(ctx context.Context, id string) (*entity.SysUser, error) {
 	cols := dao.SysUser.Columns()
 	record, err := dao.SysUser.Ctx(ctx).Where(cols.Id, id).WhereNull(cols.DeletedAt).One()
 	if err != nil {
@@ -247,19 +253,19 @@ func userByID(ctx context.Context, id string) (*entity.SysUser, error) {
 	return &user, nil
 }
 
-func siteURL() string {
+func siteBaseURL() string {
 	if value := strings.TrimRight(strings.TrimSpace(os.Getenv("SITE_URL")), "/"); value != "" {
 		return value
 	}
 	return "http://localhost:3000"
 }
 
-func hashToken(token string) string {
+func hashVerificationToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
 
-func randomHex() (string, error) {
+func newVerificationToken() (string, error) {
 	buf := make([]byte, 32)
 	if _, err := rand.Read(buf); err != nil {
 		return "", err
@@ -267,7 +273,7 @@ func randomHex() (string, error) {
 	return hex.EncodeToString(buf), nil
 }
 
-func mailHTML(title, intro, link, name string) string {
+func verificationMailHTML(title, intro, link, name string) string {
 	return fmt.Sprintf(`<div style="max-width:520px;margin:0 auto;padding:24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#1f2937">
   <h2 style="margin:0 0 16px;font-size:18px">%s</h2>
   <p style="margin:0 0 8px">%s,你好:</p>

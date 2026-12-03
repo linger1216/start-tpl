@@ -4,6 +4,7 @@ package user
 import (
 	"context"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/gogf/gf/v2/database/gdb"
@@ -14,13 +15,15 @@ import (
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/library/convert"
+	"stacktpl/server/internal/library/dbtx"
 	"stacktpl/server/internal/library/ids"
+	"stacktpl/server/internal/library/mailer"
 	"stacktpl/server/internal/library/password"
 	"stacktpl/server/internal/library/session"
 	"stacktpl/server/internal/library/softdelete"
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
-	"stacktpl/server/internal/service/authz"
+	"stacktpl/server/internal/service/permission"
 )
 
 type Row struct {
@@ -71,11 +74,11 @@ func Page(ctx context.Context, keyword string, page, pageSize int, status *int, 
 	if err != nil {
 		return nil, err
 	}
-	items, err := rowsOf(ctx, records, showPhone)
+	items, err := rowsFromRecords(ctx, records, showPhone)
 	if err != nil {
 		return nil, err
 	}
-	stats, err := statsOf(ctx)
+	stats, err := userStats(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -83,19 +86,19 @@ func Page(ctx context.Context, keyword string, page, pageSize int, status *int, 
 }
 
 // Get 读取单个用户及其角色/部门,供个人资料页复用。
-func Get(ctx context.Context, id string, showPhone bool) (*Row, error) {
-	user, err := getUser(ctx, id)
+func GetByID(ctx context.Context, id string, showPhone bool) (*Row, error) {
+	user, err := findUser(ctx, id)
 	if err != nil {
 		return nil, err
 	}
 	if !showPhone {
 		user.Phone = ""
 	}
-	depts, err := departmentsOf(ctx, []string{id})
+	depts, err := departmentRefsOfUsers(ctx, []string{id})
 	if err != nil {
 		return nil, err
 	}
-	roles, err := rolesOf(ctx, []string{id})
+	roles, err := roleRefsOfUsers(ctx, []string{id})
 	if err != nil {
 		return nil, err
 	}
@@ -103,10 +106,10 @@ func Get(ctx context.Context, id string, showPhone bool) (*Row, error) {
 	targetRoles := roles[id]
 	return &Row{
 		User:            *user,
-		DepartmentIDs:   nonNil(targetDepts.IDs),
-		DepartmentNames: nonNil(targetDepts.Names),
-		RoleIDs:         nonNil(targetRoles.IDs),
-		RoleNames:       nonNil(targetRoles.Names),
+		DepartmentIDs:   emptyIfNil(targetDepts.IDs),
+		DepartmentNames: emptyIfNil(targetDepts.Names),
+		RoleIDs:         emptyIfNil(targetRoles.IDs),
+		RoleNames:       emptyIfNil(targetRoles.Names),
 	}, nil
 }
 
@@ -117,16 +120,16 @@ func List(ctx context.Context, showPhone bool) ([]Row, error) {
 	if err != nil {
 		return nil, err
 	}
-	return rowsOf(ctx, records, showPhone)
+	return rowsFromRecords(ctx, records, showPhone)
 }
 
 func Create(ctx context.Context, name, email, plainPassword, actorID string) (*entity.SysUser, error) {
 	name = strings.TrimSpace(name)
 	email = strings.ToLower(strings.TrimSpace(email))
-	if err := validateProfile(name, email, nil, nil); err != nil {
+	if err := validateUserProfile(name, email, nil, nil); err != nil {
 		return nil, err
 	}
-	if err := validatePassword(plainPassword); err != nil {
+	if err := validatePasswordPolicy(plainPassword); err != nil {
 		return nil, err
 	}
 	if err := assertEmailFree(ctx, email, ""); err != nil {
@@ -137,7 +140,7 @@ func Create(ctx context.Context, name, email, plainPassword, actorID string) (*e
 		return nil, err
 	}
 	userID := ids.New()
-	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		if _, err := dao.SysUser.Ctx(ctx).TX(tx).Data(do.SysUser{
 			Id:        userID,
 			Name:      name,
@@ -161,7 +164,7 @@ func Create(ctx context.Context, name, email, plainPassword, actorID string) (*e
 	if err != nil {
 		return nil, err
 	}
-	return getUser(ctx, userID)
+	return findUser(ctx, userID)
 }
 
 func Update(
@@ -176,7 +179,7 @@ func Update(
 ) error {
 	name = strings.TrimSpace(name)
 	email = strings.ToLower(strings.TrimSpace(email))
-	if err := validateProfile(name, email, phone, image); err != nil {
+	if err := validateUserProfile(name, email, phone, image); err != nil {
 		return err
 	}
 	if status != nil && *status != 0 && *status != 1 {
@@ -185,7 +188,7 @@ func Update(
 	if status != nil && *status == 0 && id == callerID {
 		return gerror.NewCode(consts.CodeBadRequest, "不能停用当前登录的账号")
 	}
-	targetIsAdmin, err := authz.IsAdmin(ctx, id)
+	targetIsAdmin, err := permission.IsAdmin(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -195,17 +198,17 @@ func Update(
 	if err = assertEmailFree(ctx, email, id); err != nil {
 		return err
 	}
-	roleIDs, err = aliveIDs(ctx, dao.SysRole.Ctx(ctx), dao.SysRole.Columns().Id, roleIDs, "这些角色不存在(可能刚被删掉):")
+	roleIDs, err = assertAliveIDs(ctx, dao.SysRole.Ctx(ctx), dao.SysRole.Columns().Id, roleIDs, "这些角色不存在(可能刚被删掉):")
 	if err != nil {
 		return err
 	}
-	deptIDs, err := aliveIDs(ctx, dao.SysDept.Ctx(ctx), dao.SysDept.Columns().Id, departmentIDs, "这些部门不存在(可能刚被删掉):")
+	deptIDs, err := assertAliveIDs(ctx, dao.SysDept.Ctx(ctx), dao.SysDept.Columns().Id, departmentIDs, "这些部门不存在(可能刚被删掉):")
 	if err != nil {
 		return err
 	}
 	if !callerIsAdmin {
 		for _, roleID := range roleIDs {
-			adminRole, err := authz.IsAdminRole(ctx, roleID)
+			adminRole, err := permission.IsAdminRole(ctx, roleID)
 			if err != nil {
 				return err
 			}
@@ -215,11 +218,11 @@ func Update(
 		}
 	}
 
-	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		data := do.SysUser{
 			Name:          name,
 			Email:         email,
-			EmailVerified: boolInt(emailVerified),
+			EmailVerified: boolToInt(emailVerified),
 			Image:         convert.NullableString(image),
 			UpdatedBy:     convert.NullableActor(callerID),
 		}
@@ -241,18 +244,18 @@ func Update(
 			Update(); err != nil {
 			return err
 		}
-		if err := replaceRolesTx(ctx, tx, id, roleIDs); err != nil {
+		if err := replaceUserRolesTx(ctx, tx, id, roleIDs); err != nil {
 			return err
 		}
-		return diffDepartmentsTx(ctx, tx, id, deptIDs)
+		return syncUserDepartmentsTx(ctx, tx, id, deptIDs)
 	})
 	if err != nil {
 		return err
 	}
-	authz.Invalidate()
+	permission.InvalidateCache()
 	if status != nil && *status == 0 {
 		// 停用即踢下线
-		if err := session.RevokeOthers(ctx, id, ""); err != nil {
+		if err := session.RevokeOtherSessions(ctx, id, ""); err != nil {
 			return err
 		}
 	}
@@ -264,14 +267,14 @@ func ResetPassword(ctx context.Context, userID, newPassword, actorID string, act
 	if userID == actorID {
 		return gerror.NewCode(consts.CodeForbidden, "不能重置当前登录账号的密码,请使用个人资料修改")
 	}
-	if err := validatePassword(newPassword); err != nil {
+	if err := validatePasswordPolicy(newPassword); err != nil {
 		return err
 	}
-	user, err := getUser(ctx, userID)
+	user, err := findUser(ctx, userID)
 	if err != nil {
 		return err
 	}
-	admin, err := authz.IsAdmin(ctx, userID)
+	admin, err := permission.IsAdmin(ctx, userID)
 	if err != nil {
 		return err
 	}
@@ -298,7 +301,10 @@ func ResetPassword(ctx context.Context, userID, newPassword, actorID string, act
 	_, _ = dao.SysAccountLockout.Ctx(ctx).
 		Where(dao.SysAccountLockout.Columns().Email, user.Email).
 		Delete()
-	return session.RevokeOthers(ctx, userID, "")
+	if err = mailer.SendNotice(ctx, user.Email, "密码已重置", "管理员已重置你的账号密码,请使用新密码登录。如非本人操作,请立即联系管理员。"); err != nil {
+		g.Log().Warningf(ctx, "发送密码重置通知失败: %v", err)
+	}
+	return session.RevokeOtherSessions(ctx, userID, "")
 }
 
 func Remove(ctx context.Context, userIDs []string, callerID string, callerIsAdmin bool) (int, error) {
@@ -312,7 +318,7 @@ func Remove(ctx context.Context, userIDs []string, callerID string, callerIsAdmi
 		if id == callerID {
 			return 0, gerror.NewCode(consts.CodeForbidden, "不能删除当前登录的账号")
 		}
-		admin, err := authz.IsAdmin(ctx, id)
+		admin, err := permission.IsAdmin(ctx, id)
 		if err != nil {
 			return 0, err
 		}
@@ -320,15 +326,17 @@ func Remove(ctx context.Context, userIDs []string, callerID string, callerIsAdmi
 			return 0, gerror.NewCode(consts.CodeForbidden, "不能删除管理员账号")
 		}
 	}
-	rows, err := usersByIDsAny(ctx, userIDs)
+	rows, err := findUsersIncludingDeleted(ctx, userIDs)
 	if err != nil {
 		return 0, err
 	}
-	if len(rows) != uniqueCount(userIDs) {
+	if len(rows) != countUniqueStrings(userIDs) {
 		return 0, gerror.NewCode(consts.CodeNotFound, "有账号不存在(可能已被删除)")
 	}
+	// 固定加锁顺序,降低并发删除时的死锁概率。
+	sort.Slice(rows, func(i, j int) bool { return rows[i].Id < rows[j].Id })
 
-	err = g.DB().Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		for _, item := range rows {
 			if _, err := dao.SysSession.Ctx(ctx).TX(tx).Where(dao.SysSession.Columns().UserId, item.Id).Unscoped().Delete(); err != nil {
 				return err
@@ -362,7 +370,7 @@ func Remove(ctx context.Context, userIDs []string, callerID string, callerIsAdmi
 	if err != nil {
 		return 0, err
 	}
-	authz.Invalidate()
+	permission.InvalidateCache()
 	return len(rows), nil
 }
 
@@ -371,8 +379,8 @@ type RoleRef struct {
 	RoleName string
 }
 
-func Roles(ctx context.Context, userID string) ([]RoleRef, error) {
-	roleIDs, err := roleIDsOfUser(ctx, userID)
+func DirectRoles(ctx context.Context, userID string) ([]RoleRef, error) {
+	roleIDs, err := directRoleIDsOfUser(ctx, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -400,7 +408,7 @@ func Roles(ctx context.Context, userID string) ([]RoleRef, error) {
 	return out, nil
 }
 
-func rowsOf(ctx context.Context, records []gdb.Record, showPhone bool) ([]Row, error) {
+func rowsFromRecords(ctx context.Context, records []gdb.Record, showPhone bool) ([]Row, error) {
 	rows := make([]Row, 0, len(records))
 	userIDs := make([]string, 0, len(records))
 	for _, record := range records {
@@ -417,11 +425,11 @@ func rowsOf(ctx context.Context, records []gdb.Record, showPhone bool) ([]Row, e
 	if len(userIDs) == 0 {
 		return rows, nil
 	}
-	depts, err := departmentsOf(ctx, userIDs)
+	depts, err := departmentRefsOfUsers(ctx, userIDs)
 	if err != nil {
 		return nil, err
 	}
-	roles, err := rolesOf(ctx, userIDs)
+	roles, err := roleRefsOfUsers(ctx, userIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -442,12 +450,12 @@ func rowsOf(ctx context.Context, records []gdb.Record, showPhone bool) ([]Row, e
 	return rows, nil
 }
 
-type refs struct {
+type idNameRefs struct {
 	IDs   []string
 	Names []string
 }
 
-func departmentsOf(ctx context.Context, userIDs []string) (map[string]refs, error) {
+func departmentRefsOfUsers(ctx context.Context, userIDs []string) (map[string]idNameRefs, error) {
 	records, err := dao.SysUserDept.Ctx(ctx).
 		LeftJoin("sys_dept", "sys_dept.id = sys_user_dept.department_id").
 		Fields("sys_user_dept.user_id, sys_dept.id AS dept_id, sys_dept.name AS dept_name").
@@ -457,7 +465,7 @@ func departmentsOf(ctx context.Context, userIDs []string) (map[string]refs, erro
 	if err != nil {
 		return nil, err
 	}
-	out := make(map[string]refs)
+	out := make(map[string]idNameRefs)
 	for _, record := range records {
 		userID := record["user_id"].String()
 		item := out[userID]
@@ -468,7 +476,7 @@ func departmentsOf(ctx context.Context, userIDs []string) (map[string]refs, erro
 	return out, nil
 }
 
-func rolesOf(ctx context.Context, userIDs []string) (map[string]refs, error) {
+func roleRefsOfUsers(ctx context.Context, userIDs []string) (map[string]idNameRefs, error) {
 	ruleCols := dao.SysCasbinRule.Columns()
 	keys := make([]string, 0, len(userIDs))
 	for _, id := range userIDs {
@@ -491,7 +499,7 @@ func rolesOf(ctx context.Context, userIDs []string) (map[string]refs, error) {
 	for _, record := range roleRecords {
 		nameOf[record[roleCols.Id].String()] = record[roleCols.Name].String()
 	}
-	out := make(map[string]refs)
+	out := make(map[string]idNameRefs)
 	for _, record := range records {
 		userID := strings.TrimPrefix(record[ruleCols.V0].String(), "user:")
 		roleID := strings.TrimPrefix(record[ruleCols.V1].String(), "role:")
@@ -507,7 +515,7 @@ func rolesOf(ctx context.Context, userIDs []string) (map[string]refs, error) {
 	return out, nil
 }
 
-func statsOf(ctx context.Context) (Stats, error) {
+func userStats(ctx context.Context) (Stats, error) {
 	userCols := dao.SysUser.Columns()
 	total, err := dao.SysUser.Ctx(ctx).WhereNull(userCols.DeletedAt).Count()
 	if err != nil {
@@ -542,7 +550,7 @@ func statsOf(ctx context.Context) (Stats, error) {
 	return Stats{Total: total, Assigned: len(assigned)}, nil
 }
 
-func replaceRolesTx(ctx context.Context, tx gdb.TX, userID string, roleIDs []string) error {
+func replaceUserRolesTx(ctx context.Context, tx gdb.TX, userID string, roleIDs []string) error {
 	cols := dao.SysCasbinRule.Columns()
 	if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).
 		Where(cols.Ptype, "g").
@@ -564,7 +572,7 @@ func replaceRolesTx(ctx context.Context, tx gdb.TX, userID string, roleIDs []str
 	return nil
 }
 
-func diffDepartmentsTx(ctx context.Context, tx gdb.TX, userID string, deptIDs []string) error {
+func syncUserDepartmentsTx(ctx context.Context, tx gdb.TX, userID string, deptIDs []string) error {
 	cols := dao.SysUserDept.Columns()
 	records, err := dao.SysUserDept.Ctx(ctx).TX(tx).Where(cols.UserId, userID).Fields(cols.DepartmentId).All()
 	if err != nil {
@@ -600,8 +608,8 @@ func diffDepartmentsTx(ctx context.Context, tx gdb.TX, userID string, deptIDs []
 	return nil
 }
 
-func aliveIDs(ctx context.Context, model *gdb.Model, idColumn string, requested []string, message string) ([]string, error) {
-	idsValue := unique(requested)
+func assertAliveIDs(ctx context.Context, model *gdb.Model, idColumn string, requested []string, message string) ([]string, error) {
+	idsValue := dedupeStrings(requested)
 	if len(idsValue) == 0 {
 		return []string{}, nil
 	}
@@ -625,7 +633,7 @@ func aliveIDs(ctx context.Context, model *gdb.Model, idColumn string, requested 
 	return idsValue, nil
 }
 
-func roleIDsOfUser(ctx context.Context, userID string) ([]string, error) {
+func directRoleIDsOfUser(ctx context.Context, userID string) ([]string, error) {
 	cols := dao.SysCasbinRule.Columns()
 	records, err := dao.SysCasbinRule.Ctx(ctx).
 		Where(cols.Ptype, "g").
@@ -662,9 +670,9 @@ func assertEmailFree(ctx context.Context, email, exceptID string) error {
 	return nil
 }
 
-func usersByIDsAny(ctx context.Context, userIDs []string) ([]entity.SysUser, error) {
+func findUsersIncludingDeleted(ctx context.Context, userIDs []string) ([]entity.SysUser, error) {
 	cols := dao.SysUser.Columns()
-	records, err := dao.SysUser.Ctx(ctx).Unscoped().WhereIn(cols.Id, unique(userIDs)).All()
+	records, err := dao.SysUser.Ctx(ctx).Unscoped().WhereIn(cols.Id, dedupeStrings(userIDs)).All()
 	if err != nil {
 		return nil, err
 	}
@@ -679,7 +687,7 @@ func usersByIDsAny(ctx context.Context, userIDs []string) ([]entity.SysUser, err
 	return out, nil
 }
 
-func getUser(ctx context.Context, id string) (*entity.SysUser, error) {
+func findUser(ctx context.Context, id string) (*entity.SysUser, error) {
 	cols := dao.SysUser.Columns()
 	record, err := dao.SysUser.Ctx(ctx).Where(cols.Id, id).WhereNull(cols.DeletedAt).One()
 	if err != nil {
@@ -700,7 +708,7 @@ var (
 	phonePattern = regexp.MustCompile(`^\+?[0-9][0-9 -]{5,30}$`)
 )
 
-func validateProfile(name, email string, phone, image *string) error {
+func validateUserProfile(name, email string, phone, image *string) error {
 	if strings.TrimSpace(name) == "" {
 		return gerror.NewCode(consts.CodeBadRequest, "姓名不能为空")
 	}
@@ -729,7 +737,7 @@ func validateProfile(name, email string, phone, image *string) error {
 }
 
 // ValidEmail 判断邮箱格式与长度是否可用(供认证侧复用)。
-func ValidEmail(email string) bool {
+func IsValidEmail(email string) bool {
 	return len(email) <= 255 && emailPattern.MatchString(email)
 }
 
@@ -738,7 +746,7 @@ func AssertEmailFree(ctx context.Context, email, exceptID string) error {
 	return assertEmailFree(ctx, email, exceptID)
 }
 
-func validatePassword(value string) error {
+func validatePasswordPolicy(value string) error {
 	length := len([]rune(value))
 	if length < 8 {
 		return gerror.NewCode(consts.CodeBadRequest, "密码至少8位")
@@ -749,14 +757,14 @@ func validatePassword(value string) error {
 	return nil
 }
 
-func nonNil(items []string) []string {
+func emptyIfNil(items []string) []string {
 	if items == nil {
 		return []string{}
 	}
 	return items
 }
 
-func unique(items []string) []string {
+func dedupeStrings(items []string) []string {
 	seen := make(map[string]bool, len(items))
 	out := make([]string, 0, len(items))
 	for _, item := range items {
@@ -769,11 +777,11 @@ func unique(items []string) []string {
 	return out
 }
 
-func uniqueCount(items []string) int {
-	return len(unique(items))
+func countUniqueStrings(items []string) int {
+	return len(dedupeStrings(items))
 }
 
-func boolInt(value bool) int {
+func boolToInt(value bool) int {
 	if value {
 		return 1
 	}

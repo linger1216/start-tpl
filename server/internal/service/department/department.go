@@ -7,6 +7,7 @@ import (
 
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
+	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/consts"
@@ -48,14 +49,14 @@ func Create(ctx context.Context, actorID string, parentID *string, name string, 
 		return nil, gerror.NewCode(consts.CodeBadRequest, "部门名不能为空")
 	}
 	if parentID != nil && *parentID != "" {
-		if _, err := getRow(ctx, *parentID); err != nil {
+		if _, err := getAliveDept(ctx, *parentID); err != nil {
 			return nil, err
 		}
 	}
 	if err := assertNameUnique(ctx, parentID, name, ""); err != nil {
 		return nil, err
 	}
-	sortValue, err := nextSort(ctx, parentID)
+	sortValue, err := nextDeptSort(ctx, parentID)
 	if err != nil {
 		return nil, err
 	}
@@ -73,11 +74,11 @@ func Create(ctx context.Context, actorID string, parentID *string, name string, 
 	if err != nil {
 		return nil, err
 	}
-	return getRow(ctx, id)
+	return getAliveDept(ctx, id)
 }
 
 func Update(ctx context.Context, actorID, id string, parentID *string, name string, status bool, remark *string) (*entity.SysDept, error) {
-	current, err := getRow(ctx, id)
+	current, err := getAliveDept(ctx, id)
 	if err != nil {
 		return nil, err
 	}
@@ -87,7 +88,7 @@ func Update(ctx context.Context, actorID, id string, parentID *string, name stri
 	}
 	if parentID != nil && *parentID != "" {
 		if *parentID != current.ParentId {
-			if _, err = getRow(ctx, *parentID); err != nil {
+			if _, err = getAliveDept(ctx, *parentID); err != nil {
 				return nil, err
 			}
 		}
@@ -98,17 +99,24 @@ func Update(ctx context.Context, actorID, id string, parentID *string, name stri
 	if err = assertNameUnique(ctx, parentID, name, id); err != nil {
 		return nil, err
 	}
-	_, err = dao.SysDept.Ctx(ctx).Where(dao.SysDept.Columns().Id, id).Data(do.SysDept{
-		Name:      name,
-		ParentId:  convert.Nullable(parentID),
-		Status:    boolInt(status),
-		Remark:    convert.NullableString(remark),
-		UpdatedBy: convert.NullableActor(actorID),
-	}).Update()
+	// 移到顶层时必须显式写 NULL,DO 的 nil 会被 ORM 忽略。
+	cols := dao.SysDept.Columns()
+	data := g.Map{
+		cols.Name:      name,
+		cols.Status:    boolToInt(status),
+		cols.Remark:    convert.NullableString(remark),
+		cols.UpdatedBy: convert.NullableActor(actorID),
+	}
+	if parentID == nil || *parentID == "" {
+		data[cols.ParentId] = gdb.Raw("NULL")
+	} else {
+		data[cols.ParentId] = *parentID
+	}
+	_, err = dao.SysDept.Ctx(ctx).Where(cols.Id, id).Data(data).Update()
 	if err != nil {
 		return nil, err
 	}
-	return getRow(ctx, id)
+	return getAliveDept(ctx, id)
 }
 
 func Reorder(ctx context.Context, parentID *string, orderedIDs []string) (int, error) {
@@ -147,7 +155,7 @@ func Reorder(ctx context.Context, parentID *string, orderedIDs []string) (int, e
 }
 
 func Remove(ctx context.Context, id string, actorID string) error {
-	row, err := getAny(ctx, id)
+	row, err := getDeptIncludingDeleted(ctx, id)
 	if err != nil {
 		return err
 	}
@@ -178,7 +186,7 @@ func Remove(ctx context.Context, id string, actorID string) error {
 }
 
 func Members(ctx context.Context, departmentID string) ([]Member, error) {
-	if _, err := getRow(ctx, departmentID); err != nil {
+	if _, err := getAliveDept(ctx, departmentID); err != nil {
 		return nil, err
 	}
 	records, err := dao.SysUserDept.Ctx(ctx).
@@ -192,7 +200,7 @@ func Members(ctx context.Context, departmentID string) ([]Member, error) {
 		return nil, err
 	}
 	rows := make([]Member, 0, len(records))
-	roleNames, err := roleNamesOf(ctx)
+	roleNames, err := userRoleNames(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -214,7 +222,7 @@ func Members(ctx context.Context, departmentID string) ([]Member, error) {
 }
 
 func AddMember(ctx context.Context, departmentID, userID, actorID string) error {
-	if _, err := getRow(ctx, departmentID); err != nil {
+	if _, err := getAliveDept(ctx, departmentID); err != nil {
 		return err
 	}
 	userCols := dao.SysUser.Columns()
@@ -257,7 +265,7 @@ func RemoveMember(ctx context.Context, departmentID, userID string) error {
 	return err
 }
 
-func getRow(ctx context.Context, id string) (*entity.SysDept, error) {
+func getAliveDept(ctx context.Context, id string) (*entity.SysDept, error) {
 	cols := dao.SysDept.Columns()
 	record, err := dao.SysDept.Ctx(ctx).Where(cols.Id, id).WhereNull(cols.DeletedAt).One()
 	if err != nil {
@@ -266,10 +274,10 @@ func getRow(ctx context.Context, id string) (*entity.SysDept, error) {
 	if record.IsEmpty() {
 		return nil, gerror.NewCode(consts.CodeNotFound, "这个部门不存在(可能已被删除)")
 	}
-	return structRow(record)
+	return deptFromRecord(record)
 }
 
-func getAny(ctx context.Context, id string) (*entity.SysDept, error) {
+func getDeptIncludingDeleted(ctx context.Context, id string) (*entity.SysDept, error) {
 	record, err := dao.SysDept.Ctx(ctx).Unscoped().Where(dao.SysDept.Columns().Id, id).One()
 	if err != nil {
 		return nil, err
@@ -277,10 +285,10 @@ func getAny(ctx context.Context, id string) (*entity.SysDept, error) {
 	if record.IsEmpty() {
 		return nil, gerror.NewCode(consts.CodeNotFound, "这个部门不存在(可能已被删除)")
 	}
-	return structRow(record)
+	return deptFromRecord(record)
 }
 
-func structRow(record gdb.Record) (*entity.SysDept, error) {
+func deptFromRecord(record gdb.Record) (*entity.SysDept, error) {
 	var row entity.SysDept
 	if err := record.Struct(&row); err != nil {
 		return nil, err
@@ -334,7 +342,7 @@ func assertNotDescendant(ctx context.Context, id, parentID string) error {
 	return nil
 }
 
-func nextSort(ctx context.Context, parentID *string) (int, error) {
+func nextDeptSort(ctx context.Context, parentID *string) (int, error) {
 	cols := dao.SysDept.Columns()
 	model := dao.SysDept.Ctx(ctx).WhereNull(cols.DeletedAt)
 	if parentID == nil || *parentID == "" {
@@ -349,7 +357,7 @@ func nextSort(ctx context.Context, parentID *string) (int, error) {
 	return int(value) + 1, nil
 }
 
-func roleNamesOf(ctx context.Context) (map[string][]string, error) {
+func userRoleNames(ctx context.Context) (map[string][]string, error) {
 	ruleCols := dao.SysCasbinRule.Columns()
 	rules, err := dao.SysCasbinRule.Ctx(ctx).
 		Where(ruleCols.Ptype, "g").
@@ -383,7 +391,7 @@ func roleNamesOf(ctx context.Context) (map[string][]string, error) {
 	return out, nil
 }
 
-func boolInt(value bool) int {
+func boolToInt(value bool) int {
 	if value {
 		return 1
 	}

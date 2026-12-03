@@ -44,9 +44,55 @@ func TestMenuCRUD(t *testing.T) {
 		_, _ = dao.SysMenu.Ctx(ctx).Where(cols.Id, parent.Id).Unscoped().Delete()
 	})
 
+	// 列表包含新建菜单
+	rows, err := menusvc.List(ctx)
+	if err != nil {
+		t.Fatalf("菜单列表: %v", err)
+	}
+	found := false
+	for _, row := range rows {
+		if row.Id == child.Id {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("菜单列表应包含子菜单")
+	}
+
 	// 重复路径
 	if _, err = menusvc.Create(ctx, "", nil, "重复", parent.Path, nil, true, 1, nil); gerror.Code(err).Code() != consts.CodeConflict.Code() {
 		t.Fatalf("重复路径应 409,得到 %v", err)
+	}
+	if _, err = menusvc.Update(ctx, "", child.Id, "改名子菜单", parent.Path, nil, true, 2, nil); gerror.Code(err).Code() != consts.CodeConflict.Code() {
+		t.Fatalf("改成已占用路径应 409,得到 %v", err)
+	}
+	if _, err = menusvc.Create(ctx, "", nil, "", "/empty-name-"+suffix, nil, true, 1, nil); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+		t.Fatalf("空名称应 400,得到 %v", err)
+	}
+	if _, err = menusvc.Create(ctx, "", nil, "空路径", "", nil, true, 1, nil); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+		t.Fatalf("空路径应 400,得到 %v", err)
+	}
+	if _, err = menusvc.Update(ctx, "", child.Id, "空路径", "", nil, true, 2, nil); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+		t.Fatalf("更新空路径应 400,得到 %v", err)
+	}
+	if _, err = menusvc.Update(ctx, "", child.Id, "", child.Path, nil, true, 2, nil); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+		t.Fatalf("更新空名应 400,得到 %v", err)
+	}
+	if _, err = menusvc.Create(ctx, "", ptrMenu("missing"), "无父菜单", "/orphan-"+suffix, nil, true, 1, nil); gerror.Code(err).Code() != consts.CodeNotFound.Code() {
+		t.Fatalf("父菜单不存在应 404,得到 %v", err)
+	}
+	if _, err = menusvc.Update(ctx, "", "missing", "x", "/x-"+suffix, nil, true, 1, nil); gerror.Code(err).Code() != consts.CodeNotFound.Code() {
+		t.Fatalf("更新不存在应 404,得到 %v", err)
+	}
+	other, err := menusvc.Create(ctx, "", nil, "其它父菜单"+suffix, "/other-parent-"+suffix, nil, true, 1, nil)
+	if err != nil {
+		t.Fatalf("创建其它父菜单: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = dao.SysMenu.Ctx(ctx).Where(dao.SysMenu.Columns().Id, other.Id).Unscoped().Delete()
+	})
+	if _, _, err = menusvc.Reorder(ctx, &other.Id, []string{child.Id}); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+		t.Fatalf("跨父节点排序应 400,得到 %v", err)
 	}
 
 	// 有子菜单时拒绝删除
@@ -58,6 +104,15 @@ func TestMenuCRUD(t *testing.T) {
 	if _, _, err = menusvc.Reorder(ctx, &parent.Id, []string{child.Id}); err != nil {
 		t.Fatalf("重排子节点: %v", err)
 	}
+	if _, _, err = menusvc.Reorder(ctx, &parent.Id, nil); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+		t.Fatalf("空排序列表应 400,得到 %v", err)
+	}
+	if _, _, err = menusvc.Reorder(ctx, &parent.Id, []string{child.Id, "extra"}); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+		t.Fatalf("多余节点应 400,得到 %v", err)
+	}
+	if _, _, err = menusvc.Reorder(ctx, &parent.Id, []string{"extra"}); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+		t.Fatalf("等量非子节点应 400,得到 %v", err)
+	}
 
 	if _, err = menusvc.Update(ctx, "", child.Id, "改名子菜单", child.Path, nil, false, 2, nil); err != nil {
 		t.Fatalf("更新子菜单: %v", err)
@@ -68,6 +123,12 @@ func TestMenuCRUD(t *testing.T) {
 	}
 	if err = menusvc.Remove(ctx, parent.Id, ""); err != nil {
 		t.Fatalf("删除父菜单: %v", err)
+	}
+	if err = menusvc.Remove(ctx, parent.Id, ""); err != nil {
+		t.Fatalf("重复删除应幂等: %v", err)
+	}
+	if err = menusvc.Remove(ctx, "missing", ""); gerror.Code(err).Code() != consts.CodeNotFound.Code() {
+		t.Fatalf("删除不存在应 404,得到 %v", err)
 	}
 	// 软删:行还在,path 已是墓碑
 	cols := dao.SysMenu.Columns()
@@ -82,6 +143,10 @@ func TestMenuCRUD(t *testing.T) {
 	if row.DeletedAt == nil || !strings.Contains(row.Path, "#d#") {
 		t.Fatalf("删除后应软删并写墓碑,得到 path=%q deleted=%v", row.Path, row.DeletedAt)
 	}
+}
+
+func ptrMenu(value string) *string {
+	return &value
 }
 
 func randomHex(n int) string {

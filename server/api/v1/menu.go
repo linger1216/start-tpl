@@ -34,11 +34,11 @@ type ListMenusRes struct {
 type CreateMenuReq struct {
 	g.Meta   `path:"/menus" method:"post" tags:"Menu" summary:"新增菜单"`
 	ParentId *string `json:"parentId"`
-	Name     string  `json:"name"`
-	Path     string  `json:"path"`
+	Name     string  `json:"name" p:"名称" v:"required|max-length:128"`
+	Path     string  `json:"path" p:"路径" v:"required|max-length:255"`
 	Icon     *string `json:"icon"`
 	Visible  *bool   `json:"visible"`
-	Type     *int    `json:"type"`
+	Type     *int    `json:"type" p:"类型" v:"in:1,2,3"`
 	Perm     *string `json:"perm"`
 }
 
@@ -46,18 +46,18 @@ type MenuRes = MenuItem
 
 type UpdateMenuReq struct {
 	g.Meta  `path:"/menus/{id}" method:"put" tags:"Menu" summary:"修改菜单"`
-	Id      string  `json:"id" in:"path"`
-	Name    string  `json:"name"`
-	Path    string  `json:"path"`
+	Id      string  `json:"id" in:"path" p:"ID" v:"required"`
+	Name    string  `json:"name" p:"名称" v:"required|max-length:128"`
+	Path    string  `json:"path" p:"路径" v:"required|max-length:255"`
 	Icon    *string `json:"icon"`
 	Visible bool    `json:"visible"`
-	Type    int     `json:"type"`
+	Type    int     `json:"type" p:"类型" v:"required|in:1,2,3"`
 	Perm    *string `json:"perm"`
 }
 
 type RemoveMenuReq struct {
 	g.Meta `path:"/menus/{id}" method:"delete" tags:"Menu" summary:"删除菜单"`
-	Id     string `json:"id" in:"path"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required"`
 }
 
 type RemoveMenuRes struct{}
@@ -65,7 +65,7 @@ type RemoveMenuRes struct{}
 type ReorderMenusReq struct {
 	g.Meta     `path:"/menus/order" method:"put" tags:"Menu" summary:"同级重排"`
 	ParentId   *string  `json:"parentId"`
-	OrderedIds []string `json:"orderedIds"`
+	OrderedIds []string `json:"orderedIds" p:"排序ID" v:"required|min-length:1"`
 }
 
 type ReorderMenusRes struct {

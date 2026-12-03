@@ -11,12 +11,12 @@ import (
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/library/session"
 	authsvc "stacktpl/server/internal/service/auth"
-	"stacktpl/server/internal/service/authz"
+	"stacktpl/server/internal/service/permission"
 )
 
 // Identity 返回当前会话用户;未登录返回 401。
 func Identity(ctx context.Context) (*session.Identity, error) {
-	return authsvc.Me(ctx, session.Token(g.RequestFromCtx(ctx)))
+	return authsvc.CurrentIdentity(ctx, session.TokenFromRequest(g.RequestFromCtx(ctx)))
 }
 
 // Require 要求当前用户满足任一权限码,返回会话用户。
@@ -25,7 +25,7 @@ func Require(ctx context.Context, codes ...string) (*session.Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	allowed, err := authz.Allowed(ctx, identity.ID, codes...)
+	allowed, err := permission.HasAnyPermission(ctx, identity.ID, codes...)
 	if err != nil {
 		return nil, err
 	}

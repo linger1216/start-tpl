@@ -25,7 +25,7 @@ type PageUsersReq struct {
 	Keyword  string `json:"keyword"`
 	Page     int    `json:"page"`
 	PageSize int    `json:"pageSize"`
-	Status   *int   `json:"status"`
+	Status   *int   `json:"status" p:"状态" v:"in:0,1"`
 }
 
 type PageUsersRes struct {
@@ -44,14 +44,14 @@ type ListUsersRes struct {
 
 type CreateUserReq struct {
 	g.Meta   `path:"/users" method:"post" tags:"User" summary:"新建账号"`
-	Name     string `json:"name"`
-	Email    string `json:"email"`
-	Password string `json:"password"`
+	Name     string `json:"name" p:"姓名" v:"required|max-length:128"`
+	Email    string `json:"email" p:"邮箱" v:"required|email|max-length:255"`
+	Password string `json:"password" p:"密码" v:"required|min-length:8|max-length:128"`
 }
 
 type ImportUsersReq struct {
 	g.Meta `path:"/users/import" method:"post" tags:"User" summary:"批量导入账号"`
-	Rows   []map[string]string `json:"rows"`
+	Rows   []map[string]string `json:"rows" p:"导入行" v:"required|min-length:1|max-length:500"`
 }
 
 type ImportFeedback struct {
@@ -74,12 +74,12 @@ type CreateUserRes struct {
 
 type UpdateUserReq struct {
 	g.Meta        `path:"/users/{id}" method:"put" tags:"User" summary:"修改账号"`
-	Id            string   `json:"id" in:"path"`
-	Name          string   `json:"name"`
-	Email         string   `json:"email"`
-	Phone         *string  `json:"phone"`
-	Image         *string  `json:"image"`
-	Status        *int     `json:"status"`
+	Id            string   `json:"id" in:"path" p:"ID" v:"required"`
+	Name          string   `json:"name" p:"姓名" v:"required|max-length:128"`
+	Email         string   `json:"email" p:"邮箱" v:"required|email|max-length:255"`
+	Phone         *string  `json:"phone" p:"电话" v:"max-length:32"`
+	Image         *string  `json:"image" p:"头像" v:"max-length:512"`
+	Status        *int     `json:"status" p:"状态" v:"in:0,1"`
 	EmailVerified bool     `json:"emailVerified"`
 	RoleIds       []string `json:"roleIds"`
 	DepartmentIds []string `json:"departmentIds"`
@@ -95,7 +95,7 @@ type UpdateUserRes struct {
 
 type RemoveUsersReq struct {
 	g.Meta `path:"/users" method:"delete" tags:"User" summary:"批量删除账号"`
-	Ids    string `json:"ids" in:"query"`
+	Ids    string `json:"ids" in:"query" p:"ID列表" v:"required"`
 }
 
 type RemoveUsersRes struct {
@@ -104,7 +104,7 @@ type RemoveUsersRes struct {
 
 type UserRolesReq struct {
 	g.Meta `path:"/users/{id}/roles" method:"get" tags:"User" summary:"用户的直接角色"`
-	Id     string `json:"id" in:"path"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required"`
 }
 
 type UserRoleItem struct {
@@ -118,8 +118,8 @@ type UserRolesRes struct {
 
 type ResetUserPasswordReq struct {
 	g.Meta   `path:"/users/{id}/password" method:"put" tags:"User" summary:"重置用户密码"`
-	Id       string `json:"id" in:"path"`
-	Password string `json:"password"`
+	Id       string `json:"id" in:"path" p:"ID" v:"required"`
+	Password string `json:"password" p:"新密码" v:"required|min-length:8|max-length:128"`
 }
 
 type ResetUserPasswordRes struct {

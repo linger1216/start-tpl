@@ -12,8 +12,8 @@ import (
 	"stacktpl/server/internal/library/session"
 	"stacktpl/server/internal/model/entity"
 	authsvc "stacktpl/server/internal/service/auth"
-	"stacktpl/server/internal/service/authz"
 	menusvc "stacktpl/server/internal/service/menu"
+	"stacktpl/server/internal/service/permission"
 )
 
 type Controller struct{}
@@ -23,11 +23,11 @@ func New() *Controller {
 }
 
 func (c *Controller) Mine(ctx context.Context, req *v1.MineMenusReq) (*v1.MineMenusRes, error) {
-	identity, err := authsvc.Me(ctx, session.Token(g.RequestFromCtx(ctx)))
+	identity, err := authsvc.CurrentIdentity(ctx, session.TokenFromRequest(g.RequestFromCtx(ctx)))
 	if err != nil {
 		return nil, err
 	}
-	rows, perms, err := authz.MenusFor(ctx, identity.ID)
+	rows, perms, err := permission.VisibleMenusAndPermissions(ctx, identity.ID)
 	if err != nil {
 		return nil, err
 	}
