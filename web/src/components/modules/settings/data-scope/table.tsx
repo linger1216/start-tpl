@@ -64,6 +64,9 @@ export function dataScopeColumns({
 	onEdit,
 	onDelete,
 	onStatus,
+	canEdit = true,
+	canRemove = true,
+	canStatus = true,
 }: {
 	/** 只读试算:把这条规则当成已上线,拿真实数据算一遍(引擎会执行的同一个编译路径) */
 	onPreview: (row: DataScopeRow) => void;
@@ -75,6 +78,9 @@ export function dataScopeColumns({
 	 * 命名口径见 `lib/data-scope-spec.ts` 的 `POLICY_STATUS`:启用是配置层面的开关,上线才进引擎。
 	 */
 	onStatus: (row: DataScopeRow, status: PolicyStatus) => void;
+	canEdit?: boolean;
+	canRemove?: boolean;
+	canStatus?: boolean;
 }) {
 	return columnHelper.columns([
 		columnHelper.accessor("subjectLabel", {
@@ -176,19 +182,21 @@ export function dataScopeColumns({
 				return (
 					<>
 						<ActionButton onClick={() => onPreview(row)}>预览</ActionButton>
-						{status === POLICY_STATUS.live ? (
-							<ActionButton onClick={() => onStatus(row, POLICY_STATUS.disabled)}>停用</ActionButton>
-						) : status === POLICY_STATUS.enabled ? (
-							<ActionButton onClick={() => onStatus(row, POLICY_STATUS.live)}>上线</ActionButton>
-						) : (
-							<ActionButton onClick={() => onStatus(row, POLICY_STATUS.enabled)}>启用</ActionButton>
-						)}
+						{canStatus ? (
+							status === POLICY_STATUS.live ? (
+								<ActionButton onClick={() => onStatus(row, POLICY_STATUS.disabled)}>停用</ActionButton>
+							) : status === POLICY_STATUS.enabled ? (
+								<ActionButton onClick={() => onStatus(row, POLICY_STATUS.live)}>上线</ActionButton>
+							) : (
+								<ActionButton onClick={() => onStatus(row, POLICY_STATUS.enabled)}>启用</ActionButton>
+							)
+						) : null}
 					</>
 				);
 			},
 			onView,
-			onEdit,
-			onDelete,
+			onEdit: canEdit ? onEdit : undefined,
+			onDelete: canRemove ? onDelete : undefined,
 		}),
 	]);
 }

@@ -1,11 +1,12 @@
-// Package cmd 是进程入口:决定跑 HTTP 服务还是后台 worker。
+// Package cmd 是进程入口:HTTP 服务与内嵌调度器共用同一进程。
 package cmd
 
 import (
 	"context"
-	"flag"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/i18n/gi18n"
@@ -13,14 +14,20 @@ import (
 
 	"stacktpl/server/internal/config"
 	authctl "stacktpl/server/internal/controller/auth"
+	datascopectl "stacktpl/server/internal/controller/datascope"
+	democtl "stacktpl/server/internal/controller/demo"
 	"stacktpl/server/internal/controller/department"
+	"stacktpl/server/internal/controller/dict"
 	"stacktpl/server/internal/controller/health"
+	logctl "stacktpl/server/internal/controller/log"
 	"stacktpl/server/internal/controller/menu"
 	"stacktpl/server/internal/controller/para"
 	"stacktpl/server/internal/controller/role"
+	schedulerctl "stacktpl/server/internal/controller/scheduler"
+	tagctl "stacktpl/server/internal/controller/tag"
 	"stacktpl/server/internal/controller/user"
 	"stacktpl/server/internal/middleware"
-	"stacktpl/server/internal/worker"
+	schedulersvc "stacktpl/server/internal/service/scheduler"
 )
 
 // Main 是单一进程入口,由 main.go 调用。
@@ -29,9 +36,6 @@ var Main = &mainCmd{}
 type mainCmd struct{}
 
 func (c *mainCmd) Run(ctx context.Context) {
-	workerMode := flag.Bool("worker", false, "run background worker instead of HTTP server")
-	flag.Parse()
-
 	cfg, err := config.Load()
 	if err != nil {
 		g.Log().Fatal(ctx, err)
@@ -41,10 +45,9 @@ func (c *mainCmd) Run(ctx context.Context) {
 		g.Log().Fatal(ctx, err)
 	}
 
-	if *workerMode {
-		worker.Run(ctx)
-		return
-	}
+	runCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	go schedulersvc.Run(runCtx)
 
 	s := g.Server()
 	s.SetAddr(cfg.Addr)
@@ -55,7 +58,7 @@ func (c *mainCmd) Run(ctx context.Context) {
 	})
 	s.Group("/api/v1", func(group *ghttp.RouterGroup) {
 		group.Middleware(middleware.Response, middleware.Origin(cfg.PublicOrigins))
-		group.Bind(authctl.New(), menu.New(), department.New(), role.New(), user.New(), para.New())
+		group.Bind(authctl.New(), menu.New(), department.New(), role.New(), user.New(), dict.New(), para.New(), tagctl.New(), logctl.New(), datascopectl.New(), democtl.New(), schedulerctl.New())
 	})
 	s.Run()
 }

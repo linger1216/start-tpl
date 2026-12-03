@@ -13,7 +13,7 @@ import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
 import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
 import { RefreshButton } from "#/components/ui/refresh-button";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
-import { useTRPC } from "#/integrations/trpc/react";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { matchKeyword } from "#/lib/table";
 
 /**

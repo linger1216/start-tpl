@@ -10,7 +10,9 @@ Before editing files for a substantial task:
 # start-tpl 项目约定
 
 面向 AI 编码代理。**React SPA(`web/`)+ Go(GoFrame,`server/`)** 后台模板。
-只放「从代码里看不出来、且会改变行为」的规矩。架构与进度见 **`doc/重构迁移方案.md`**。
+只放「从代码里看不出来、且会改变行为」的规矩。
+
+> **早期开发阶段**:以代码和本文件为准,**不主动更新 `doc/`、README**;只有用户明确要求时才写文档。
 
 ## 目录
 
@@ -51,6 +53,9 @@ DAO 生成:`cd server && gf gen dao`(先填 `server/hack/config.yaml`)。
   校验失败由 `middleware.Response` 统一转 `40000/400`。controller 不再手写参数存在性/格式判断;
   service 只保留业务不变量(唯一性、锁定、权限等)。中文文案在 `server/resource/i18n/zh-CN/validation.toml`。
 
+**文档**
+- 开发早期不维护 `doc/`、README;不为了让文档同步而改它们。用户明确要求时才更新。
+
 **数据库**
 - `dao/internal`、`model/do`、`model/entity` 只能 `gf gen dao` 生成,禁止手写/手改;外层 `dao/*.go` 可加自定义方法。
 - schema 变更走 `server/migrations/mysql/*.sql`;生成物提交。
@@ -67,7 +72,7 @@ DAO 生成:`cd server && gf gen dao`(先填 `server/hack/config.yaml`)。
 - 表单/详情用 `DetailRow` 单列内联;**创建/更新时间不进字段列表**。
 - 列表页 = 页头 → StatCards → 卡外工具条 → 卡内表格 + 分页;弹窗用 `DIALOG_FIT`。
 - **弹窗本身不出滚动条**,只让内部区域滚。
-- 版式与组件取舍见 `doc/界面约定.md`;视觉 token 在 `web/src/styles.css`(`DESIGN.md`)。
+- 视觉 token 在 `web/src/styles.css`;版式与组件行为以现有代码为准。
 - `web/src/components/ui/` 是 vendored;不要顺手修它的 lint,改配置不改组件。
 - 版本:React 19、TanStack Router/Query/Table、Tailwind v4(无 config 文件)、Base UI(**不是 Radix**)。
 

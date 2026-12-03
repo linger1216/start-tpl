@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ModulePlaceholder } from "#/components/layout/module-placeholder";
+import { SettingsTagsPage } from "#/components/modules/settings/tags/page";
 
 export const Route = createFileRoute("/(main)/settings/tags")({
-	component: () => <ModulePlaceholder title="标签管理" />,
+	component: SettingsTagsPage,
 });

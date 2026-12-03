@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ModulePlaceholder } from "#/components/layout/module-placeholder";
+import { SettingsLogsPage } from "#/components/modules/settings/logs/page";
 
 export const Route = createFileRoute("/(main)/settings/logs")({
-	component: () => <ModulePlaceholder title="审计日志" />,
+	component: SettingsLogsPage,
 });

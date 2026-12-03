@@ -5,12 +5,25 @@
 import { mutationOptions, queryOptions, type UseMutationOptions } from "@tanstack/react-query";
 import { apiRequest } from "./client";
 import type {
+	DataPluginList,
+	DataPluginTest,
+	DataScopePluginOption,
+	DataScopeResource,
+	DataScopeRow,
+	DataScopeTrial,
 	DepartmentMember,
 	DepartmentRow,
+	DictOptionRef,
+	DictRowShape,
+	JobExecution,
+	LogRowShape,
 	MenuMine,
 	MenuRow,
+	ParaRowShape,
 	RoleRow,
 	RoleUser,
+	ScheduledJob,
+	TagRowShape,
 	UserPage,
 	UserRoleRef,
 	UserRow,
@@ -22,6 +35,13 @@ const mutation =
 	(options?: Omit<UseMutationOptions<TResult, Error, TInput>, "mutationFn">) =>
 		mutationOptions<TResult, Error, TInput>({ mutationFn, ...options });
 const filter = (module: string) => ({ queryKey: [module] });
+const normalizePolicyBody = (input: Record<string, unknown>) => {
+	const body = { ...input };
+	for (const key of ["column", "valueKey", "pluginKey"]) {
+		if (key in body && (body[key] === null || body[key] === undefined)) body[key] = "";
+	}
+	return body;
+};
 
 export const apiTables = {
 	menu: {
@@ -217,18 +237,298 @@ export const apiTables = {
 			),
 		},
 	},
+	dict: {
+		pathFilter: () => filter("dict"),
+		list: {
+			queryOptions: () =>
+				query<DictRowShape[]>(["dict", "list"], async () => {
+					const rows = (await apiRequest<{ rows: DictRowShape[] }>("GET", "/dicts")).rows;
+					return rows.map((row) => ({ ...row, createTime: row.createdAt ?? null, updateTime: row.updatedAt ?? null }));
+				}),
+		},
+		create: {
+			mutationOptions: mutation(
+				(input: { code: string; name: string; remark: string; items: DictRowShape["items"]; status?: boolean }) => {
+					const { status, ...body } = input;
+					return apiRequest("POST", "/dicts", { body: { ...body, status: status === false ? 0 : 1 } });
+				},
+			),
+		},
+		update: {
+			mutationOptions: mutation(
+				(input: { code: string; name: string; remark: string; items: DictRowShape["items"]; status: boolean }) => {
+					const { code, status, ...body } = input;
+					return apiRequest("PUT", `/dicts/${code}`, { body: { ...body, status: status ? 1 : 0 } });
+				},
+			),
+		},
+		remove: {
+			mutationOptions: mutation((input: { codes: string[] }) =>
+				apiRequest("DELETE", "/dicts", { query: { codes: input.codes.join(",") } }),
+			),
+		},
+		options: {
+			queryOptions: () =>
+				query<DictOptionRef[]>(
+					["dict", "options"],
+					async () => (await apiRequest<{ rows: DictOptionRef[] }>("GET", "/dicts/options")).rows,
+				),
+		},
+		byCode: {
+			queryOptions: (input: { code: string }) =>
+				query<DictRowShape>(["dict", "byCode", input.code], () =>
+					apiRequest<DictRowShape>("GET", `/dicts/by-code/${input.code}`),
+				),
+		},
+		import: {
+			mutationOptions: mutation((input: { rows: Record<string, string>[] }) =>
+				apiRequest<{
+					total: number;
+					created: number;
+					errors: { index: number; message: string }[];
+					duplicates: { index: number; message: string }[];
+				}>("POST", "/dicts/import", { body: input }),
+			),
+		},
+	},
 	para: {
 		pathFilter: () => filter("para"),
+		list: {
+			queryOptions: () =>
+				query<ParaRowShape[]>(["para", "list"], async () => {
+					const rows = (await apiRequest<{ rows: ParaRowShape[] }>("GET", "/params")).rows;
+					return rows.map((row) => ({ ...row, id: row.key }));
+				}),
+		},
 		byKey: {
 			queryOptions: (input: { key: string }) =>
 				query<{ value: string }>(["para", "byKey", input.key], () =>
 					apiRequest<{ value: string }>("GET", `/params/${input.key}`),
 				),
 		},
+		create: {
+			mutationOptions: mutation((input: Record<string, unknown> & { key: string }) => {
+				const { editable, ...rest } = input;
+				const body: Record<string, unknown> = { ...rest };
+				if (editable !== undefined) body.editable = editable ? 1 : 0;
+				return apiRequest<{ key: string }>("POST", "/params", { body });
+			}),
+		},
 		update: {
-			mutationOptions: mutation((input: { key: string; value: string }) =>
-				apiRequest("PUT", `/params/${input.key}`, { body: { value: input.value } }),
+			mutationOptions: mutation((input: Record<string, unknown> & { key: string }) => {
+				const { key, editable, ...rest } = input;
+				const body: Record<string, unknown> = { ...rest };
+				if (editable !== undefined) body.editable = editable ? 1 : 0;
+				return apiRequest<{ key: string; value: string }>("PUT", `/params/${key}`, { body });
+			}),
+		},
+		remove: {
+			mutationOptions: mutation((input: { keys: string[] }) =>
+				apiRequest<{ removed: number }>("DELETE", "/params", { query: { keys: input.keys.join(",") } }),
 			),
+		},
+		import: {
+			mutationOptions: mutation((input: { rows: Record<string, string>[] }) =>
+				apiRequest<{
+					total: number;
+					created: number;
+					errors: { index: number; message: string }[];
+					duplicates: { index: number; message: string }[];
+				}>("POST", "/params/import", { body: input }),
+			),
+		},
+	},
+	tag: {
+		pathFilter: () => filter("tag"),
+		list: {
+			queryOptions: () =>
+				query<TagRowShape[]>(["tag", "list"], async () => {
+					const rows = (await apiRequest<{ rows: TagRowShape[] }>("GET", "/tags")).rows;
+					return rows.map((row) => ({ ...row, createTime: row.createdAt ?? null, updateTime: row.updatedAt ?? null }));
+				}),
+		},
+		create: {
+			mutationOptions: mutation(
+				(input: { parentId: string | null; label: string; value?: string | null; desc?: string | null }) =>
+					apiRequest<TagRowShape>("POST", "/tags", { body: input }),
+			),
+		},
+		update: {
+			mutationOptions: mutation((input: { id: string; label: string; value: string | null; desc: string | null }) => {
+				const { id, ...body } = input;
+				return apiRequest<TagRowShape>("PUT", `/tags/${id}`, { body });
+			}),
+		},
+		remove: {
+			mutationOptions: mutation((input: { id: string }) =>
+				apiRequest<{ deleted: number; removedLinks: number }>("DELETE", `/tags/${input.id}`),
+			),
+		},
+		move: {
+			mutationOptions: mutation((input: { id: string; newParentId: string | null; orderedSiblingIds: string[] }) =>
+				apiRequest<{ updated: number }>("PUT", `/tags/${input.id}/move`, {
+					body: { parentId: input.newParentId, orderedIds: input.orderedSiblingIds },
+				}),
+			),
+		},
+	},
+	dataScope: {
+		pathFilter: () => filter("dataScope"),
+		resources: {
+			queryOptions: () =>
+				query<DataScopeResource[]>(
+					["dataScope", "resources"],
+					async () => (await apiRequest<{ rows: DataScopeResource[] }>("GET", "/data-scope/resources")).rows,
+				),
+		},
+		plugins: {
+			queryOptions: () =>
+				query<DataScopePluginOption[]>(["dataScope", "plugins"], async () =>
+					(await apiRequest<{ rows: DataScopePluginOption[] }>("GET", "/data-scope/plugins")).rows.map((item) => ({
+						...item,
+						impl: item.builtin ? "builtin" : "fn",
+					})),
+				),
+		},
+		list: {
+			queryOptions: () =>
+				query<DataScopeRow[]>(
+					["dataScope", "list"],
+					async () => (await apiRequest<{ rows: DataScopeRow[] }>("GET", "/data-scope/policies")).rows,
+				),
+		},
+		create: {
+			mutationOptions: mutation((input: Record<string, unknown>) =>
+				apiRequest<{ id: string }>("POST", "/data-scope/policies", { body: normalizePolicyBody(input) }),
+			),
+		},
+		update: {
+			mutationOptions: mutation(async (input: { id: string } & Record<string, unknown>) => {
+				const { id, ...body } = input;
+				return apiRequest<{ id: string; status: number; demoted: boolean }>("PUT", `/data-scope/policies/${id}`, {
+					body: normalizePolicyBody(body),
+				});
+			}),
+		},
+		remove: {
+			mutationOptions: mutation((input: { ids: string[] }) =>
+				apiRequest<{ removed: number }>("DELETE", "/data-scope/policies", { query: { ids: input.ids.join(",") } }),
+			),
+		},
+		trial: {
+			queryOptions: (input: { resource: string; ruleId?: string; userId?: string; sampleLimit?: number }) =>
+				query<DataScopeTrial>(["dataScope", "trial", input], () =>
+					apiRequest<DataScopeTrial>("GET", "/data-scope/preview", {
+						query: {
+							resource: input.resource,
+							ruleId: input.ruleId ?? "",
+							userId: input.userId ?? "",
+							sampleLimit: input.sampleLimit ?? 10,
+							withRows: true,
+						},
+					}),
+				),
+		},
+	},
+	dataPlugin: {
+		pathFilter: () => filter("dataPlugin"),
+		list: {
+			queryOptions: () =>
+				query<DataPluginList>(["dataPlugin", "list"], async () => {
+					const data = await apiRequest<DataPluginList>("GET", "/data-plugins");
+					return {
+						...data,
+						builtin: data.builtin.map((item) => ({ ...item, impl: "builtin" })),
+					};
+				}),
+		},
+		test: {
+			queryOptions: (input: { pluginKey: string }) =>
+				query<DataPluginTest>(["dataPlugin", "test", input.pluginKey], () =>
+					apiRequest<DataPluginTest>("GET", "/data-plugins/test", { query: { pluginKey: input.pluginKey } }),
+				),
+		},
+		create: {
+			mutationOptions: mutation((input: Record<string, unknown>) =>
+				apiRequest<{ pluginKey: string }>("POST", "/data-plugins", { body: input }),
+			),
+		},
+		update: {
+			mutationOptions: mutation(async (input: { pluginKey: string } & Record<string, unknown>) => {
+				const { pluginKey, ...body } = input;
+				return apiRequest<{ pluginKey: string }>("PUT", `/data-plugins/${pluginKey}`, { body });
+			}),
+		},
+		remove: {
+			mutationOptions: mutation((input: { pluginKeys: string[]; force?: boolean }) =>
+				apiRequest<{ removed: number }>("DELETE", "/data-plugins", {
+					query: { pluginKeys: input.pluginKeys.join(","), force: input.force ? "true" : "false" },
+				}),
+			),
+		},
+	},
+	scheduler: {
+		pathFilter: () => filter("scheduler"),
+		list: {
+			queryOptions: () =>
+				query<ScheduledJob[]>(
+					["scheduler", "list"],
+					async () => (await apiRequest<{ rows: ScheduledJob[] }>("GET", "/scheduler/jobs")).rows,
+				),
+		},
+		executions: {
+			queryOptions: (input: { id: string; limit?: number }, options?: Record<string, unknown>) => ({
+				...query<JobExecution[]>(["scheduler", "executions", input], async () => {
+					const rows = (
+						await apiRequest<{ rows: JobExecution[] }>("GET", `/scheduler/jobs/${input.id}/executions`, {
+							query: { limit: input.limit ?? 50 },
+						})
+					).rows;
+					return rows.map((row) => ({ ...row, durationMs: row.durationMs ?? null }));
+				}),
+				...options,
+			}),
+		},
+		setEnabled: {
+			mutationOptions: mutation((input: { id: string; enabled: boolean }) =>
+				apiRequest<{ success: boolean }>("PUT", `/scheduler/jobs/${input.id}/enabled`, {
+					body: { enabled: input.enabled },
+				}),
+			),
+		},
+		trigger: {
+			mutationOptions: mutation((input: { id: string }) =>
+				apiRequest<{ success: boolean; scheduledAt: string }>("POST", `/scheduler/jobs/${input.id}/trigger`),
+			),
+		},
+		configure: {
+			mutationOptions: mutation(
+				(input: {
+					id: string;
+					mode: "interval" | "cron";
+					intervalSeconds?: number;
+					cronExpression?: string;
+					timezone: string;
+				}) =>
+					apiRequest<{ success: boolean; nextRunAt: string }>("PUT", `/scheduler/jobs/${input.id}/schedule`, {
+						body: {
+							mode: input.mode,
+							intervalSeconds: input.intervalSeconds ?? 0,
+							cronExpression: input.cronExpression ?? "",
+							timezone: input.timezone,
+						},
+					}),
+			),
+		},
+	},
+	log: {
+		pathFilter: () => filter("log"),
+		list: {
+			queryOptions: () =>
+				query<LogRowShape[]>(["log", "list"], async () => {
+					const rows = (await apiRequest<{ rows: LogRowShape[] }>("GET", "/logs")).rows;
+					return rows.map((row) => ({ ...row, createTime: row.createdAt ?? null }));
+				}),
 		},
 	},
 };

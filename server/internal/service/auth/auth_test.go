@@ -289,20 +289,19 @@ func disableCaptcha(t *testing.T, ctx context.Context) func() {
 	if had {
 		if _, err = dao.SysPara.Ctx(ctx).Where(cols.ParaKey, captcha.ParaKey).Data(do.SysPara{
 			ParaValue: "false",
-			ParaType:  2,
-			Status:    1,
 		}).Update(); err != nil {
 			t.Fatalf("关闭验证码: %v", err)
 		}
 	} else if _, err = dao.SysPara.Ctx(ctx).Data(do.SysPara{
-		Id:        ids.New(),
-		ParaKey:   captcha.ParaKey,
-		ParaValue: "false",
-		ParaType:  2,
-		ParaGroup: "login",
-		Status:    1,
-		Editable:  1,
-		Remark:    "测试临时参数",
+		Id:          ids.New(),
+		ParaKey:     captcha.ParaKey,
+		ParaValue:   "false",
+		ParaType:    5,
+		ParaOptions: `{"source":"dict","code":"common_bool"}`,
+		ParaGroup:   "login",
+		Status:      1,
+		Editable:    1,
+		Remark:      "测试临时参数",
 	}).Insert(); err != nil {
 		t.Fatalf("创建验证码参数: %v", err)
 	}

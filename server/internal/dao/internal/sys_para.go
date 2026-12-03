@@ -21,36 +21,38 @@ type SysParaDao struct {
 
 // SysParaColumns defines and stores column names for the table sys_para.
 type SysParaColumns struct {
-	ParaKey   string // 参数名,如 log.enabled(表的主键)
-	Id        string // 主键(nanoid)
-	ParaValue string // 参数值(text,不受 4000 字符列宽限制)
-	ParaType  string // 类型码:1:int 2:bool 3:string 4:json(见 lib/para-spec.ts)
-	ParaGroup string // 分组(参数管理页按它归堆)
-	Status    string // 1 启用 / 0 停用(参数管理页可读可改)
-	Remark    string // 给人看的说明(界面直接展示)
-	Editable  string // 0 = 代码内置不允许改
-	CreatedAt string // 创建时间
-	UpdatedAt string // 更新时间
-	DeletedAt string // 软删除时间(null = 未删除);列表 / 查重 / 鉴权都要过滤它,见 lib/soft-delete.ts
-	CreatedBy string // 创建人 id
-	UpdatedBy string // 最后修改人 id
+	ParaKey     string // 参数名,如 log.enabled(表的主键)
+	Id          string // 主键(nanoid)
+	ParaValue   string // 参数值(text,不受 4000 字符列宽限制)
+	ParaType    string // 类型码:1:int 2:bool 3:string 4:json(见 lib/para-spec.ts)
+	ParaGroup   string // 分组(参数管理页按它归堆)
+	Status      string // 1 启用 / 0 停用(参数管理页可读可改)
+	Remark      string // 给人看的说明(界面直接展示)
+	Editable    string // 0 = 代码内置不允许改
+	ParaOptions string // 枚举选项 JSON: {"source":"custom","values":[{label,value}]} 或 {"source":"dict","code":"..."}
+	CreatedAt   string // 创建时间
+	UpdatedAt   string // 更新时间
+	DeletedAt   string // 软删除时间(null = 未删除);列表 / 查重 / 鉴权都要过滤它,见 lib/soft-delete.ts
+	CreatedBy   string // 创建人 id
+	UpdatedBy   string // 最后修改人 id
 }
 
 // sysParaColumns holds the columns for the table sys_para.
 var sysParaColumns = SysParaColumns{
-	ParaKey:   "para_key",
-	Id:        "id",
-	ParaValue: "para_value",
-	ParaType:  "para_type",
-	ParaGroup: "para_group",
-	Status:    "status",
-	Remark:    "remark",
-	Editable:  "editable",
-	CreatedAt: "created_at",
-	UpdatedAt: "updated_at",
-	DeletedAt: "deleted_at",
-	CreatedBy: "created_by",
-	UpdatedBy: "updated_by",
+	ParaKey:     "para_key",
+	Id:          "id",
+	ParaValue:   "para_value",
+	ParaType:    "para_type",
+	ParaGroup:   "para_group",
+	Status:      "status",
+	Remark:      "remark",
+	Editable:    "editable",
+	ParaOptions: "para_options",
+	CreatedAt:   "created_at",
+	UpdatedAt:   "updated_at",
+	DeletedAt:   "deleted_at",
+	CreatedBy:   "created_by",
+	UpdatedBy:   "updated_by",
 }
 
 // NewSysParaDao creates and returns a new DAO object for table data access.

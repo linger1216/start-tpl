@@ -18,8 +18,9 @@ import { RefreshButton } from "#/components/ui/refresh-button";
 import { useLedgerDialogs } from "#/hooks/use-ledger-dialogs";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { writeSuccess } from "#/hooks/use-ledger-write";
-import { useTRPC } from "#/integrations/trpc/react";
+import { useHasPerm } from "#/hooks/use-perms";
 import { toApiError, toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { matchKeyword } from "#/lib/table";
 
 /**
@@ -29,8 +30,7 @@ import { matchKeyword } from "#/lib/table";
  * 没有「写一段函数体」那档子;内置 4 个插件写在代码里(`self` / `my_departments` /
  * `my_dept_ancestors` / `my_street`),界面上只读。
  *
- * 「**新增**」按钮对所有登录用户显示(`m21097` / `m21161` 定稿:值域插件的增删改只跟
- * `sys:plugin:add` / `edit` / `remove` 权限点走,不再另加超管门槛 —— 被授权点的人就是能改的人)。
+ * 「**新增**」按钮只对拥有 `sys:plugin:add` 的人显示;安全边界仍由后端权限点拦截。
  *
  * 每次写完清插件缓存,不用重启服务。
  */
@@ -47,6 +47,10 @@ export function SettingsDataPluginsPage() {
 
 	const formOpen = dialogs.formOpen || creating;
 
+	const canAdd = useHasPerm("sys:plugin:add");
+	const canEdit = useHasPerm("sys:plugin:edit");
+	const canRemove = useHasPerm("sys:plugin:remove");
+	const canTest = useHasPerm("sys:plugin:test");
 	const listQuery = useQuery({ ...trpc.dataPlugin.list.queryOptions(), placeholderData: keepPreviousData });
 
 	const rows: PluginRow[] = useMemo(() => {
@@ -151,8 +155,11 @@ export function SettingsDataPluginsPage() {
 				onTest: (row) => {
 					setTesting(row);
 				},
+				canEdit,
+				canRemove,
+				canTest,
 			}),
-		[dialogs],
+		[dialogs, canEdit, canRemove, canTest],
 	);
 
 	const { table, persistColumns } = useLedgerTable({
@@ -194,16 +201,18 @@ export function SettingsDataPluginsPage() {
 				actions={
 					<div className="flex flex-wrap items-center gap-2">
 						<RefreshButton busy={listQuery.isFetching} onClick={() => void listQuery.refetch()} />
-						<Button
-							size="sm"
-							onClick={() => {
-								dialogs.setEditing(null);
-								setCreating(true);
-							}}
-						>
-							<Plus className="size-3.5" />
-							新增插件
-						</Button>
+						{canAdd ? (
+							<Button
+								size="sm"
+								onClick={() => {
+									dialogs.setEditing(null);
+									setCreating(true);
+								}}
+							>
+								<Plus className="size-3.5" />
+								新增插件
+							</Button>
+						) : null}
 					</div>
 				}
 			/>

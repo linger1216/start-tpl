@@ -16,7 +16,7 @@ import {
 import { Input } from "#/components/ui/input";
 import { SearchSelect } from "#/components/ui/search-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
-import { useTRPC } from "#/integrations/trpc/react";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import {
 	DATA_SCOPE_REMARK_MAX,
 	formatSubject,
@@ -284,6 +284,9 @@ export function SettingsDataScopeForm({
 									))}
 								</SelectContent>
 							</Select>
+							{resourcesQuery.isError ? (
+								<p className="text-xs text-destructive">资源元数据读取失败，请检查数据库 information_schema 权限。</p>
+							) : null}
 						</div>
 					</DetailRow>
 

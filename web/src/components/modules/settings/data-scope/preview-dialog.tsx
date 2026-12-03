@@ -1,13 +1,15 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { type DataScopeRow, ruleShapeText } from "#/components/modules/settings/data-scope/table";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog";
+import { SearchSelect } from "#/components/ui/search-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
 import { Tag } from "#/components/ui/tag";
+import { useHasPerm } from "#/hooks/use-perms";
 import { useStableKeys } from "#/hooks/use-stable-keys";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 
 /**
@@ -32,7 +34,7 @@ import { PLACEHOLDER_EMPTY } from "#/lib/constants";
  * 两个数并排给出来,差额就是这条规则的作用 —— 已经把这条上线的规则再点一次也是安全的
  * (引擎按 id 去重)。
  *
- * 换人试算不在这个弹窗里:它只回答"这条规则本身对不对",要看别的身份就用系统的「切换身份」。
+ * 有 `sys:scope:edit` 的人可以切换预览身份;否则按当前登录人算。
  */
 const SAMPLE_LIMIT_ITEMS = [
 	{ value: "5", label: "5 行" },
@@ -134,23 +136,48 @@ export function SettingsDataScopePreviewDialog({
 	onOpenChange: (open: boolean) => void;
 }) {
 	const trpc = useTRPC();
+	const canPreviewOthers = useHasPerm("sys:scope:edit");
 	const [sampleLimit, setSampleLimit] = useState("10");
+	const [previewUserId, setPreviewUserId] = useState("__current__");
 
 	const resource = row?.resource ?? "";
 	const ruleId = row?.id ?? "";
 	const limit = Number(sampleLimit) || 10;
 	const ready = open && resource !== "";
+	const usersQuery = useQuery({
+		...trpc.user.list.queryOptions(),
+		enabled: open && canPreviewOthers,
+	});
+	useEffect(() => {
+		if (open) setPreviewUserId("__current__");
+	}, [open]);
+	const userOptions = [
+		{ value: "__current__", label: "当前登录人" },
+		...((usersQuery.data ?? []) as Array<{ id: string; name: string; email: string }>).map((user) => ({
+			value: user.id,
+			label: `${user.name}(${user.email})`,
+		})),
+	];
 
 	/** 现在(只按库里已上线的规则) */
 	const baselineQuery = useQuery({
-		...trpc.dataScope.trial.queryOptions({ resource, sampleLimit: limit }),
+		...trpc.dataScope.trial.queryOptions({
+			resource,
+			userId: previewUserId === "__current__" ? undefined : previewUserId,
+			sampleLimit: limit,
+		}),
 		enabled: ready,
 		placeholderData: keepPreviousData,
 	});
 
 	/** 试算:把这一条一起算进去 —— 也就是「点上线之后」 */
 	const afterQuery = useQuery({
-		...trpc.dataScope.trial.queryOptions({ resource, ruleId, sampleLimit: limit }),
+		...trpc.dataScope.trial.queryOptions({
+			resource,
+			ruleId,
+			userId: previewUserId === "__current__" ? undefined : previewUserId,
+			sampleLimit: limit,
+		}),
 		enabled: ready && ruleId !== "",
 		placeholderData: keepPreviousData,
 	});
@@ -192,6 +219,18 @@ export function SettingsDataScopePreviewDialog({
 					<div className="rounded-lg border border-border bg-muted/30 p-4 text-sm text-muted-foreground">正在算…</div>
 				) : (
 					<div className="flex max-h-[78vh] flex-col gap-3 overflow-y-auto pr-1">
+						{canPreviewOthers ? (
+							<div className="flex min-w-0 items-center gap-2">
+								<span className="shrink-0 text-xs text-muted-foreground">预览身份</span>
+								<SearchSelect
+									label="预览身份"
+									value={previewUserId}
+									onValueChange={setPreviewUserId}
+									options={userOptions}
+									placeholder="当前登录人"
+								/>
+							</div>
+						) : null}
 						{/* ① 结论带:一行看完整张表的结论 */}
 						<div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
 							<div className="flex items-baseline gap-2">
@@ -269,7 +308,7 @@ export function SettingsDataScopePreviewDialog({
 											{`-- 数出「能看到几行」\n${sql.count.text}\n-- 参数\n${sql.count.params.map((value, index) => `?${index + 1} = ${paramText(value)}`).join("\n") || "(无)\n"}\n\n-- 贴出这些行\n${sql.rows.text}\n-- 参数\n${sql.rows.params.map((value, index) => `?${index + 1} = ${paramText(value)}`).join("\n") || "(无)"}`}
 										</pre>
 										<span className="text-xs text-muted-foreground">
-											表名与列名拼在语句里(过 isIdent 白名单),值一律走 ? 参数。
+											表名/列名已加反引号;实际查询走 ORM,值由 ORM 参数绑定。
 										</span>
 									</>
 								) : (

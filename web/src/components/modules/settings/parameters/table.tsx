@@ -1,5 +1,6 @@
 import { actionsColumn, TextCell, timeColumn } from "#/components/modules/shared/table-kit";
 import { Tag } from "#/components/ui/tag";
+import type { ParaOptionsShape } from "#/lib/api/types";
 import { PARA_TYPE, PARA_TYPE_META, type ParaType } from "#/lib/para-spec";
 import { createAppColumnHelper } from "#/lib/table";
 
@@ -22,6 +23,7 @@ export type ParameterRow = {
 	remark: string;
 	editable: boolean;
 	status: number;
+	options: ParaOptionsShape | null;
 	createdAt: string | null;
 	updatedAt: string | null;
 };
@@ -32,6 +34,7 @@ const TYPE_TONE: Record<ParaType, string> = {
 	[PARA_TYPE.BOOL]: "bg-hue-teal-soft text-hue-teal-fg",
 	[PARA_TYPE.STRING]: "bg-secondary text-foreground",
 	[PARA_TYPE.JSON]: "bg-hue-violet-soft text-hue-violet-fg",
+	[PARA_TYPE.ENUM]: "bg-hue-amber-soft text-hue-amber-fg",
 };
 
 function previewValue(row: ParameterRow): string {

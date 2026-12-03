@@ -1,0 +1,227 @@
+package datascope
+
+import (
+	"context"
+	"strings"
+
+	"stacktpl/server/api/v1"
+	"stacktpl/server/internal/controller/guard"
+	"stacktpl/server/internal/library/audit"
+	datascopesvc "stacktpl/server/internal/service/datascope"
+)
+
+type Controller struct{}
+
+func New() *Controller { return &Controller{} }
+
+func (c *Controller) Resources(ctx context.Context, req *v1.DataScopeResourcesReq) (*v1.DataScopeResourcesRes, error) {
+	if _, err := guard.Require(ctx, "page:settings_data_scope:view"); err != nil {
+		return nil, err
+	}
+	rows, err := datascopesvc.Resources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.DataScopeResourcesRes{Rows: rows}, nil
+}
+
+func (c *Controller) Plugins(ctx context.Context, req *v1.DataScopePluginsReq) (*v1.DataScopePluginsRes, error) {
+	if _, err := guard.Require(ctx, "page:settings_data_scope:view"); err != nil {
+		return nil, err
+	}
+	rows, err := datascopesvc.PluginOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.DataScopePluginsRes{Rows: rows}, nil
+}
+
+func (c *Controller) ListPolicies(ctx context.Context, req *v1.ListDataScopePoliciesReq) (*v1.ListDataScopePoliciesRes, error) {
+	if _, err := guard.Require(ctx, "page:settings_data_scope:view"); err != nil {
+		return nil, err
+	}
+	rows, err := datascopesvc.ListPolicies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListDataScopePoliciesRes{Rows: rows}, nil
+}
+
+func (c *Controller) CreatePolicy(ctx context.Context, req *v1.CreateDataScopePolicyReq) (*v1.CreateDataScopePolicyRes, error) {
+	if _, err := guard.Require(ctx, "sys:scope:add"); err != nil {
+		return nil, err
+	}
+	identity, err := guard.Identity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	id, err := datascopesvc.CreatePolicy(ctx, req.Subject, req.Resource, req.Column, req.ValueKey, req.PluginKey, req.Remark, req.Status, identity.ID)
+	writeAudit(ctx, identity.ID, identity.Name, "/data-scope/policies", "新增数据范围规则", id, err)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.CreateDataScopePolicyRes{Id: id}, nil
+}
+
+func (c *Controller) UpdatePolicy(ctx context.Context, req *v1.UpdateDataScopePolicyReq) (*v1.UpdateDataScopePolicyRes, error) {
+	if _, err := guard.Require(ctx, "sys:scope:edit"); err != nil {
+		return nil, err
+	}
+	identity, err := guard.Identity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	status, demoted, err := datascopesvc.UpdatePolicy(ctx, req.Id, datascopesvc.PolicyUpdate{
+		Subject: req.Subject, Resource: req.Resource, Column: req.Column, ValueKey: req.ValueKey,
+		PluginKey: req.PluginKey, Remark: req.Remark, Status: req.Status,
+	}, identity.ID)
+	writeAudit(ctx, identity.ID, identity.Name, "/data-scope/policies", "修改数据范围规则", req.Id, err)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.UpdateDataScopePolicyRes{Id: req.Id, Status: status, Demoted: demoted}, nil
+}
+
+func (c *Controller) RemovePolicies(ctx context.Context, req *v1.RemoveDataScopePoliciesReq) (*v1.RemoveDataScopePoliciesRes, error) {
+	if _, err := guard.Require(ctx, "sys:scope:remove"); err != nil {
+		return nil, err
+	}
+	identity, err := guard.Identity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	keys := splitCSV(req.Ids)
+	removed, err := datascopesvc.RemovePolicies(ctx, keys, identity.ID)
+	writeAudit(ctx, identity.ID, identity.Name, "/data-scope/policies", "删除数据范围规则", strings.Join(keys, ","), err)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.RemoveDataScopePoliciesRes{Removed: removed}, nil
+}
+
+func (c *Controller) Preview(ctx context.Context, req *v1.PreviewDataScopeReq) (*v1.PreviewDataScopeRes, error) {
+	if _, err := guard.Require(ctx, "page:settings_data_scope:view"); err != nil {
+		return nil, err
+	}
+	identity, err := guard.Identity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	targetID := identity.ID
+	if req.UserId != "" && req.UserId != identity.ID {
+		if _, err = guard.Require(ctx, "sys:scope:edit"); err != nil {
+			return nil, err
+		}
+		targetID = req.UserId
+	}
+	result, err := datascopesvc.Preview(ctx, targetID, req.Resource, req.RuleId, req.SampleLimit, req.WithRows)
+	if err != nil {
+		return nil, err
+	}
+	result.IsMe = targetID == identity.ID
+	return &v1.PreviewDataScopeRes{PreviewResult: result}, nil
+}
+
+func (c *Controller) ListPlugins(ctx context.Context, req *v1.ListDataPluginsReq) (*v1.ListDataPluginsRes, error) {
+	if _, err := guard.Require(ctx, "page:settings_data_plugins:view"); err != nil {
+		return nil, err
+	}
+	custom, err := datascopesvc.CustomPlugins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListDataPluginsRes{Builtin: datascopesvc.BuiltinPlugins(), Custom: custom}, nil
+}
+
+func (c *Controller) TestPlugin(ctx context.Context, req *v1.TestDataPluginReq) (*v1.TestDataPluginRes, error) {
+	if _, err := guard.Require(ctx, "sys:plugin:test"); err != nil {
+		return nil, err
+	}
+	identity, err := guard.Identity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result, err := datascopesvc.TestPlugin(ctx, identity.ID, req.PluginKey)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.TestDataPluginRes{PluginTest: result}, nil
+}
+
+func (c *Controller) CreatePlugin(ctx context.Context, req *v1.CreateDataPluginReq) (*v1.CreateDataPluginRes, error) {
+	if _, err := guard.Require(ctx, "sys:plugin:add"); err != nil {
+		return nil, err
+	}
+	identity, err := guard.Identity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	status := 1
+	if req.Status != nil {
+		status = *req.Status
+	}
+	err = datascopesvc.CreatePlugin(ctx, req.PluginKey, req.Label, req.OutputValues, deref(req.Remark), status, identity.ID)
+	writeAudit(ctx, identity.ID, identity.Name, "/data-plugins", "新增值域插件", req.PluginKey, err)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.CreateDataPluginRes{PluginKey: req.PluginKey}, nil
+}
+
+func (c *Controller) UpdatePlugin(ctx context.Context, req *v1.UpdateDataPluginReq) (*v1.UpdateDataPluginRes, error) {
+	if _, err := guard.Require(ctx, "sys:plugin:edit"); err != nil {
+		return nil, err
+	}
+	identity, err := guard.Identity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	err = datascopesvc.UpdatePlugin(ctx, req.PluginKey, req.Label, req.OutputValues, req.Remark, req.Status, identity.ID)
+	writeAudit(ctx, identity.ID, identity.Name, "/data-plugins", "修改值域插件", req.PluginKey, err)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.UpdateDataPluginRes{PluginKey: req.PluginKey}, nil
+}
+
+func (c *Controller) RemovePlugins(ctx context.Context, req *v1.RemoveDataPluginsReq) (*v1.RemoveDataPluginsRes, error) {
+	if _, err := guard.Require(ctx, "sys:plugin:remove"); err != nil {
+		return nil, err
+	}
+	identity, err := guard.Identity(ctx)
+	if err != nil {
+		return nil, err
+	}
+	keys := splitCSV(req.PluginKeys)
+	removed, err := datascopesvc.RemovePlugins(ctx, keys, req.Force, identity.ID)
+	writeAudit(ctx, identity.ID, identity.Name, "/data-plugins", "删除值域插件", strings.Join(keys, ","), err)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.RemoveDataPluginsRes{Removed: removed}, nil
+}
+
+func writeAudit(ctx context.Context, operatorID, operatorName, path, label, target string, actionErr error) {
+	audit.Write(ctx, audit.Entry{
+		Path: path, Label: label, OperatorID: operatorID, OperatorName: operatorName,
+		Target: target, Err: actionErr,
+	})
+}
+
+func splitCSV(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if value := strings.TrimSpace(part); value != "" {
+			out = append(out, value)
+		}
+	}
+	return out
+}
+
+func deref(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return *value
+}

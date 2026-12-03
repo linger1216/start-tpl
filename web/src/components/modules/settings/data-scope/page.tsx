@@ -18,8 +18,9 @@ import { RefreshButton } from "#/components/ui/refresh-button";
 import { useLedgerDialogs } from "#/hooks/use-ledger-dialogs";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { writeSuccess } from "#/hooks/use-ledger-write";
-import { useTRPC } from "#/integrations/trpc/react";
+import { useHasPerm } from "#/hooks/use-perms";
 import { toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { POLICY_STATUS, type PolicyStatus, policyStatusMeta } from "#/lib/data-scope-spec";
 import { matchKeyword } from "#/lib/table";
 
@@ -47,6 +48,9 @@ export function SettingsDataScopePage() {
 
 	const formOpen = dialogs.formOpen || creating;
 
+	const canAdd = useHasPerm("sys:scope:add");
+	const canEdit = useHasPerm("sys:scope:edit");
+	const canRemove = useHasPerm("sys:scope:remove");
 	const listQuery = useQuery({ ...trpc.dataScope.list.queryOptions(), placeholderData: keepPreviousData });
 	const rows = (listQuery.data ?? []) as DataScopeRow[];
 
@@ -141,8 +145,11 @@ export function SettingsDataScopePage() {
 				onEdit: callbacks.onEdit,
 				onDelete: callbacks.onDelete,
 				onStatus: callbacks.onStatus,
+				canEdit,
+				canRemove,
+				canStatus: canEdit,
 			}),
-		[callbacks],
+		[callbacks, canEdit, canRemove],
 	);
 
 	const { table, persistColumns } = useLedgerTable({
@@ -185,7 +192,7 @@ export function SettingsDataScopePage() {
 				key: "resources",
 				label: "覆盖资源表",
 				value: new Set(rows.map((row) => row.resource)).size,
-				description: "现在只有 demo_grid 真的接了行级过滤",
+				description: "规则涉及的业务资源表数量",
 				Icon: Cable,
 				tone: "bg-hue-violet-soft text-hue-violet-fg",
 				unit: "张",
@@ -202,16 +209,18 @@ export function SettingsDataScopePage() {
 				actions={
 					<div className="flex flex-wrap items-center gap-2">
 						<RefreshButton busy={listQuery.isFetching} onClick={() => void listQuery.refetch()} />
-						<Button
-							size="sm"
-							onClick={() => {
-								dialogs.setEditing(null);
-								setCreating(true);
-							}}
-						>
-							<Plus className="size-3.5" />
-							新增规则
-						</Button>
+						{canAdd ? (
+							<Button
+								size="sm"
+								onClick={() => {
+									dialogs.setEditing(null);
+									setCreating(true);
+								}}
+							>
+								<Plus className="size-3.5" />
+								新增规则
+							</Button>
+						) : null}
 					</div>
 				}
 			/>

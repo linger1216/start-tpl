@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ModulePlaceholder } from "#/components/layout/module-placeholder";
+import { SettingsSchedulerPage } from "#/components/modules/settings/scheduler/page";
 
 export const Route = createFileRoute("/(main)/settings/scheduler")({
-	component: () => <ModulePlaceholder title="调度管理" />,
+	component: SettingsSchedulerPage,
 });

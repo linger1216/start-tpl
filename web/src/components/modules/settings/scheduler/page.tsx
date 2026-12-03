@@ -26,8 +26,8 @@ import { Input } from "#/components/ui/input";
 import { RefreshButton } from "#/components/ui/refresh-button";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { useHasPerm } from "#/hooks/use-perms";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { createAppColumnHelper, matchKeyword } from "#/lib/table";
 import { formatLocalMinute } from "#/lib/time";
 
@@ -40,7 +40,7 @@ type Job = {
 	cronExpression: string | null;
 	timezone: string;
 	timeoutSeconds: number;
-	nextRunAt: string;
+	nextRunAt: string | null;
 	lockedUntil: string | null;
 };
 const column = createAppColumnHelper<Job>();
@@ -77,7 +77,7 @@ export function SettingsSchedulerPage() {
 		trpc.scheduler.trigger.mutationOptions({
 			onSuccess: async () => {
 				await invalidate();
-				toast.success("已安排执行", { description: "Worker 将在下一次检查时执行。" });
+				toast.success("已安排执行", { description: "调度器将在下一轮轮询时执行。" });
 			},
 			onError: toastApiError,
 		}),
@@ -155,7 +155,7 @@ export function SettingsSchedulerPage() {
 		<PageFrame>
 			<PageHeader
 				title="调度管理"
-				description="查看任务的运行计划与最近执行记录。手动执行由独立 Worker 领取。"
+				description="查看任务的运行计划与最近执行记录。手动执行由内置调度器在下一轮轮询领取。"
 				actions={<RefreshButton busy={jobs.isFetching} onClick={() => void jobs.refetch()} />}
 			/>
 			<StatCards
@@ -216,7 +216,7 @@ export function SettingsSchedulerPage() {
 				<DialogContent className={`${DIALOG_FIT} sm:max-w-2xl`}>
 					<DialogHeader>
 						<DialogTitle>执行记录 · {selected?.name}</DialogTitle>
-						<DialogDescription>最近 50 次执行；错误信息可用于排查 Worker。</DialogDescription>
+						<DialogDescription>最近 50 次执行；错误信息可用于排查任务执行。</DialogDescription>
 					</DialogHeader>
 					<DialogBody className="grid gap-3">
 						{executions.isPending ? (

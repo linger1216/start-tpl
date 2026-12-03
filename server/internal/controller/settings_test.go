@@ -1,0 +1,247 @@
+package controller_test
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/gogf/gf/v2/net/ghttp"
+	"github.com/gogf/gf/v2/os/gctx"
+
+	"stacktpl/server/internal/config"
+	datascopectl "stacktpl/server/internal/controller/datascope"
+	dictctl "stacktpl/server/internal/controller/dict"
+	logctl "stacktpl/server/internal/controller/log"
+	paractl "stacktpl/server/internal/controller/para"
+	schedulerctl "stacktpl/server/internal/controller/scheduler"
+	tagctl "stacktpl/server/internal/controller/tag"
+	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/ids"
+	"stacktpl/server/internal/library/session"
+	"stacktpl/server/internal/middleware"
+	"stacktpl/server/internal/model/do"
+)
+
+func TestSettingsControllers(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil || cfg.DatabaseURL == "" {
+		t.Skip("未配置 DATABASE_URL,跳过控制器集成测试")
+	}
+	if err = config.ApplyDB(cfg.DatabaseURL); err != nil {
+		t.Fatalf("ApplyDB: %v", err)
+	}
+	ctx := gctx.New()
+	userID := ids.New()
+	roleID := ids.New()
+	if _, err = dao.SysUser.Ctx(ctx).Data(do.SysUser{
+		Id: userID, Name: "控制器测试", Email: "controller-" + userID + "@example.com", Status: 1,
+	}).Insert(); err != nil {
+		t.Fatalf("插入用户: %v", err)
+	}
+	if _, err = dao.SysRole.Ctx(ctx).Data(do.SysRole{
+		Id: roleID, Name: "控制器角色" + userID, Sort: 98, Status: 1,
+	}).Insert(); err != nil {
+		t.Fatalf("插入角色: %v", err)
+	}
+	if _, err = dao.SysCasbinRule.Ctx(ctx).Data(do.SysCasbinRule{
+		Id: ids.New(), Ptype: "g", V0: "user:" + userID, V1: "role:" + roleID, V2: "",
+	}).Insert(); err != nil {
+		t.Fatalf("插入角色关系: %v", err)
+	}
+	// 管理员角色用于权限旁路
+	roleCols := dao.SysRole.Columns()
+	adminRoleID, err := dao.SysRole.Ctx(ctx).Where(roleCols.Name, "系统管理员").WhereNull(roleCols.DeletedAt).Value(roleCols.Id)
+	if err != nil || adminRoleID.IsNil() {
+		t.Fatalf("读取管理员角色: %v", err)
+	}
+	if _, err = dao.SysCasbinRule.Ctx(ctx).Data(do.SysCasbinRule{
+		Id: ids.New(), Ptype: "g", V0: "user:" + userID, V1: "role:" + adminRoleID.String(), V2: "",
+	}).Insert(); err != nil {
+		t.Fatalf("授予管理员角色: %v", err)
+	}
+	token, _, err := session.CreateSession(ctx, userID, "127.0.0.1", "test")
+	if err != nil {
+		t.Fatalf("创建会话: %v", err)
+	}
+	t.Cleanup(func() {
+		policyCols := dao.SysDataPolicy.Columns()
+		_, _ = dao.SysDataPolicy.Ctx(ctx).Where(policyCols.Subject, "user:"+userID).Unscoped().Delete()
+		pluginCols := dao.SysDataPlugin.Columns()
+		_, _ = dao.SysDataPlugin.Ctx(ctx).WhereLike(pluginCols.PluginKey, "ctl_scope_%").Unscoped().Delete()
+		ruleCols := dao.SysCasbinRule.Columns()
+		_, _ = dao.SysCasbinRule.Ctx(ctx).Where(ruleCols.V0, "user:"+userID).Unscoped().Delete()
+		_, _ = dao.SysSession.Ctx(ctx).Where(dao.SysSession.Columns().UserId, userID).Unscoped().Delete()
+		_, _ = dao.SysUser.Ctx(ctx).Where(dao.SysUser.Columns().Id, userID).Unscoped().Delete()
+		_, _ = dao.SysRole.Ctx(ctx).Where(dao.SysRole.Columns().Id, roleID).Unscoped().Delete()
+	})
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("监听: %v", err)
+	}
+	port := listener.Addr().(*net.TCPAddr).Port
+	_ = listener.Close()
+	s := ghttp.GetServer(fmt.Sprintf("settings-controller-test-%d", port))
+	s.SetAddr("127.0.0.1")
+	s.SetPort(port)
+	s.SetDumpRouterMap(false)
+	s.Group("/api/v1", func(group *ghttp.RouterGroup) {
+		group.Middleware(middleware.Response)
+		group.Bind(dictctl.New(), paractl.New(), tagctl.New(), logctl.New(), datascopectl.New(), schedulerctl.New())
+	})
+	if err = s.Start(); err != nil {
+		t.Fatalf("启动测试服务: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Shutdown() })
+
+	base := fmt.Sprintf("http://127.0.0.1:%d/api/v1", port)
+	call := func(method, path string, body any) (int, map[string]any) {
+		t.Helper()
+		var reader *bytes.Reader
+		if body != nil {
+			data, _ := json.Marshal(body)
+			reader = bytes.NewReader(data)
+		} else {
+			reader = bytes.NewReader(nil)
+		}
+		req, err := http.NewRequest(method, base+path, reader)
+		if err != nil {
+			t.Fatalf("构造请求: %v", err)
+		}
+		req.Header.Set("X-Access-Token", token)
+		req.Header.Set("Content-Type", "application/json")
+		response, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("请求 %s: %v", path, err)
+		}
+		defer response.Body.Close()
+		var payload map[string]any
+		_ = json.NewDecoder(response.Body).Decode(&payload)
+		return response.StatusCode, payload
+	}
+
+	for _, path := range []string{"/dicts", "/dicts/options", "/dicts/by-code/common_bool", "/params", "/tags", "/logs", "/data-scope/resources", "/data-scope/plugins", "/data-scope/policies", "/data-plugins", "/scheduler/jobs"} {
+		if status, payload := call(http.MethodGet, path, nil); status != http.StatusOK {
+			t.Fatalf("GET %s: %d %v", path, status, payload)
+		}
+	}
+
+	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
+	dictCode := "ctl_dict_" + suffix
+	if status, payload := call(http.MethodPost, "/dicts", map[string]any{
+		"code": dictCode, "name": "控制器字典", "status": 1,
+		"items": []map[string]string{{"label": "甲", "value": "a"}},
+	}); status != http.StatusOK {
+		t.Fatalf("创建字典: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodPut, "/dicts/"+dictCode, map[string]any{
+		"name": "控制器字典改", "status": 0, "items": []map[string]string{{"label": "乙", "value": "b"}},
+	}); status != http.StatusOK {
+		t.Fatalf("更新字典: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodDelete, "/dicts?codes="+dictCode, nil); status != http.StatusOK {
+		t.Fatalf("删除字典: %d %v", status, payload)
+	}
+
+	key := "ctl.para." + suffix
+	if status, payload := call(http.MethodPost, "/params", map[string]any{
+		"key": key, "value": "true", "type": 2, "group": "控制器",
+	}); status != http.StatusOK {
+		t.Fatalf("创建参数: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodPut, "/params/"+key, map[string]any{
+		"value": "false", "editable": 1,
+	}); status != http.StatusOK {
+		t.Fatalf("更新参数: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodDelete, "/params?keys="+key, nil); status != http.StatusOK {
+		t.Fatalf("删除参数: %d %v", status, payload)
+	}
+
+	pluginKey := "ctl_scope_" + suffix
+	if status, payload := call(http.MethodPost, "/data-plugins", map[string]any{
+		"pluginKey": pluginKey, "label": "控制器值域",
+		"outputValues": []map[string]string{{"key": "dept_id", "value": "missing"}}, "status": 1,
+	}); status != http.StatusOK {
+		t.Fatalf("创建值域插件: %d %v", status, payload)
+	}
+	ruleID := ""
+	if status, payload := call(http.MethodPost, "/data-scope/policies", map[string]any{
+		"subject": "user:" + userID, "resource": "sys_dept", "column": "id",
+		"valueKey": "dept_id", "pluginKey": pluginKey, "status": 1,
+	}); status != http.StatusOK {
+		t.Fatalf("创建数据范围规则: %d %v", status, payload)
+	} else if data, ok := payload["data"].(map[string]any); ok {
+		ruleID, _ = data["id"].(string)
+	}
+	if status, payload := call(http.MethodGet, "/data-scope/preview?resource=sys_dept&sampleLimit=5", nil); status != http.StatusOK {
+		t.Fatalf("数据范围预览: %d %v", status, payload)
+	}
+	otherUser, _ := dao.SysUser.Ctx(ctx).WhereNot(dao.SysUser.Columns().Id, userID).Value(dao.SysUser.Columns().Id)
+	if !otherUser.IsNil() {
+		if status, payload := call(http.MethodGet, "/data-scope/preview?resource=sys_dept&userId="+otherUser.String()+"&sampleLimit=7", nil); status != http.StatusOK {
+			t.Fatalf("换人预览: %d %v", status, payload)
+		}
+	}
+	if status, payload := call(http.MethodDelete, "/data-scope/policies?ids="+ruleID, nil); status != http.StatusOK {
+		t.Fatalf("删除数据范围规则: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodDelete, "/data-plugins?pluginKeys="+pluginKey+"&force=true", nil); status != http.StatusOK {
+		t.Fatalf("删除值域插件: %d %v", status, payload)
+	}
+
+	enumKey := "ctl.enum." + suffix
+	if status, payload := call(http.MethodPost, "/params", map[string]any{
+		"key": enumKey, "value": "a", "type": 5,
+		"options": map[string]any{"source": "custom", "values": []map[string]string{{"label": "A", "value": "a"}}},
+	}); status != http.StatusOK {
+		t.Fatalf("创建下拉参数: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodPut, "/params/"+enumKey, map[string]any{
+		"value": "b", "options": map[string]any{"source": "custom", "values": []map[string]string{{"label": "A", "value": "a"}}},
+	}); status != http.StatusBadRequest {
+		t.Fatalf("枚举外值应 400: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodDelete, "/params?keys="+enumKey, nil); status != http.StatusOK {
+		t.Fatalf("删除下拉参数: %d %v", status, payload)
+	}
+
+	rootID := ""
+	childID := ""
+	if status, payload := call(http.MethodPost, "/tags", map[string]any{"label": "控制器维度" + suffix}); status != http.StatusOK {
+		t.Fatalf("创建维度: %d %v", status, payload)
+	} else {
+		rootID = payload["data"].(map[string]any)["id"].(string)
+	}
+	if status, payload := call(http.MethodPost, "/tags", map[string]any{"parentId": rootID, "label": "控制器标签" + suffix}); status != http.StatusOK {
+		t.Fatalf("创建标签: %d %v", status, payload)
+	} else {
+		childID = payload["data"].(map[string]any)["id"].(string)
+	}
+	if status, payload := call(http.MethodPut, "/tags/"+childID+"/move", map[string]any{
+		"parentId": rootID, "orderedIds": []string{childID},
+	}); status != http.StatusOK {
+		t.Fatalf("移动标签: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodDelete, "/tags/"+rootID, nil); status != http.StatusOK {
+		t.Fatalf("删除标签: %d %v", status, payload)
+	}
+
+	// 清理可能残留的标签
+	tagCols := dao.SysTag.Columns()
+	_, _ = dao.SysTag.Ctx(ctx).WhereLike(tagCols.Label, "%"+suffix+"%").Unscoped().Delete()
+	// 失败路径:未带 token 应 401
+	req, _ := http.NewRequest(http.MethodGet, base+"/dicts", nil)
+	response, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("未登录请求: %v", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("未登录应 401,得到 %d", response.StatusCode)
+	}
+}

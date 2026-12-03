@@ -10,7 +10,7 @@
  * 症状是「其它页面都正常,只有参数管理白屏」。**客户端组件只许从这里 import**。
  *
  * 类型口径与 `sys_para.para_type` 一一对应(表里是 tinyint 码,不是字符串):
- * `1 int / 2 bool / 3 string / 4 json`。码 ↔ 中文名 ↔ 校验**只有这一份**,
+ * `1 int / 2 bool / 3 string / 4 json / 5 下拉选项`。码 ↔ 中文名 ↔ 校验**只有这一份**,
  * 页面里不要再抄一张映射表。
  */
 
@@ -19,9 +19,10 @@ export const PARA_TYPE = {
 	BOOL: 2,
 	STRING: 3,
 	JSON: 4,
+	ENUM: 5,
 } as const;
 
-export const PARA_TYPES = [PARA_TYPE.INT, PARA_TYPE.BOOL, PARA_TYPE.STRING, PARA_TYPE.JSON] as const;
+export const PARA_TYPES = [PARA_TYPE.INT, PARA_TYPE.BOOL, PARA_TYPE.STRING, PARA_TYPE.JSON, PARA_TYPE.ENUM] as const;
 
 export type ParaType = (typeof PARA_TYPES)[number];
 
@@ -31,6 +32,7 @@ export const PARA_TYPE_META: Record<ParaType, { label: string; hint: string }> =
 	[PARA_TYPE.BOOL]: { label: "开关", hint: "只能填 true / false" },
 	[PARA_TYPE.STRING]: { label: "文本", hint: "任意文本" },
 	[PARA_TYPE.JSON]: { label: "JSON", hint: "合法的 JSON(对象或数组均可)" },
+	[PARA_TYPE.ENUM]: { label: "下拉选项", hint: "从配置的枚举中选择值(自定义或引用字典)" },
 };
 
 /**
@@ -88,6 +90,8 @@ export function validateParaValue(type: ParaType, value: string): string | null 
 			} catch {
 				return "不是合法的 JSON";
 			}
+		case PARA_TYPE.ENUM:
+			return trimmed ? null : "请选择枚举值";
 		default:
 			return null;
 	}

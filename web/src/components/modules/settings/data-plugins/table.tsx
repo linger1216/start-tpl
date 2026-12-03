@@ -36,11 +36,17 @@ export function pluginColumns({
 	onEdit,
 	onDelete,
 	onTest,
+	canEdit = true,
+	canRemove = true,
+	canTest = true,
 }: {
 	onView: (row: PluginRow) => void;
 	onEdit: (row: PluginRow) => void;
 	onDelete: (row: PluginRow) => void;
 	onTest: (row: PluginRow) => void;
+	canEdit?: boolean;
+	canRemove?: boolean;
+	canTest?: boolean;
 }) {
 	return columnHelper.columns([
 		columnHelper.accessor("label", {
@@ -104,14 +110,15 @@ export function pluginColumns({
 		timeColumn<PluginRow>("updatedAt", { header: "更新时间", size: 140 }),
 		actionsColumn<PluginRow>({
 			size: 200,
-			extra: (row) => (
-				<ActionButton title="用我本人的身份真算一次,看这个插件取到哪些值" onClick={() => onTest(row)}>
-					预览
-				</ActionButton>
-			),
+			extra: (row) =>
+				canTest ? (
+					<ActionButton title="用我本人的身份真算一次,看这个插件取到哪些值" onClick={() => onTest(row)}>
+						预览
+					</ActionButton>
+				) : null,
 			onView,
-			onEdit,
-			onDelete,
+			onEdit: canEdit ? onEdit : undefined,
+			onDelete: canRemove ? onDelete : undefined,
 			disabled: (row) => row.kind === "builtin",
 		}),
 	]);

@@ -1,3 +1,4 @@
+import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { DetailMeta } from "#/components/modules/shared/detail-dialog";
 import { ActionButton } from "#/components/ui/action-button";
@@ -17,6 +18,8 @@ import { Input } from "#/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Switch } from "#/components/ui/switch";
 import { Textarea } from "#/components/ui/textarea";
+import { useTRPC } from "#/lib/api/trpc-compat";
+import type { ParaOptionShape, ParaOptionsShape } from "#/lib/api/types";
 import {
 	formatParaJson,
 	PARA_TYPE,
@@ -38,7 +41,28 @@ export type ParameterFormPayload = {
 	status?: number;
 	/** 1 允许在界面修改 / 0 锁定(表里的 `editable`) */
 	editable?: number;
+	/** 枚举选项:不填 = 自由输入 */
+	options?: ParaOptionsShape | null;
 };
+
+const OPTION_SOURCES = [
+	{ value: "", label: "不限制(自由输入)" },
+	{ value: "custom", label: "自定义下拉" },
+	{ value: "dict", label: "引用字典" },
+] as const;
+
+function parseCustomOptions(text: string): ParaOptionShape[] {
+	const items: ParaOptionShape[] = [];
+	for (const line of text.split(/\r?\n/)) {
+		const raw = line.trim();
+		if (!raw) continue;
+		const at = raw.indexOf("=");
+		const label = (at >= 0 ? raw.slice(0, at) : raw).trim();
+		const value = (at >= 0 ? raw.slice(at + 1) : raw).trim();
+		if (label && value) items.push({ label, value });
+	}
+	return items;
+}
 
 /**
  * 参数表单 —— 同时服务「修改」(key 锁定,只改值)与「新增」(key / 类型 / 分组 / 说明都能填)。
@@ -67,7 +91,30 @@ export function SettingsParametersForm({
 	const [remark, setRemark] = useState("");
 	const [status, setStatus] = useState(true);
 	const [editable, setEditable] = useState(true);
+	const [optionSource, setOptionSource] = useState<ParaOptionsShape["source"]>("");
+	const [customOptions, setCustomOptions] = useState("");
+	const [dictCode, setDictCode] = useState("");
 	const valueDrafts = useRef<Partial<Record<ParaType, string>>>({});
+
+	const trpc = useTRPC();
+	const dictOptionsQuery = useQuery({
+		...trpc.dict.options.queryOptions(),
+		enabled: open && optionSource === "dict",
+	});
+	const dictByCodeQuery = useQuery({
+		...trpc.dict.byCode.queryOptions({ code: dictCode }),
+		enabled: open && optionSource === "dict" && dictCode !== "",
+	});
+	const customOptionItems = parseCustomOptions(customOptions);
+	const effectiveType = creating ? type : (row?.type ?? PARA_TYPE.STRING);
+	const optionItems: ParaOptionShape[] =
+		effectiveType !== PARA_TYPE.ENUM
+			? []
+			: optionSource === "custom"
+				? customOptionItems
+				: optionSource === "dict"
+					? (dictByCodeQuery.data?.items ?? [])
+					: [];
 
 	/**
 	 * 类型下拉的 `{ value, label }` 列表 —— **同一份**同时喂给 `<Select items>` 和 `<SelectItem>`。
@@ -88,6 +135,9 @@ export function SettingsParametersForm({
 			setRemark("");
 			setStatus(true);
 			setEditable(true);
+			setOptionSource("");
+			setCustomOptions("");
+			setDictCode("");
 		} else if (row) {
 			setKey(row.key);
 			setValue(row.value);
@@ -96,18 +146,43 @@ export function SettingsParametersForm({
 			setRemark(row.remark);
 			setStatus(row.status === 1);
 			setEditable(row.editable);
+			const options = row.options;
+			setOptionSource(options?.source ?? "");
+			setCustomOptions((options?.values ?? []).map((item) => `${item.label}=${item.value}`).join("\n"));
+			setDictCode(options?.code ?? "");
 		}
 	}, [open, creating, row]);
 
-	const effectiveType = creating ? type : (row?.type ?? PARA_TYPE.STRING);
 	const effectiveRowId = row?.id ?? null;
-	const problem = validateParaValue(effectiveType, value);
+	const optionsProblem =
+		effectiveType !== PARA_TYPE.ENUM
+			? null
+			: optionSource === ""
+				? "请选择枚举来源"
+				: optionSource === "custom"
+					? customOptionItems.length === 0
+						? "至少配置一个自定义选项"
+						: null
+					: dictCode === ""
+						? "请选择引用的字典"
+						: optionItems.length === 0
+							? "字典没有可用选项"
+							: null;
+	const problem = validateParaValue(effectiveType, value) ?? optionsProblem;
 	const valueDescription = problem ? "cfg-value-error" : "cfg-value-hint";
 	const formattedJson = effectiveType === PARA_TYPE.JSON && !problem ? formatParaJson(value) : null;
 	const formatTooLong = formattedJson !== null && formattedJson.length > PARA_VALUE_MAX;
 
 	function handleSubmit() {
 		if (problem) return;
+		const options: ParaOptionsShape | null =
+			effectiveType !== PARA_TYPE.ENUM
+				? null
+				: optionSource === "custom"
+					? { source: "custom", values: customOptionItems }
+					: optionSource === "dict"
+						? { source: "dict", code: dictCode }
+						: null;
 		onSubmit(
 			creating
 				? {
@@ -118,6 +193,7 @@ export function SettingsParametersForm({
 						remark: remark.trim() || undefined,
 						status: status ? 1 : 0,
 						editable: editable ? 1 : 0,
+						options,
 					}
 				: {
 						key: row?.key ?? key.trim(),
@@ -126,6 +202,7 @@ export function SettingsParametersForm({
 						remark: remark.trim(),
 						status: status ? 1 : 0,
 						editable: editable ? 1 : 0,
+						options,
 					},
 		);
 	}
@@ -171,6 +248,13 @@ export function SettingsParametersForm({
 										const nextType = Number(next) as ParaType;
 										valueDrafts.current[type] = value;
 										setType(nextType);
+										if (nextType !== PARA_TYPE.ENUM) {
+											setOptionSource("");
+											setCustomOptions("");
+											setDictCode("");
+										} else if (optionSource === "") {
+											setOptionSource("custom");
+										}
 										setValue(
 											valueDrafts.current[nextType] ??
 												(validateParaValue(nextType, value) === null
@@ -200,8 +284,86 @@ export function SettingsParametersForm({
 						</div>
 					) : null}
 
+					{effectiveType === PARA_TYPE.ENUM ? (
+						<DetailRow label="枚举选项" htmlFor="cfg-option-source">
+							<Select
+								items={OPTION_SOURCES}
+								value={optionSource}
+								onValueChange={(next) => setOptionSource((next ?? "") as ParaOptionsShape["source"])}
+							>
+								<SelectTrigger id="cfg-option-source" size="form" className="w-full">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{OPTION_SOURCES.map((item) => (
+										<SelectItem key={item.value || "none"} value={item.value}>
+											{item.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</DetailRow>
+					) : null}
+					{effectiveType === PARA_TYPE.ENUM && optionSource === "custom" ? (
+						<DetailRow label="自定义选项" hint="每行一个,格式:显示名=取值。">
+							<Textarea
+								value={customOptions}
+								rows={4}
+								translate="no"
+								spellCheck={false}
+								placeholder={"是=true\n否=false"}
+								className="font-mono text-xs"
+								onChange={(event) => setCustomOptions(event.target.value)}
+							/>
+						</DetailRow>
+					) : null}
+					{effectiveType === PARA_TYPE.ENUM && optionSource === "dict" ? (
+						<DetailRow label="引用字典" htmlFor="cfg-option-dict">
+							<Select
+								items={(dictOptionsQuery.data ?? []).map((item) => ({
+									value: item.code,
+									label: `${item.name}(${item.code})`,
+								}))}
+								value={dictCode}
+								onValueChange={(next) => setDictCode(next ?? "")}
+							>
+								<SelectTrigger id="cfg-option-dict" size="form" className="w-full">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{(dictOptionsQuery.data ?? []).map((item) => (
+										<SelectItem key={item.code} value={item.code}>
+											{item.name}({item.code})
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						</DetailRow>
+					) : null}
+
 					<DetailRow label="参数值" htmlFor={effectiveType === PARA_TYPE.BOOL ? undefined : "cfg-value"}>
-						{effectiveType === PARA_TYPE.BOOL ? (
+						{effectiveType === PARA_TYPE.ENUM && optionItems.length > 0 ? (
+							<Select items={optionItems} value={value} onValueChange={(next) => setValue(next ?? "")}>
+								<SelectTrigger id="cfg-value" size="form" className="w-full">
+									<SelectValue />
+								</SelectTrigger>
+								<SelectContent>
+									{optionItems.map((item) => (
+										<SelectItem key={item.value} value={item.value}>
+											{item.label}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						) : effectiveType === PARA_TYPE.ENUM ? (
+							<Input
+								id="cfg-value"
+								value={value}
+								disabled
+								placeholder="请先配置枚举选项"
+								className="font-mono text-xs"
+							/>
+						) : effectiveType === PARA_TYPE.BOOL ? (
 							// 布尔参数:开关,不是打字 —— 要改的只有 true / false 两个可能
 							<Switch
 								label={value === "true" ? "参数值：开启" : "参数值：关闭"}

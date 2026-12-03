@@ -20,7 +20,6 @@
     "typecheck": "tsc --noEmit",
     "file-viewer:assets": "file-viewer-copy-assets ./web/public/file-viewer",
     "server": "go run ./server",
-    "server:worker": "go run ./server --worker",
     "go:test": "go test ./server/...",
     "go:vet": "go vet ./server/..."
   },

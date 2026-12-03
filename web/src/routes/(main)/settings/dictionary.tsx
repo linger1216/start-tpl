@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ModulePlaceholder } from "#/components/layout/module-placeholder";
+import { SettingsDictionaryPage } from "#/components/modules/settings/dictionary/page";
 
 export const Route = createFileRoute("/(main)/settings/dictionary")({
-	component: () => <ModulePlaceholder title="字典管理" />,
+	component: SettingsDictionaryPage,
 });
