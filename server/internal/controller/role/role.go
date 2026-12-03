@@ -12,12 +12,15 @@ import (
 	rolesvc "stacktpl/server/internal/service/role"
 )
 
+// Controller 承接 HTTP 请求，负责权限检查、调用业务服务和组装响应。
 type Controller struct{}
 
+// New 创建供 GoFrame 路由绑定的控制器。
 func New() *Controller {
 	return &Controller{}
 }
 
+// List 处理全部角色请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) List(ctx context.Context, req *v1.ListRolesReq) (*v1.ListRolesRes, error) {
 	if _, err := guard.Require(ctx,
 		"page:settings_roles:view",
@@ -38,6 +41,7 @@ func (c *Controller) List(ctx context.Context, req *v1.ListRolesReq) (*v1.ListRo
 	return &v1.ListRolesRes{Rows: items}, nil
 }
 
+// Create 处理新增角色请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Create(ctx context.Context, req *v1.CreateRoleReq) (*v1.RoleRes, error) {
 	identity, err := guard.Require(ctx, "sys:role:add")
 	if err != nil {
@@ -51,6 +55,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateRoleReq) (*v1.Rol
 	return &item, nil
 }
 
+// Update 处理修改角色请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateRoleReq) (*v1.RoleRes, error) {
 	identity, err := guard.Require(ctx, "sys:role:edit")
 	if err != nil {
@@ -64,6 +69,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateRoleReq) (*v1.Rol
 	return &item, nil
 }
 
+// Remove 处理批量删除角色请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveRolesReq) (*v1.RemoveRolesRes, error) {
 	identity, err := guard.Require(ctx, "sys:role:remove")
 	if err != nil {
@@ -77,6 +83,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveRolesReq) (*v1.Re
 	return &v1.RemoveRolesRes{Removed: removed}, nil
 }
 
+// Users 处理角色成员请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Users(ctx context.Context, req *v1.RoleUsersReq) (*v1.RoleUsersRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_roles:view"); err != nil {
 		return nil, err
@@ -98,6 +105,7 @@ func (c *Controller) Users(ctx context.Context, req *v1.RoleUsersReq) (*v1.RoleU
 	return &v1.RoleUsersRes{Rows: items}, nil
 }
 
+// AddUser 处理加入角色请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) AddUser(ctx context.Context, req *v1.AddRoleUserReq) (*v1.SuccessRes, error) {
 	identity, err := guard.Require(ctx, "sys:role:user")
 	if err != nil {
@@ -109,16 +117,19 @@ func (c *Controller) AddUser(ctx context.Context, req *v1.AddRoleUserReq) (*v1.S
 	return &v1.SuccessRes{Success: true}, nil
 }
 
+// RemoveUser 处理移出角色请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) RemoveUser(ctx context.Context, req *v1.RemoveRoleUserReq) (*v1.SuccessRes, error) {
-	if _, err := guard.Require(ctx, "sys:role:user"); err != nil {
+	identity, err := guard.Require(ctx, "sys:role:user")
+	if err != nil {
 		return nil, err
 	}
-	if err := rolesvc.RemoveUser(ctx, req.Id, req.UserId); err != nil {
+	if err := rolesvc.RemoveUser(ctx, req.Id, req.UserId, identity.ID); err != nil {
 		return nil, err
 	}
 	return &v1.SuccessRes{Success: true}, nil
 }
 
+// MenuIDs 处理角色已授权菜单请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) MenuIDs(ctx context.Context, req *v1.RoleMenuIdsReq) (*v1.RoleMenuIdsRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_roles:view"); err != nil {
 		return nil, err
@@ -130,6 +141,7 @@ func (c *Controller) MenuIDs(ctx context.Context, req *v1.RoleMenuIdsReq) (*v1.R
 	return &v1.RoleMenuIdsRes{Ids: idsValue}, nil
 }
 
+// SetMenus 处理全量替换菜单授权请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) SetMenus(ctx context.Context, req *v1.SetRoleMenusReq) (*v1.SetRoleMenusRes, error) {
 	identity, err := guard.Require(ctx, "sys:role:perm")
 	if err != nil {

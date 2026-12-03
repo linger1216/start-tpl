@@ -21,19 +21,22 @@ import (
 	"stacktpl/server/internal/service/permission"
 )
 
+// Row 组合角色资料与成员数量，供角色列表展示。
 type Row struct {
 	Role        entity.SysRole
 	MemberCount int
 }
 
+// UserRow 组合角色成员资料和部门名称。
 type UserRow struct {
-	ID              string
-	UserID          string
-	UserName        string
+	ID              string // 唯一标识
+	UserID          string // 关联用户的标识
+	UserName        string // 用户显示名称
 	UserEmail       string
-	DepartmentNames []string
+	DepartmentNames []string // 关联部门的名称列表
 }
 
+// List 返回角色及各角色的成员数量。
 func List(ctx context.Context) ([]Row, error) {
 	cols := dao.SysRole.Columns()
 	records, err := dao.SysRole.Ctx(ctx).WhereNull(cols.DeletedAt).OrderAsc(cols.Sort).OrderAsc(cols.Name).All()
@@ -41,6 +44,7 @@ func List(ctx context.Context) ([]Row, error) {
 		return nil, err
 	}
 	rows := make([]Row, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var role entity.SysRole
 		if err = record.Struct(&role); err != nil {
@@ -122,6 +126,7 @@ func Remove(ctx context.Context, roleIDs []string, actorID string) (int, error) 
 	roleIDs = dedupeStrings(roleIDs)
 	sort.Strings(roleIDs)
 	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		// 逐项处理角色标识。
 		for _, roleID := range roleIDs {
 			role, err := getRoleTxIncludingDeleted(ctx, tx, roleID)
 			if err != nil {
@@ -179,6 +184,7 @@ func Users(ctx context.Context, roleID string) ([]UserRow, error) {
 		return nil, err
 	}
 	rows := make([]UserRow, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var user entity.SysUser
 		if err = record.Struct(&user); err != nil {
@@ -199,8 +205,12 @@ func Users(ctx context.Context, roleID string) ([]UserRow, error) {
 	return rows, nil
 }
 
+// AddUser 建立用户与角色的授权关系，重复添加保持幂等。
 func AddUser(ctx context.Context, roleID, userID, actorID string) error {
 	if _, err := getRoleIncludingDeleted(ctx, roleID); err != nil {
+		return err
+	}
+	if err := permission.RequireRoleMembershipChange(ctx, actorID, roleID); err != nil {
 		return err
 	}
 	userCols := dao.SysUser.Columns()
@@ -211,6 +221,8 @@ func AddUser(ctx context.Context, roleID, userID, actorID string) error {
 	if count == 0 {
 		return gerror.NewCode(consts.CodeNotFound, "这个用户不存在")
 	}
+	// 成员关系和权限策略共用 Casbin 表：g 行表示 user:<用户> 属于 role:<角色>。
+	// 先查重是为了重复添加时返回成功；写入后清除当前进程的权限快照。
 	cols := dao.SysCasbinRule.Columns()
 	exists, err := dao.SysCasbinRule.Ctx(ctx).
 		Where(cols.Ptype, "g").
@@ -238,7 +250,12 @@ func AddUser(ctx context.Context, roleID, userID, actorID string) error {
 	return err
 }
 
-func RemoveUser(ctx context.Context, roleID, userID string) error {
+// RemoveUser 移除用户与角色的直接关系。
+func RemoveUser(ctx context.Context, roleID, userID, actorID string) error {
+	if err := permission.RequireRoleMembershipChange(ctx, actorID, roleID); err != nil {
+		return err
+	}
+
 	if _, err := getRoleIncludingDeleted(ctx, roleID); err != nil {
 		return nil // 角色已删:静默成功
 	}
@@ -266,32 +283,39 @@ func MenuIDs(ctx context.Context, roleID string) ([]string, error) {
 		return nil, err
 	}
 	out := make([]string, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		out = append(out, strings.TrimPrefix(record[cols.V1].String(), "menu:"))
 	}
 	return out, nil
 }
 
-// SetMenus 全量替换角色的菜单授权;保留角色已持有的通配菜单。
+// SetMenus 全量替换角色的菜单授权，保留角色已持有的通配菜单。
+// 数据库保存 menu:<id> 而非把按钮码直接写入 p 行；permission.loadSnapshot
+// 会读取对应菜单并派生按钮码、页面码，所以菜单修改也需要使权限缓存失效。
 func SetMenus(ctx context.Context, roleID string, menuIDs []string, actorID string) (int, error) {
 	if _, err := getRoleIncludingDeleted(ctx, roleID); err != nil {
 		return 0, err
 	}
+	// 父菜单通常用于导航分组。勾选子菜单时补齐祖先，避免已有页面但看不到入口。
 	completed, err := menuIDsWithAncestors(ctx, menuIDs)
 	if err != nil {
 		return 0, err
 	}
+	// 授权界面提交的菜单集合之外，保留角色已有的通配菜单。
 	keep, err := roleWildcardMenuIDs(ctx, roleID)
 	if err != nil {
 		return 0, err
 	}
 	final := dedupeStrings(append(completed, keep...))
 
+	// 删除旧 p 行与插入新 p 行必须同事务，避免中途失败留下部分授权。
 	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		cols := dao.SysCasbinRule.Columns()
 		if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Where(cols.Ptype, "p").Where(cols.V0, "role:"+roleID).Unscoped().Delete(); err != nil {
 			return err
 		}
+		// 逐项处理final。
 		for _, menuID := range final {
 			if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Data(do.SysCasbinRule{
 				Id:        ids.New(),
@@ -406,6 +430,7 @@ func roleUserIDs(ctx context.Context, roleID string) ([]string, error) {
 		return nil, err
 	}
 	out := make([]string, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		out = append(out, strings.TrimPrefix(record[cols.V0].String(), "user:"))
 	}
@@ -423,6 +448,7 @@ func userDepartmentNames(ctx context.Context, userIDs []string) (map[string][]st
 		return nil, err
 	}
 	out := make(map[string][]string)
+	// 逐项处理查询结果。
 	for _, record := range records {
 		userID := record["user_id"].String()
 		out[userID] = append(out[userID], record["dept_name"].String())
@@ -430,6 +456,8 @@ func userDepartmentNames(ctx context.Context, userIDs []string) (map[string][]st
 	return out, nil
 }
 
+// removeRolePoliciesTx 清除角色作为授权主体，以及角色继承关系两端的引用。
+// 使用硬删除释放关联记录；由调用方与角色删除放在同一事务中。
 func removeRolePoliciesTx(ctx context.Context, tx gdb.TX, roleID string) error {
 	cols := dao.SysCasbinRule.Columns()
 	key := "role:" + roleID
@@ -443,6 +471,7 @@ func removeRolePoliciesTx(ctx context.Context, tx gdb.TX, roleID string) error {
 	return err
 }
 
+// menuIDsWithAncestors 沿 ParentId 向上补齐菜单，seen 也防止异常环形关系反复遍历。
 func menuIDsWithAncestors(ctx context.Context, menuIDs []string) ([]string, error) {
 	cols := dao.SysMenu.Columns()
 	records, err := dao.SysMenu.Ctx(ctx).WhereNull(cols.DeletedAt).Fields(cols.Id, cols.ParentId).All()
@@ -450,11 +479,13 @@ func menuIDsWithAncestors(ctx context.Context, menuIDs []string) ([]string, erro
 		return nil, err
 	}
 	parentOf := make(map[string]string, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		parentOf[record[cols.Id].String()] = record[cols.ParentId].String()
 	}
 	out := make([]string, 0, len(menuIDs))
 	seen := make(map[string]bool)
+	// 逐项处理菜单标识。
 	for _, id := range menuIDs {
 		cursor := id
 		for cursor != "" && !seen[cursor] {
@@ -477,6 +508,7 @@ func roleWildcardMenuIDs(ctx context.Context, roleID string) ([]string, error) {
 		return nil, err
 	}
 	all := make(map[string]bool, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		all[record[cols.Id].String()] = true
 	}
@@ -485,6 +517,7 @@ func roleWildcardMenuIDs(ctx context.Context, roleID string) ([]string, error) {
 		return nil, err
 	}
 	out := make([]string, 0, len(held))
+	// 逐项处理held。
 	for _, id := range held {
 		if all[id] {
 			out = append(out, id)
@@ -496,6 +529,7 @@ func roleWildcardMenuIDs(ctx context.Context, roleID string) ([]string, error) {
 func dedupeStrings(items []string) []string {
 	seen := make(map[string]bool, len(items))
 	out := make([]string, 0, len(items))
+	// 逐项处理条目。
 	for _, item := range items {
 		if item == "" || seen[item] {
 			continue

@@ -245,12 +245,26 @@ func TestAuthFlow(t *testing.T) {
 		t.Fatalf("申请重置密码: %q %v", resetToken, err)
 	}
 	const resetPassword = "ResetPassw0rd!789"
-	if _, _, err = auth.ResetPasswordByToken(ctx, resetToken, resetPassword); err != nil {
-		t.Fatalf("重置密码: %v", err)
+	results := make(chan error, 8)
+	start := make(chan struct{})
+	for i := 0; i < cap(results); i++ {
+		go func() {
+			<-start
+			_, _, err := auth.ResetPasswordByToken(ctx, resetToken, resetPassword)
+			results <- err
+		}()
 	}
-	if _, _, err = auth.ResetPasswordByToken(ctx, resetToken, resetPassword); err == nil {
-		t.Fatal("重置令牌应只能消费一次")
+	close(start)
+	successes := 0
+	for i := 0; i < cap(results); i++ {
+		if <-results == nil {
+			successes++
+		}
 	}
+	if successes != 1 {
+		t.Fatalf("并发重置令牌应仅成功一次,得到 %d", successes)
+	}
+
 	if _, _, _, err = auth.Login(ctx, newEmail, newPassword, "", 0, 0, "", "", ""); err == nil {
 		t.Fatal("旧密码重置后仍可登录")
 	}

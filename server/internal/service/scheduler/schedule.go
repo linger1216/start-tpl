@@ -16,12 +16,14 @@ const (
 	maxRetryDelay      = 24 * time.Hour
 )
 
+// Schedule 表示间隔调度或 Cron 调度；Timezone 用于计算 Cron 时间。
 type Schedule struct {
-	IntervalSeconds int
-	CronExpression  string
-	Timezone        string
+	IntervalSeconds int    // 间隔调度的秒数
+	CronExpression  string // Cron 调度表达式
+	Timezone        string // 计算 Cron 时间所使用的时区
 }
 
+// ParseSchedule 校验调度方式、时间间隔和时区，并生成统一配置。
 func ParseSchedule(mode string, intervalSeconds int, cronExpression, timezone string) (Schedule, error) {
 	timezone = normalizeTimezone(timezone)
 	if _, err := time.LoadLocation(timezone); err != nil {
@@ -46,6 +48,7 @@ func ParseSchedule(mode string, intervalSeconds int, cronExpression, timezone st
 	}
 }
 
+// NextRun 从指定时间计算下一次执行时间。
 func NextRun(schedule Schedule, after time.Time) (time.Time, error) {
 	if schedule.CronExpression != "" {
 		location, err := time.LoadLocation(normalizeTimezone(schedule.Timezone))

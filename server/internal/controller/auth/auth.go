@@ -23,12 +23,15 @@ import (
 	usersvc "stacktpl/server/internal/service/user"
 )
 
+// Controller 承接 HTTP 请求，负责权限检查、调用业务服务和组装响应。
 type Controller struct{}
 
+// New 创建供 GoFrame 路由绑定的控制器。
 func New() *Controller {
 	return &Controller{}
 }
 
+// Captcha 处理取登录验证码请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Captcha(ctx context.Context, req *v1.CaptchaReq) (*v1.CaptchaRes, error) {
 	res := &v1.CaptchaRes{Enabled: captcha.IsEnabled(ctx)}
 	if !res.Enabled {
@@ -48,6 +51,7 @@ func (c *Controller) Captcha(ctx context.Context, req *v1.CaptchaReq) (*v1.Captc
 	return res, nil
 }
 
+// VerifyCaptcha 处理校验滑动验证码请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) VerifyCaptcha(ctx context.Context, req *v1.VerifyCaptchaReq) (*v1.VerifyCaptchaRes, error) {
 	proof, ok := captcha.VerifyAndIssueProof(req.CaptchaId, req.CaptchaX, req.CaptchaY)
 	if !ok {
@@ -56,6 +60,7 @@ func (c *Controller) VerifyCaptcha(ctx context.Context, req *v1.VerifyCaptchaReq
 	return &v1.VerifyCaptchaRes{Verified: true, Proof: proof}, nil
 }
 
+// Login 处理邮箱密码登录请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Login(ctx context.Context, req *v1.LoginReq) (*v1.LoginRes, error) {
 	r := g.RequestFromCtx(ctx)
 	token, expiresAt, user, err := authsvc.Login(
@@ -72,6 +77,7 @@ func (c *Controller) Login(ctx context.Context, req *v1.LoginReq) (*v1.LoginRes,
 		return nil, err
 	}
 	writeAuthAudit(ctx, "auth.login", "登录", user.ID, user.Name, user.Email, nil)
+	// 身份校验与会话落库成功后才下发 Cookie；响应体返回用户和到期时间。
 	setSessionCookie(r, token, expiresAt)
 	clearLegacyCookies(r)
 	return &v1.LoginRes{
@@ -80,6 +86,7 @@ func (c *Controller) Login(ctx context.Context, req *v1.LoginReq) (*v1.LoginRes,
 	}, nil
 }
 
+// Logout 处理退出登录请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Logout(ctx context.Context, req *v1.LogoutReq) (*v1.LogoutRes, error) {
 	r := g.RequestFromCtx(ctx)
 	token := session.TokenFromRequest(r)
@@ -98,6 +105,7 @@ func (c *Controller) Logout(ctx context.Context, req *v1.LogoutReq) (*v1.LogoutR
 	return &v1.LogoutRes{}, nil
 }
 
+// Session 处理当前登录用户请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Session(ctx context.Context, req *v1.SessionReq) (*v1.SessionRes, error) {
 	r := g.RequestFromCtx(ctx)
 	identity, err := authsvc.CurrentIdentity(ctx, session.TokenFromRequest(r))
@@ -108,12 +116,14 @@ func (c *Controller) Session(ctx context.Context, req *v1.SessionReq) (*v1.Sessi
 	return &user, nil
 }
 
+// AccessCheck 处理当前用户能否打开指定页面请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) AccessCheck(ctx context.Context, req *v1.AccessCheckReq) (*v1.AccessCheckRes, error) {
 	r := g.RequestFromCtx(ctx)
 	identity, err := authsvc.CurrentIdentity(ctx, session.TokenFromRequest(r))
 	if err != nil {
 		return nil, err
 	}
+	// 页面访问检查只判断当前路径；业务写入接口仍各自检查操作权限。
 	allowed, pageName, err := permission.CanViewPath(ctx, identity.ID, req.Path)
 	if err != nil {
 		return nil, err
@@ -122,6 +132,7 @@ func (c *Controller) AccessCheck(ctx context.Context, req *v1.AccessCheckReq) (*
 	return &info, nil
 }
 
+// Profile 处理个人资料请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Profile(ctx context.Context, req *v1.ProfileReq) (*v1.ProfileRes, error) {
 	r := g.RequestFromCtx(ctx)
 	identity, err := authsvc.CurrentIdentity(ctx, session.TokenFromRequest(r))
@@ -136,6 +147,7 @@ func (c *Controller) Profile(ctx context.Context, req *v1.ProfileReq) (*v1.Profi
 	return &info, nil
 }
 
+// UpdateProfile 处理修改自己的姓名请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) UpdateProfile(ctx context.Context, req *v1.UpdateProfileReq) (*v1.UpdateProfileRes, error) {
 	r := g.RequestFromCtx(ctx)
 	token := session.TokenFromRequest(r)
@@ -186,6 +198,7 @@ func profileInfoOf(ctx context.Context, row *usersvc.Row) v1.ProfileInfo {
 	}
 }
 
+// SendEmailVerification 处理发送邮箱验证邮件请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) SendEmailVerification(ctx context.Context, req *v1.SendEmailVerificationReq) (*v1.SendEmailVerificationRes, error) {
 	r := g.RequestFromCtx(ctx)
 	identity, err := authsvc.CurrentIdentity(ctx, session.TokenFromRequest(r))
@@ -200,6 +213,7 @@ func (c *Controller) SendEmailVerification(ctx context.Context, req *v1.SendEmai
 	return &v1.SendEmailVerificationRes{Sent: true}, nil
 }
 
+// ChangeEmail 处理申请更换邮箱请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) ChangeEmail(ctx context.Context, req *v1.ChangeEmailReq) (*v1.ChangeEmailRes, error) {
 	r := g.RequestFromCtx(ctx)
 	token := session.TokenFromRequest(r)
@@ -215,6 +229,7 @@ func (c *Controller) ChangeEmail(ctx context.Context, req *v1.ChangeEmailReq) (*
 	return &v1.ChangeEmailRes{Sent: true}, nil
 }
 
+// VerifyEmail 处理消费邮箱验证令牌请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) VerifyEmail(ctx context.Context, req *v1.VerifyEmailReq) (*v1.VerifyEmailRes, error) {
 	userID, email, err := authsvc.VerifyEmail(ctx, req.Token)
 	writeAuthAudit(ctx, "auth.verifyEmail", "验证邮箱", userID, "", email, err)
@@ -224,6 +239,7 @@ func (c *Controller) VerifyEmail(ctx context.Context, req *v1.VerifyEmailReq) (*
 	return &v1.VerifyEmailRes{Verified: true, Email: email}, nil
 }
 
+// ListSessions 处理我的登录设备请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) ListSessions(ctx context.Context, req *v1.ListSessionsReq) (*v1.ListSessionsRes, error) {
 	r := g.RequestFromCtx(ctx)
 	token := session.TokenFromRequest(r)
@@ -249,6 +265,7 @@ func (c *Controller) ListSessions(ctx context.Context, req *v1.ListSessionsReq) 
 	return &v1.ListSessionsRes{Rows: rows}, nil
 }
 
+// RemoveSession 处理退出指定设备请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) RemoveSession(ctx context.Context, req *v1.RemoveSessionReq) (*v1.RemoveSessionRes, error) {
 	r := g.RequestFromCtx(ctx)
 	token := session.TokenFromRequest(r)
@@ -266,6 +283,7 @@ func (c *Controller) RemoveSession(ctx context.Context, req *v1.RemoveSessionReq
 	return &v1.RemoveSessionRes{Success: true, Current: current}, nil
 }
 
+// RemoveOtherSessions 处理退出其它设备请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) RemoveOtherSessions(ctx context.Context, req *v1.RemoveOtherSessionsReq) (*v1.RemoveOtherSessionsRes, error) {
 	r := g.RequestFromCtx(ctx)
 	token := session.TokenFromRequest(r)
@@ -279,6 +297,7 @@ func (c *Controller) RemoveOtherSessions(ctx context.Context, req *v1.RemoveOthe
 	return &v1.RemoveOtherSessionsRes{Success: true}, nil
 }
 
+// ForgotPassword 处理发送重置密码邮件请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) ForgotPassword(ctx context.Context, req *v1.ForgotPasswordReq) (*v1.ForgotPasswordRes, error) {
 	_, err := authsvc.RequestPasswordReset(ctx, req.Email)
 	writeAuthAudit(ctx, "auth.forgotPassword", "申请重置密码", "", "", req.Email, err)
@@ -288,6 +307,7 @@ func (c *Controller) ForgotPassword(ctx context.Context, req *v1.ForgotPasswordR
 	return &v1.ForgotPasswordRes{}, nil
 }
 
+// ResetPassword 处理用令牌重置密码请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) ResetPassword(ctx context.Context, req *v1.ResetPasswordReq) (*v1.ResetPasswordRes, error) {
 	userID, email, err := authsvc.ResetPasswordByToken(ctx, req.Token, req.NewPassword)
 	writeAuthAudit(ctx, "auth.resetPassword", "重置密码", userID, "", email, err)
@@ -297,6 +317,7 @@ func (c *Controller) ResetPassword(ctx context.Context, req *v1.ResetPasswordReq
 	return &v1.ResetPasswordRes{}, nil
 }
 
+// ChangePassword 处理修改密码请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) ChangePassword(ctx context.Context, req *v1.ChangePasswordReq) (*v1.ChangePasswordRes, error) {
 	r := g.RequestFromCtx(ctx)
 	token := session.TokenFromRequest(r)

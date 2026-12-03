@@ -27,25 +27,29 @@ import (
 	"stacktpl/server/internal/service/permission"
 )
 
+// Row 汇总用户及其关联的角色、部门，供列表和详情共用。
 type Row struct {
-	User            entity.SysUser
-	DepartmentIDs   []string
-	DepartmentNames []string
-	RoleIDs         []string
-	RoleNames       []string
+	User            entity.SysUser // 用户基础资料
+	DepartmentIDs   []string       // 关联部门的标识列表
+	DepartmentNames []string       // 关联部门的名称列表
+	RoleIDs         []string       // 关联角色的标识列表
+	RoleNames       []string       // 关联角色的名称列表
 }
 
+// Stats 是用户列表页使用的全局统计。
 type Stats struct {
-	Total    int
+	Total    int // 总数量
 	Assigned int
 }
 
+// PageResult 将当前页、筛选总数和全局统计一起返回。
 type PageResult struct {
-	Items []Row
-	Total int
+	Items []Row // 当前结果中的条目
+	Total int   // 总数量
 	Stats Stats
 }
 
+// Page 查询用户分页，showPhone 控制结果是否包含电话号码。
 func Page(ctx context.Context, keyword string, page, pageSize int, status *int, showPhone bool) (*PageResult, error) {
 	if page < 1 {
 		page = 1
@@ -114,6 +118,7 @@ func GetByID(ctx context.Context, id string, showPhone bool) (*Row, error) {
 	}, nil
 }
 
+// List 按名称和邮箱列出用户，showPhone 控制电话号码可见性。
 func List(ctx context.Context, showPhone bool) ([]Row, error) {
 	cols := dao.SysUser.Columns()
 	records, err := dao.SysUser.Ctx(ctx).WhereNull(cols.DeletedAt).
@@ -124,6 +129,7 @@ func List(ctx context.Context, showPhone bool) ([]Row, error) {
 	return rowsFromRecords(ctx, records, showPhone)
 }
 
+// Create 在同一事务内创建用户和密码账号。
 func Create(ctx context.Context, name, email, plainPassword, actorID string) (*entity.SysUser, error) {
 	name = strings.TrimSpace(name)
 	email = strings.ToLower(strings.TrimSpace(email))
@@ -168,6 +174,7 @@ func Create(ctx context.Context, name, email, plainPassword, actorID string) (*e
 	return findUser(ctx, userID)
 }
 
+// Update 同步用户资料、登录邮箱以及角色和部门关系。
 func Update(
 	ctx context.Context,
 	id, name, email string,
@@ -207,19 +214,24 @@ func Update(
 	if err != nil {
 		return err
 	}
-	if !callerIsAdmin {
-		for _, roleID := range roleIDs {
-			adminRole, err := permission.IsAdminRole(ctx, roleID)
-			if err != nil {
-				return err
-			}
-			if adminRole {
-				return gerror.NewCode(consts.CodeForbidden, "只有系统管理员才能分配管理员角色")
-			}
-		}
-	}
-
+	// 用户、登录账号和角色/部门关系必须一起更新；先锁住目标用户。
 	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		userCols := dao.SysUser.Columns()
+		target, err := dao.SysUser.Ctx(ctx).TX(tx).Where(userCols.Id, id).Fields(userCols.Id).LockUpdate().One()
+		if err != nil {
+			return err
+		}
+		if target.IsEmpty() {
+			return gerror.NewCode(consts.CodeNotFound, "用户不存在")
+		}
+		// 同时检查原角色与新角色，防止通过编辑用户移除管理员角色。
+		previous, err := directRoleIDsOfUser(ctx, id)
+		if err != nil {
+			return err
+		}
+		if err := permission.RequireRoleMembershipChange(ctx, callerID, append(previous, roleIDs...)...); err != nil {
+			return err
+		}
 		data := do.SysUser{
 			Name:          name,
 			Email:         email,
@@ -315,28 +327,19 @@ func ResetPassword(ctx context.Context, userID, newPassword, actorID string, act
 	if err != nil {
 		return err
 	}
-	cols := dao.SysAccount.Columns()
-	result, err := dao.SysAccount.Ctx(ctx).
-		Where(cols.UserId, user.Id).
-		Where(cols.Provider, "credential").
-		Data(do.SysAccount{Password: hash, UpdatedBy: convert.NullableActor(actorID)}).
-		Update()
+	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		return ResetCredentialsTx(ctx, tx, user.Id, user.Email, hash, actorID)
+	})
 	if err != nil {
 		return err
 	}
-	if affected, _ := result.RowsAffected(); affected == 0 {
-		return gerror.NewCode(consts.CodeNotFound, "账号不存在")
-	}
-	// 重置成功后解除登录锁定,否则用户仍会被 429 挡住。
-	_, _ = dao.SysAccountLockout.Ctx(ctx).
-		Where(dao.SysAccountLockout.Columns().Email, user.Email).
-		Delete()
 	if err = mailer.SendNotice(ctx, user.Email, "密码已重置", "管理员已重置你的账号密码,请使用新密码登录。如非本人操作,请立即联系管理员。"); err != nil {
 		g.Log().Warningf(ctx, "发送密码重置通知失败: %v", err)
 	}
-	return session.RevokeOtherSessions(ctx, userID, "")
+	return nil
 }
 
+// Remove 删除用户及其关联数据，并保护管理员账号。
 func Remove(ctx context.Context, userIDs []string, callerID string, callerIsAdmin bool) (int, error) {
 	if len(userIDs) == 0 {
 		return 0, gerror.NewCode(consts.CodeBadRequest, "至少选一个账号")
@@ -344,6 +347,7 @@ func Remove(ctx context.Context, userIDs []string, callerID string, callerIsAdmi
 	if len(userIDs) > 100 {
 		return 0, gerror.NewCode(consts.CodeBadRequest, "一次最多删 100 个账号")
 	}
+	// 逐项处理用户标识。
 	for _, id := range userIDs {
 		if id == callerID {
 			return 0, gerror.NewCode(consts.CodeForbidden, "不能删除当前登录的账号")
@@ -367,6 +371,7 @@ func Remove(ctx context.Context, userIDs []string, callerID string, callerIsAdmi
 	sort.Slice(rows, func(i, j int) bool { return rows[i].Id < rows[j].Id })
 
 	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		// 逐项处理结果行。
 		for _, item := range rows {
 			if _, err := dao.SysSession.Ctx(ctx).TX(tx).Where(dao.SysSession.Columns().UserId, item.Id).Unscoped().Delete(); err != nil {
 				return err
@@ -428,6 +433,7 @@ func DirectRoles(ctx context.Context, userID string) ([]RoleRef, error) {
 		return nil, err
 	}
 	out := make([]RoleRef, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var role entity.SysRole
 		if err = record.Struct(&role); err != nil {
@@ -441,6 +447,7 @@ func DirectRoles(ctx context.Context, userID string) ([]RoleRef, error) {
 func rowsFromRecords(ctx context.Context, records []gdb.Record, showPhone bool) ([]Row, error) {
 	rows := make([]Row, 0, len(records))
 	userIDs := make([]string, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var user entity.SysUser
 		if err := record.Struct(&user); err != nil {
@@ -463,6 +470,7 @@ func rowsFromRecords(ctx context.Context, records []gdb.Record, showPhone bool) 
 	if err != nil {
 		return nil, err
 	}
+	// 逐项处理结果行。
 	for i := range rows {
 		rows[i].DepartmentIDs = depts[rows[i].User.Id].IDs
 		rows[i].DepartmentNames = depts[rows[i].User.Id].Names
@@ -496,6 +504,7 @@ func departmentRefsOfUsers(ctx context.Context, userIDs []string) (map[string]id
 		return nil, err
 	}
 	out := make(map[string]idNameRefs)
+	// 逐项处理查询结果。
 	for _, record := range records {
 		userID := record["user_id"].String()
 		item := out[userID]
@@ -509,6 +518,7 @@ func departmentRefsOfUsers(ctx context.Context, userIDs []string) (map[string]id
 func roleRefsOfUsers(ctx context.Context, userIDs []string) (map[string]idNameRefs, error) {
 	ruleCols := dao.SysCasbinRule.Columns()
 	keys := make([]string, 0, len(userIDs))
+	// 逐项处理用户标识。
 	for _, id := range userIDs {
 		keys = append(keys, "user:"+id)
 	}
@@ -526,10 +536,12 @@ func roleRefsOfUsers(ctx context.Context, userIDs []string) (map[string]idNameRe
 		return nil, err
 	}
 	nameOf := make(map[string]string, len(roleRecords))
+	// 逐项处理roleRecords。
 	for _, record := range roleRecords {
 		nameOf[record[roleCols.Id].String()] = record[roleCols.Name].String()
 	}
 	out := make(map[string]idNameRefs)
+	// 逐项处理查询结果。
 	for _, record := range records {
 		userID := strings.TrimPrefix(record[ruleCols.V0].String(), "user:")
 		roleID := strings.TrimPrefix(record[ruleCols.V1].String(), "role:")
@@ -558,6 +570,7 @@ func userStats(ctx context.Context) (Stats, error) {
 		return Stats{}, err
 	}
 	aliveRoles := make(map[string]bool, len(roleRecords))
+	// 逐项处理roleRecords。
 	for _, record := range roleRecords {
 		aliveRoles[record[roleCols.Id].String()] = true
 	}
@@ -571,6 +584,7 @@ func userStats(ctx context.Context) (Stats, error) {
 		return Stats{}, err
 	}
 	assigned := make(map[string]bool)
+	// 逐项处理规则。
 	for _, record := range rules {
 		roleID := strings.TrimPrefix(record[ruleCols.V1].String(), "role:")
 		if aliveRoles[roleID] {
@@ -588,6 +602,7 @@ func replaceUserRolesTx(ctx context.Context, tx gdb.TX, userID string, roleIDs [
 		Unscoped().Delete(); err != nil {
 		return err
 	}
+	// 逐项处理角色标识。
 	for _, roleID := range roleIDs {
 		if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).Data(do.SysCasbinRule{
 			Id:    ids.New(),
@@ -609,13 +624,16 @@ func syncUserDepartmentsTx(ctx context.Context, tx gdb.TX, userID string, deptID
 		return err
 	}
 	current := make(map[string]bool, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		current[record[cols.DepartmentId].String()] = true
 	}
 	target := make(map[string]bool, len(deptIDs))
+	// 逐项处理部门标识。
 	for _, id := range deptIDs {
 		target[id] = true
 	}
+	// 逐项处理current。
 	for id := range current {
 		if !target[id] {
 			if _, err := dao.SysUserDept.Ctx(ctx).TX(tx).
@@ -624,6 +642,7 @@ func syncUserDepartmentsTx(ctx context.Context, tx gdb.TX, userID string, deptID
 			}
 		}
 	}
+	// 逐项处理target。
 	for id := range target {
 		if !current[id] {
 			if _, err := dao.SysUserDept.Ctx(ctx).TX(tx).Data(do.SysUserDept{
@@ -648,10 +667,12 @@ func assertAliveIDs(ctx context.Context, model *gdb.Model, idColumn string, requ
 		return nil, err
 	}
 	found := make(map[string]bool, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		found[record[idColumn].String()] = true
 	}
 	var missing []string
+	// 逐项处理idsValue。
 	for _, id := range idsValue {
 		if !found[id] {
 			missing = append(missing, id)
@@ -675,6 +696,7 @@ func directRoleIDsOfUser(ctx context.Context, userID string) ([]string, error) {
 		return nil, err
 	}
 	out := make([]string, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		out = append(out, strings.TrimPrefix(record[cols.V1].String(), "role:"))
 	}
@@ -707,6 +729,7 @@ func findUsersIncludingDeleted(ctx context.Context, userIDs []string) ([]entity.
 		return nil, err
 	}
 	out := make([]entity.SysUser, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var user entity.SysUser
 		if err = record.Struct(&user); err != nil {
@@ -797,6 +820,7 @@ func emptyIfNil(items []string) []string {
 func dedupeStrings(items []string) []string {
 	seen := make(map[string]bool, len(items))
 	out := make([]string, 0, len(items))
+	// 逐项处理条目。
 	for _, item := range items {
 		if item == "" || seen[item] {
 			continue

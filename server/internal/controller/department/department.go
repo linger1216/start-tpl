@@ -11,12 +11,15 @@ import (
 	deptsvc "stacktpl/server/internal/service/department"
 )
 
+// Controller 承接 HTTP 请求，负责权限检查、调用业务服务和组装响应。
 type Controller struct{}
 
+// New 创建供 GoFrame 路由绑定的控制器。
 func New() *Controller {
 	return &Controller{}
 }
 
+// List 处理全部部门请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) List(ctx context.Context, req *v1.ListDepartmentsReq) (*v1.ListDepartmentsRes, error) {
 	if _, err := guard.Require(ctx,
 		"page:settings_departments:view",
@@ -38,6 +41,7 @@ func (c *Controller) List(ctx context.Context, req *v1.ListDepartmentsReq) (*v1.
 	return &v1.ListDepartmentsRes{Rows: items}, nil
 }
 
+// Create 处理新增部门请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Create(ctx context.Context, req *v1.CreateDepartmentReq) (*v1.DepartmentRes, error) {
 	identity, err := guard.Require(ctx, "sys:department:add")
 	if err != nil {
@@ -51,6 +55,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateDepartmentReq) (*
 	return &item, nil
 }
 
+// Update 处理修改部门请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateDepartmentReq) (*v1.DepartmentRes, error) {
 	identity, err := guard.Require(ctx, "sys:department:edit")
 	if err != nil {
@@ -64,6 +69,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateDepartmentReq) (*
 	return &item, nil
 }
 
+// Remove 处理删除部门请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveDepartmentReq) (*v1.SuccessRes, error) {
 	identity, err := guard.Require(ctx, "sys:department:remove")
 	if err != nil {
@@ -75,6 +81,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveDepartmentReq) (*
 	return &v1.SuccessRes{Success: true}, nil
 }
 
+// Reorder 处理同级重排请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Reorder(ctx context.Context, req *v1.ReorderDepartmentsReq) (*v1.ReorderDepartmentsRes, error) {
 	if _, err := guard.Require(ctx, "sys:department:sort"); err != nil {
 		return nil, err
@@ -86,6 +93,7 @@ func (c *Controller) Reorder(ctx context.Context, req *v1.ReorderDepartmentsReq)
 	return &v1.ReorderDepartmentsRes{Updated: updated}, nil
 }
 
+// Members 处理部门成员请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Members(ctx context.Context, req *v1.DepartmentMembersReq) (*v1.DepartmentMembersRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_departments:view"); err != nil {
 		return nil, err
@@ -107,6 +115,7 @@ func (c *Controller) Members(ctx context.Context, req *v1.DepartmentMembersReq) 
 	return &v1.DepartmentMembersRes{Rows: items}, nil
 }
 
+// AddMember 处理加入部门请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) AddMember(ctx context.Context, req *v1.AddDepartmentMemberReq) (*v1.SuccessRes, error) {
 	identity, err := guard.Require(ctx, "sys:department:member")
 	if err != nil {
@@ -118,6 +127,7 @@ func (c *Controller) AddMember(ctx context.Context, req *v1.AddDepartmentMemberR
 	return &v1.SuccessRes{Success: true}, nil
 }
 
+// RemoveMember 处理移出部门请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) RemoveMember(ctx context.Context, req *v1.RemoveDepartmentMemberReq) (*v1.SuccessRes, error) {
 	if _, err := guard.Require(ctx, "sys:department:member"); err != nil {
 		return nil, err

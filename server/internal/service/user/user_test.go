@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/gtime"
@@ -15,7 +17,9 @@ import (
 	"stacktpl/server/internal/config"
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/dbtx"
 	"stacktpl/server/internal/library/password"
+	"stacktpl/server/internal/library/session"
 	"stacktpl/server/internal/model/do"
 	deptsvc "stacktpl/server/internal/service/department"
 	rolesvc "stacktpl/server/internal/service/role"
@@ -69,6 +73,9 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 		t.Fatalf("搜索应命中 1 条,得到 total=%d items=%d", page.Total, len(page.Items))
 	}
 
+	if err := usersvc.Update(ctx, "missing-"+suffix, "不存在", "missing-"+suffix+"@example.com", nil, nil, nil, false, nil, nil, caller.Id, false); gerror.Code(err).Code() != consts.CodeNotFound.Code() {
+		t.Fatalf("更新不存在的用户应返回 404: %v", err)
+	}
 	// 分配角色与部门
 	if err = usersvc.Update(
 		ctx,
@@ -103,6 +110,12 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 		Value(dao.SysRole.Columns().Id)
 	if err != nil || adminRoleID.IsNil() {
 		t.Fatalf("读取管理员角色: %v", err)
+	}
+	if err := rolesvc.AddUser(ctx, adminRoleID.String(), target.Id, caller.Id); gerror.Code(err).Code() != consts.CodeForbidden.Code() {
+		t.Fatalf("普通成员管理者应被拒绝: %v", err)
+	}
+	if err := rolesvc.RemoveUser(ctx, adminRoleID.String(), target.Id, caller.Id); gerror.Code(err).Code() != consts.CodeForbidden.Code() {
+		t.Fatalf("普通成员管理者不得移除管理员成员: %v", err)
 	}
 	err = usersvc.Update(
 		ctx,
@@ -160,6 +173,31 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 	}).Insert(); err != nil {
 		t.Fatalf("写入锁定: %v", err)
 	}
+	token, _, err := session.CreateSession(ctx, target.Id, "", "rollback-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = session.RevokeSession(ctx, token) })
+	rollback := errors.New("回滚重置操作")
+	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if err := usersvc.ResetCredentialsTx(ctx, tx, target.Id, target.Email, "discarded", caller.Id); err != nil {
+			return err
+		}
+		return rollback
+	})
+	if !errors.Is(err, rollback) {
+		t.Fatal(err)
+	}
+	stored, err := dao.SysAccount.Ctx(ctx).Where(dao.SysAccount.Columns().UserId, target.Id).Value(dao.SysAccount.Columns().Password)
+	if err != nil || stored.String() != account[dao.SysAccount.Columns().Password].String() {
+		t.Fatalf("回滚后密码发生变化: %v", err)
+	}
+	if locked, err := dao.SysAccountLockout.Ctx(ctx).Where(dao.SysAccountLockout.Columns().Email, target.Email).Exist(); err != nil || !locked {
+		t.Fatalf("回滚后锁定丢失: %v", err)
+	}
+	if identity, err := session.ResolveIdentity(ctx, token); err != nil || identity == nil {
+		t.Fatalf("回滚后会话丢失: %v", err)
+	}
 	if err = usersvc.ResetPassword(ctx, target.Id, "LockClear!123", caller.Id, true); err != nil {
 		t.Fatalf("重置密码(解锁): %v", err)
 	}
@@ -168,6 +206,9 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 		t.Fatalf("重置后锁定应清除,得到 %d %v", count, err)
 	}
 
+	if identity, err := session.ResolveIdentity(ctx, token); err != nil || identity != nil {
+		t.Fatalf("成功重置后旧会话应失效: %v", err)
+	}
 	// 停用账号
 	if err = usersvc.Update(
 		ctx,
@@ -195,7 +236,7 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 		{"name": "重复调用者", "email": caller.Email, "password": "Passw0rd!123"},
 		{"name": "坏角色", "email": "import-role-" + suffix + "@example.com", "password": "Passw0rd!123", "roles": "不存在角色"},
 		{"name": "坏部门", "email": "import-dept-" + suffix + "@example.com", "password": "Passw0rd!123", "departments": "不存在部门"},
-	}, caller.Id, true)
+	}, caller.Id)
 	if err != nil {
 		t.Fatalf("导入用户: %v", err)
 	}
@@ -214,7 +255,7 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 	deniedEmail := "import-admin-" + suffix + "@example.com"
 	denied, err := usersvc.Import(ctx, []map[string]string{
 		{"name": "越权导入", "email": deniedEmail, "password": "Passw0rd!123", "roles": "系统管理员"},
-	}, caller.Id, false)
+	}, caller.Id)
 	if err != nil {
 		t.Fatalf("导入越权测试: %v", err)
 	}

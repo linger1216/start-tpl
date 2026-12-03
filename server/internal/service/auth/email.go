@@ -103,89 +103,88 @@ func VerifyEmail(ctx context.Context, token string) (string, string, error) {
 	if token == "" {
 		return "", "", gerror.NewCode(consts.CodeBadRequest, "验证链接无效或已过期")
 	}
-	cols := dao.SysVerification.Columns()
-	record, err := dao.SysVerification.Ctx(ctx).
-		Where(cols.Value, hashVerificationToken(token)).
-		WhereGT(cols.ExpiresAt, gtime.Now()).
-		One()
-	if err != nil {
-		return "", "", err
-	}
-	if record.IsEmpty() {
-		return "", "", gerror.NewCode(consts.CodeBadRequest, "验证链接无效或已过期")
-	}
-	var item entity.SysVerification
-	if err = record.Struct(&item); err != nil {
-		return "", "", err
-	}
-	user, err := findUserByID(ctx, item.UserId)
-	if err != nil {
-		return "", "", err
-	}
-	switch item.Purpose {
-	case purposeVerifyEmail:
-		if !strings.EqualFold(user.Email, item.Identifier) {
-			return "", "", gerror.NewCode(consts.CodeBadRequest, "邮箱已变更,请重新发送验证邮件")
-		}
-		if _, err = dao.SysVerification.Ctx(ctx).Where(cols.Id, item.Id).Delete(); err != nil {
-			return "", "", err
-		}
-		if _, err = dao.SysUser.Ctx(ctx).
-			Where(dao.SysUser.Columns().Id, user.Id).
-			Data(do.SysUser{EmailVerified: 1, UpdatedBy: convert.NullableActor(user.Id)}).
-			Update(); err != nil {
-			return "", "", err
-		}
-		return user.Id, user.Email, nil
-	case purposeChangeEmail:
-		if err := usersvc.AssertEmailFree(ctx, item.Identifier, user.Id); err != nil {
-			return "", "", err
-		}
-		if _, err = dao.SysVerification.Ctx(ctx).Where(cols.Id, item.Id).Delete(); err != nil {
-			return "", "", err
-		}
-		confirmed, err := applyEmailChange(ctx, user, item.Identifier)
-		return user.Id, confirmed, err
-	default:
-		_, _ = dao.SysVerification.Ctx(ctx).Where(cols.Id, item.Id).Delete()
-		return "", "", gerror.NewCode(consts.CodeBadRequest, "验证链接无效或已过期")
-	}
-}
-
-func applyEmailChange(ctx context.Context, user *entity.SysUser, newEmail string) (string, error) {
-	if err := usersvc.AssertEmailFree(ctx, newEmail, user.Id); err != nil {
-		return "", err
-	}
-	userCols := dao.SysUser.Columns()
-	accountCols := dao.SysAccount.Columns()
+	// 两类验证共用令牌表，通过 Purpose 区分验证原邮箱和确认新邮箱。
+	// 这些变量在事务提交后用于返回结果及发送通知，不参与权限判断。
+	var userID, confirmed, oldEmail string
+	var changed bool
+	// 锁定令牌行后再检查和消费，并与用户/账号更新同事务提交，
+	// 并发请求只能有一次完成消费；写入失败会回滚令牌删除。
 	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-		if _, err := dao.SysUser.Ctx(ctx).TX(tx).
-			Where(userCols.Id, user.Id).
-			Data(do.SysUser{Email: newEmail, EmailVerified: 1, UpdatedBy: convert.NullableActor(user.Id)}).
-			Update(); err != nil {
-			return err
-		}
-		result, err := dao.SysAccount.Ctx(ctx).TX(tx).
-			Where(accountCols.UserId, user.Id).
-			Where(accountCols.Provider, providerCredential).
-			Data(do.SysAccount{Identifier: newEmail, UpdatedBy: convert.NullableActor(user.Id)}).
-			Update()
+		cols := dao.SysVerification.Columns()
+		record, err := dao.SysVerification.Ctx(ctx).TX(tx).Where(cols.Value, hashVerificationToken(token)).WhereGT(cols.ExpiresAt, gtime.Now()).LockUpdate().One()
 		if err != nil {
 			return err
 		}
-		if affected, _ := result.RowsAffected(); affected == 0 {
+		if record.IsEmpty() {
+			return gerror.NewCode(consts.CodeBadRequest, "验证链接无效或已过期")
+		}
+		var item entity.SysVerification
+		if err = record.Struct(&item); err != nil {
+			return err
+		}
+		userCols := dao.SysUser.Columns()
+		userRecord, err := dao.SysUser.Ctx(ctx).TX(tx).Where(userCols.Id, item.UserId).LockUpdate().One()
+		if err != nil {
+			return err
+		}
+		if userRecord.IsEmpty() {
 			return gerror.NewCode(consts.CodeNotFound, "账号不存在")
 		}
+		var user entity.SysUser
+		if err = userRecord.Struct(&user); err != nil {
+			return err
+		}
+		switch item.Purpose {
+		// 发送验证信后邮箱可能被修改，必须确认令牌指向的仍是当前邮箱。
+		case purposeVerifyEmail:
+			if !strings.EqualFold(user.Email, item.Identifier) {
+				return gerror.NewCode(consts.CodeBadRequest, "邮箱已变更,请重新发送验证邮件")
+			}
+			_, err = dao.SysUser.Ctx(ctx).TX(tx).Where(userCols.Id, user.Id).Data(do.SysUser{EmailVerified: 1, UpdatedBy: convert.NullableActor(user.Id)}).Update()
+			confirmed = user.Email
+		// 换绑需要同时修改用户邮箱和 credential 登录标识，避免两张表不一致。
+		case purposeChangeEmail:
+			if err = usersvc.AssertEmailFree(ctx, item.Identifier, user.Id); err != nil {
+				return err
+			}
+			_, err = dao.SysUser.Ctx(ctx).TX(tx).Where(userCols.Id, user.Id).Data(do.SysUser{Email: item.Identifier, EmailVerified: 1, UpdatedBy: convert.NullableActor(user.Id)}).Update()
+			if err != nil {
+				return err
+			}
+			accountCols := dao.SysAccount.Columns()
+			result, updateErr := dao.SysAccount.Ctx(ctx).TX(tx).Where(accountCols.UserId, user.Id).Where(accountCols.Provider, providerCredential).Data(do.SysAccount{Identifier: item.Identifier, UpdatedBy: convert.NullableActor(user.Id)}).Update()
+			if updateErr != nil {
+				return updateErr
+			}
+			affected, e := result.RowsAffected()
+			if e != nil {
+				return e
+			}
+			if affected == 0 {
+				return gerror.NewCode(consts.CodeNotFound, "账号不存在")
+			}
+			confirmed, oldEmail, changed = item.Identifier, user.Email, true
+		default:
+			return gerror.NewCode(consts.CodeBadRequest, "验证链接无效或已过期")
+		}
+		if err != nil {
+			return err
+		}
+		if _, err = dao.SysVerification.Ctx(ctx).TX(tx).Where(cols.Id, item.Id).Unscoped().Delete(); err != nil {
+			return err
+		}
+		userID = user.Id
 		return nil
 	})
 	if err != nil {
-		return "", err
+		return "", "", err
 	}
-	if err = mailer.SendNotice(ctx, user.Email, "邮箱已变更",
-		fmt.Sprintf("你的登录邮箱已从 %s 变更为 %s。如非本人操作,请立即联系管理员。", user.Email, newEmail)); err != nil {
-		g.Log().Warningf(ctx, "发送换绑通知失败: %v", err)
+	if changed {
+		if err = mailer.SendNotice(ctx, oldEmail, "邮箱已变更", fmt.Sprintf("你的登录邮箱已从 %s 变更为 %s。如非本人操作,请立即联系管理员。", oldEmail, confirmed)); err != nil {
+			g.Log().Warningf(ctx, "发送换绑通知失败: %v", err)
+		}
 	}
-	return newEmail, nil
+	return userID, confirmed, nil
 }
 
 func createVerificationToken(ctx context.Context, userID, purpose, identifier string) (string, error) {

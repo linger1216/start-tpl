@@ -7,6 +7,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
@@ -15,6 +16,7 @@ import (
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/library/captcha"
 	"stacktpl/server/internal/library/convert"
+	"stacktpl/server/internal/library/dbtx"
 	"stacktpl/server/internal/library/mailer"
 	"stacktpl/server/internal/library/password"
 	"stacktpl/server/internal/library/ratelimit"
@@ -26,6 +28,8 @@ import (
 
 const providerCredential = "credential"
 
+// Login 依次校验验证码、IP 失败频率、账号锁定和密码，最后签发数据库会话。
+// 返回原始令牌及到期时间，由 controller 写入 Cookie；身份用于组装登录响应。
 func Login(
 	ctx context.Context,
 	email, plainPassword, captchaID string,
@@ -36,6 +40,7 @@ func Login(
 	if captcha.IsEnabled(ctx) && !captcha.ConsumeProof(captchaProof) && !captcha.VerifyAndConsume(captchaID, captchaX, captchaY) {
 		return "", nil, session.Identity{}, gerror.NewCode(consts.CodeBadRequest, "验证码错误或已过期")
 	}
+	// IP 限流与邮箱锁定分别约束同一来源和同一账号，失败时两者都会计数。
 	limitKey := ratelimit.LoginKey(ip)
 	if allowed, err := ratelimit.IsWithinLimit(ctx, limitKey, ratelimit.LoginLimit); err != nil {
 		return "", nil, session.Identity{}, err
@@ -53,17 +58,27 @@ func Login(
 	if err != nil {
 		return "", nil, session.Identity{}, err
 	}
+	// 不区分用户不存在和密码错误的对外文案，避免直接暴露账号是否存在。
 	if user == nil || hash == "" {
-		_ = recordLoginFailure(ctx, email, ip)
-		_ = ratelimit.Increment(ctx, limitKey)
+		if err = recordLoginFailure(ctx, email, ip); err != nil {
+			return "", nil, session.Identity{}, err
+		}
+		if err = ratelimit.Increment(ctx, limitKey); err != nil {
+			return "", nil, session.Identity{}, err
+		}
 		return "", nil, session.Identity{}, errInvalidCredentials()
 	}
 	ok, err := password.Verify(hash, plainPassword)
 	if err != nil || !ok {
-		_ = recordLoginFailure(ctx, email, ip)
-		_ = ratelimit.Increment(ctx, limitKey)
+		if err = recordLoginFailure(ctx, email, ip); err != nil {
+			return "", nil, session.Identity{}, err
+		}
+		if err = ratelimit.Increment(ctx, limitKey); err != nil {
+			return "", nil, session.Identity{}, err
+		}
 		return "", nil, session.Identity{}, errInvalidCredentials()
 	}
+	// 凭据正确后清除账号失败记录，再创建新的会话。
 	if err = resetLoginLockout(ctx, email); err != nil {
 		return "", nil, session.Identity{}, err
 	}
@@ -115,16 +130,21 @@ func ChangePassword(ctx context.Context, token, oldPassword, newPassword string)
 	if err != nil {
 		return err
 	}
-	if _, err = dao.SysAccount.Ctx(ctx).
-		Where(dao.SysAccount.Columns().Id, account.Id).
-		Data(do.SysAccount{Password: hash}).
-		Update(); err != nil {
+	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if _, err := dao.SysAccount.Ctx(ctx).TX(tx).Where(dao.SysAccount.Columns().Id, account.Id).Data(do.SysAccount{Password: hash}).Update(); err != nil {
+			return err
+		}
+		cols := dao.SysSession.Columns()
+		_, err := dao.SysSession.Ctx(ctx).TX(tx).Where(cols.UserId, identity.ID).WhereNot(cols.SessionToken, token).Unscoped().Delete()
+		return err
+	})
+	if err != nil {
 		return err
 	}
 	if err = mailer.SendNotice(ctx, identity.Email, "密码已修改", "你的账号密码已修改,其它设备上的登录已失效。如非本人操作,请立即联系管理员。"); err != nil {
 		g.Log().Warningf(ctx, "发送改密通知失败: %v", err)
 	}
-	return session.RevokeOtherSessions(ctx, identity.ID, token)
+	return nil
 }
 
 // UpdateProfile 只允许改自己的显示名;邮箱与角色仍由管理员维护。

@@ -15,9 +15,9 @@ import (
 )
 
 type Filter struct {
-	Path       string
+	Path       string // 路由或资源路径
 	OperatorID string
-	Status     *int
+	Status     *int // 状态值
 	Keyword    string
 	StartTime  string
 	EndTime    string
@@ -62,6 +62,7 @@ func List(ctx context.Context, filter Filter) ([]entity.SysLog, error) {
 		return nil, err
 	}
 	rows := make([]entity.SysLog, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var row entity.SysLog
 		if err = record.Struct(&row); err != nil {

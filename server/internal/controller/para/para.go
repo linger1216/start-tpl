@@ -11,8 +11,10 @@ import (
 	parasvc "stacktpl/server/internal/service/para"
 )
 
+// Controller 承接 HTTP 请求，负责权限检查、调用业务服务和组装响应。
 type Controller struct{}
 
+// New 创建供 GoFrame 路由绑定的控制器。
 func New() *Controller {
 	return &Controller{}
 }
@@ -39,6 +41,7 @@ func fromOptions(options *v1.ParaOptions) *parasvc.Options {
 	return &parasvc.Options{Source: options.Source, Values: values, Code: options.Code}
 }
 
+// List 处理参数列表请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) List(ctx context.Context, req *v1.ListParamsReq) (*v1.ListParamsRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_parameters:view"); err != nil {
 		return nil, err
@@ -63,6 +66,7 @@ func (c *Controller) List(ctx context.Context, req *v1.ListParamsReq) (*v1.ListP
 	return &v1.ListParamsRes{Rows: items}, nil
 }
 
+// ByKey 处理按键读取参数请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) ByKey(ctx context.Context, req *v1.ParaByKeyReq) (*v1.ParaByKeyRes, error) {
 	if _, err := guard.Identity(ctx); err != nil {
 		return nil, err
@@ -74,6 +78,7 @@ func (c *Controller) ByKey(ctx context.Context, req *v1.ParaByKeyReq) (*v1.ParaB
 	return &v1.ParaByKeyRes{Value: value}, nil
 }
 
+// Create 处理新建参数请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Create(ctx context.Context, req *v1.CreateParaReq) (*v1.CreateParaRes, error) {
 	identity, err := guard.Require(ctx, "sys:para:add")
 	if err != nil {
@@ -93,6 +98,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateParaReq) (*v1.Cre
 	return &v1.CreateParaRes{Key: req.Key}, nil
 }
 
+// Update 处理更新参数值请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Update(ctx context.Context, req *v1.ParaUpdateReq) (*v1.ParaUpdateRes, error) {
 	identity, err := guard.Require(ctx, "sys:para:edit")
 	if err != nil {
@@ -104,6 +110,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.ParaUpdateReq) (*v1.Par
 	return &v1.ParaUpdateRes{Key: req.Key, Value: req.Value}, nil
 }
 
+// Remove 处理批量删除参数请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveParamsReq) (*v1.RemoveParamsRes, error) {
 	identity, err := guard.Require(ctx, "sys:para:remove")
 	if err != nil {
@@ -116,6 +123,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveParamsReq) (*v1.R
 	return &v1.RemoveParamsRes{Removed: removed}, nil
 }
 
+// Import 处理批量导入参数请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Import(ctx context.Context, req *v1.ImportParamsReq) (*v1.ImportParamsRes, error) {
 	identity, err := guard.Require(ctx, "sys:para:add")
 	if err != nil {

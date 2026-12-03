@@ -19,11 +19,11 @@ import (
 )
 
 type Member struct {
-	ID        string
-	UserID    string
-	UserName  string
+	ID        string // 唯一标识
+	UserID    string // 关联用户的标识
+	UserName  string // 用户显示名称
 	UserEmail string
-	RoleNames []string
+	RoleNames []string // 关联角色的名称列表
 }
 
 func Tree(ctx context.Context) ([]entity.SysDept, error) {
@@ -33,6 +33,7 @@ func Tree(ctx context.Context) ([]entity.SysDept, error) {
 		return nil, err
 	}
 	rows := make([]entity.SysDept, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var row entity.SysDept
 		if err = record.Struct(&row); err != nil {
@@ -135,17 +136,20 @@ func Reorder(ctx context.Context, parentID *string, orderedIDs []string) (int, e
 		return 0, err
 	}
 	siblings := make(map[string]bool, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		siblings[record[cols.Id].String()] = true
 	}
 	if len(siblings) != len(orderedIDs) {
 		return 0, gerror.NewCode(consts.CodeBadRequest, "只能重排同一上级下的全部部门")
 	}
+	// 逐项处理orderedIDs。
 	for _, id := range orderedIDs {
 		if !siblings[id] {
 			return 0, gerror.NewCode(consts.CodeBadRequest, "排序列表里有不属于该上级的部门")
 		}
 	}
+	// 逐项处理orderedIDs。
 	for index, id := range orderedIDs {
 		if _, err = dao.SysDept.Ctx(ctx).Where(cols.Id, id).Data(do.SysDept{Sort: index}).Update(); err != nil {
 			return 0, err
@@ -204,6 +208,7 @@ func Members(ctx context.Context, departmentID string) ([]Member, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 逐项处理查询结果。
 	for _, record := range records {
 		userID := record["user_id"].String()
 		names := roleNames[userID]
@@ -327,6 +332,7 @@ func assertNotDescendant(ctx context.Context, id, parentID string) error {
 		return err
 	}
 	parentOf := make(map[string]string, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		parentOf[record[cols.Id].String()] = record[cols.ParentId].String()
 	}
@@ -373,6 +379,7 @@ func userRoleNames(ctx context.Context) (map[string][]string, error) {
 		return nil, err
 	}
 	nameOf := make(map[string]string, len(roleRecords))
+	// 逐项处理roleRecords。
 	for _, record := range roleRecords {
 		var role entity.SysRole
 		if err = record.Struct(&role); err != nil {
@@ -381,6 +388,7 @@ func userRoleNames(ctx context.Context) (map[string][]string, error) {
 		nameOf[role.Id] = role.Name
 	}
 	out := make(map[string][]string)
+	// 逐项处理规则。
 	for _, record := range rules {
 		userID := strings.TrimPrefix(record[ruleCols.V0].String(), "user:")
 		roleID := strings.TrimPrefix(record[ruleCols.V1].String(), "role:")

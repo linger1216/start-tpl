@@ -15,22 +15,24 @@ import (
 	"stacktpl/server/internal/service/permission"
 )
 
+// ImportFeedback 标识批量导入中需要用户处理的一行及原因。
 type ImportFeedback struct {
-	Index   int    `json:"index"`
-	Message string `json:"message"`
+	Index   int    `json:"index"`   // 原始数据中的行序号
+	Message string `json:"message"` // 提供给调用方的处理说明
 }
 
+// ImportResult 汇总成功数量、错误和跳过的重复行。
 type ImportResult struct {
-	Total      int              `json:"total"`
-	Created    int              `json:"created"`
-	Errors     []ImportFeedback `json:"errors"`
-	Duplicates []ImportFeedback `json:"duplicates"`
+	Total      int              `json:"total"`      // 总数量
+	Created    int              `json:"created"`    // 成功创建的数量
+	Errors     []ImportFeedback `json:"errors"`     // 处理失败的行及原因
+	Duplicates []ImportFeedback `json:"duplicates"` // 因重复而跳过的行
 }
 
 var nameSeparator = regexp.MustCompile(`[、,;，；\s]+`)
 
 // Import 批量开账号:只建不改,已存在邮箱跳过,逐行返回错误。
-func Import(ctx context.Context, rows []map[string]string, actorID string, actorIsAdmin bool) (*ImportResult, error) {
+func Import(ctx context.Context, rows []map[string]string, actorID string) (*ImportResult, error) {
 	if len(rows) == 0 {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "没有可导入的行")
 	}
@@ -64,6 +66,7 @@ func Import(ctx context.Context, rows []map[string]string, actorID string, actor
 	parsed := make([]parsedRow, 0, len(rows))
 	seen := make(map[string]bool)
 
+	// 逐项处理结果行。
 	for index, row := range rows {
 		name := strings.TrimSpace(row["name"])
 		email := strings.ToLower(strings.TrimSpace(row["email"]))
@@ -94,20 +97,12 @@ func Import(ctx context.Context, rows []map[string]string, actorID string, actor
 			fail(message)
 			continue
 		}
-		if !actorIsAdmin {
-			adminRole := false
-			for _, roleID := range roles {
-				if isAdmin, err := permission.IsAdminRole(ctx, roleID); err != nil {
-					return nil, err
-				} else if isAdmin {
-					adminRole = true
-					break
-				}
+		if err := permission.RequireRoleMembershipChange(ctx, actorID, roles...); err != nil {
+			if gerror.Code(err) != consts.CodeForbidden {
+				return nil, err
 			}
-			if adminRole {
-				fail("只有系统管理员才能分配管理员角色")
-				continue
-			}
+			fail(err.Error())
+			continue
 		}
 		depts, message := resolveIDsByNames(splitMultiValues(row["departments"]), deptIDs, duplicatedDepts, "部门")
 		if message != "" {
@@ -119,6 +114,7 @@ func Import(ctx context.Context, rows []map[string]string, actorID string, actor
 	}
 
 	assigned := false
+	// 逐项处理解析结果。
 	for _, row := range parsed {
 		user, err := Create(ctx, row.name, row.email, row.password, actorID)
 		if err != nil {
@@ -167,6 +163,7 @@ func aliveIDsByName(model *gdb.Model, idColumn, nameColumn string) (map[string]s
 	}
 	byName := make(map[string]string, len(records))
 	duplicated := make(map[string]bool)
+	// 逐项处理查询结果。
 	for _, record := range records {
 		name := record[nameColumn].String()
 		if _, exists := byName[name]; exists {
@@ -180,6 +177,7 @@ func aliveIDsByName(model *gdb.Model, idColumn, nameColumn string) (map[string]s
 
 func resolveIDsByNames(names []string, idByName map[string]string, duplicated map[string]bool, label string) ([]string, string) {
 	out := make([]string, 0, len(names))
+	// 逐项处理names。
 	for _, name := range names {
 		if duplicated[name] {
 			return nil, label + "「" + name + "」有多个同名,请先改名"
@@ -200,6 +198,7 @@ func aliveEmails(ctx context.Context) (map[string]bool, error) {
 		return nil, err
 	}
 	out := make(map[string]bool, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		out[record[cols.Email].String()] = true
 	}

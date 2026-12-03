@@ -6,16 +6,16 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/dbtx"
 	"stacktpl/server/internal/library/mailer"
 	"stacktpl/server/internal/library/password"
-	"stacktpl/server/internal/library/session"
-	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
 	usersvc "stacktpl/server/internal/service/user"
 )
@@ -73,51 +73,67 @@ func ResetPasswordByToken(ctx context.Context, token, newPassword string) (strin
 	if token == "" {
 		return "", "", gerror.NewCode(consts.CodeBadRequest, "重置链接无效或已过期")
 	}
+	// 先用廉价查询排除无效令牌，避免对每个无效请求执行密码哈希。
 	cols := dao.SysVerification.Columns()
-	record, err := dao.SysVerification.Ctx(ctx).
-		Where(cols.Value, hashVerificationToken(token)).
-		WhereGT(cols.ExpiresAt, gtime.Now()).
-		One()
+	digest := hashVerificationToken(token)
+	exists, err := dao.SysVerification.Ctx(ctx).Where(cols.Value, digest).
+		Where(cols.Purpose, purposeResetPassword).WhereGT(cols.ExpiresAt, gtime.Now()).Exist()
 	if err != nil {
 		return "", "", err
 	}
-	if record.IsEmpty() {
+	if !exists {
 		return "", "", gerror.NewCode(consts.CodeBadRequest, "重置链接无效或已过期")
-	}
-	var item entity.SysVerification
-	if err = record.Struct(&item); err != nil {
-		return "", "", err
-	}
-	if item.Purpose != purposeResetPassword {
-		return "", "", gerror.NewCode(consts.CodeBadRequest, "重置链接无效或已过期")
-	}
-	user, err := findUserByID(ctx, item.UserId)
-	if err != nil {
-		return "", "", gerror.NewCode(consts.CodeBadRequest, "重置链接无效或已过期")
-	}
-	if !strings.EqualFold(user.Email, item.Identifier) {
-		return "", "", gerror.NewCode(consts.CodeBadRequest, "邮箱已变更,请重新申请")
-	}
-	account, err := credentialAccountOf(ctx, user.Id)
-	if err != nil || account == nil {
-		return "", "", gerror.NewCode(consts.CodeBadRequest, "账号不存在")
-	}
-	if _, err = dao.SysVerification.Ctx(ctx).Where(cols.Id, item.Id).Delete(); err != nil {
-		return "", "", err
 	}
 	hash, err := password.Hash(newPassword)
 	if err != nil {
 		return "", "", err
 	}
-	if _, err = dao.SysAccount.Ctx(ctx).
-		Where(dao.SysAccount.Columns().Id, account.Id).
-		Data(do.SysAccount{Password: hash}).
-		Update(); err != nil {
+	var userID, email string
+	// 哈希期间令牌可能被其他请求消费，因此事务内仍需加锁复核。
+	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		record, err := dao.SysVerification.Ctx(ctx).TX(tx).Where(cols.Value, digest).WhereGT(cols.ExpiresAt, gtime.Now()).LockUpdate().One()
+		if err != nil {
+			return err
+		}
+		if record.IsEmpty() {
+			return gerror.NewCode(consts.CodeBadRequest, "重置链接无效或已过期")
+		}
+		var item entity.SysVerification
+		if err = record.Struct(&item); err != nil {
+			return err
+		}
+		if item.Purpose != purposeResetPassword {
+			return gerror.NewCode(consts.CodeBadRequest, "重置链接无效或已过期")
+		}
+		userCols := dao.SysUser.Columns()
+		userRecord, err := dao.SysUser.Ctx(ctx).TX(tx).Where(userCols.Id, item.UserId).LockUpdate().One()
+		if err != nil {
+			return err
+		}
+		if userRecord.IsEmpty() {
+			return gerror.NewCode(consts.CodeBadRequest, "重置链接无效或已过期")
+		}
+		var user entity.SysUser
+		if err = userRecord.Struct(&user); err != nil {
+			return err
+		}
+		if !strings.EqualFold(user.Email, item.Identifier) {
+			return gerror.NewCode(consts.CodeBadRequest, "邮箱已变更,请重新申请")
+		}
+		if err = usersvc.ResetCredentialsTx(ctx, tx, user.Id, user.Email, hash, user.Id); err != nil {
+			return err
+		}
+		if _, err = dao.SysVerification.Ctx(ctx).TX(tx).Where(cols.Id, item.Id).Unscoped().Delete(); err != nil {
+			return err
+		}
+		userID, email = user.Id, user.Email
+		return nil
+	})
+	if err != nil {
 		return "", "", err
 	}
-	_ = resetLoginLockout(ctx, user.Email)
-	if err = mailer.SendNotice(ctx, user.Email, "密码已重置", "你的账号密码已通过邮件链接重置。如非本人操作,请立即联系管理员。"); err != nil {
+	if err = mailer.SendNotice(ctx, email, "密码已重置", "你的账号密码已通过邮件链接重置。如非本人操作,请立即联系管理员。"); err != nil {
 		g.Log().Warningf(ctx, "发送密码重置通知失败: %v", err)
 	}
-	return user.Id, user.Email, session.RevokeOtherSessions(ctx, user.Id, "")
+	return userID, email, nil
 }

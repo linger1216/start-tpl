@@ -30,6 +30,7 @@ func List(ctx context.Context) ([]Row, error) {
 		return nil, err
 	}
 	rows := make([]Row, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var row entity.SysTag
 		if err = record.Struct(&row); err != nil {
@@ -113,6 +114,7 @@ func Remove(ctx context.Context, id, actorID string) (int, int, error) {
 		return 0, 0, err
 	}
 	children := make(map[string][]string, len(all))
+	// 逐项处理all。
 	for _, row := range all {
 		children[row.ParentId] = append(children[row.ParentId], row.Id)
 	}
@@ -171,6 +173,7 @@ func Move(ctx context.Context, id string, parentID *string, orderedIDs []string,
 		return 0, err
 	}
 	required := make([]string, 0, len(siblings))
+	// 逐项处理siblings。
 	for _, sibling := range siblings {
 		if sibling != id {
 			required = append(required, sibling)
@@ -178,6 +181,7 @@ func Move(ctx context.Context, id string, parentID *string, orderedIDs []string,
 	}
 	// 前端提交的清单可能包含被拖动节点,也可能排除它;两种都接受。
 	orderedWithoutID := make([]string, 0, len(orderedIDs))
+	// 逐项处理orderedIDs。
 	for _, item := range orderedIDs {
 		if item != id {
 			orderedWithoutID = append(orderedWithoutID, item)
@@ -187,10 +191,12 @@ func Move(ctx context.Context, id string, parentID *string, orderedIDs []string,
 		return 0, gerror.NewCode(consts.CodeBadRequest, "排序列表必须包含目标父节点下的全部子节点")
 	}
 	allowed := make(map[string]bool, len(siblings))
+	// 逐项处理siblings。
 	for _, sibling := range siblings {
 		allowed[sibling] = true
 	}
 	allowed[id] = true
+	// 逐项处理orderedIDs。
 	for _, item := range orderedIDs {
 		if !allowed[item] {
 			return 0, gerror.NewCode(consts.CodeBadRequest, "排序列表里有不属于该父节点的节点")
@@ -206,6 +212,7 @@ func Move(ctx context.Context, id string, parentID *string, orderedIDs []string,
 		if _, err := dao.SysTag.Ctx(ctx).TX(tx).Where(cols.Id, id).Data(data).Update(); err != nil {
 			return err
 		}
+		// 逐项处理orderedIDs。
 		for index, siblingID := range orderedIDs {
 			if _, err := dao.SysTag.Ctx(ctx).TX(tx).Where(cols.Id, siblingID).Data(do.SysTag{
 				ParentId:  data.ParentId,
@@ -249,9 +256,11 @@ func sameSet(a, b []string) bool {
 		return false
 	}
 	seen := make(map[string]bool, len(a))
+	// 逐项处理a。
 	for _, item := range a {
 		seen[item] = true
 	}
+	// 逐项处理b。
 	for _, item := range b {
 		if !seen[item] {
 			return false
@@ -261,6 +270,7 @@ func sameSet(a, b []string) bool {
 }
 
 func contains(items []string, target string) bool {
+	// 逐项处理条目。
 	for _, item := range items {
 		if item == target {
 			return true
@@ -328,6 +338,7 @@ func siblingIDs(ctx context.Context, parentID string) ([]string, error) {
 		return nil, err
 	}
 	out := make([]string, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		out = append(out, record[cols.Id].String())
 	}
@@ -341,6 +352,7 @@ func isDescendant(ctx context.Context, ancestorID, candidateID string) (bool, er
 		return false, err
 	}
 	parentOf := make(map[string]string, len(rows))
+	// 逐项处理结果行。
 	for _, row := range rows {
 		parentOf[row.Id] = row.ParentId
 	}

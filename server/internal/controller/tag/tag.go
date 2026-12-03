@@ -11,8 +11,10 @@ import (
 	tagsvc "stacktpl/server/internal/service/tag"
 )
 
+// Controller 承接 HTTP 请求，负责权限检查、调用业务服务和组装响应。
 type Controller struct{}
 
+// New 创建供 GoFrame 路由绑定的控制器。
 func New() *Controller {
 	return &Controller{}
 }
@@ -28,6 +30,7 @@ func toItem(row entity.SysTag) v1.TagItem {
 	}
 }
 
+// List 处理标签列表请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) List(ctx context.Context, req *v1.ListTagsReq) (*v1.ListTagsRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_tags:view"); err != nil {
 		return nil, err
@@ -43,6 +46,7 @@ func (c *Controller) List(ctx context.Context, req *v1.ListTagsReq) (*v1.ListTag
 	return &v1.ListTagsRes{Rows: items}, nil
 }
 
+// Create 处理新建标签维度/标签请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Create(ctx context.Context, req *v1.CreateTagReq) (*v1.CreateTagRes, error) {
 	identity, err := guard.Require(ctx, "sys:tag:add")
 	if err != nil {
@@ -56,6 +60,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateTagReq) (*v1.Crea
 	return &item, nil
 }
 
+// Update 处理修改标签请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateTagReq) (*v1.UpdateTagRes, error) {
 	identity, err := guard.Require(ctx, "sys:tag:edit")
 	if err != nil {
@@ -69,6 +74,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateTagReq) (*v1.Upda
 	return &item, nil
 }
 
+// Remove 处理删除标签子树请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveTagReq) (*v1.RemoveTagRes, error) {
 	identity, err := guard.Require(ctx, "sys:tag:remove")
 	if err != nil {
@@ -81,6 +87,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveTagReq) (*v1.Remo
 	return &v1.RemoveTagRes{Deleted: deleted, RemovedLinks: removedLinks}, nil
 }
 
+// Move 处理移动/排序标签请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Move(ctx context.Context, req *v1.MoveTagReq) (*v1.MoveTagRes, error) {
 	identity, err := guard.Require(ctx, "sys:tag:move")
 	if err != nil {

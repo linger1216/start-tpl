@@ -21,25 +21,29 @@ import (
 	"stacktpl/server/internal/model/entity"
 )
 
+// Output 是自定义值域插件的一项静态输出。Key 对应策略的 ValueKey，
+// Value 会作为查询条件的候选值，而不是直接拼接进 SQL。
 type Output struct {
-	Key   string `json:"key"`
-	Value string `json:"value"`
+	Key   string `json:"key"`   // 值或插件的标识
+	Value string `json:"value"` // 与标识对应的值
 }
 
+// PluginInfo 提供规则编辑器选择插件所需的元数据。
+// ValueKeys 告诉编辑器该插件输出中可以被策略引用的字段名。
 type PluginInfo struct {
-	Key       string   `json:"key"`
-	Label     string   `json:"label"`
+	Key       string   `json:"key"`   // 值或插件的标识
+	Label     string   `json:"label"` // 用于界面显示的名称
 	ValueKeys []string `json:"valueKeys"`
 	Builtin   bool     `json:"builtin"`
 }
 
 type PluginRow struct {
-	Id           string      `json:"id"`
-	PluginKey    string      `json:"pluginKey"`
-	Label        string      `json:"label"`
+	Id           string      `json:"id"`        // 唯一标识
+	PluginKey    string      `json:"pluginKey"` // 用于计算可见值的插件标识
+	Label        string      `json:"label"`     // 用于界面显示的名称
 	OutputValues []Output    `json:"outputValues"`
-	Status       int         `json:"status"`
-	Remark       string      `json:"remark"`
+	Status       int         `json:"status"` // 状态值
+	Remark       string      `json:"remark"` // 可选备注
 	CreatedAt    *gtime.Time `json:"createdAt"`
 	UpdatedAt    *gtime.Time `json:"updatedAt"`
 }
@@ -53,6 +57,8 @@ var streetNames = []string{
 
 var neighborhoodTerms = []string{"居委会", "村委会", "居民委员会", "村民委员会"}
 
+// builtins 是内置插件的可选项和输出字段清单；实际求值在 resolvePlugin。
+// fixed 是保留标识，不能作为普通自定义插件创建，也不会出现在可选列表中。
 var builtins = []PluginInfo{
 	{Key: "self", Label: "当前用户", ValueKeys: []string{"value"}, Builtin: true},
 	{Key: "my_departments", Label: "我的部门及以下", ValueKeys: []string{"id", "name"}, Builtin: true},
@@ -68,6 +74,7 @@ var builtins = []PluginInfo{
 // BuiltinPlugins 返回对表单可见的内置插件(隐藏保留项 fixed)。
 func BuiltinPlugins() []PluginInfo {
 	out := make([]PluginInfo, 0, len(builtins))
+	// 逐项处理builtins。
 	for _, plugin := range builtins {
 		if plugin.Key == "fixed" {
 			continue
@@ -78,6 +85,7 @@ func BuiltinPlugins() []PluginInfo {
 }
 
 func isBuiltin(key string) bool {
+	// 逐项处理builtins。
 	for _, plugin := range builtins {
 		if plugin.Key == key {
 			return true
@@ -93,11 +101,13 @@ func PluginOptions(ctx context.Context) ([]PluginInfo, error) {
 		return nil, err
 	}
 	out := BuiltinPlugins()
+	// 逐项处理结果行。
 	for _, row := range rows {
 		if row.Status != 1 {
 			continue
 		}
 		valueKeys := make([]string, 0, len(row.OutputValues))
+		// 逐项处理row.OutputValues。
 		for _, item := range row.OutputValues {
 			valueKeys = append(valueKeys, item.Key)
 		}
@@ -114,6 +124,7 @@ func CustomPlugins(ctx context.Context) ([]PluginRow, error) {
 		return nil, err
 	}
 	out := make([]PluginRow, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var row entity.SysDataPlugin
 		if err = record.Struct(&row); err != nil {
@@ -163,6 +174,7 @@ func CreatePlugin(ctx context.Context, key, label string, outputs []Output, rema
 }
 
 func UpdatePlugin(ctx context.Context, key string, label *string, outputs *[]Output, remark *string, status *int, actorID string) error {
+	// 未命中内置 key 后再查自定义插件，停用或删除的插件不能参与规则求值。
 	cols := dao.SysDataPlugin.Columns()
 	record, err := dao.SysDataPlugin.Ctx(ctx).Where(cols.PluginKey, key).WhereNull(cols.DeletedAt).One()
 	if err != nil {
@@ -206,6 +218,7 @@ func RemovePlugins(ctx context.Context, keys []string, force bool, actorID strin
 	if len(keys) == 0 {
 		return 0, gerror.NewCode(consts.CodeBadRequest, "至少选一个插件")
 	}
+	// 逐项处理keys。
 	for _, key := range keys {
 		if isBuiltin(key) {
 			return 0, gerror.NewCodef(consts.CodeForbidden, "内置插件「%s」不允许删除", key)
@@ -227,6 +240,7 @@ func RemovePlugins(ctx context.Context, keys []string, force bool, actorID strin
 	}
 	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		cols := dao.SysDataPlugin.Columns()
+		// 逐项处理keys。
 		for _, key := range keys {
 			record, err := dao.SysDataPlugin.Ctx(ctx).TX(tx).Where(cols.PluginKey, key).WhereNull(cols.DeletedAt).One()
 			if err != nil {
@@ -256,14 +270,14 @@ func RemovePlugins(ctx context.Context, keys []string, force bool, actorID strin
 }
 
 type PluginTest struct {
-	PluginKey string              `json:"pluginKey"`
-	UserName  string              `json:"userName"`
-	IsMe      bool                `json:"isMe"`
-	Roles     []string            `json:"roles"`
-	Ancestors []NameMine          `json:"ancestors"`
-	Children  []NameMine          `json:"children"`
-	Rows      []map[string]string `json:"rows"`
-	Message   string              `json:"message,omitempty"`
+	PluginKey string              `json:"pluginKey"`         // 用于计算可见值的插件标识
+	UserName  string              `json:"userName"`          // 用户显示名称
+	IsMe      bool                `json:"isMe"`              // 预览身份是否为当前登录用户
+	Roles     []string            `json:"roles"`             // 预览身份持有的角色名称
+	Ancestors []NameMine          `json:"ancestors"`         // 所属部门及其上级部门，用于规则匹配和展示
+	Children  []NameMine          `json:"children"`          // 所属部门及其下级部门，用于规则匹配和展示
+	Rows      []map[string]string `json:"rows"`              // 返回的结果行
+	Message   string              `json:"message,omitempty"` // 提供给调用方的处理说明
 }
 
 func TestPlugin(ctx context.Context, userID, key string) (*PluginTest, error) {
@@ -288,17 +302,22 @@ func TestPlugin(ctx context.Context, userID, key string) (*PluginTest, error) {
 	return out, nil
 }
 
+// resolvePlugin 根据当前身份计算值域。返回的每个 map 是一条输出记录，
+// 策略编译器会按 ValueKey 取值并去重，最终作为 WHERE IN 的参数。
+// 内置插件使用 PolicyContext；自定义插件从数据库读取启用状态和静态输出。
 func resolvePlugin(ctx context.Context, key string, policyCtx *PolicyContext) ([]map[string]string, error) {
 	key = strings.TrimSpace(key)
 	switch key {
 	case "self":
 		return []map[string]string{{"value": policyCtx.UserID}}, nil
+	// Children 包含直属部门本身及其下级；my_sub_departments 则通过 Mine 排除直属部门。
 	case "my_departments":
 		return deptRows(policyCtx.Children), nil
 	case "my_dept_ancestors":
 		return deptRows(policyCtx.Ancestors), nil
 	case "my_dept_only":
 		out := make([]NameMine, 0)
+		// 逐项处理policyCtx.Ancestors。
 		for _, dept := range policyCtx.Ancestors {
 			if dept.Mine {
 				out = append(out, dept)
@@ -307,6 +326,7 @@ func resolvePlugin(ctx context.Context, key string, policyCtx *PolicyContext) ([
 		return deptRows(out), nil
 	case "my_sub_departments":
 		out := make([]NameMine, 0)
+		// 逐项处理policyCtx.Children。
 		for _, dept := range policyCtx.Children {
 			if !dept.Mine {
 				out = append(out, dept)
@@ -351,8 +371,10 @@ func resolvePlugin(ctx context.Context, key string, policyCtx *PolicyContext) ([
 	if err = record.Struct(&row); err != nil {
 		return nil, err
 	}
+	// 每项同时提供原 key 和 value 回退键，供策略兼容不同的 ValueKey 配置。
 	values := parseOutputs(row.OutputValues)
 	out := make([]map[string]string, 0, len(values))
+	// 逐项处理候选值。
 	for _, item := range values {
 		if item.Key == "" || item.Value == "" {
 			continue
@@ -370,6 +392,7 @@ func streetSubtree(ctx context.Context, rootID string) []NameMine {
 	}
 	children := map[string][]NameMine{}
 	byID := map[string]NameMine{}
+	// 逐项处理查询结果。
 	for _, record := range records {
 		item := NameMine{ID: record[cols.Id].String(), Name: record[cols.Name].String()}
 		byID[item.ID] = item
@@ -400,6 +423,7 @@ func streetSubtree(ctx context.Context, rootID string) []NameMine {
 
 func deptRows(items []NameMine) []map[string]string {
 	out := make([]map[string]string, 0, len(items))
+	// 逐项处理条目。
 	for _, item := range items {
 		out = append(out, map[string]string{"id": item.ID, "name": item.Name})
 	}
@@ -407,7 +431,9 @@ func deptRows(items []NameMine) []map[string]string {
 }
 
 func firstNamed(items []NameMine, names []string) *NameMine {
+	// 逐项处理条目。
 	for _, item := range items {
+		// 逐项处理names。
 		for _, name := range names {
 			if item.Name == name {
 				return &item
@@ -418,7 +444,9 @@ func firstNamed(items []NameMine, names []string) *NameMine {
 }
 
 func firstContaining(items []NameMine, terms []string) *NameMine {
+	// 逐项处理条目。
 	for _, item := range items {
+		// 逐项处理terms。
 		for _, term := range terms {
 			if strings.Contains(item.Name, term) {
 				return &item
@@ -455,6 +483,7 @@ func validateOutputs(outputs []Output) error {
 	if len(outputs) > 200 {
 		return gerror.NewCode(consts.CodeBadRequest, "输出值最多 200 行")
 	}
+	// 逐项处理输出值。
 	for _, item := range outputs {
 		key := strings.TrimSpace(item.Key)
 		value := strings.TrimSpace(item.Value)
@@ -476,6 +505,7 @@ func parseOutputs(raw string) []Output {
 	var legacy []string
 	if json.Unmarshal([]byte(raw), &legacy) == nil {
 		out := make([]Output, 0, len(legacy))
+		// 逐项处理legacy。
 		for _, value := range legacy {
 			if strings.TrimSpace(value) != "" {
 				out = append(out, Output{Key: "value", Value: value})
@@ -489,6 +519,7 @@ func parseOutputs(raw string) []Output {
 func dedupe(items []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(items))
+	// 逐项处理条目。
 	for _, item := range items {
 		if item == "" || seen[item] {
 			continue

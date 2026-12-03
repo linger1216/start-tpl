@@ -4,10 +4,10 @@ import (
 	"context"
 	"time"
 
+	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/dao"
-	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
 )
 
@@ -42,49 +42,18 @@ func loginLockRemaining(ctx context.Context, email string) (time.Duration, error
 
 // recordLoginFailure 累加一次失败;达到阈值时锁定 15 分钟。
 func recordLoginFailure(ctx context.Context, email, ip string) error {
-	cols := dao.SysAccountLockout.Columns()
 	now := gtime.Now()
 	windowStart := gtime.New(now.Time.Add(-failureWindow))
-
-	prev := 0
-	record, err := dao.SysAccountLockout.Ctx(ctx).Where(cols.Email, email).One()
-	if err != nil {
-		return err
-	}
-	if !record.IsEmpty() {
-		var row entity.SysAccountLockout
-		if err = record.Struct(&row); err != nil {
-			return err
-		}
-		// 滑动窗口内才叠加;窗口外的旧失败从 1 重新计数。
-		if row.LastFailedAt != nil && row.LastFailedAt.Time.After(windowStart.Time) {
-			prev = row.FailedAttempts
-		}
-	}
-
-	next := prev + 1
-	locked := next >= lockoutThreshold
-	data := do.SysAccountLockout{FailedAttempts: next, LastFailedAt: now, LastFailedIp: ip}
-	if locked {
-		data.LockedUntil = gtime.New(now.Time.Add(lockoutDuration))
-	}
-
-	// update → 0 行则 insert → 撞唯一键回轮 update。
-	for attempt := 0; attempt < 2; attempt++ {
-		result, err := dao.SysAccountLockout.Ctx(ctx).Where(cols.Email, email).Data(data).Update()
-		if err != nil {
-			return err
-		}
-		if affected, _ := result.RowsAffected(); affected > 0 {
-			return nil
-		}
-		insertData := data
-		insertData.Email = email
-		if _, err = dao.SysAccountLockout.Ctx(ctx).Data(insertData).Insert(); err == nil {
-			return nil
-		}
-	}
-	return nil
+	lockedUntil := gtime.New(now.Time.Add(lockoutDuration))
+	// 单条 upsert 原子累加;先计算 locked_until,再更新计数和时间。
+	_, err := g.DB().Exec(ctx, `INSERT INTO sys_account_lockout
+ (email, failed_attempts, last_failed_at, last_failed_ip, locked_until)
+ VALUES (?, 1, ?, ?, NULL)
+ ON DUPLICATE KEY UPDATE
+ locked_until = CASE WHEN last_failed_at > ? AND failed_attempts + 1 >= ? THEN ? ELSE NULL END,
+ failed_attempts = CASE WHEN last_failed_at > ? THEN failed_attempts + 1 ELSE 1 END,
+ last_failed_at = ?, last_failed_ip = ?`, email, now, ip, windowStart, lockoutThreshold, lockedUntil, windowStart, now, ip)
+	return err
 }
 
 // resetLoginLockout 登录成功后清零并解除锁定。

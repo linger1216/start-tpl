@@ -10,12 +10,15 @@ import (
 	logsvc "stacktpl/server/internal/service/log"
 )
 
+// Controller 承接 HTTP 请求，负责权限检查、调用业务服务和组装响应。
 type Controller struct{}
 
+// New 创建供 GoFrame 路由绑定的控制器。
 func New() *Controller {
 	return &Controller{}
 }
 
+// List 处理审计日志请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) List(ctx context.Context, req *v1.ListLogsReq) (*v1.ListLogsRes, error) {
 	if _, err := guard.Require(ctx, "sys:log:list"); err != nil {
 		return nil, err

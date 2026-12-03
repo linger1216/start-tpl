@@ -14,12 +14,15 @@ import (
 	usersvc "stacktpl/server/internal/service/user"
 )
 
+// Controller 承接 HTTP 请求，负责权限检查、调用业务服务和组装响应。
 type Controller struct{}
 
+// New 创建供 GoFrame 路由绑定的控制器。
 func New() *Controller {
 	return &Controller{}
 }
 
+// Page 处理用户分页请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Page(ctx context.Context, req *v1.PageUsersReq) (*v1.PageUsersRes, error) {
 	identity, err := guard.Identity(ctx)
 	if err != nil {
@@ -40,6 +43,7 @@ func (c *Controller) Page(ctx context.Context, req *v1.PageUsersReq) (*v1.PageUs
 	}, nil
 }
 
+// List 处理全部用户请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) List(ctx context.Context, req *v1.AllUsersReq) (*v1.ListUsersRes, error) {
 	identity, err := guard.Identity(ctx)
 	if err != nil {
@@ -56,6 +60,7 @@ func (c *Controller) List(ctx context.Context, req *v1.AllUsersReq) (*v1.ListUse
 	return &v1.ListUsersRes{Rows: toItems(rows)}, nil
 }
 
+// Create 处理新建账号请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Create(ctx context.Context, req *v1.CreateUserReq) (*v1.CreateUserRes, error) {
 	identity, err := guard.Require(ctx, "sys:user:add")
 	if err != nil {
@@ -69,6 +74,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateUserReq) (*v1.Cre
 	return &v1.CreateUserRes{Id: row.Id, Name: row.Name, Email: row.Email}, nil
 }
 
+// Import 处理批量导入账号请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Import(ctx context.Context, req *v1.ImportUsersReq) (*v1.ImportUsersRes, error) {
 	identity, err := guard.Require(ctx, "sys:user:add")
 	if err != nil {
@@ -77,11 +83,7 @@ func (c *Controller) Import(ctx context.Context, req *v1.ImportUsersReq) (*v1.Im
 	if _, err = guard.Require(ctx, "sys:user:edit"); err != nil {
 		return nil, err
 	}
-	callerAdmin, err := permission.IsAdmin(ctx, identity.ID)
-	if err != nil {
-		return nil, err
-	}
-	result, err := usersvc.Import(ctx, req.Rows, identity.ID, callerAdmin)
+	result, err := usersvc.Import(ctx, req.Rows, identity.ID)
 	created := 0
 	if result != nil {
 		created = result.Created
@@ -106,6 +108,7 @@ func (c *Controller) Import(ctx context.Context, req *v1.ImportUsersReq) (*v1.Im
 	}, nil
 }
 
+// Update 处理修改账号请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateUserReq) (*v1.UpdateUserRes, error) {
 	identity, err := guard.Require(ctx, "sys:user:edit")
 	if err != nil {
@@ -138,6 +141,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateUserReq) (*v1.Upd
 	}, nil
 }
 
+// ResetPassword 处理重置用户密码请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) ResetPassword(ctx context.Context, req *v1.ResetUserPasswordReq) (*v1.ResetUserPasswordRes, error) {
 	identity, err := guard.Require(ctx, "sys:user:edit")
 	if err != nil {
@@ -155,6 +159,7 @@ func (c *Controller) ResetPassword(ctx context.Context, req *v1.ResetUserPasswor
 	return &v1.ResetUserPasswordRes{Success: true}, nil
 }
 
+// IssueToken 处理签发演示外链 token请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) IssueToken(ctx context.Context, req *v1.IssueUserTokenReq) (*v1.IssueUserTokenRes, error) {
 	identity, err := guard.Require(ctx, "sys:user:edit")
 	if err != nil {
@@ -176,6 +181,7 @@ func (c *Controller) IssueToken(ctx context.Context, req *v1.IssueUserTokenReq) 
 	return &v1.IssueUserTokenRes{Token: token, ExpiresAt: convert.TimeString(expiresAt)}, nil
 }
 
+// Remove 处理批量删除账号请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveUsersReq) (*v1.RemoveUsersRes, error) {
 	identity, err := guard.Require(ctx, "sys:user:remove")
 	if err != nil {
@@ -194,6 +200,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveUsersReq) (*v1.Re
 	return &v1.RemoveUsersRes{Removed: removed}, nil
 }
 
+// Roles 处理用户的直接角色请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Roles(ctx context.Context, req *v1.UserRolesReq) (*v1.UserRolesRes, error) {
 	if _, err := guard.Identity(ctx); err != nil {
 		return nil, err

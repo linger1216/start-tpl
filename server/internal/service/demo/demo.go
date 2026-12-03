@@ -12,14 +12,14 @@ import (
 )
 
 type Row struct {
-	Id        string `json:"id"`
-	Name      string `json:"name"`
+	Id        string `json:"id"`   // 唯一标识
+	Name      string `json:"name"` // 显示名称
 	TownName  string `json:"townName"`
 	TownId    string `json:"townId"`
 	OwnerName string `json:"ownerName"`
 	OwnerId   string `json:"ownerId"`
 	Duty      string `json:"duty"`
-	Remark    string `json:"remark"`
+	Remark    string `json:"remark"` // 可选备注
 	CreatedAt string `json:"createdAt"`
 	UpdatedAt string `json:"updatedAt"`
 }
@@ -38,6 +38,7 @@ func List(ctx context.Context, userID string) ([]Row, error) {
 		return nil, err
 	}
 	rows := make([]Row, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var row entity.DemoGrid
 		if err = record.Struct(&row); err != nil {

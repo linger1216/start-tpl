@@ -16,12 +16,15 @@ import (
 	"stacktpl/server/internal/service/permission"
 )
 
+// Controller 承接 HTTP 请求，负责权限检查、调用业务服务和组装响应。
 type Controller struct{}
 
+// New 创建供 GoFrame 路由绑定的控制器。
 func New() *Controller {
 	return &Controller{}
 }
 
+// Mine 处理当前用户可见菜单与权限码请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Mine(ctx context.Context, req *v1.MineMenusReq) (*v1.MineMenusRes, error) {
 	identity, err := authsvc.CurrentIdentity(ctx, session.TokenFromRequest(g.RequestFromCtx(ctx)))
 	if err != nil {
@@ -34,6 +37,7 @@ func (c *Controller) Mine(ctx context.Context, req *v1.MineMenusReq) (*v1.MineMe
 	return &v1.MineMenusRes{Rows: toItems(rows), Perms: perms}, nil
 }
 
+// List 处理全部菜单请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) List(ctx context.Context, req *v1.ListMenusReq) (*v1.ListMenusRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_menus:view", "page:settings_roles:view"); err != nil {
 		return nil, err
@@ -45,6 +49,7 @@ func (c *Controller) List(ctx context.Context, req *v1.ListMenusReq) (*v1.ListMe
 	return &v1.ListMenusRes{Rows: toItems(rows)}, nil
 }
 
+// Create 处理新增菜单请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Create(ctx context.Context, req *v1.CreateMenuReq) (*v1.MenuRes, error) {
 	identity, err := guard.Require(ctx, "sys:menu:add")
 	if err != nil {
@@ -66,6 +71,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateMenuReq) (*v1.Men
 	return &item, nil
 }
 
+// Update 处理修改菜单请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateMenuReq) (*v1.MenuRes, error) {
 	identity, err := guard.Require(ctx, "sys:menu:edit")
 	if err != nil {
@@ -79,6 +85,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateMenuReq) (*v1.Men
 	return &item, nil
 }
 
+// Remove 处理删除菜单请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveMenuReq) (*v1.RemoveMenuRes, error) {
 	identity, err := guard.Require(ctx, "sys:menu:remove")
 	if err != nil {
@@ -90,6 +97,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveMenuReq) (*v1.Rem
 	return &v1.RemoveMenuRes{}, nil
 }
 
+// Reorder 处理同级重排请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Reorder(ctx context.Context, req *v1.ReorderMenusReq) (*v1.ReorderMenusRes, error) {
 	if _, err := guard.Require(ctx, "sys:menu:sort"); err != nil {
 		return nil, err

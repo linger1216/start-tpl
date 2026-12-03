@@ -178,7 +178,7 @@ func TestRoleCRUDAndGrants(t *testing.T) {
 			t.Fatalf("无部门成员应返回空部门: %+v", rows)
 		}
 	}
-	if err = rolesvc.RemoveUser(ctx, role.Id, secondUserID); err != nil {
+	if err = rolesvc.RemoveUser(ctx, role.Id, secondUserID, ""); err != nil {
 		t.Fatalf("移出第二成员: %v", err)
 	}
 
@@ -213,7 +213,7 @@ func TestRoleCRUDAndGrants(t *testing.T) {
 	if _, err = rolesvc.Remove(ctx, []string{role.Id}, ""); gerror.Code(err).Code() != consts.CodePreconditionFailed.Code() {
 		t.Fatalf("有成员应 412,得到 %v", err)
 	}
-	if err = rolesvc.RemoveUser(ctx, role.Id, userID); err != nil {
+	if err = rolesvc.RemoveUser(ctx, role.Id, userID, ""); err != nil {
 		t.Fatalf("移出成员: %v", err)
 	}
 	if rows, err = rolesvc.Users(ctx, role.Id); err != nil || len(rows) != 0 {
@@ -223,7 +223,7 @@ func TestRoleCRUDAndGrants(t *testing.T) {
 	if err = rolesvc.AddUser(ctx, role.Id, userID, ""); err != nil {
 		t.Fatalf("重新加入角色: %v", err)
 	}
-	if err = rolesvc.RemoveUser(ctx, role.Id, userID); err != nil {
+	if err = rolesvc.RemoveUser(ctx, role.Id, userID, ""); err != nil {
 		t.Fatalf("再次移出角色: %v", err)
 	}
 	if _, err = rolesvc.Remove(ctx, []string{role.Id}, ""); err != nil {
@@ -233,7 +233,7 @@ func TestRoleCRUDAndGrants(t *testing.T) {
 	if err != nil || record.IsEmpty() || !strings.Contains(record[dao.SysRole.Columns().Name].String(), "#d#") {
 		t.Fatalf("删除应保留墓碑: %v %v", record, err)
 	}
-	if err = rolesvc.RemoveUser(ctx, "missing", userID); err != nil {
+	if err = rolesvc.RemoveUser(ctx, "missing", userID, ""); err != nil {
 		t.Fatalf("不存在角色移出成员应静默成功: %v", err)
 	}
 	if _, err = rolesvc.Remove(ctx, nil, ""); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {

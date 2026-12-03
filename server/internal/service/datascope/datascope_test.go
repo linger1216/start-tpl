@@ -94,6 +94,14 @@ func TestPolicyPluginEngine(t *testing.T) {
 	if preview.Total == 0 || preview.Visible == 0 {
 		t.Fatalf("预览行数不正确: total=%d visible=%d", preview.Total, preview.Visible)
 	}
+
+	summary, err := datascopesvc.Preview(ctx, userID, "demo_grid", policyID, 5, false)
+	if err != nil || summary.Visible == 0 || len(summary.Rows) != 0 || len(preview.Rows) == 0 {
+		t.Fatalf("样张开关未生效: %v", err)
+	}
+	if blocked, err := datascopesvc.Preview(ctx, userID, "sys_role", "", 1, false); err == nil && (blocked.Warning == "" || blocked.SQL != nil) {
+		t.Fatal("系统表不应参与预览")
+	}
 	found := false
 	for _, rule := range preview.Rules {
 		if rule.ID == policyID {

@@ -18,12 +18,13 @@ import (
 	"stacktpl/server/internal/model/entity"
 )
 
+// claim 保存一次领取的任务快照、租约令牌及执行记录。
 type claim struct {
-	Job         entity.SysScheduledJob
-	Token       string
-	ExecutionID string
-	Started     time.Time
-	Attempts    int
+	Job         entity.SysScheduledJob // 领取时读取的任务配置快照
+	Token       string                 // 本次领取使用的租约令牌
+	ExecutionID string                 // 对应执行记录的标识
+	Started     time.Time              // 本次执行的开始时间
+	Attempts    int                    // 本次执行的尝试次数
 }
 
 func Run(ctx context.Context) {
@@ -41,6 +42,7 @@ func Run(ctx context.Context) {
 	}
 }
 
+// runDue 先查找候选任务，再逐个尝试领取；候选查询本身不保证独占。
 func runDue(ctx context.Context) error {
 	now := time.Now()
 	cols := dao.SysScheduledJob.Columns()
@@ -57,12 +59,13 @@ func runDue(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// 逐项处理查询结果。
 	for _, record := range records {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
 		jobID := record[cols.Id].String()
-		claimed, err := claimJob(ctx, jobID, now)
+		claimed, err := claimJob(ctx, jobID, time.Now())
 		if err != nil {
 			g.Log().Errorf(ctx, "领取调度任务 %s 失败: %v", jobID, err)
 			continue
@@ -75,6 +78,8 @@ func runDue(ctx context.Context) error {
 	return nil
 }
 
+// claimJob 在事务中锁定任务并重新检查状态，然后写入租约和执行记录。
+// 多个进程可以同时轮询，但只有成功取得当前租约的进程执行任务。
 func claimJob(ctx context.Context, id string, now time.Time) (*claim, error) {
 	var claimed *claim
 	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
@@ -174,6 +179,8 @@ func runHandler(ctx context.Context, handler Handler) (err error) {
 	return handler(ctx)
 }
 
+// finishClaim 根据执行结果安排重试或下一次运行，并更新执行记录。
+// 回写任务时带上领取令牌，避免旧执行覆盖后来取得租约的执行。
 func finishClaim(ctx context.Context, claimed *claim, runErr error) {
 	now := time.Now()
 	errorText := ""

@@ -23,30 +23,30 @@ import (
 )
 
 type Item struct {
-	Label string `json:"label"`
-	Value string `json:"value"`
+	Label string `json:"label"` // 用于界面显示的名称
+	Value string `json:"value"` // 与标识对应的值
 }
 
 type OptionRef struct {
 	Code string
-	Name string
+	Name string // 显示名称
 }
 
 type Row struct {
 	entity.SysDict
-	Items []Item
+	Items []Item // 当前结果中的条目
 }
 
 type ImportFeedback struct {
-	Index   int    `json:"index"`
-	Message string `json:"message"`
+	Index   int    `json:"index"`   // 原始数据中的行序号
+	Message string `json:"message"` // 提供给调用方的处理说明
 }
 
 type ImportResult struct {
-	Total      int              `json:"total"`
-	Created    int              `json:"created"`
-	Errors     []ImportFeedback `json:"errors"`
-	Duplicates []ImportFeedback `json:"duplicates"`
+	Total      int              `json:"total"`      // 总数量
+	Created    int              `json:"created"`    // 成功创建的数量
+	Errors     []ImportFeedback `json:"errors"`     // 处理失败的行及原因
+	Duplicates []ImportFeedback `json:"duplicates"` // 因重复而跳过的行
 }
 
 var codePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
@@ -58,6 +58,7 @@ func List(ctx context.Context) ([]Row, error) {
 		return nil, err
 	}
 	rows := make([]Row, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var row entity.SysDict
 		if err = record.Struct(&row); err != nil {
@@ -76,6 +77,7 @@ func Options(ctx context.Context) ([]OptionRef, error) {
 		return nil, err
 	}
 	rows := make([]OptionRef, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		rows = append(rows, OptionRef{Code: record[cols.Code].String(), Name: record[cols.Name].String()})
 	}
@@ -175,6 +177,7 @@ func Remove(ctx context.Context, codes []string, actorID string) (int, error) {
 	}
 	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		cols := dao.SysDict.Columns()
+		// 逐项处理codes。
 		for _, code := range codes {
 			record, err := dao.SysDict.Ctx(ctx).TX(tx).Where(cols.Code, code).WhereNull(cols.DeletedAt).One()
 			if err != nil {
@@ -227,6 +230,7 @@ func Import(ctx context.Context, rows []map[string]string, actorID string) (*Imp
 	groups := make(map[string]*group)
 	order := make([]string, 0)
 
+	// 逐项处理结果行。
 	for index, row := range rows {
 		code := strings.ToLower(strings.TrimSpace(row["code"]))
 		label := strings.TrimSpace(row["label"])
@@ -265,6 +269,7 @@ func Import(ctx context.Context, rows []map[string]string, actorID string) (*Imp
 		current.items = append(current.items, Item{Label: label, Value: value})
 	}
 
+	// 逐项处理order。
 	for _, code := range order {
 		group := groups[code]
 		if len(group.items) > 200 {
@@ -304,6 +309,7 @@ func validateDict(code, name string, items []Item) error {
 		return gerror.NewCode(consts.CodeBadRequest, "字典项最多 200 个")
 	}
 	seen := map[string]bool{}
+	// 逐项处理条目。
 	for _, item := range items {
 		label := strings.TrimSpace(item.Label)
 		value := strings.TrimSpace(item.Value)
@@ -341,6 +347,7 @@ func dictsByCode(ctx context.Context) (map[string]*entity.SysDict, error) {
 		return nil, err
 	}
 	out := make(map[string]*entity.SysDict, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var row entity.SysDict
 		if err = record.Struct(&row); err != nil {
@@ -394,6 +401,7 @@ func decodeItems(raw string) []Item {
 func dedupe(items []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(items))
+	// 逐项处理条目。
 	for _, item := range items {
 		if item == "" || seen[item] {
 			continue

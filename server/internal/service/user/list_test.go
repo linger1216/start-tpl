@@ -91,11 +91,11 @@ func TestUserListAndRemoveGuards(t *testing.T) {
 	if err = usersvc.Update(ctx, target.Id, target.Name, caller.Email, nil, nil, nil, false, nil, nil, caller.Id, true); gerror.Code(err).Code() != consts.CodeConflict.Code() {
 		t.Fatalf("邮箱被占用应 409,得到 %v", err)
 	}
-	if _, err = usersvc.Import(ctx, nil, caller.Id, true); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+	if _, err = usersvc.Import(ctx, nil, caller.Id); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
 		t.Fatalf("空导入应 400,得到 %v", err)
 	}
 	tooManyRows := make([]map[string]string, 501)
-	if _, err = usersvc.Import(ctx, tooManyRows, caller.Id, true); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+	if _, err = usersvc.Import(ctx, tooManyRows, caller.Id); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
 		t.Fatalf("导入超限应 400,得到 %v", err)
 	}
 	if err = usersvc.ResetPassword(ctx, target.Id, "123", caller.Id, true); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {

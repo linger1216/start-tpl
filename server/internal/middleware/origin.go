@@ -14,8 +14,7 @@ import (
 //
 // 放行规则(满足任一):
 //   - 浏览器声明 `Sec-Fetch-Site: same-origin`(portless / 同源代理下最常见);
-//   - Origin 主机与当前 Host 相同;
-//   - localhost 家族(`localhost` / `*.localhost` / 127.0.0.1 / ::1,任意端口);
+//   - Origin 与请求的协议、主机及端口相同;
 //   - `PUBLIC_ORIGIN` 白名单,支持 `https://*.example.com` 形式的单段通配。
 func Origin(allowed []string) ghttp.HandlerFunc {
 	patterns := make(map[string]struct{}, len(allowed))
@@ -38,7 +37,11 @@ func Origin(allowed []string) ghttp.HandlerFunc {
 		if origin == "" {
 			origin = r.GetHeader("Referer")
 		}
-		if origin != "" && !allowedOrigin(origin, r.Host, patterns) {
+		scheme := "http"
+		if r.TLS != nil || strings.EqualFold(r.GetHeader("X-Forwarded-Proto"), "https") {
+			scheme = "https"
+		}
+		if origin != "" && !allowedOrigin(origin, scheme+"://"+r.Host, patterns) {
 			r.Response.WriteHeader(403)
 			r.Response.WriteJson(g.Map{
 				"code":    consts.CodeForbidden.Code(),
@@ -51,26 +54,21 @@ func Origin(allowed []string) ghttp.HandlerFunc {
 	}
 }
 
-func allowedOrigin(origin, host string, patterns map[string]struct{}) bool {
+func allowedOrigin(origin, requestOrigin string, patterns map[string]struct{}) bool {
 	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
+	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
 		return false
 	}
-	if strings.EqualFold(u.Host, host) || strings.EqualFold(u.Hostname(), strings.Split(host, ":")[0]) {
-		return true
-	}
-	if isLocalHost(u.Hostname()) {
-		return true
-	}
-	if _, ok := patterns[u.Scheme+"://"+u.Host]; ok {
+	request, err := url.Parse(requestOrigin)
+	if err == nil && strings.EqualFold(u.Scheme, request.Scheme) && strings.EqualFold(u.Host, request.Host) {
 		return true
 	}
 	for pattern := range patterns {
 		p, err := url.Parse(pattern)
-		if err != nil || p.Host == "" || (p.Scheme != "" && p.Scheme != u.Scheme) {
+		if err != nil || p.Host == "" || !strings.EqualFold(p.Scheme, u.Scheme) || p.Port() != u.Port() {
 			continue
 		}
-		if matchHost(p.Hostname(), u.Hostname()) {
+		if matchHost(strings.ToLower(p.Hostname()), strings.ToLower(u.Hostname())) {
 			return true
 		}
 	}
@@ -91,9 +89,4 @@ func matchHost(pattern, host string) bool {
 	}
 	prefix := strings.TrimSuffix(host, suffix)
 	return prefix != "" && !strings.Contains(prefix, ".")
-}
-
-func isLocalHost(host string) bool {
-	host = strings.ToLower(host)
-	return host == "localhost" || strings.HasSuffix(host, ".localhost") || host == "127.0.0.1" || host == "::1"
 }

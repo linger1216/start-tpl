@@ -17,14 +17,14 @@ import (
 type Handler func(context.Context) error
 
 type Definition struct {
-	Name              string
-	Handler           string
-	IntervalSeconds   int
-	CronExpression    string
-	Timezone          string
-	TimeoutSeconds    int
-	MaxAttempts       int
-	RetryDelaySeconds int
+	Name              string // 显示名称
+	Handler           string // 任务处理器的注册名称
+	IntervalSeconds   int    // 间隔调度的秒数
+	CronExpression    string // Cron 调度表达式
+	Timezone          string // 计算 Cron 时间所使用的时区
+	TimeoutSeconds    int    // 单次执行允许的时间
+	MaxAttempts       int    // 一次调度允许的最大执行次数
+	RetryDelaySeconds int    // 失败后首次重试的延迟秒数
 }
 
 var (
@@ -60,6 +60,7 @@ func lookupHandler(name string) (Handler, bool) {
 // Seed 只补缺失的任务定义,不覆盖管理端已经修改的配置。
 func Seed(ctx context.Context, definitions []Definition) error {
 	cols := dao.SysScheduledJob.Columns()
+	// 逐项处理任务定义。
 	for _, definition := range definitions {
 		if _, ok := lookupHandler(definition.Handler); !ok {
 			return fmt.Errorf("任务 %s 的 handler 未注册: %s", definition.Name, definition.Handler)

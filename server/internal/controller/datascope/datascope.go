@@ -10,10 +10,13 @@ import (
 	datascopesvc "stacktpl/server/internal/service/datascope"
 )
 
+// Controller 承接 HTTP 请求，负责权限检查、调用业务服务和组装响应。
 type Controller struct{}
 
+// New 创建供 GoFrame 路由绑定的控制器。
 func New() *Controller { return &Controller{} }
 
+// Resources 处理可配置资源表请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Resources(ctx context.Context, req *v1.DataScopeResourcesReq) (*v1.DataScopeResourcesRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_data_scope:view"); err != nil {
 		return nil, err
@@ -25,6 +28,7 @@ func (c *Controller) Resources(ctx context.Context, req *v1.DataScopeResourcesRe
 	return &v1.DataScopeResourcesRes{Rows: rows}, nil
 }
 
+// Plugins 处理规则可选值域插件请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Plugins(ctx context.Context, req *v1.DataScopePluginsReq) (*v1.DataScopePluginsRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_data_scope:view"); err != nil {
 		return nil, err
@@ -36,6 +40,7 @@ func (c *Controller) Plugins(ctx context.Context, req *v1.DataScopePluginsReq) (
 	return &v1.DataScopePluginsRes{Rows: rows}, nil
 }
 
+// ListPolicies 处理数据范围规则请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) ListPolicies(ctx context.Context, req *v1.ListDataScopePoliciesReq) (*v1.ListDataScopePoliciesRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_data_scope:view"); err != nil {
 		return nil, err
@@ -47,6 +52,7 @@ func (c *Controller) ListPolicies(ctx context.Context, req *v1.ListDataScopePoli
 	return &v1.ListDataScopePoliciesRes{Rows: rows}, nil
 }
 
+// CreatePolicy 处理新增数据范围规则请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) CreatePolicy(ctx context.Context, req *v1.CreateDataScopePolicyReq) (*v1.CreateDataScopePolicyRes, error) {
 	if _, err := guard.Require(ctx, "sys:scope:add"); err != nil {
 		return nil, err
@@ -63,6 +69,7 @@ func (c *Controller) CreatePolicy(ctx context.Context, req *v1.CreateDataScopePo
 	return &v1.CreateDataScopePolicyRes{Id: id}, nil
 }
 
+// UpdatePolicy 处理修改数据范围规则请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) UpdatePolicy(ctx context.Context, req *v1.UpdateDataScopePolicyReq) (*v1.UpdateDataScopePolicyRes, error) {
 	if _, err := guard.Require(ctx, "sys:scope:edit"); err != nil {
 		return nil, err
@@ -82,6 +89,7 @@ func (c *Controller) UpdatePolicy(ctx context.Context, req *v1.UpdateDataScopePo
 	return &v1.UpdateDataScopePolicyRes{Id: req.Id, Status: status, Demoted: demoted}, nil
 }
 
+// RemovePolicies 处理删除数据范围规则请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) RemovePolicies(ctx context.Context, req *v1.RemoveDataScopePoliciesReq) (*v1.RemoveDataScopePoliciesRes, error) {
 	if _, err := guard.Require(ctx, "sys:scope:remove"); err != nil {
 		return nil, err
@@ -99,6 +107,7 @@ func (c *Controller) RemovePolicies(ctx context.Context, req *v1.RemoveDataScope
 	return &v1.RemoveDataScopePoliciesRes{Removed: removed}, nil
 }
 
+// Preview 处理预览数据范围请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Preview(ctx context.Context, req *v1.PreviewDataScopeReq) (*v1.PreviewDataScopeRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_data_scope:view"); err != nil {
 		return nil, err
@@ -122,6 +131,7 @@ func (c *Controller) Preview(ctx context.Context, req *v1.PreviewDataScopeReq) (
 	return &v1.PreviewDataScopeRes{PreviewResult: result}, nil
 }
 
+// ListPlugins 处理值域插件清单请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) ListPlugins(ctx context.Context, req *v1.ListDataPluginsReq) (*v1.ListDataPluginsRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_data_plugins:view"); err != nil {
 		return nil, err
@@ -133,6 +143,7 @@ func (c *Controller) ListPlugins(ctx context.Context, req *v1.ListDataPluginsReq
 	return &v1.ListDataPluginsRes{Builtin: datascopesvc.BuiltinPlugins(), Custom: custom}, nil
 }
 
+// TestPlugin 处理试跑值域插件请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) TestPlugin(ctx context.Context, req *v1.TestDataPluginReq) (*v1.TestDataPluginRes, error) {
 	if _, err := guard.Require(ctx, "sys:plugin:test"); err != nil {
 		return nil, err
@@ -148,6 +159,7 @@ func (c *Controller) TestPlugin(ctx context.Context, req *v1.TestDataPluginReq) 
 	return &v1.TestDataPluginRes{PluginTest: result}, nil
 }
 
+// CreatePlugin 处理新增值域插件请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) CreatePlugin(ctx context.Context, req *v1.CreateDataPluginReq) (*v1.CreateDataPluginRes, error) {
 	if _, err := guard.Require(ctx, "sys:plugin:add"); err != nil {
 		return nil, err
@@ -168,6 +180,7 @@ func (c *Controller) CreatePlugin(ctx context.Context, req *v1.CreateDataPluginR
 	return &v1.CreateDataPluginRes{PluginKey: req.PluginKey}, nil
 }
 
+// UpdatePlugin 处理修改值域插件请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) UpdatePlugin(ctx context.Context, req *v1.UpdateDataPluginReq) (*v1.UpdateDataPluginRes, error) {
 	if _, err := guard.Require(ctx, "sys:plugin:edit"); err != nil {
 		return nil, err
@@ -184,6 +197,7 @@ func (c *Controller) UpdatePlugin(ctx context.Context, req *v1.UpdateDataPluginR
 	return &v1.UpdateDataPluginRes{PluginKey: req.PluginKey}, nil
 }
 
+// RemovePlugins 处理删除值域插件请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) RemovePlugins(ctx context.Context, req *v1.RemoveDataPluginsReq) (*v1.RemoveDataPluginsRes, error) {
 	if _, err := guard.Require(ctx, "sys:plugin:remove"); err != nil {
 		return nil, err

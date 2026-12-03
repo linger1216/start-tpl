@@ -9,10 +9,13 @@ import (
 	schedulersvc "stacktpl/server/internal/service/scheduler"
 )
 
+// Controller 承接 HTTP 请求，负责权限检查、调用业务服务和组装响应。
 type Controller struct{}
 
+// New 创建供 GoFrame 路由绑定的控制器。
 func New() *Controller { return &Controller{} }
 
+// ListJobs 处理调度任务列表请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) ListJobs(ctx context.Context, req *v1.ListScheduledJobsReq) (*v1.ListScheduledJobsRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_scheduler:view"); err != nil {
 		return nil, err
@@ -24,6 +27,7 @@ func (c *Controller) ListJobs(ctx context.Context, req *v1.ListScheduledJobsReq)
 	return &v1.ListScheduledJobsRes{Rows: rows}, nil
 }
 
+// Executions 处理调度执行记录请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Executions(ctx context.Context, req *v1.ListJobExecutionsReq) (*v1.ListJobExecutionsRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_scheduler:view"); err != nil {
 		return nil, err
@@ -35,6 +39,7 @@ func (c *Controller) Executions(ctx context.Context, req *v1.ListJobExecutionsRe
 	return &v1.ListJobExecutionsRes{Rows: rows}, nil
 }
 
+// SetEnabled 处理启停调度任务请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) SetEnabled(ctx context.Context, req *v1.SetJobEnabledReq) (*v1.SetJobEnabledRes, error) {
 	identity, err := guard.Require(ctx, "sys:scheduler:manage")
 	if err != nil {
@@ -48,6 +53,7 @@ func (c *Controller) SetEnabled(ctx context.Context, req *v1.SetJobEnabledReq) (
 	return &v1.SetJobEnabledRes{Success: true, Enabled: req.Enabled}, nil
 }
 
+// Configure 处理修改调度计划请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Configure(ctx context.Context, req *v1.ConfigureJobScheduleReq) (*v1.ConfigureJobScheduleRes, error) {
 	identity, err := guard.Require(ctx, "sys:scheduler:manage")
 	if err != nil {
@@ -61,6 +67,7 @@ func (c *Controller) Configure(ctx context.Context, req *v1.ConfigureJobSchedule
 	return &v1.ConfigureJobScheduleRes{Success: true, NextRunAt: next}, nil
 }
 
+// Trigger 处理手动安排执行请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Trigger(ctx context.Context, req *v1.TriggerJobReq) (*v1.TriggerJobRes, error) {
 	identity, err := guard.Require(ctx, "sys:scheduler:manage")
 	if err != nil {

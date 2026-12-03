@@ -12,23 +12,26 @@ import (
 	"stacktpl/server/internal/model/entity"
 )
 
+// NameMine 表示部门及其是否属于当前用户，供预览展示。
 type NameMine struct {
-	ID   string `json:"id,omitempty"`
-	Name string `json:"name"`
-	Mine bool   `json:"mine"`
+	ID   string `json:"id,omitempty"` // 唯一标识
+	Name string `json:"name"`         // 显示名称
+	Mine bool   `json:"mine"`         // 是否为用户直接所属的部门
 }
 
+// PolicyContext 汇集策略匹配所需的用户、角色和部门范围。
 type PolicyContext struct {
-	UserID        string
-	UserName      string
-	RoleIDs       []string
-	RoleNames     []string
-	Ancestors     []NameMine
-	Children      []NameMine
-	DeptIDs       []string
-	DescendantIDs []string
+	UserID        string     // 关联用户的标识
+	UserName      string     // 用户显示名称
+	RoleIDs       []string   // 关联角色的标识列表
+	RoleNames     []string   // 关联角色的名称列表
+	Ancestors     []NameMine // 所属部门及其上级部门，用于规则匹配和展示
+	Children      []NameMine // 所属部门及其下级部门，用于规则匹配和展示
+	DeptIDs       []string   // 用户直接所属部门的标识
+	DescendantIDs []string   // 所属部门及其下级部门的标识
 }
 
+// BuildContext 从数据库构建用户身份及部门上下级范围。
 func BuildContext(ctx context.Context, userID string) (*PolicyContext, error) {
 	userCols := dao.SysUser.Columns()
 	record, err := dao.SysUser.Ctx(ctx).
@@ -61,6 +64,7 @@ func BuildContext(ctx context.Context, userID string) (*PolicyContext, error) {
 	}
 	byID := make(map[string]entity.SysDept, len(depts))
 	children := make(map[string][]string, len(depts))
+	// 同时建立向上查找父部门和向下查找子部门的索引。
 	for _, dept := range depts {
 		byID[dept.Id] = dept
 		if dept.ParentId != "" {
@@ -69,6 +73,7 @@ func BuildContext(ctx context.Context, userID string) (*PolicyContext, error) {
 	}
 
 	activeDeptIDs := make([]string, 0, len(deptIDs))
+	// 用户关联可能指向已停用或删除的部门，只保留启用部门。
 	for _, id := range deptIDs {
 		if _, ok := byID[id]; ok {
 			activeDeptIDs = append(activeDeptIDs, id)
@@ -78,10 +83,12 @@ func BuildContext(ctx context.Context, userID string) (*PolicyContext, error) {
 	ancestorSeen := map[string]bool{}
 	ancestors := make([]NameMine, 0)
 	mineSet := make(map[string]bool, len(deptIDs))
+	// 逐项处理部门标识。
 	for _, id := range deptIDs {
 		mineSet[id] = true
 		chain := make([]string, 0, 8)
 		cursor := id
+		// 沿父链向上收集；限制步数避免异常环形数据造成无限循环。
 		for steps := 0; cursor != "" && steps < 64; steps++ {
 			chain = append(chain, cursor)
 			dept, ok := byID[cursor]
@@ -103,6 +110,7 @@ func BuildContext(ctx context.Context, userID string) (*PolicyContext, error) {
 
 	descendantSeen := map[string]bool{}
 	descendants := make([]string, 0)
+	// 从直属部门广度遍历子部门，seen 同时负责去重和防止环形引用。
 	queue := append([]string(nil), deptIDs...)
 	for len(queue) > 0 {
 		current := queue[0]
@@ -115,6 +123,7 @@ func BuildContext(ctx context.Context, userID string) (*PolicyContext, error) {
 		queue = append(queue, children[current]...)
 	}
 	childRows := make([]NameMine, 0, len(descendants))
+	// 逐项处理descendants。
 	for _, id := range descendants {
 		dept := byID[id]
 		childRows = append(childRows, NameMine{ID: id, Name: dept.Name, Mine: mineSet[id]})
@@ -144,6 +153,7 @@ func rolesOf(ctx context.Context, userID string) ([]string, []string, error) {
 		return nil, nil, err
 	}
 	roleIDs := make([]string, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		roleIDs = append(roleIDs, strings.TrimPrefix(record[cols.V1].String(), "role:"))
 	}
@@ -163,6 +173,7 @@ func rolesOf(ctx context.Context, userID string) ([]string, []string, error) {
 	}
 	names := make([]string, 0, len(roles))
 	aliveIDs := make([]string, 0, len(roles))
+	// 逐项处理角色。
 	for _, role := range roles {
 		aliveIDs = append(aliveIDs, role[roleCols.Id].String())
 		names = append(names, role[roleCols.Name].String())
@@ -180,6 +191,7 @@ func directDeptIDs(ctx context.Context, userID string) ([]string, error) {
 		return nil, err
 	}
 	out := make([]string, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		out = append(out, record[cols.DepartmentId].String())
 	}
@@ -193,6 +205,7 @@ func allDepts(ctx context.Context) ([]entity.SysDept, error) {
 		return nil, err
 	}
 	out := make([]entity.SysDept, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var dept entity.SysDept
 		if err = record.Struct(&dept); err != nil {
@@ -203,6 +216,7 @@ func allDepts(ctx context.Context) ([]entity.SysDept, error) {
 	return out, nil
 }
 
+// matches 将主体与当前用户、启用角色或直属部门比较；* 匹配所有用户。
 func (c *PolicyContext) matches(subject string) bool {
 	subject = strings.TrimSpace(subject)
 	if subject == "*" {
@@ -216,6 +230,7 @@ func (c *PolicyContext) matches(subject string) bool {
 	case "user":
 		return id == c.UserID
 	case "role":
+		// 逐项处理c.RoleIDs。
 		for _, roleID := range c.RoleIDs {
 			if roleID == id {
 				return true
@@ -223,6 +238,7 @@ func (c *PolicyContext) matches(subject string) bool {
 		}
 		return false
 	case "dept":
+		// 逐项处理c.DeptIDs。
 		for _, deptID := range c.DeptIDs {
 			if deptID == id {
 				return true

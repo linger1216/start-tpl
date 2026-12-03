@@ -35,6 +35,8 @@ var Main = &mainCmd{}
 
 type mainCmd struct{}
 
+// Run 装配进程级依赖：加载配置、连接数据库，再启动调度器和 HTTP 路由。
+// API 的参数校验由 GoFrame 执行，Response 中间件负责统一响应格式。
 func (c *mainCmd) Run(ctx context.Context) {
 	cfg, err := config.Load()
 	if err != nil {

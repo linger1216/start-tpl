@@ -24,34 +24,38 @@ const (
 	PolicyEnabled  = 2
 )
 
+// PolicyRow 是规则列表的展示模型，包含主体和资源的可读名称。
 type PolicyRow struct {
-	Id            string      `json:"id"`
-	Status        int         `json:"status"`
-	Subject       string      `json:"subject"`
+	Id            string      `json:"id"`      // 唯一标识
+	Status        int         `json:"status"`  // 状态值
+	Subject       string      `json:"subject"` // 策略匹配的主体
 	SubjectLabel  string      `json:"subjectLabel"`
-	Resource      string      `json:"resource"`
-	ResourceLabel string      `json:"resourceLabel"`
-	Column        *string     `json:"column"`
+	Resource      string      `json:"resource"`      // 策略作用的资源表
+	ResourceLabel string      `json:"resourceLabel"` // 资源表的显示名称
+	Column        *string     `json:"column"`        // 数据库列名
 	ColumnLabel   *string     `json:"columnLabel"`
-	ValueKey      *string     `json:"valueKey"`
-	PluginKey     *string     `json:"pluginKey"`
+	ValueKey      *string     `json:"valueKey"`  // 从插件输出中读取值所使用的键
+	PluginKey     *string     `json:"pluginKey"` // 用于计算可见值的插件标识
 	PluginLabel   *string     `json:"pluginLabel"`
-	Remark        string      `json:"remark"`
+	Remark        string      `json:"remark"` // 可选备注
 	CreatedAt     *gtime.Time `json:"createdAt"`
 	UpdatedAt     *gtime.Time `json:"updatedAt"`
 }
 
+// Clause 描述单列可见值，用于生成 IN 条件。
 type Clause struct {
-	Column string
-	Values []string
+	Column string   // 数据库列名
+	Values []string // 参与条件匹配的值
 }
 
+// Condition 表示数据行过滤条件，多个子句按 OR 组合。
 type Condition struct {
-	Clauses []Clause
-	Empty   bool
+	Clauses []Clause // 按 OR 组合的过滤条件
+	Empty   bool     // 是否明确匹配空集
 }
 
-// Apply 把数据范围条件挂到 GoFrame 的 Model 上。实际查询不再拼接 SQL。
+// Apply 把数据范围条件挂到 GoFrame Model。nil 表示不过滤，Empty 表示无可见行。
+// 每个 Clause 形成一个 IN 条件，多个 Clause 用 OR 连接，值由 ORM 绑定。
 func (c *Condition) Apply(model *gdb.Model) *gdb.Model {
 	if c == nil {
 		return model
@@ -59,8 +63,10 @@ func (c *Condition) Apply(model *gdb.Model) *gdb.Model {
 	if c.Empty {
 		return model.Where("1=0")
 	}
+	// 逐项处理c.Clauses。
 	for index, clause := range c.Clauses {
 		values := make([]any, len(clause.Values))
+		// 逐项处理clause.Values。
 		for i, value := range clause.Values {
 			values[i] = value
 		}
@@ -82,8 +88,10 @@ func (c *Condition) DisplaySQL() string {
 		return "1 = 0"
 	}
 	parts := make([]string, 0, len(c.Clauses))
+	// 逐项处理c.Clauses。
 	for _, clause := range c.Clauses {
 		placeholders := make([]string, len(clause.Values))
+		// 逐项处理placeholders。
 		for i := range placeholders {
 			placeholders[i] = "?"
 		}
@@ -97,7 +105,9 @@ func (c *Condition) Args() []any {
 		return nil
 	}
 	out := make([]any, 0)
+	// 逐项处理c.Clauses。
 	for _, clause := range c.Clauses {
+		// 逐项处理clause.Values。
 		for _, value := range clause.Values {
 			out = append(out, value)
 		}
@@ -109,6 +119,8 @@ func quoteIdent(name string) string {
 	return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 }
 
+// ConditionFor 将用户身份与资源的已上线规则编译为查询条件。
+// 返回 nil 表示不限制行；调用方应通过 Condition.Apply 把条件应用到查询。
 func ConditionFor(ctx context.Context, userID, resource string) (*Condition, error) {
 	if !identPattern.MatchString(resource) {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "资源表名不合法")
@@ -144,6 +156,7 @@ func ListPolicies(ctx context.Context) ([]PolicyRow, error) {
 		return nil, err
 	}
 	rows := make([]PolicyRow, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var policy entity.SysDataPolicy
 		if err = record.Struct(&policy); err != nil {
@@ -191,14 +204,15 @@ func CreatePolicy(ctx context.Context, subject, resource string, column, valueKe
 	return policy.Id, nil
 }
 
+// PolicyUpdate 使用指针区分未修改的字段和显式提交的值。
 type PolicyUpdate struct {
-	Subject   *string
-	Resource  *string
-	Column    *string
-	ValueKey  *string
-	PluginKey *string
-	Remark    *string
-	Status    *int
+	Subject   *string // 策略匹配的主体
+	Resource  *string // 策略作用的资源表
+	Column    *string // 数据库列名
+	ValueKey  *string // 从插件输出中读取值所使用的键
+	PluginKey *string // 用于计算可见值的插件标识
+	Remark    *string // 可选备注
+	Status    *int    // 状态值
 }
 
 func UpdatePolicy(ctx context.Context, id string, in PolicyUpdate, actorID string) (int, bool, error) {
@@ -293,6 +307,7 @@ func livePolicies(ctx context.Context, resource string, extra *entity.SysDataPol
 	}
 	out := make([]entity.SysDataPolicy, 0, len(records)+1)
 	seen := map[string]bool{}
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var policy entity.SysDataPolicy
 		if err = record.Struct(&policy); err != nil {
@@ -307,15 +322,18 @@ func livePolicies(ctx context.Context, resource string, extra *entity.SysDataPol
 	return out, nil
 }
 
+// RuleBreakdown 记录一条规则的匹配结果，帮助预览权限为何生效。
 type RuleBreakdown struct {
-	ID      string   `json:"id"`
-	Subject string   `json:"subject"`
-	Matched bool     `json:"matched"`
-	Effect  string   `json:"effect"`
-	Detail  string   `json:"detail"`
-	Values  []string `json:"values"`
+	ID      string   `json:"id"`      // 唯一标识
+	Subject string   `json:"subject"` // 策略匹配的主体
+	Matched bool     `json:"matched"` // 当前主体是否命中该规则
+	Effect  string   `json:"effect"`  // 规则编译后的效果
+	Detail  string   `json:"detail"`  // 规则处理结果的说明
+	Values  []string `json:"values"`  // 参与条件匹配的值
 }
 
+// compile 同时生成实际查询条件和预览用的规则明细。
+// 没有上线规则时不限制行；有规则但没有可用的过滤条件时返回空集条件。
 func compile(ctx context.Context, policies []entity.SysDataPolicy, policyCtx *PolicyContext) (*Condition, []RuleBreakdown, bool, error) {
 	rules := make([]RuleBreakdown, 0, len(policies))
 	if len(policies) == 0 {
@@ -323,6 +341,7 @@ func compile(ctx context.Context, policies []entity.SysDataPolicy, policyCtx *Po
 	}
 	clauses := make([]Clause, 0, len(policies))
 	allVisible := false
+	// 先匹配策略主体，再用插件为列计算允许值；不匹配或不可用的规则写入明细。
 	for _, policy := range policies {
 		account := RuleBreakdown{ID: policy.Id, Subject: policy.Subject}
 		if !validSubject(policy.Subject) {
@@ -358,6 +377,7 @@ func compile(ctx context.Context, policies []entity.SysDataPolicy, policyCtx *Po
 			rules = append(rules, account)
 			continue
 		}
+		// 从插件输出取指定 key；未配置时优先尝试列名，再回退到 value。
 		key := policy.ValueKey
 		if key == "" {
 			key = policy.Column
@@ -367,6 +387,7 @@ func compile(ctx context.Context, policies []entity.SysDataPolicy, policyCtx *Po
 		}
 		values := make([]string, 0, len(rows))
 		seen := map[string]bool{}
+		// 逐项处理结果行。
 		for _, row := range rows {
 			value := strings.TrimSpace(row[key])
 			if value == "" {
@@ -387,9 +408,11 @@ func compile(ctx context.Context, policies []entity.SysDataPolicy, policyCtx *Po
 		clauses = append(clauses, Clause{Column: policy.Column, Values: values})
 		rules = append(rules, account)
 	}
+	// 多条过滤条件取并集；任一匹配的整类可见规则会取消行过滤。
 	if allVisible {
 		return nil, rules, true, nil
 	}
+	// 存在已上线规则但没有任何可用子句时拒绝所有行，避免插件失败造成数据放开。
 	if len(clauses) == 0 {
 		return &Condition{Empty: true}, rules, false, nil
 	}
@@ -495,6 +518,7 @@ func labelMaps(ctx context.Context) (*labelMap, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 逐项处理users。
 	for _, row := range users {
 		out.users[row[userCols.Id].String()] = row[userCols.Name].String()
 	}
@@ -503,6 +527,7 @@ func labelMaps(ctx context.Context) (*labelMap, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 逐项处理角色。
 	for _, row := range roles {
 		out.roles[row[roleCols.Id].String()] = row[roleCols.Name].String()
 	}
@@ -511,9 +536,11 @@ func labelMaps(ctx context.Context) (*labelMap, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 逐项处理depts。
 	for _, row := range depts {
 		out.depts[row[deptCols.Id].String()] = row[deptCols.Name].String()
 	}
+	// 逐项处理builtins。
 	for _, plugin := range builtins {
 		out.plugins[plugin.Key] = plugin.Label
 	}
@@ -521,6 +548,7 @@ func labelMaps(ctx context.Context) (*labelMap, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 逐项处理custom。
 	for _, plugin := range custom {
 		out.plugins[plugin.PluginKey] = plugin.Label
 	}
@@ -528,6 +556,7 @@ func labelMaps(ctx context.Context) (*labelMap, error) {
 	if err != nil {
 		return nil, err
 	}
+	// 逐项处理resources。
 	for _, resource := range resources {
 		out.resources[resource.Table] = resource
 	}
@@ -558,6 +587,7 @@ func toPolicyRow(policy entity.SysDataPolicy, labels *labelMap) PolicyRow {
 		if resource.Label != "" {
 			resourceLabel = resource.Label
 		}
+		// 逐项处理resource.Columns。
 		for _, column := range resource.Columns {
 			if column.Column == policy.Column {
 				columnLabel = column.Label
@@ -592,6 +622,7 @@ func deref(value *string) string {
 }
 
 func contains(items []string, target string) bool {
+	// 逐项处理条目。
 	for _, item := range items {
 		if item == target {
 			return true

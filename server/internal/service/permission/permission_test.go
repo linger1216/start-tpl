@@ -207,6 +207,16 @@ func TestPermissionChecks(t *testing.T) {
 	if rows, _, err := permission.VisibleMenusAndPermissions(ctx, user2); err != nil || !hasMenu(rows, menuB) {
 		t.Fatalf("空 act 策略应可见菜单: %v %v", rows, err)
 	}
+	if _, err := dao.SysRole.Ctx(ctx).Where(dao.SysRole.Columns().Id, role2).Data(do.SysRole{Status: 0}).Update(); err != nil {
+		t.Fatal(err)
+	}
+	permission.InvalidateCache()
+	for _, code := range []string{codeA, "test:other:" + suffix} {
+		if ok, err := permission.HasAnyPermission(ctx, user2, code); err != nil || ok {
+			t.Fatalf("停用角色后仍有权限 %s: %v %v", code, ok, err)
+		}
+	}
+
 }
 
 func hasMenu(rows []entity.SysMenu, menuID string) bool {

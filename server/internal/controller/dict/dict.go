@@ -11,12 +11,15 @@ import (
 	dictsvc "stacktpl/server/internal/service/dict"
 )
 
+// Controller 承接 HTTP 请求，负责权限检查、调用业务服务和组装响应。
 type Controller struct{}
 
+// New 创建供 GoFrame 路由绑定的控制器。
 func New() *Controller {
 	return &Controller{}
 }
 
+// List 处理字典列表请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) List(ctx context.Context, req *v1.ListDictsReq) (*v1.ListDictsRes, error) {
 	if _, err := guard.Require(ctx, "page:settings_dictionary:view"); err != nil {
 		return nil, err
@@ -32,6 +35,7 @@ func (c *Controller) List(ctx context.Context, req *v1.ListDictsReq) (*v1.ListDi
 	return &v1.ListDictsRes{Rows: items}, nil
 }
 
+// Options 处理可选字典(code/name)请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Options(ctx context.Context, req *v1.ListDictOptionsReq) (*v1.ListDictOptionsRes, error) {
 	if _, err := guard.Identity(ctx); err != nil {
 		return nil, err
@@ -47,6 +51,7 @@ func (c *Controller) Options(ctx context.Context, req *v1.ListDictOptionsReq) (*
 	return &v1.ListDictOptionsRes{Rows: items}, nil
 }
 
+// ByCode 处理按编码读取启用的字典请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) ByCode(ctx context.Context, req *v1.DictByCodeReq) (*v1.DictByCodeRes, error) {
 	if _, err := guard.Identity(ctx); err != nil {
 		return nil, err
@@ -59,6 +64,7 @@ func (c *Controller) ByCode(ctx context.Context, req *v1.DictByCodeReq) (*v1.Dic
 	return &item, nil
 }
 
+// Create 处理新建字典请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Create(ctx context.Context, req *v1.CreateDictReq) (*v1.CreateDictRes, error) {
 	identity, err := guard.Require(ctx, "sys:dict:add")
 	if err != nil {
@@ -75,6 +81,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateDictReq) (*v1.Cre
 	return &v1.CreateDictRes{Id: row.Id, Code: row.Code}, nil
 }
 
+// Update 处理修改字典请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateDictReq) (*v1.UpdateDictRes, error) {
 	identity, err := guard.Require(ctx, "sys:dict:edit")
 	if err != nil {
@@ -87,6 +94,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateDictReq) (*v1.Upd
 	return &v1.UpdateDictRes{Code: row.Code}, nil
 }
 
+// Remove 处理批量删除字典请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveDictsReq) (*v1.RemoveDictsRes, error) {
 	identity, err := guard.Require(ctx, "sys:dict:remove")
 	if err != nil {
@@ -99,6 +107,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveDictsReq) (*v1.Re
 	return &v1.RemoveDictsRes{Removed: removed}, nil
 }
 
+// Import 处理批量导入字典项请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) Import(ctx context.Context, req *v1.ImportDictsReq) (*v1.ImportDictsRes, error) {
 	identity, err := guard.Require(ctx, "sys:dict:add")
 	if err != nil {

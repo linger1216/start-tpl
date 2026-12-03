@@ -16,25 +16,25 @@ import (
 )
 
 type Row struct {
-	Id              string      `json:"id"`
-	Name            string      `json:"name"`
-	Handler         string      `json:"handler"`
+	Id              string      `json:"id"`      // 唯一标识
+	Name            string      `json:"name"`    // 显示名称
+	Handler         string      `json:"handler"` // 任务处理器的注册名称
 	Enabled         bool        `json:"enabled"`
-	IntervalSeconds int         `json:"intervalSeconds"`
-	CronExpression  *string     `json:"cronExpression"`
-	Timezone        string      `json:"timezone"`
-	TimeoutSeconds  int         `json:"timeoutSeconds"`
-	NextRunAt       *gtime.Time `json:"nextRunAt"`
-	LockedUntil     *gtime.Time `json:"lockedUntil"`
+	IntervalSeconds int         `json:"intervalSeconds"` // 间隔调度的秒数
+	CronExpression  *string     `json:"cronExpression"`  // Cron 调度表达式
+	Timezone        string      `json:"timezone"`        // 计算 Cron 时间所使用的时区
+	TimeoutSeconds  int         `json:"timeoutSeconds"`  // 单次执行允许的时间
+	NextRunAt       *gtime.Time `json:"nextRunAt"`       // 计划下一次执行的时间
+	LockedUntil     *gtime.Time `json:"lockedUntil"`     // 当前租约的到期时间
 }
 
 type ExecutionRow struct {
-	Id         string      `json:"id"`
-	Status     string      `json:"status"`
-	Error      string      `json:"error"`
-	DurationMs int         `json:"durationMs"`
-	StartedAt  *gtime.Time `json:"startedAt"`
-	FinishedAt *gtime.Time `json:"finishedAt"`
+	Id         string      `json:"id"`         // 唯一标识
+	Status     string      `json:"status"`     // 状态值
+	Error      string      `json:"error"`      // 执行失败时记录的原因
+	DurationMs int         `json:"durationMs"` // 执行耗时，单位为毫秒
+	StartedAt  *gtime.Time `json:"startedAt"`  // 执行开始时间
+	FinishedAt *gtime.Time `json:"finishedAt"` // 执行结束时间
 }
 
 func List(ctx context.Context) ([]Row, error) {
@@ -44,6 +44,7 @@ func List(ctx context.Context) ([]Row, error) {
 		return nil, err
 	}
 	rows := make([]Row, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var job entity.SysScheduledJob
 		if err = record.Struct(&job); err != nil {
@@ -68,6 +69,7 @@ func Executions(ctx context.Context, jobID string, limit int) ([]ExecutionRow, e
 		return nil, err
 	}
 	rows := make([]ExecutionRow, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var execution entity.SysJobExecution
 		if err = record.Struct(&execution); err != nil {

@@ -1,5 +1,5 @@
 // Package session 负责会话令牌的签发、解析与吊销。
-// 会话落 sys_session 表,令牌只通过 HttpOnly cookie 下发。
+// 会话落 sys_session 表；普通登录使用 HttpOnly Cookie，外链令牌也可用于请求认证。
 package session
 
 import (
@@ -34,7 +34,8 @@ type Identity struct {
 	Email string
 }
 
-// TokenFromRequest 读取会话令牌:显式外链 token 优先,其次 cookie。
+// TokenFromRequest 按 X-Access-Token、查询参数 token、Cookie 的顺序选取令牌。
+// 显式令牌优先使外链访问能指定身份，即使浏览器已有其他登录会话。
 func TokenFromRequest(r *ghttp.Request) string {
 	if token := strings.TrimSpace(r.GetHeader("X-Access-Token")); token != "" {
 		return token
@@ -96,6 +97,7 @@ func ResolveIdentity(ctx context.Context, token string) (*Identity, error) {
 		return nil, err
 	}
 
+	// 会话存在后仍需重新检查用户状态，停用或软删除用户会使其令牌失效。
 	userCols := dao.SysUser.Columns()
 	userRecord, err := dao.SysUser.Ctx(ctx).
 		Where(userCols.Id, s.UserId).

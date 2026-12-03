@@ -28,11 +28,14 @@ func Response(r *ghttp.Request) {
 		if code := gerror.Code(err).Code(); code == gcode.CodeValidationFailed.Code() || code == gcode.CodeInvalidParameter.Code() {
 			err = gerror.NewCode(consts.CodeBadRequest, err.Error())
 		}
-		code := gerror.Code(err)
-		r.Response.WriteHeader(httpStatusOf(code.Code()))
+		code, message := publicError(err)
+		if httpStatusOf(code) >= 500 {
+			g.Log().Errorf(r.Context(), "请求处理失败: %+v", err)
+		}
+		r.Response.WriteHeader(httpStatusOf(code))
 		r.Response.WriteJson(g.Map{
-			"code":    code.Code(),
-			"message": err.Error(),
+			"code":    code,
+			"message": message,
 			"data":    nil,
 		})
 		return
@@ -51,4 +54,16 @@ func httpStatusOf(code int) int {
 		return 500
 	}
 	return status
+}
+
+// publicError 避免将基础设施错误详情泄露给客户端。
+func publicError(err error) (int, string) {
+	code := gerror.Code(err).Code()
+	if httpStatusOf(code) >= 500 {
+		if httpStatusOf(code) == 500 {
+			code = 50000
+		}
+		return code, "服务器内部错误"
+	}
+	return code, err.Error()
 }

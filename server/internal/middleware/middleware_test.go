@@ -1,6 +1,12 @@
 package middleware
 
-import "testing"
+import (
+	"errors"
+	"github.com/gogf/gf/v2/errors/gerror"
+	"stacktpl/server/internal/consts"
+	"strings"
+	"testing"
+)
 
 func TestAllowedOrigin(t *testing.T) {
 	patterns := map[string]struct{}{
@@ -14,13 +20,16 @@ func TestAllowedOrigin(t *testing.T) {
 		{"https://app.example.com", "app.example.com", true},
 		{"https://sub.app.example.com", "sub.app.example.com", true},
 		{"https://evil.com", "app.example.com", false},
-		{"http://app.example.com", "app.example.com", true},
+		{"http://app.example.com", "app.example.com", false},
 		{"https://a.b.example.com", "x.test", false},
-		{"http://localhost:3000", "localhost:8090", true},
+		{"http://localhost:3000", "localhost:8090", false},
+		{"http://localhost:3000", "app.example.com", false},
+		{"https://app.example.com:8443", "app.example.com", false},
+		{"https://a.example.com:8443", "x.test", false},
 		{"not-a-url", "localhost", false},
 	}
 	for _, c := range cases {
-		if got := allowedOrigin(c.origin, c.host, patterns); got != c.want {
+		if got := allowedOrigin(c.origin, "https://"+c.host, patterns); got != c.want {
 			t.Fatalf("allowedOrigin(%q,%q)=%v, want %v", c.origin, c.host, got, c.want)
 		}
 	}
@@ -41,5 +50,16 @@ func TestHTTPStatusOf(t *testing.T) {
 	}
 	if httpStatusOf(0) != 500 || httpStatusOf(99900) != 500 {
 		t.Fatal("未知码应回落 500")
+	}
+}
+
+func TestPublicErrorHidesInternalDetails(t *testing.T) {
+	code, message := publicError(errors.New("SELECT secret FROM private_table"))
+	if code != 50000 || strings.Contains(message, "private_table") {
+		t.Fatalf("内部错误不应暴露: %d %q", code, message)
+	}
+	code, message = publicError(gerror.NewCode(consts.CodeBadRequest, "参数无效"))
+	if code != 40000 || message != "参数无效" {
+		t.Fatalf("业务错误应保留: %d %q", code, message)
 	}
 }

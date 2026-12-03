@@ -36,13 +36,13 @@ const (
 var keyPattern = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_.]*$`)
 
 type Option struct {
-	Label string `json:"label"`
-	Value string `json:"value"`
+	Label string `json:"label"` // 用于界面显示的名称
+	Value string `json:"value"` // 与标识对应的值
 }
 
 type Options struct {
 	Source string   `json:"source"`
-	Values []Option `json:"values,omitempty"`
+	Values []Option `json:"values,omitempty"` // 参与条件匹配的值
 	Code   string   `json:"code,omitempty"`
 }
 
@@ -52,15 +52,15 @@ type Row struct {
 }
 
 type ImportFeedback struct {
-	Index   int    `json:"index"`
-	Message string `json:"message"`
+	Index   int    `json:"index"`   // 原始数据中的行序号
+	Message string `json:"message"` // 提供给调用方的处理说明
 }
 
 type ImportResult struct {
-	Total      int              `json:"total"`
-	Created    int              `json:"created"`
-	Errors     []ImportFeedback `json:"errors"`
-	Duplicates []ImportFeedback `json:"duplicates"`
+	Total      int              `json:"total"`      // 总数量
+	Created    int              `json:"created"`    // 成功创建的数量
+	Errors     []ImportFeedback `json:"errors"`     // 处理失败的行及原因
+	Duplicates []ImportFeedback `json:"duplicates"` // 因重复而跳过的行
 }
 
 func ByKey(ctx context.Context, key string) (string, error) {
@@ -83,6 +83,7 @@ func List(ctx context.Context) ([]Row, error) {
 		return nil, err
 	}
 	rows := make([]Row, 0, len(records))
+	// 逐项处理查询结果。
 	for _, record := range records {
 		var row entity.SysPara
 		if err = record.Struct(&row); err != nil {
@@ -244,6 +245,7 @@ func Remove(ctx context.Context, keys []string, actorID string) (int, error) {
 	}
 	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		cols := dao.SysPara.Columns()
+		// 逐项处理keys。
 		for _, key := range keys {
 			record, err := dao.SysPara.Ctx(ctx).TX(tx).Where(cols.ParaKey, key).WhereNull(cols.DeletedAt).One()
 			if err != nil {
@@ -283,6 +285,7 @@ func Import(ctx context.Context, rows []map[string]string, actorID string) (*Imp
 		return nil, gerror.NewCode(consts.CodeBadRequest, "一次最多导入 2000 行")
 	}
 	result := &ImportResult{Total: len(rows), Errors: []ImportFeedback{}, Duplicates: []ImportFeedback{}}
+	// 逐项处理结果行。
 	for index, row := range rows {
 		key := strings.TrimSpace(row["key"])
 		value := row["value"]
@@ -356,6 +359,7 @@ func validateOptions(ctx context.Context, paraType int, options *Options) (*Opti
 		}
 		seen := map[string]bool{}
 		allowed := make([]string, 0, len(options.Values))
+		// 逐项处理options.Values。
 		for _, item := range options.Values {
 			label, value := strings.TrimSpace(item.Label), strings.TrimSpace(item.Value)
 			if label == "" || value == "" {
@@ -390,6 +394,7 @@ func validateOptions(ctx context.Context, paraType int, options *Options) (*Opti
 			return nil, nil, gerror.NewCode(consts.CodeBadRequest, "引用的字典没有可用选项")
 		}
 		allowed := make([]string, 0, len(items))
+		// 逐项处理条目。
 		for _, item := range items {
 			if strings.TrimSpace(item.Value) == "" {
 				continue
@@ -432,6 +437,7 @@ func decodeOptions(raw string) *Options {
 }
 
 func contains(items []string, target string) bool {
+	// 逐项处理条目。
 	for _, item := range items {
 		if item == target {
 			return true
@@ -503,6 +509,7 @@ func nonEmptyPtr(value string) *string {
 func dedupe(items []string) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0, len(items))
+	// 逐项处理条目。
 	for _, item := range items {
 		item = strings.TrimSpace(item)
 		if item == "" || seen[item] {
