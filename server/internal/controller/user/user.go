@@ -155,6 +155,27 @@ func (c *Controller) ResetPassword(ctx context.Context, req *v1.ResetUserPasswor
 	return &v1.ResetUserPasswordRes{Success: true}, nil
 }
 
+func (c *Controller) IssueToken(ctx context.Context, req *v1.IssueUserTokenReq) (*v1.IssueUserTokenRes, error) {
+	identity, err := guard.Require(ctx, "sys:user:edit")
+	if err != nil {
+		return nil, err
+	}
+	callerAdmin, err := permission.IsAdmin(ctx, identity.ID)
+	if err != nil {
+		return nil, err
+	}
+	days := 0
+	if req.Days != nil {
+		days = *req.Days
+	}
+	token, expiresAt, err := usersvc.IssueAccessToken(ctx, req.Id, identity.ID, callerAdmin, days)
+	writeUserAuditLog(ctx, identity.ID, identity.Name, "user.issueToken", "签发外链令牌", req.Id, err)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.IssueUserTokenRes{Token: token, ExpiresAt: convert.TimeString(expiresAt)}, nil
+}
+
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveUsersReq) (*v1.RemoveUsersRes, error) {
 	identity, err := guard.Require(ctx, "sys:user:remove")
 	if err != nil {

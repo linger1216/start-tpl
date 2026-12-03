@@ -1,4 +1,5 @@
 /** REST 客户端:统一包络、错误与 401 广播。 */
+import { currentAccessToken } from "#/lib/access-token";
 
 export class ApiError extends Error {
 	readonly code: number;
@@ -28,6 +29,8 @@ export async function apiRequest<T>(method: string, path: string, options: Reque
 		if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
 	}
 	const headers: Record<string, string> = {};
+	const accessToken = currentAccessToken();
+	if (accessToken) headers["X-Access-Token"] = accessToken;
 	let body: string | undefined;
 	if (options.body !== undefined) {
 		headers["Content-Type"] = "application/json";

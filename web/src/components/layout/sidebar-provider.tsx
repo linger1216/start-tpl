@@ -13,7 +13,10 @@ import { type SessionUser, Topbar } from "./topbar";
  * 所以这里不需要知道模式,`Sidebar` 自己读(见 `lib/sidebar-mode.ts`)。
  */
 export function SidebarProvider({ user, children }: { user: SessionUser; children: ReactNode }) {
-	const [collapsed, setCollapsed] = useState(false);
+	// 演示外链可带 `sidebar=collapsed`,首屏直接收起。
+	const [collapsed, setCollapsed] = useState(
+		() => new URLSearchParams(window.location.search).get("sidebar") === "collapsed",
+	);
 	return (
 		<div className="flex h-screen">
 			<Sidebar collapsed={collapsed} onExpand={() => setCollapsed(false)} />

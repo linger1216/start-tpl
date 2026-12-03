@@ -9,6 +9,7 @@ import { PasswordInput } from "#/components/modules/shared/password-input";
 import { Button } from "#/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
+import { clearAccessToken } from "#/lib/access-token";
 import {
 	captchaQueryOptions,
 	captchaVerifyMutationOptions,
@@ -79,6 +80,7 @@ function LoginPage() {
 			},
 			{
 				onSuccess: ({ user }) => {
+					clearAccessToken();
 					queryClient.setQueryData(sessionQueryKey, user);
 					window.location.assign(safeRedirect(search.redirect));
 				},

@@ -247,7 +247,7 @@ func RemoveUser(ctx context.Context, roleID, userID string) error {
 		Where(cols.Ptype, "g").
 		Where(cols.V0, "user:"+userID).
 		Where(cols.V1, "role:"+roleID).
-		Delete()
+		Unscoped().Delete()
 	permission.InvalidateCache()
 	return err
 }

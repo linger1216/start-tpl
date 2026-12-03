@@ -213,6 +213,13 @@ func TestDepartmentTreeAndMembers(t *testing.T) {
 	if err = deptsvc.RemoveMember(ctx, child.Id, userID); err != nil {
 		t.Fatalf("移出成员: %v", err)
 	}
+	// 移出后应能重新加入(关联行硬删,不能占唯一键)
+	if err = deptsvc.AddMember(ctx, child.Id, userID, ""); err != nil {
+		t.Fatalf("重新加入部门: %v", err)
+	}
+	if err = deptsvc.RemoveMember(ctx, child.Id, userID); err != nil {
+		t.Fatalf("再次移出成员: %v", err)
+	}
 	if members, err = deptsvc.Members(ctx, child.Id); err != nil || len(members) != 0 {
 		t.Fatalf("移出后成员应为空: %+v %v", members, err)
 	}

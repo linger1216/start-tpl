@@ -14,6 +14,7 @@ import {
 	DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
 import { Tag } from "#/components/ui/tag";
+import { clearAccessToken } from "#/lib/access-token";
 import { apiRequest } from "#/lib/api/client";
 import { THEME_STORAGE_KEY } from "#/lib/constants";
 import { CommandPalette, useCommandPaletteShortcut } from "./command-palette";
@@ -69,6 +70,7 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 		}
 		// 会话已清。**清空 query 缓存**:菜单(`menu.mine`)与权限是"认人"的,
 		// 键里不带用户 —— 不清的话换个人登录会命中上一个人的缓存(以前 `menu.list` 是公开数据,所以不需要)。
+		clearAccessToken();
 		queryClient.clear();
 		// 先 invalidate 把当前路由的数据/守卫结果作废,再**明确跳**登录页 ——
 		// 不依赖"守卫因为 invalidate 而抛出重定向"这条路(那条依赖路由内部行为,不好保证)。

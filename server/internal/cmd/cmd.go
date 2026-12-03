@@ -18,7 +18,6 @@ import (
 	"stacktpl/server/internal/controller/menu"
 	"stacktpl/server/internal/controller/para"
 	"stacktpl/server/internal/controller/role"
-	"stacktpl/server/internal/controller/sharelink"
 	"stacktpl/server/internal/controller/user"
 	"stacktpl/server/internal/middleware"
 	"stacktpl/server/internal/worker"
@@ -56,7 +55,7 @@ func (c *mainCmd) Run(ctx context.Context) {
 	})
 	s.Group("/api/v1", func(group *ghttp.RouterGroup) {
 		group.Middleware(middleware.Response, middleware.Origin(cfg.PublicOrigins))
-		group.Bind(authctl.New(), menu.New(), department.New(), role.New(), user.New(), sharelink.New(), para.New())
+		group.Bind(authctl.New(), menu.New(), department.New(), role.New(), user.New(), para.New())
 	})
 	s.Run()
 }

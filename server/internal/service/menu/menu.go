@@ -267,7 +267,7 @@ func removeMenuPolicies(ctx context.Context, menuID string) error {
 	_, err := dao.SysCasbinRule.Ctx(ctx).
 		Where(cols.Ptype, "p").
 		Where(cols.V1, "menu:"+menuID).
-		Delete()
+		Unscoped().Delete()
 	return err
 }
 

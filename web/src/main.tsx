@@ -2,16 +2,20 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { RouterProvider } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { installAccessTokenFromUrl } from "#/lib/access-token";
 import { getRouter } from "./router";
 import "./styles.css";
 
+installAccessTokenFromUrl();
 const router = getRouter();
 
 // 任意接口 401 → 回登录页(登录页本身不触发)。
 window.addEventListener("api:unauthorized", () => {
 	if (window.location.pathname === "/login") return;
-	const redirect = `${window.location.pathname}${window.location.search}`;
-	window.location.assign(`/login?redirect=${encodeURIComponent(redirect)}`);
+	const url = new URL(window.location.href);
+	url.searchParams.delete("token");
+	url.searchParams.delete("user");
+	window.location.assign(`/login?redirect=${encodeURIComponent(url.pathname + url.search)}`);
 });
 
 const root = document.getElementById("root");

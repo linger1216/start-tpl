@@ -219,6 +219,13 @@ func TestRoleCRUDAndGrants(t *testing.T) {
 	if rows, err = rolesvc.Users(ctx, role.Id); err != nil || len(rows) != 0 {
 		t.Fatalf("移出后成员应为空: %+v %v", rows, err)
 	}
+	// 移出后重新加入(关联行硬删,不能撞唯一键)
+	if err = rolesvc.AddUser(ctx, role.Id, userID, ""); err != nil {
+		t.Fatalf("重新加入角色: %v", err)
+	}
+	if err = rolesvc.RemoveUser(ctx, role.Id, userID); err != nil {
+		t.Fatalf("再次移出角色: %v", err)
+	}
 	if _, err = rolesvc.Remove(ctx, []string{role.Id}, ""); err != nil {
 		t.Fatalf("删除角色: %v", err)
 	}

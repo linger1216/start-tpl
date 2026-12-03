@@ -2,13 +2,16 @@ package user_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/os/gctx"
+	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/config"
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/session"
 	"stacktpl/server/internal/model/do"
 	usersvc "stacktpl/server/internal/service/user"
 )
@@ -121,6 +124,9 @@ func TestUserListAndRemoveGuards(t *testing.T) {
 	if err = usersvc.ResetPassword(ctx, target.Id, "Passw0rd!456", caller.Id, false); gerror.Code(err).Code() != consts.CodeForbidden.Code() {
 		t.Fatalf("非管理员重置管理员密码应 403,得到 %v", err)
 	}
+	if _, _, err = usersvc.IssueAccessToken(ctx, target.Id, caller.Id, false, 7); gerror.Code(err).Code() != consts.CodeForbidden.Code() {
+		t.Fatalf("非管理员为管理员签发外链应 403,得到 %v", err)
+	}
 	if _, err = usersvc.Remove(ctx, []string{target.Id}, caller.Id, false); gerror.Code(err).Code() != consts.CodeForbidden.Code() {
 		t.Fatalf("非管理员删除管理员应 403,得到 %v", err)
 	}
@@ -129,6 +135,41 @@ func TestUserListAndRemoveGuards(t *testing.T) {
 		Where(dao.SysCasbinRule.Columns().V1, "role:"+adminRoleID.String()).
 		Unscoped().Delete(); err != nil {
 		t.Fatalf("移除管理员角色: %v", err)
+	}
+
+	// 外链 token = 长期会话;停用账号立即失效
+	token, expiresAt, err := usersvc.IssueAccessToken(ctx, target.Id, caller.Id, true, 7)
+	if err != nil || token == "" || expiresAt == nil {
+		t.Fatalf("签发外链: %q %v %v", token, expiresAt, err)
+	}
+	if ttl := expiresAt.Sub(gtime.Now()); ttl < 6*24*time.Hour || ttl > 8*24*time.Hour {
+		t.Fatalf("7 天外链有效期不符: %v", ttl)
+	}
+	if identity, err := session.ResolveIdentity(ctx, token); err != nil || identity == nil || identity.ID != target.Id {
+		t.Fatalf("外链 token 应解析为用户: %+v %v", identity, err)
+	}
+	// 重新签发应吊销旧外链 token
+	token, _, err = usersvc.IssueAccessToken(ctx, target.Id, caller.Id, true, 7)
+	if err != nil {
+		t.Fatalf("重新签发外链: %v", err)
+	}
+	if identity, err := session.ResolveIdentity(ctx, token); err != nil || identity == nil || identity.ID != target.Id {
+		t.Fatalf("新外链 token 应可用: %+v %v", identity, err)
+	}
+	if _, err = dao.SysUser.Ctx(ctx).
+		Where(dao.SysUser.Columns().Id, target.Id).
+		Data(do.SysUser{Status: 0}).
+		Update(); err != nil {
+		t.Fatalf("停用用户: %v", err)
+	}
+	if identity, err := session.ResolveIdentity(ctx, token); err != nil || identity != nil {
+		t.Fatalf("停用后外链应失效: %+v %v", identity, err)
+	}
+	if _, err = dao.SysUser.Ctx(ctx).
+		Where(dao.SysUser.Columns().Id, target.Id).
+		Data(do.SysUser{Status: 1}).
+		Update(); err != nil {
+		t.Fatalf("恢复用户: %v", err)
 	}
 
 	if _, err = usersvc.Remove(ctx, []string{caller.Id}, caller.Id, false); gerror.Code(err).Code() != consts.CodeForbidden.Code() {

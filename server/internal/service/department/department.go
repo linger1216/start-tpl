@@ -261,7 +261,7 @@ func RemoveMember(ctx context.Context, departmentID, userID string) error {
 	_, err := dao.SysUserDept.Ctx(ctx).
 		Where(cols.DepartmentId, departmentID).
 		Where(cols.UserId, userID).
-		Delete()
+		Unscoped().Delete()
 	return err
 }
 

@@ -78,14 +78,3 @@ export type UserPage = {
 };
 
 export type UserRoleRef = { roleId: string; roleName: string };
-
-export type ShareLinkRowShape = {
-	id: string;
-	token: string;
-	remark: string;
-	allowedPaths: string[];
-	expiresAt: string | null;
-	status: number;
-	createdAt: string | null;
-	updatedAt: string | null;
-};

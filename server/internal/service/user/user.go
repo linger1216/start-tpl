@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
@@ -262,6 +263,35 @@ func Update(
 	return nil
 }
 
+// IssueAccessToken 为用户签发演示外链 token(会话);days 为 0 时用默认长期有效期。
+func IssueAccessToken(ctx context.Context, userID, actorID string, actorIsAdmin bool, days int) (string, *gtime.Time, error) {
+	user, err := findUser(ctx, userID)
+	if err != nil {
+		return "", nil, err
+	}
+	if user.Status != 1 {
+		return "", nil, gerror.NewCode(consts.CodeBadRequest, "账号已停用,不能签发外链")
+	}
+	admin, err := permission.IsAdmin(ctx, userID)
+	if err != nil {
+		return "", nil, err
+	}
+	if admin && !actorIsAdmin {
+		return "", nil, gerror.NewCode(consts.CodeForbidden, "只有系统管理员才能为管理员账号签发外链")
+	}
+	if err := session.RevokeAccessTokens(ctx, userID); err != nil {
+		return "", nil, err
+	}
+	ttl := session.AccessTokenTTL
+	if days > 0 {
+		if days > 3650 {
+			days = 3650
+		}
+		ttl = time.Duration(days) * 24 * time.Hour
+	}
+	return session.CreateSessionWithTTL(ctx, userID, ttl, "", "access-token")
+}
+
 // ResetPassword 管理员重置他人密码,成功后吊销该用户全部会话。
 func ResetPassword(ctx context.Context, userID, newPassword, actorID string, actorIsAdmin bool) error {
 	if userID == actorID {
@@ -354,7 +384,7 @@ func Remove(ctx context.Context, userIDs []string, callerID string, callerIsAdmi
 			if _, err := dao.SysCasbinRule.Ctx(ctx).TX(tx).
 				Where(ruleCols.Ptype, "g").
 				Where(ruleCols.V0, "user:"+item.Id).
-				Delete(); err != nil {
+				Unscoped().Delete(); err != nil {
 				return err
 			}
 			if _, err := dao.SysUser.Ctx(ctx).TX(tx).Where(dao.SysUser.Columns().Id, item.Id).Data(do.SysUser{

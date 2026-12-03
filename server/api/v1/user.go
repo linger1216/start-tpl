@@ -125,3 +125,14 @@ type ResetUserPasswordReq struct {
 type ResetUserPasswordRes struct {
 	Success bool `json:"success"`
 }
+
+type IssueUserTokenReq struct {
+	g.Meta `path:"/users/{id}/token" method:"post" tags:"User" summary:"签发演示外链 token"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required"`
+	Days   *int   `json:"days" p:"有效天数" v:"between:1,3650"`
+}
+
+type IssueUserTokenRes struct {
+	Token     string  `json:"token"`
+	ExpiresAt *string `json:"expiresAt"`
+}

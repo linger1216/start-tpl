@@ -1,4 +1,5 @@
 import { actionsColumn, timeColumn } from "#/components/modules/shared/table-kit";
+import { ActionButton } from "#/components/ui/action-button";
 import { Avatar } from "#/components/ui/avatar";
 import { Tag } from "#/components/ui/tag";
 import { TagList } from "#/components/ui/tag-list";
@@ -43,11 +44,14 @@ export function userColumns({
 	onView,
 	onEdit,
 	onDelete,
+	onIssueToken,
 }: {
 	onView: (row: UserRow) => void;
 	onEdit: (row: UserRow) => void;
 	/** 删除账号(危险操作,由页面弹确认框) */
 	onDelete: (row: UserRow) => void;
+	/** 签发演示外链 token(长期会话) */
+	onIssueToken: (row: UserRow) => void;
 }) {
 	return columnHelper.columns([
 		columnHelper.accessor("name", {
@@ -117,6 +121,12 @@ export function userColumns({
 			size: 200,
 			cell: (ctx) => <span className="font-mono text-xs text-muted-foreground/70">{ctx.getValue()}</span>,
 		}),
-		actionsColumn<UserRow>({ size: 160, onView, onEdit, onDelete }),
+		actionsColumn<UserRow>({
+			size: 210,
+			extra: (row) => <ActionButton onClick={() => onIssueToken(row)}>外链</ActionButton>,
+			onView,
+			onEdit,
+			onDelete,
+		}),
 	]);
 }

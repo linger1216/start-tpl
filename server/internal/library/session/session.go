@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/gogf/gf/v2/net/ghttp"
@@ -20,8 +21,10 @@ import (
 const (
 	// CookieName 是下发会话的 cookie 名(通用命名)。
 	CookieName = "session_id"
-	// TTL 是会话有效期。
+	// TTL 是普通会话有效期。
 	TTL = 7 * 24 * time.Hour
+	// AccessTokenTTL 是演示外链 token 的有效期(长期)。
+	AccessTokenTTL = 10 * 365 * 24 * time.Hour
 )
 
 // Identity 是认证通过后最常用的用户信息。
@@ -31,13 +34,24 @@ type Identity struct {
 	Email string
 }
 
-// Token 读取请求 cookie 中的会话令牌。
+// TokenFromRequest 读取会话令牌:显式外链 token 优先,其次 cookie。
 func TokenFromRequest(r *ghttp.Request) string {
-	return r.Cookie.Get(CookieName).String()
+	if token := strings.TrimSpace(r.GetHeader("X-Access-Token")); token != "" {
+		return token
+	}
+	if token := strings.TrimSpace(r.GetQuery("token").String()); token != "" {
+		return token
+	}
+	return strings.TrimSpace(r.Cookie.Get(CookieName).String())
 }
 
-// CreateSession 新建一条会话并返回令牌。
+// CreateSession 新建一条普通会话(7 天)。
 func CreateSession(ctx context.Context, userID, ip, userAgent string) (string, *gtime.Time, error) {
+	return CreateSessionWithTTL(ctx, userID, TTL, ip, userAgent)
+}
+
+// CreateSessionWithTTL 新建一条指定有效期的会话并返回令牌。
+func CreateSessionWithTTL(ctx context.Context, userID string, ttl time.Duration, ip, userAgent string) (string, *gtime.Time, error) {
 	token, err := newSessionToken(32)
 	if err != nil {
 		return "", nil, err
@@ -46,7 +60,7 @@ func CreateSession(ctx context.Context, userID, ip, userAgent string) (string, *
 	if err != nil {
 		return "", nil, err
 	}
-	expires := gtime.New(time.Now().Add(TTL))
+	expires := gtime.New(time.Now().Add(ttl))
 	_, err = dao.SysSession.Ctx(ctx).Data(do.SysSession{
 		Id:           id,
 		ExpiresAt:    expires,
@@ -166,6 +180,16 @@ func RevokeSession(ctx context.Context, token string) error {
 		return nil
 	}
 	_, err := dao.SysSession.Ctx(ctx).Where(dao.SysSession.Columns().SessionToken, token).Unscoped().Delete()
+	return err
+}
+
+// RevokeAccessTokens 吊销该用户所有演示外链 token(重新签发前调用)。
+func RevokeAccessTokens(ctx context.Context, userID string) error {
+	cols := dao.SysSession.Columns()
+	_, err := dao.SysSession.Ctx(ctx).
+		Where(cols.UserId, userID).
+		Where(cols.UserAgent, "access-token").
+		Unscoped().Delete()
 	return err
 }
 
