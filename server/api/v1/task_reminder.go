@@ -1,3 +1,8 @@
+// 任务提醒（截止提醒、节点提醒、手动提醒）的 HTTP 契约。
+//
+// 提醒分「计划（plan）」与「投递（delivery）」两层：计划由规则计算并落库，
+// 由后台 worker 抢占（claim）后投递；投递记录保留成功/失败结果供历史查询。
+// 本文件仅描述传输结构；时间窗、去重键与退避策略由 service/task 决定。
 package v1
 
 import "github.com/gogf/gf/v2/frame/g"
@@ -81,6 +86,8 @@ type PreviewTaskReminderRuleRes struct {
 }
 
 // SendTaskReminderReq 是手动提醒入参。
+// RequestId 是客户端幂等键：同一 requestId 重试不会重复投递；
+// RecipientIds 必须属于任务可见范围，Channels 由服务端过滤为已启用的渠道。
 type SendTaskReminderReq struct {
 	g.Meta       `path:"/tasks/{id}/reminders" method:"post" tags:"Task" summary:"手动发送任务提醒"`
 	Id           string   `json:"id" in:"path" p:"任务 ID" v:"required|max-length:36"`
@@ -97,6 +104,7 @@ type TaskReminderSendResult struct {
 }
 
 // SendTaskReminderRes 是手动提醒结果。
+// 按接收人返回状态；部分失败不回滚其余接收人，调用方需逐条判断。
 type SendTaskReminderRes struct {
 	Results []TaskReminderSendResult `json:"results"`
 }

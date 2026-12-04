@@ -7,6 +7,7 @@ import (
 
 	v1 "stacktpl/server/api/v1"
 	"stacktpl/server/internal/controller/guard"
+	"stacktpl/server/internal/library/convert"
 	tasksvc "stacktpl/server/internal/service/task"
 )
 
@@ -64,12 +65,12 @@ func (c *Controller) GetReminderPreview(
 	items := make([]v1.TaskReminderPreviewItem, 0, len(preview.Items))
 	for _, item := range preview.Items {
 		items = append(items, v1.TaskReminderPreviewItem{
-			Id: item.Id, Reminder: item.Reminder, ScheduledAt: timeString(item.ScheduledAt),
-			RecipientName: item.RecipientName, Channels: nonNilStringSlice(item.Channels),
+			Id: item.Id, Reminder: item.Reminder, ScheduledAt: convert.TimeString(item.ScheduledAt),
+			RecipientName: item.RecipientName, Channels: convert.NonNilStrings(item.Channels),
 		})
 	}
 	return &v1.GetTaskReminderPreviewRes{
-		Total: preview.Total, Items: items, Last: timeString(preview.Last),
+		Total: preview.Total, Items: items, Last: convert.TimeString(preview.Last),
 	}, nil
 }
 
@@ -89,8 +90,8 @@ func (c *Controller) GetReminderHistory(
 	for _, item := range history.Planned {
 		planned = append(planned, v1.TaskReminderPlanItem{
 			Kind: item.Kind, Id: item.Id, Reminder: item.Reminder,
-			ScheduledAt: timeString(item.ScheduledAt), RecipientId: item.RecipientId,
-			RecipientName: item.RecipientName, Channels: nonNilStringSlice(item.Channels),
+			ScheduledAt: convert.TimeString(item.ScheduledAt), RecipientId: item.RecipientId,
+			RecipientName: item.RecipientName, Channels: convert.NonNilStrings(item.Channels),
 		})
 	}
 	records := make([]v1.TaskReminderDeliveryItem, 0, len(history.Records))
@@ -99,7 +100,7 @@ func (c *Controller) GetReminderHistory(
 			Kind: item.Kind, Id: item.Id, SenderId: item.SenderId, SenderName: item.SenderName,
 			RecipientId: item.RecipientId, RecipientName: item.RecipientName,
 			Channel: item.Channel, Status: item.Status, Error: item.Error,
-			CreatedAt: timeString(item.CreatedAt),
+			CreatedAt: convert.TimeString(item.CreatedAt),
 		})
 	}
 	return &v1.GetTaskReminderHistoryRes{

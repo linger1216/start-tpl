@@ -20,6 +20,7 @@ import { RefreshButton } from "#/components/ui/refresh-button";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { PAGE_SIZE_KEY, parsePageSize, useFilterPrefs, useParaRaw } from "#/hooks/use-para-prefs";
 import { toastApiError } from "#/lib/api/error";
+import { taskClose } from "#/lib/api/task-close";
 import { useTRPC } from "#/lib/api/trpc-compat";
 import { priorityLabelOf, priorityToneOf, TASK_PRIORITIES } from "#/lib/task/close-spec";
 import { localDateEndIso, localDateToIso } from "#/lib/time";
@@ -98,7 +99,7 @@ export function TaskListPage() {
 	const endTime = localDateEndIso(timeRange.to) ?? undefined;
 
 	const listQuery = useQuery(
-		trpc.taskClose.taskList.queryOptions(
+		taskClose.taskList.queryOptions(
 			{
 				keyword: keyword.trim() || undefined,
 				startTime,
@@ -114,24 +115,25 @@ export function TaskListPage() {
 		),
 	);
 
-	const workflowsQuery = useQuery(trpc.taskClose.workflowList.queryOptions());
+	const workflowsQuery = useQuery(taskClose.workflowList.queryOptions());
+	// 用户列表只在「新增任务」弹窗打开时才查,列表页本身不依赖全量用户
 	const usersQuery = useQuery({ ...trpc.user.list.queryOptions(), enabled: createOpen });
 	const workflowOptions = (workflowsQuery.data ?? []).map((row) => ({ value: row.id, label: row.name }));
 	const userOptions = (usersQuery.data ?? []).map((row) => ({ value: row.id, label: row.name }));
 
 	/** 新建表单的默认值(截止日按工作日口径,服务端算) */
-	const defaultsQuery = useQuery(trpc.taskClose.taskDefaults.queryOptions());
+	const defaultsQuery = useQuery(taskClose.taskDefaults.queryOptions());
 
-	const invalidate = () => queryClient.invalidateQueries(trpc.taskClose.pathFilter());
+	const invalidate = () => queryClient.invalidateQueries(taskClose.pathFilter());
 
 	const createMutation = useMutation(
-		trpc.taskClose.taskCreate.mutationOptions({
+		taskClose.taskCreate.mutationOptions({
 			onSuccess: writeSuccess(invalidate, { close: () => setCreateOpen(false), message: () => "任务已创建" }),
 			onError: toastApiError,
 		}),
 	);
 	const removeMutation = useMutation(
-		trpc.taskClose.taskRemove.mutationOptions({
+		taskClose.taskRemove.mutationOptions({
 			onSuccess: writeSuccess(invalidate, {
 				close: removeTask.dismiss,
 				message: ({ deletedCount }) =>
@@ -252,7 +254,7 @@ export function TaskListPage() {
 			key: "overdue",
 			label: "已到期",
 			value: statOf(listQuery.data?.stats.overdue),
-			description: "截止时间已过(只要设了截止,不限当前状态)",
+			description: "截止时间已过且任务未结束",
 			Icon: CalendarX,
 			tone: "bg-hue-rose-soft text-hue-rose-fg",
 			unit: "个",

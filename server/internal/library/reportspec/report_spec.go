@@ -10,6 +10,7 @@ import (
 	"math"
 	"net/mail"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -29,8 +30,7 @@ const (
 	MaxRules             = 50
 	MaxLabelLength       = 100
 	MaxRuleMessageLength = 200
-	MaxFileIDLength      = 32
-	MaxConditionLength   = 64
+	MaxFileIDLength      = 36
 )
 
 // Kind 是模板类型。
@@ -127,6 +127,7 @@ type Issue struct {
 }
 
 // Parse 解析并校验模板结构。
+// 成功后保证:Kind == KindExcel 时 Excel 非空,其余 Kind 时 Excel 为空。
 func Parse(raw []byte) (*Schema, error) {
 	if len(strings.TrimSpace(string(raw))) == 0 {
 		return nil, fmt.Errorf("填报结构不能为空")
@@ -177,6 +178,7 @@ func ValidateSchema(schema *Schema) error {
 	}
 
 	ids := make(map[string]bool, len(schema.Fields))
+	labels := make(map[string]bool, len(schema.Fields))
 	for index, field := range schema.Fields {
 		if ids[field.Id] {
 			return fmt.Errorf("字段标识不能重复")
@@ -185,6 +187,11 @@ func ValidateSchema(schema *Schema) error {
 		if err := validateField(field, index, true); err != nil {
 			return err
 		}
+		label := strings.TrimSpace(field.Label)
+		if labels[label] {
+			return fmt.Errorf("字段名称不能重复")
+		}
+		labels[label] = true
 		if field.Type == TypeAttachment && len(field.DefaultValue) > 0 && string(field.DefaultValue) != "null" {
 			return fmt.Errorf("附件不能设置默认值")
 		}
@@ -196,6 +203,7 @@ func ValidateSchema(schema *Schema) error {
 				return fmt.Errorf("数组元素字段不能超过 %d 个", MaxItemFields)
 			}
 			itemIDs := make(map[string]bool, len(field.ItemFields))
+			itemLabels := make(map[string]bool, len(field.ItemFields))
 			for itemIndex, item := range field.ItemFields {
 				if itemIDs[item.Id] {
 					return fmt.Errorf("元素字段标识不能重复")
@@ -204,6 +212,11 @@ func ValidateSchema(schema *Schema) error {
 				if err := validateField(item, index, false); err != nil {
 					return fmt.Errorf("第 %d 个字段第 %d 个元素字段:%s", index+1, itemIndex+1, err.Error())
 				}
+				itemLabel := strings.TrimSpace(item.Label)
+				if itemLabels[itemLabel] {
+					return fmt.Errorf("元素字段名称不能重复")
+				}
+				itemLabels[itemLabel] = true
 				if item.Type == TypeArray {
 					return fmt.Errorf("数组元素字段不能是数组")
 				}
@@ -332,7 +345,7 @@ func validDefaultValue(value any) bool {
 		}
 		return true
 	default:
-		_, ok := numberValue(value)
+		_, ok := NumberValue(value)
 		return ok
 	}
 }
@@ -342,12 +355,13 @@ func isScalar(value any) bool {
 	case nil, string, bool:
 		return true
 	default:
-		_, ok := numberValue(value)
+		_, ok := NumberValue(value)
 		return ok
 	}
 }
 
-func numberValue(value any) (float64, bool) {
+// NumberValue 把常见数值类型归一成 float64；非数值返回 false。
+func NumberValue(value any) (float64, bool) {
 	switch number := value.(type) {
 	case float64:
 		return number, true
@@ -454,7 +468,7 @@ func AttachmentIDs(schema *Schema, rows []map[string]any) []string {
 	seen := make(map[string]bool)
 	ids := make([]string, 0)
 	add := func(value any) {
-		values, ok := arrayEntries(value)
+		values, ok := ArrayEntries(value)
 		if !ok {
 			return
 		}
@@ -473,7 +487,7 @@ func AttachmentIDs(schema *Schema, rows []map[string]any) []string {
 				add(row[field.Id])
 				continue
 			}
-			items, ok := arrayEntries(row[field.Id])
+			items, ok := ArrayEntries(row[field.Id])
 			if !ok {
 				continue
 			}
@@ -500,7 +514,7 @@ func ValidateValue(schema *Schema, value any) []Issue {
 	}
 	var rows []any
 	if schema.Kind == KindTable {
-		array, ok := arrayEntries(value)
+		array, ok := ArrayEntries(value)
 		if !ok || len(array) == 0 || len(array) > MAX_REPORT_ROWS {
 			return []Issue{{Row: -1, Message: "填报行数无效"}}
 		}
@@ -621,14 +635,14 @@ func invalidValueReason(field Field, value any) string {
 		}
 		return ""
 	case TypeInteger:
-		number, ok := numberValue(value)
+		number, ok := NumberValue(value)
 		if !ok || math.IsNaN(number) || math.IsInf(number, 0) ||
 			math.Trunc(number) != number || math.Abs(number) > 1<<53 {
 			return "值的类型或选项无效"
 		}
 		return ""
 	case TypeDecimal:
-		number, ok := numberValue(value)
+		number, ok := NumberValue(value)
 		if !ok || math.IsNaN(number) || math.IsInf(number, 0) {
 			return "值的类型或选项无效"
 		}
@@ -669,74 +683,54 @@ func invalidValueReason(field Field, value any) string {
 }
 
 func arrayInvalidReason(field Field, value any) string {
-	switch values := value.(type) {
-	case []any:
-		if len(values) > MAX_ARRAY_ITEMS {
-			return "数组格式无效"
-		}
-		allowed := make(map[string]bool, len(field.ItemFields))
-		for _, item := range field.ItemFields {
-			allowed[item.Id] = true
-		}
-		for index, entry := range values {
-			record, ok := entry.(map[string]any)
-			if !ok {
-				return fmt.Sprintf("第 %d 项格式无效", index+1)
-			}
-			for key := range record {
-				if !allowed[key] {
-					return fmt.Sprintf("第 %d 项包含未知字段", index+1)
-				}
-			}
-			for _, sub := range field.ItemFields {
-				message := fieldIssueMessage(sub, record[sub.Id], record)
-				if message == "" {
-					continue
-				}
-				if message == "此项必填" {
-					return fmt.Sprintf("第 %d 项「%s」必填", index+1, sub.Label)
-				}
-				return fmt.Sprintf("第 %d 项「%s」%s", index+1, sub.Label, message)
-			}
-		}
-		return ""
-	case []map[string]any:
-		if len(values) > MAX_ARRAY_ITEMS {
-			return "数组格式无效"
-		}
-		allowed := make(map[string]bool, len(field.ItemFields))
-		for _, item := range field.ItemFields {
-			allowed[item.Id] = true
-		}
-		for index, record := range values {
-			for key := range record {
-				if !allowed[key] {
-					return fmt.Sprintf("第 %d 项包含未知字段", index+1)
-				}
-			}
-			for _, sub := range field.ItemFields {
-				message := fieldIssueMessage(sub, record[sub.Id], record)
-				if message == "" {
-					continue
-				}
-				if message == "此项必填" {
-					return fmt.Sprintf("第 %d 项「%s」必填", index+1, sub.Label)
-				}
-				return fmt.Sprintf("第 %d 项「%s」%s", index+1, sub.Label, message)
-			}
-		}
-		return ""
-	case []string:
-		return "数组格式无效"
+	switch value.(type) {
+	case []any, []map[string]any:
 	default:
 		return "数组格式无效"
 	}
+	values, _ := ArrayEntries(value)
+	if len(values) > MAX_ARRAY_ITEMS {
+		return "数组格式无效"
+	}
+	allowed := make(map[string]bool, len(field.ItemFields))
+	for _, item := range field.ItemFields {
+		allowed[item.Id] = true
+	}
+	for index, entry := range values {
+		record, ok := entry.(map[string]any)
+		if !ok {
+			return fmt.Sprintf("第 %d 项格式无效", index+1)
+		}
+		for key := range record {
+			if !allowed[key] {
+				return fmt.Sprintf("第 %d 项包含未知字段", index+1)
+			}
+		}
+		for _, sub := range field.ItemFields {
+			message := fieldIssueMessage(sub, record[sub.Id], record)
+			if message == "" {
+				continue
+			}
+			if message == "此项必填" {
+				return fmt.Sprintf("第 %d 项「%s」必填", index+1, sub.Label)
+			}
+			return fmt.Sprintf("第 %d 项「%s」%s", index+1, sub.Label, message)
+		}
+	}
+	return ""
 }
 
-func arrayEntries(value any) ([]any, bool) {
+// ArrayEntries 把数组值统一转成 []any；支持 []any、[]string、[]map[string]any。
+func ArrayEntries(value any) ([]any, bool) {
 	switch values := value.(type) {
 	case []any:
 		return values, true
+	case []string:
+		entries := make([]any, 0, len(values))
+		for _, item := range values {
+			entries = append(entries, item)
+		}
+		return entries, true
 	case []map[string]any:
 		entries := make([]any, 0, len(values))
 		for _, item := range values {
@@ -748,6 +742,24 @@ func arrayEntries(value any) ([]any, bool) {
 	}
 }
 
+// StringValues 提取数组中的字符串；非数组字符串作为单元素数组处理。
+func StringValues(value any) []string {
+	values, ok := ArrayEntries(value)
+	if !ok {
+		if text, isString := value.(string); isString && text != "" {
+			return []string{text}
+		}
+		return nil
+	}
+	out := make([]string, 0, len(values))
+	for _, item := range values {
+		if text, isString := item.(string); isString {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
 func ruleIssueMessage(rule Rule, row map[string]any) string {
 	left := row[rule.Left]
 	right := row[rule.Right]
@@ -755,8 +767,8 @@ func ruleIssueMessage(rule Rule, row map[string]any) string {
 		return ""
 	}
 	valid := false
-	if leftNumber, ok := numberValue(left); ok {
-		if rightNumber, ok := numberValue(right); ok {
+	if leftNumber, ok := NumberValue(left); ok {
+		if rightNumber, ok := NumberValue(right); ok {
 			switch rule.Op {
 			case "eq":
 				valid = leftNumber == rightNumber
@@ -861,7 +873,7 @@ func validDatetime(value string) bool {
 	return false
 }
 
-// ValidateFilters 校验数据范围:字段必须存在,且不能是 multiselect / attachment;
+// ValidateFilters 校验数据范围:字段必须存在,且不能是 array / multiselect / attachment;
 // 同一范围里字段不能重复;范围只支持表格模板。
 func ValidateFilters(schema *Schema, filters [][]Filter) error {
 	for _, filter := range filters {
@@ -882,8 +894,11 @@ func ValidateFilters(schema *Schema, filters [][]Filter) error {
 			}
 			seen[fieldID] = true
 			field, ok := schemaField(schema, fieldID)
-			if !ok || field.Type == TypeMultiselect || field.Type == TypeAttachment {
+			if !ok {
 				return fmt.Errorf("数据范围字段无效或重复")
+			}
+			if field.Type == TypeArray || field.Type == TypeMultiselect || field.Type == TypeAttachment {
+				return fmt.Errorf("数据范围不支持数组、多选或附件字段")
 			}
 			if !isScalar(condition.Value) {
 				return fmt.Errorf("数据范围的值无效")
@@ -937,8 +952,8 @@ func valueEqual(left, right any) bool {
 	if left == nil || right == nil {
 		return left == nil && right == nil
 	}
-	if leftNumber, ok := numberValue(left); ok {
-		rightNumber, ok := numberValue(right)
+	if leftNumber, ok := NumberValue(left); ok {
+		rightNumber, ok := NumberValue(right)
 		return ok && leftNumber == rightNumber
 	}
 	switch leftValue := left.(type) {
@@ -950,15 +965,7 @@ func valueEqual(left, right any) bool {
 		return ok && leftValue == rightValue
 	case []string:
 		rightValue, ok := right.([]string)
-		if !ok || len(leftValue) != len(rightValue) {
-			return false
-		}
-		for index := range leftValue {
-			if leftValue[index] != rightValue[index] {
-				return false
-			}
-		}
-		return true
+		return ok && slices.Equal(leftValue, rightValue)
 	case []any:
 		rightValue, ok := right.([]any)
 		if !ok || len(leftValue) != len(rightValue) {

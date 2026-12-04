@@ -11,7 +11,7 @@ export type ReportFieldLike = Omit<TaskReportSchema["fields"][number], "allowEmp
 	allowEmpty?: boolean;
 	required?: boolean;
 };
-/** 填报详情(旧 tRPC `taskClose.reportGet` 的输出形状,现由 REST 适配层给出)。 */
+/** 填报详情（REST 适配层输出形状）。 */
 export type ReportData = TaskReportData;
 
 /** 未知值 → 字符串数组(非法项丢弃)。 */

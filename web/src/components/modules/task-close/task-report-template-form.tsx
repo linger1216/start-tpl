@@ -16,6 +16,7 @@ import { Switch } from "#/components/ui/switch";
 import { useFileUpload } from "#/hooks/use-file-upload";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { toastApiError } from "#/lib/api/error";
+import { type ReportTemplateRaw, taskClose } from "#/lib/api/task-close";
 import { useTRPC } from "#/lib/api/trpc-compat";
 import { reportFieldsFromHeaders } from "#/lib/task/report-header-import";
 import {
@@ -27,6 +28,7 @@ import {
 	type TaskReportSchema,
 	taskReportSchema,
 } from "#/lib/task/report-spec";
+import { reportTemplatePayloadOf } from "#/lib/task/report-template-payload";
 import { cn } from "#/lib/utils";
 
 const TaskReportHeaderImportDialog = lazy(() =>
@@ -41,8 +43,10 @@ const FIELD_TYPES = REPORT_TOP_FIELD_TYPES;
 const ITEM_TYPES = REPORT_FIELD_TYPES;
 type FieldType = ReportTopFieldType;
 type ItemFieldType = ReportFieldType;
+/** 数组元素字段的发布原值 —— 提交时原样带回,没改动的属性不丢 */
+type ItemOriginal = NonNullable<TaskReportSchema["fields"][number]["itemFields"]>[number];
 /** 数组元素里的一条字段 —— 公共形状在 `report-field-row` 的 `DraftFieldLike` */
-type ItemField = DraftFieldLike & { key: string; type: ItemFieldType };
+type ItemField = DraftFieldLike & { key: string; type: ItemFieldType; original?: ItemOriginal };
 const newItemField = (): ItemField => ({
 	key: crypto.randomUUID(),
 	id: "",
@@ -88,15 +92,6 @@ function slugId(label: string): string {
 	return cleaned.slice(0, 64);
 }
 
-/** 表单弹窗的模板候选:reportTemplateList 的一行(只取用得到的字段) */
-type RawTemplate = {
-	id: string;
-	name: string;
-	payload: unknown;
-	shared: number;
-	canManage: boolean;
-};
-
 /**
  * 填报模板的新增 / 编辑表单(原「管理填报模板」弹窗的表单部分)。
  *
@@ -111,7 +106,7 @@ export function TaskReportTemplateForm({
 }: {
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
-	templates: RawTemplate[];
+	templates: ReportTemplateRaw[];
 	initialTemplateId: string | null;
 }) {
 	const trpc = useTRPC();
@@ -121,6 +116,8 @@ export function TaskReportTemplateForm({
 	const [shared, setShared] = useState(false);
 	const [name, setName] = useState("");
 	const [kind, setKind] = useState<"OBJECT" | "TABLE" | "EXCEL">("OBJECT");
+	/** 模板级跨字段规则:界面不编辑,保存时原样带回 */
+	const [rules, setRules] = useState<TaskReportSchema["rules"]>([]);
 	const [fields, setFields] = useState<Field[]>([]);
 	const [excelTemplateFileId, setExcelTemplateFileId] = useState("");
 	const [excelTemplateFileName, setExcelTemplateFileName] = useState("");
@@ -136,15 +133,15 @@ export function TaskReportTemplateForm({
 	const [error, setError] = useState("");
 	const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
 
-	const invalidate = () => client.invalidateQueries(trpc.taskClose.reportTemplateList.queryFilter());
+	const invalidate = () => client.invalidateQueries(taskClose.pathFilter());
 	const create = useMutation(
-		trpc.taskClose.reportTemplateCreate.mutationOptions({
+		taskClose.reportTemplateCreate.mutationOptions({
 			onSuccess: writeSuccess(invalidate, { close: () => onOpenChange(false), message: () => "模板已发布" }),
 			onError: toastApiError,
 		}),
 	);
 	const publish = useMutation(
-		trpc.taskClose.reportTemplateUpdate.mutationOptions({
+		taskClose.reportTemplateUpdate.mutationOptions({
 			onSuccess: writeSuccess(invalidate, { close: () => onOpenChange(false), message: () => "模板已保存" }),
 			onError: toastApiError,
 		}),
@@ -158,6 +155,7 @@ export function TaskReportTemplateForm({
 			setName("");
 			setKind("OBJECT");
 			setShared(false);
+			setRules([]);
 			setFields([newField()]);
 			setExcelTemplateFileId("");
 			setExcelTemplateFileName("");
@@ -172,6 +170,7 @@ export function TaskReportTemplateForm({
 			setName("");
 			setKind("OBJECT");
 			setShared(false);
+			setRules([]);
 			setFields([]);
 			setExcelTemplateFileId("");
 			setExcelSheetNames([]);
@@ -180,8 +179,9 @@ export function TaskReportTemplateForm({
 			return;
 		}
 		setName(template.name);
-		setShared(template.shared === 1);
+		setShared(template.shared);
 		setKind(parsed.data.kind);
+		setRules(parsed.data.rules);
 		setExcelTemplateFileId(parsed.data.excel?.templateFileId ?? "");
 		setExcelTemplateFileName(parsed.data.excel ? "已关联工作簿模板" : "");
 		setExcelSheetNames(parsed.data.excel ? [parsed.data.excel.sheetName] : []);
@@ -207,6 +207,7 @@ export function TaskReportTemplateForm({
 					type: item.type as ItemFieldType,
 					required: item.required,
 					options: item.options ?? [],
+					original: item,
 				})),
 				original: field,
 			})),
@@ -313,36 +314,21 @@ export function TaskReportTemplateForm({
 		);
 	const submit = () => {
 		if (!editableTemplate || uploadingExcelTemplate) return;
-		const result = taskReportSchema.safeParse({
-			id: "report",
-			kind,
-			fields:
-				kind === "EXCEL"
-					? []
-					: fields.map((field) => ({
-							...field.original,
-							id: field.id.trim(),
-							label: field.label.trim(),
-							type: field.type,
-							required: field.required,
-							allowEmpty: field.type === "select" && field.allowEmpty,
-							options: field.type === "select" || field.type === "multiselect" ? field.options : undefined,
-							itemFields:
-								field.type === "array"
-									? field.itemFields.map((item) => ({
-											id: item.id.trim(),
-											label: item.label.trim(),
-											type: item.type,
-											required: item.required,
-											options: item.type === "select" || item.type === "multiselect" ? item.options : undefined,
-										}))
-									: undefined,
-						})),
-			excel:
-				kind === "EXCEL"
-					? { templateFileId: excelTemplateFileId, sheetName: excelSheetName, dataStartRow: Number(excelDataStartRow) }
-					: undefined,
-		});
+		const result = taskReportSchema.safeParse(
+			reportTemplatePayloadOf({
+				kind,
+				rules,
+				fields,
+				excel:
+					kind === "EXCEL"
+						? {
+								templateFileId: excelTemplateFileId,
+								sheetName: excelSheetName,
+								dataStartRow: Number(excelDataStartRow),
+							}
+						: undefined,
+			}),
+		);
 		if (!name.trim() || !result.success) {
 			// 错误贴到字段(zod 的 path 带 fields 下标就落到那一行);结构性 / 名称问题留在顶部
 			const top: string[] = [];

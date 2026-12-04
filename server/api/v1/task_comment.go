@@ -1,3 +1,8 @@
+// 任务评论与活动日志的 HTTP 契约。
+//
+// 评论是用户可见的正文，活动日志（logs）是状态机与动作产生的结构化事件，
+// 两者共用任务详情页但存储与权限不同：评论按任务可见范围校验，日志只读。
+// 评论附件必须引用已上传文件 ID，由 service 核验归属后落 attachment_ref。
 package v1
 
 import (
@@ -17,6 +22,7 @@ type TaskCommentItem struct {
 	CreatedAt   *string              `json:"createdAt"`
 }
 
+// ListTaskCommentsReq 是任务评论分页入参；按创建时间升序返回。
 type ListTaskCommentsReq struct {
 	g.Meta   `path:"/tasks/{id}/comments" method:"get" tags:"Task" summary:"任务评论列表"`
 	Id       string `json:"id" in:"path" p:"任务 ID" v:"required|max-length:36"`
@@ -24,6 +30,7 @@ type ListTaskCommentsReq struct {
 	PageSize int    `json:"pageSize" p:"每页"`
 }
 
+// ListTaskCommentsRes 是评论分页结果；Total 为评论总数，不受分页影响。
 type ListTaskCommentsRes struct {
 	Items    []TaskCommentItem `json:"items"`
 	Total    int               `json:"total"`
@@ -31,6 +38,8 @@ type ListTaskCommentsRes struct {
 	PageSize int               `json:"pageSize"`
 }
 
+// CreateTaskCommentReq 是新建评论入参。
+// MentionIds 只允许任务相关成员；被提及者会收到站内通知。
 type CreateTaskCommentReq struct {
 	g.Meta      `path:"/tasks/{id}/comments" method:"post" tags:"Task" summary:"新建任务评论"`
 	Id          string   `json:"id" in:"path" p:"任务 ID" v:"required|max-length:36"`
@@ -39,17 +48,21 @@ type CreateTaskCommentReq struct {
 	MentionIds  []string `json:"mentionIds" p:"提及成员" v:"max-length:50"`
 }
 
+// CreateTaskCommentRes 是新建评论结果。
+// MentionIds 回显实际生效的提及对象（已过滤非成员/重复项）。
 type CreateTaskCommentRes struct {
 	Id         string   `json:"id"`
 	MentionIds []string `json:"mentionIds"`
 }
 
+// RemoveTaskCommentReq 是删除评论入参；仅作者或管理员可删。
 type RemoveTaskCommentReq struct {
 	g.Meta    `path:"/tasks/{id}/comments/{commentId}" method:"delete" tags:"Task" summary:"删除任务评论"`
 	Id        string `json:"id" in:"path" p:"任务 ID" v:"required|max-length:36"`
 	CommentId string `json:"commentId" in:"path" p:"评论 ID" v:"required|max-length:36"`
 }
 
+// RemoveTaskCommentRes 是删除评论结果；重复删除视为成功。
 type RemoveTaskCommentRes struct {
 	Success bool `json:"success"`
 }
@@ -69,6 +82,7 @@ type TaskLogItem struct {
 	CreatedAt  *string         `json:"createdAt"`
 }
 
+// ListTaskLogsReq 是任务活动日志分页入参；日志不可编辑、只读。
 type ListTaskLogsReq struct {
 	g.Meta   `path:"/tasks/{id}/logs" method:"get" tags:"Task" summary:"任务活动日志"`
 	Id       string `json:"id" in:"path" p:"任务 ID" v:"required|max-length:36"`
@@ -76,6 +90,8 @@ type ListTaskLogsReq struct {
 	PageSize int    `json:"pageSize" p:"每页"`
 }
 
+// ListTaskLogsRes 是活动日志分页结果。
+// Detail 保留原始 JSON，前端按 Event 自行决定展示方式。
 type ListTaskLogsRes struct {
 	Items    []TaskLogItem `json:"items"`
 	Total    int           `json:"total"`

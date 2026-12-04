@@ -41,7 +41,6 @@ type PreviewResult struct {
 var (
 	dateTextPattern     = regexp.MustCompile(`^\s*(\d{4})[-/](\d{1,2})[-/](\d{1,2})\s*$`)
 	datetimeTextPattern = regexp.MustCompile(`^\s*(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?\s*$`)
-	attachmentQuote     = regexp.MustCompile(`^'[=+@-]`)
 	splitValues         = regexp.MustCompile(`[;；]`)
 )
 
@@ -220,6 +219,7 @@ func rowIsEmptyStrings(row []string) bool {
 }
 
 func fieldValueOf(field reportspec.Field, raw string) any {
+	raw = unescapeFormula(raw)
 	var value any
 	if raw != "" {
 		value = raw
@@ -249,12 +249,8 @@ func fieldValueOf(field reportspec.Field, raw string) any {
 		}
 		return raw
 	case reportspec.TypeMultiselect, reportspec.TypeAttachment:
-		text := raw
-		if field.Type == reportspec.TypeAttachment && attachmentQuote.MatchString(text) {
-			text = text[1:]
-		}
 		values := make([]any, 0)
-		for _, item := range splitValues.Split(text, -1) {
+		for _, item := range splitValues.Split(raw, -1) {
 			item = strings.TrimSpace(item)
 			if item != "" {
 				values = append(values, item)

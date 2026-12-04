@@ -1,22 +1,10 @@
 import { z } from "zod";
-import { CHANNEL_LABELS, CHANNELS, type Channel, isChannel } from "#/lib/notification-status";
+import { CHANNEL_LABELS, CHANNELS, type Channel } from "#/lib/notification-status";
 
 /** 提醒方式 —— 真源在 `notification-status.ts`;本模块沿用 `ReminderChannel` 这个名字 */
 export type ReminderChannel = Channel;
 export { CHANNEL_LABELS, CHANNELS as REMINDER_CHANNELS };
 export type { Channel };
-
-/**
- * `tc_reminder.channels` / `tc_reminder.kind` 这类 JSON 列读出来的松散值 —— 收口在这里。
- * 不认识的渠道丢掉(库里可能留着退役渠道);`kind` 只认两档,认不出当「截止提醒」。
- */
-export function channelsOf(value: unknown): ReminderChannel[] {
-	return Array.isArray(value) ? value.filter(isChannel) : [];
-}
-
-export function reminderKindOf(value: unknown): "executor" | "node" {
-	return value === "node" ? "node" : "executor";
-}
 
 const channels = z
 	.array(z.enum(CHANNELS))
@@ -42,7 +30,7 @@ export const MAX_DAYS_BEFORE = 90;
  * 执行人截止提醒:截止前 `daysBefore` 天起,每天(或每 7 天)在 `time` 提醒一次,直到截止。
  * 只在**工作日**提醒 —— 周末与法定节假日跳过(调休上班的周末照常)。
  */
-export const executorReminderRuleSchema = z
+const executorReminderRuleSchema = z
 	.object({
 		cadence: z.enum(REMINDER_CADENCES),
 		time: z.string().regex(TIME_PATTERN, "时间写成 HH:mm"),
@@ -83,92 +71,6 @@ export function defaultTaskReminders(): TaskReminderConfig {
 export const taskReminderConfigSchema = z
 	.object({ executor: executorReminderRuleSchema, node: nodeRule })
 	.default(defaultTaskReminders);
-
-/**
- * 读一条 `tc_task.reminder_config`。
- *
- * **旧结构(offsets 数组)按「关」处理**:开发期不做迁移,但绝不能让一条老配置把任务列表 / 详情读崩。
- */
-export function readTaskReminderConfig(value: unknown): TaskReminderConfig {
-	const parsed = taskReminderConfigSchema.safeParse(value);
-	return parsed.success ? parsed.data : defaultTaskReminders();
-}
-
-/**
- * 工作日判据(**由调用方注入**)。
- *
- * 这里刻意**不 import** `#/lib/workday`:那份节假日数据只有服务端需要,
- * 本模块被建任务弹窗(客户端)引用 —— 一旦在这里 import,数据就有机会被打进客户端包。
- */
-export type WorkdayFilter = (date: Date) => boolean;
-
-/** 某个自然日的 `HH:mm`(本地) */
-function atTime(day: Date, hour: number, minute: number): Date {
-	return new Date(day.getFullYear(), day.getMonth(), day.getDate(), hour, minute, 0, 0);
-}
-
-/** 同一时刻往下找最近的工作日(跨周末 / 长假) */
-function nextWorkdayAt(at: Date, isWorkday: WorkdayFilter): Date {
-	const next = new Date(at);
-	for (let i = 0; i < 15; i += 1) {
-		next.setDate(next.getDate() + 1);
-		if (isWorkday(next)) return next;
-	}
-	return next;
-}
-
-/** 提醒时刻离目标时间还有几分钟(写进 `tc_task_reminder.offset_minutes`;每天的值不同) */
-function offsetMinutes(from: Date, to: Date): number {
-	return Math.round((from.getTime() - to.getTime()) / 60000);
-}
-
-/**
- * 展开执行人截止提醒:
- * **截止前 `daysBefore` 天起,每天(weekly = 每 7 天)的 `time`,只留工作日、只留未来、不晚于截止。**
- *
- * 每周那次若落在非工作日 → 顺延到下一个工作日(顺延后仍要 ≤ 截止才算数);每天那次直接跳过非工作日。
- */
-export function executorReminderEvents(
-	rule: ExecutorReminderRule,
-	dueAt: Date,
-	now: Date,
-	{ isWorkday }: { isWorkday: WorkdayFilter },
-): Array<{ at: Date; offset: number }> {
-	if (rule.cadence === "off") return [];
-	const [hour, minute] = rule.time.split(":").map(Number);
-	if (!Number.isInteger(hour) || !Number.isInteger(minute)) return [];
-	const step = rule.cadence === "weekly" ? 7 : 1;
-	const start = atTime(
-		new Date(dueAt.getFullYear(), dueAt.getMonth(), dueAt.getDate() - rule.daysBefore),
-		hour,
-		minute,
-	);
-	const events: Array<{ at: Date; offset: number }> = [];
-	// 窗口 ≤ 90 天 + 步长 ≥ 1 天,循环有天然上界
-	for (let cursor = start; cursor.getTime() <= dueAt.getTime(); ) {
-		const at = !isWorkday(cursor) && step === 7 ? nextWorkdayAt(cursor, isWorkday) : cursor;
-		if (isWorkday(at) && at.getTime() <= dueAt.getTime() && at.getTime() > now.getTime())
-			events.push({ at, offset: offsetMinutes(dueAt, at) });
-		cursor = atTime(new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() + step), hour, minute);
-	}
-	return events;
-}
-
-/**
- * 展开节点未查看提醒:激活后 `afterMinutes` 一次;落在非工作日就顺延到下一个工作日的**同一时刻**。
- */
-export function nodeReminderEvents(
-	rule: NodeReminderRule,
-	activatedAt: Date,
-	now: Date,
-	{ isWorkday }: { isWorkday: WorkdayFilter },
-): Array<{ at: Date; offset: number }> {
-	if (rule.afterMinutes === null) return [];
-	const after = new Date(activatedAt.getTime() + rule.afterMinutes * 60_000);
-	const at = isWorkday(after) ? after : nextWorkdayAt(after, isWorkday);
-	if (at.getTime() <= now.getTime()) return [];
-	return [{ at, offset: rule.afterMinutes }];
-}
 
 /** 时长数字 → 人话(下拉选项的措辞就是唯一真源) */
 function nodeLabelOf(minutes: number): string {

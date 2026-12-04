@@ -1,11 +1,14 @@
 /**
- * 任务闭环 REST 适配:保留旧 `trpc.taskClose.*` 的调用形状,实际走 `/api/v1`。
+ * 任务闭环 REST 数据访问层。
  *
  * 后端 `data` 直接是对象 / 数组(列表是 `{items,total,...}`、模板是 `{rows}`),
- * 旧组件按 tRPC 的输出形状消费;形状不一致的地方在这里收口,调用点不各自转换。
+ * 形状不一致的地方在这里收口,调用点不各自转换。
  */
 import { mutationOptions, queryOptions, type UseMutationOptions } from "@tanstack/react-query";
-import type { WorkflowPayload, WorkflowStatus } from "#/lib/task/close-spec";
+import type { TaskLogItem } from "#/lib/task/close-log";
+import type { WorkflowPayload } from "#/lib/task/close-spec";
+import type { TaskActionItem } from "#/lib/task/close-view";
+import type { TaskAttachment } from "#/lib/task/payload";
 import type { TaskReminderConfig } from "#/lib/task/reminder-spec";
 import type { ReportValue, TaskReportSchema } from "#/lib/task/report-spec";
 import { apiRequest } from "./client";
@@ -13,8 +16,17 @@ import { apiRequest } from "./client";
 type QueryExtra = Record<string, unknown>;
 type ReportFilterInput = { field: string; value: unknown };
 
-/** 旧组件的任务卡片 / 详情子任务需要的字段。 */
-export type TaskBriefItem = {
+/** 文件下载地址接口的统一返回形状（填报文件与任务附件共用）。 */
+type FileURLResult = {
+	url: string;
+	originName: string;
+	contentType: string | null;
+	size: number;
+	ext: string | null;
+};
+
+/** 任务卡片 / 详情子任务共用的字段。 */
+export type TaskCardItem = {
 	id: string;
 	name: string;
 	description: string;
@@ -28,23 +40,24 @@ export type TaskBriefItem = {
 	priority: number | null;
 	terminal: boolean;
 	childCount: number;
+};
+
+type TaskBriefItem = TaskCardItem & {
 	hasMyAction: boolean;
 	canRemove: boolean;
 };
 
-export type TaskListResult = {
+type TaskListResult = {
 	items: TaskBriefItem[];
 	total: number;
 	stats: {
-		total: number;
-		recentCreated: number;
 		dueSoon: number;
 		overdue: number;
 		pendingMine: number;
 	};
 };
 
-export type TaskListInput = {
+type TaskListInput = {
 	status?: string;
 	startTime?: string;
 	endTime?: string;
@@ -57,36 +70,9 @@ export type TaskListInput = {
 	pageSize?: number;
 };
 
-export type TaskDetailChild = {
-	id: string;
-	name: string;
-	description: string;
-	status: string;
-	statusLabel: string;
-	creatorId: string;
-	creatorName: string | null;
-	executorName: string | null;
-	dueAt: string | null;
-	createdAt: string | null;
-	priority: number | null;
-	terminal: boolean;
-	childCount: number;
-};
+type TaskDetailChild = TaskCardItem;
 
-export type TaskActionItem = {
-	id: string;
-	rootActionId: string;
-	isLocking: boolean;
-	fromStatus: string | null;
-	toStatus: string | null;
-	creatorId: string;
-	creatorName: string | null;
-	assigneeId: string;
-	assigneeName: string | null;
-	status: string;
-};
-
-export type TaskPermissions = {
+type TaskPermissions = {
 	isAdmin: boolean;
 	locked: boolean;
 	transitions: string[];
@@ -99,33 +85,19 @@ export type TaskPermissions = {
 	canTransfer: boolean;
 };
 
-export type TaskDetailData = {
-	task: {
-		id: string;
-		name: string;
-		description: string;
-		status: string;
-		statusLabel: string;
-		creatorId: string;
-		creatorName: string | null;
+type TaskDetailData = {
+	task: Omit<TaskCardItem, "childCount"> & {
 		executorId: string | null;
-		executorName: string | null;
 		parentId: string | null;
-		dueAt: string | null;
-		createdAt: string | null;
 		updatedAt: string | null;
-		priority: number | null;
-		terminal: boolean;
-		payload: unknown;
 		workflow: WorkflowPayload;
-		reportSchema: unknown;
 		reminderConfig: TaskReminderConfig;
 	};
 	links: Array<{ kind: "link"; url: string }>;
-	attachments: TaskAttachmentRow[];
+	attachments: TaskAttachment[];
 	own: {
 		links: Array<{ kind: "link"; url: string }>;
-		attachments: TaskAttachmentRow[];
+		attachments: TaskAttachment[];
 		attachmentIds: string[];
 	};
 	children: TaskDetailChild[];
@@ -135,13 +107,6 @@ export type TaskDetailData = {
 	reached: Array<{ status: string; at: string | null }>;
 	permissions: TaskPermissions;
 	meId: string;
-};
-
-export type TaskAttachmentRow = {
-	id: string;
-	name: string;
-	size: number;
-	contentType?: string | null;
 };
 
 /** 填报详情(`reportGet`)的形状;`null` = 这条任务没绑填报。 */
@@ -155,18 +120,18 @@ export type TaskReportData = {
 		createdAt: string | null;
 		updatedAt: string | null;
 	};
-	template: { id: string; schema: TaskReportSchema };
-	files: TaskAttachmentRow[];
+	template: {
+		id: string;
+		/**
+		 * 已解析的结构快照:优先任务绑定时保存的 `payload.report.schema`;
+		 * 老任务没有快照时,服务端回落到模板当前 payload 再下发。
+		 * 前端拿到的永远是可直接渲染的 schema,不用自己再查模板。
+		 */
+		schema: TaskReportSchema;
+	};
+	files: TaskAttachment[];
 	canEdit: boolean;
 	canSubmitToParent: boolean;
-	syncedChildren: Array<{
-		taskId: string;
-		name: string;
-		executorName: string | null;
-		payload: unknown;
-		submitted: boolean;
-		filter: ReportFilterInput[];
-	}>;
 	parentParticipates: boolean;
 	composed: Array<{
 		row: Record<string, ReportValue>;
@@ -179,37 +144,16 @@ export type TaskReportData = {
 	excelSources: Array<{ taskId: string; ownerName: string; fileId: string; submitted: boolean }>;
 };
 
-export type TaskReportTemplateRow = {
-	id: string;
-	name: string;
-	creator_id: string;
-	payload: unknown;
-	shared: number;
-	canManage: boolean;
-	createdAt: string | null;
-	updatedAt: string | null;
-};
-
 export type TaskWorkflowRow = {
 	id: string;
 	name: string;
-	payload: {
-		name?: string;
-		statuses: WorkflowStatus[];
-		initial: string;
-		edges: Array<{ from: string; to: string; who: string[]; via: "direct" | "action" }>;
-	};
+	payload: WorkflowPayload;
 	builtin: boolean;
 	createdAt: string | null;
 	updatedAt: string | null;
 };
 
-type TaskWorkflowInput = {
-	name: string;
-	statuses: WorkflowStatus[];
-	initial: string;
-	edges: Array<{ from: string; to: string; who: string[]; via: "direct" | "action" }>;
-};
+type TaskWorkflowInput = WorkflowPayload & { name: string };
 
 type TaskMemberInput = { userId: string; role: "participant" | "executor"; filter?: unknown };
 
@@ -232,6 +176,10 @@ type TaskUpdateInput = {
 	dueAt?: string | null;
 	priority?: number | null;
 	payload?: { links: Array<{ kind: string; url: string }>; attachments: string[] };
+	/**
+	 * 内容区乐观锁:打开编辑弹窗时的 links / attachments 基线。
+	 * 服务端按「规范化后的内容区」比较,变了就返回冲突,避免覆盖别人的修改。
+	 */
 	expectedPayload?: unknown;
 	reminderConfig?: TaskReminderConfig;
 };
@@ -253,7 +201,7 @@ type ReminderPreviewInput = {
 	dueAt: string;
 };
 
-type ReportTemplateRaw = {
+export type ReportTemplateRaw = {
 	id: string;
 	name: string;
 	payload: unknown;
@@ -280,22 +228,27 @@ type ReportExcelResult = {
 type ReportExcelSource = ({ taskId: string } | { reportId: string }) & { templateOnly?: boolean };
 type ReportPreviewSource = ({ taskId: string } | { reportId: string }) & { fileBase64: string };
 
-/** 查询项带 `queryFilter`:旧组件用 `xxx.queryFilter(input)` 做 invalidate。 */
+/** 填报 Excel 的下载/预览地址：任务走 `/tasks/{id}/report…`，模板走 `/task-report-templates/{id}…`。 */
+function reportSourcePath(input: { taskId: string } | { reportId: string }, suffix: string): string {
+	return "taskId" in input
+		? `/tasks/${input.taskId}/report${suffix}`
+		: `/task-report-templates/${input.reportId}${suffix}`;
+}
+
+/** 裸 `queryOptions` 简写:查询键 + 请求函数。 */
 const taskQuery = <T>(key: unknown[], queryFn: () => Promise<T>) => queryOptions({ queryKey: key, queryFn });
 
+/** `mutationOptions` 简写:错误 / 成功回调由调用方传入。 */
 const taskMutation =
 	<TInput, TResult>(mutationFn: (input: TInput) => Promise<TResult>) =>
 	(options?: Omit<UseMutationOptions<TResult, Error, TInput>, "mutationFn">) =>
 		mutationOptions<TResult, Error, TInput>({ mutationFn, ...options });
 
-const reportExcelBody = (input: ReportExcelSource) =>
-	input.templateOnly === undefined ? {} : { templateOnly: input.templateOnly };
-
-export const taskCloseTables = {
+export const taskClose = {
+	/** 查询键前缀:invalidate 时匹配所有 `taskClose.*` 的查询变体。 */
 	pathFilter: () => ({ queryKey: ["taskClose"] }),
 
 	taskList: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "taskList"] }),
 		queryOptions: (input: TaskListInput, options?: QueryExtra) => ({
 			...taskQuery(["taskClose", "taskList", input], () =>
 				apiRequest<TaskListResult>("GET", "/tasks", {
@@ -309,14 +262,12 @@ export const taskCloseTables = {
 		}),
 	},
 	taskGet: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "taskGet"] }),
 		queryOptions: (input: { id: string }, options?: QueryExtra) => ({
 			...taskQuery(["taskClose", "taskGet", input], () => apiRequest<TaskDetailData>("GET", `/tasks/${input.id}`)),
 			...options,
 		}),
 	},
 	taskChildrenList: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "taskChildrenList"] }),
 		queryOptions: (
 			input: { taskId: string; keyword?: string; page?: number; pageSize?: number },
 			options?: QueryExtra,
@@ -330,7 +281,6 @@ export const taskCloseTables = {
 		}),
 	},
 	taskDefaults: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "taskDefaults"] }),
 		queryOptions: (options?: QueryExtra) => ({
 			...taskQuery(["taskClose", "taskDefaults"], () =>
 				apiRequest<{ dueAt: string | null; priority: number }>("GET", "/tasks/defaults"),
@@ -339,38 +289,23 @@ export const taskCloseTables = {
 		}),
 	},
 	reportFileUrl: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "reportFileUrl"] }),
 		queryOptions: (input: { fileId: string }, options?: QueryExtra) => ({
 			...taskQuery(["taskClose", "reportFileUrl", input], () =>
-				apiRequest<{
-					url: string;
-					originName: string;
-					contentType: string | null;
-					size: number;
-					ext: string | null;
-				}>("GET", `/task-report-files/${input.fileId}/url`),
+				apiRequest<FileURLResult>("GET", `/task-report-files/${input.fileId}/url`),
 			),
 			...options,
 		}),
 	},
 	menuBadge: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "menuBadge"] }),
 		queryOptions: (options?: QueryExtra) => ({
 			...taskQuery(["taskClose", "menuBadge"], () => apiRequest<{ count: number }>("GET", "/task-actions/badge")),
 			...options,
 		}),
 	},
 	attachmentUrl: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "attachmentUrl"] }),
 		queryOptions: (input: { taskId: string; fileId: string; download?: boolean }, options?: QueryExtra) => ({
 			...taskQuery(["taskClose", "attachmentUrl", input], () =>
-				apiRequest<{
-					url: string;
-					originName: string;
-					contentType: string | null;
-					size: number;
-					ext: string | null;
-				}>("GET", `/tasks/${input.taskId}/attachments/${input.fileId}/url`, {
+				apiRequest<FileURLResult>("GET", `/tasks/${input.taskId}/attachments/${input.fileId}/url`, {
 					query: { download: input.download },
 				}),
 			),
@@ -442,6 +377,11 @@ export const taskCloseTables = {
 	},
 	taskDispatch: {
 		mutationOptions: taskMutation(
+			/**
+			 * 下发子任务。
+			 * `expectedRevision` 是母版填报的乐观锁:弹窗打开后填报若被别人改过,
+			 * 服务端返回冲突,避免按过期数据行下发。
+			 */
 			(input: { taskId: string; targets: DispatchTargetInput[]; expectedRevision?: number }) =>
 				apiRequest<{ childIds: string[] }>("POST", `/tasks/${input.taskId}/dispatch`, {
 					body: {
@@ -507,22 +447,25 @@ export const taskCloseTables = {
 	},
 
 	commentList: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "commentList"] }),
-		queryOptions: (input: { taskId: string }, options?: QueryExtra) => ({
-			...taskQuery(["taskClose", "commentList", input], async () => {
-				const result = await apiRequest<{
+		queryOptions: (input: { taskId: string; page?: number; pageSize?: number }, options?: QueryExtra) => ({
+			...taskQuery(["taskClose", "commentList", input], () =>
+				apiRequest<{
 					items: Array<{
 						id: string;
 						taskId: string;
 						authorId: string;
 						authorName: string | null;
 						content: string;
-						attachments: TaskAttachmentRow[];
+						attachments: TaskAttachment[];
 						createdAt: string | null;
 					}>;
-				}>("GET", `/tasks/${input.taskId}/comments`);
-				return result.items;
-			}),
+					total: number;
+					page: number;
+					pageSize: number;
+				}>("GET", `/tasks/${input.taskId}/comments`, {
+					query: { page: input.page, pageSize: input.pageSize },
+				}),
+			),
 			...options,
 		}),
 	},
@@ -544,25 +487,9 @@ export const taskCloseTables = {
 		),
 	},
 	logList: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "logList"] }),
 		queryOptions: (input: { taskId: string; page?: number; pageSize?: number }, options?: QueryExtra) => ({
 			...taskQuery(["taskClose", "logList", input], () =>
-				apiRequest<{
-					items: Array<{
-						id: string;
-						event: string;
-						fromStatus: string | null;
-						toStatus: string | null;
-						targetId: string | null;
-						targetName: string | null;
-						actorId: string;
-						actorName: string | null;
-						detail: unknown;
-						excerpt: string | null;
-						createdAt: string | null;
-					}>;
-					total: number;
-				}>("GET", `/tasks/${input.taskId}/logs`, {
+				apiRequest<{ items: TaskLogItem[]; total: number }>("GET", `/tasks/${input.taskId}/logs`, {
 					query: { page: input.page, pageSize: input.pageSize },
 				}),
 			),
@@ -584,7 +511,6 @@ export const taskCloseTables = {
 	},
 
 	reminderRulePreview: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "reminderRulePreview"] }),
 		queryOptions: (input: ReminderPreviewInput, options?: QueryExtra) => ({
 			...taskQuery(["taskClose", "reminderRulePreview", input], () =>
 				apiRequest<{ times: string[]; total: number; last: string | null; known: boolean }>(
@@ -605,7 +531,6 @@ export const taskCloseTables = {
 		}),
 	},
 	taskReminderSchedulePreview: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "taskReminderSchedulePreview"] }),
 		queryOptions: (input: { taskId: string }, options?: QueryExtra) => ({
 			...taskQuery(["taskClose", "taskReminderSchedulePreview", input], () =>
 				apiRequest<{
@@ -624,7 +549,6 @@ export const taskCloseTables = {
 		}),
 	},
 	reminderHistory: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "reminderHistory"] }),
 		queryOptions: (input: { taskId: string }, options?: QueryExtra) => ({
 			...taskQuery(["taskClose", "reminderHistory", input], () =>
 				apiRequest<{
@@ -657,6 +581,10 @@ export const taskCloseTables = {
 	},
 	reminderSend: {
 		mutationOptions: taskMutation(
+			/**
+			 * 手动发送提醒。`requestId` 由弹窗创建时生成一次,重试沿用同一个值 ——
+			 * 服务端据此幂等,重复点击返回 `reused` 而不是重复发送。
+			 */
 			(input: { taskId: string; recipientIds: string[]; channels: string[]; requestId: string }) =>
 				apiRequest<{
 					results: Array<{ recipientId: string; status: "sent" | "cooldown" | "reused"; notificationId?: string }>;
@@ -671,7 +599,7 @@ export const taskCloseTables = {
 	},
 
 	reportGet: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "reportGet"] }),
+		/** 填报详情;`null` = 这条任务没绑填报。schema 回落规则见 `TaskReportData.template`。 */
 		queryOptions: (input: { taskId: string }, options?: QueryExtra) => ({
 			...taskQuery(["taskClose", "reportGet", input], () =>
 				apiRequest<TaskReportData | null>("GET", `/tasks/${input.taskId}/report`),
@@ -680,6 +608,10 @@ export const taskCloseTables = {
 		}),
 	},
 	reportSaveDraft: {
+		/**
+		 * 保存填报草稿。`revision` 是乐观锁:期间被别人改过则返回 CONFLICT,
+		 * 由界面提示「重新载入」,不静默覆盖。
+		 */
 		mutationOptions: taskMutation((input: { taskId: string; revision: number; draft: unknown }) =>
 			apiRequest<{ revision: number }>("PUT", `/tasks/${input.taskId}/report/draft`, {
 				body: { revision: input.revision, draft: input.draft },
@@ -709,46 +641,32 @@ export const taskCloseTables = {
 	},
 	reportExcelDownload: {
 		mutationOptions: taskMutation((input: ReportExcelSource) =>
-			"taskId" in input
-				? apiRequest<{ fileBase64: string; fileName?: string }>("POST", `/tasks/${input.taskId}/report/export`, {
-						body: reportExcelBody(input),
-					})
-				: apiRequest<{ fileBase64: string; fileName?: string }>(
-						"POST",
-						`/task-report-templates/${input.reportId}/export`,
-					),
+			apiRequest<{ fileBase64: string; fileName?: string }>("POST", reportSourcePath(input, "/export"), {
+				body: input.templateOnly === undefined ? {} : { templateOnly: input.templateOnly },
+			}),
 		),
 	},
 	reportExcelPreview: {
+		/**
+		 * 解析整份 xlsx,返回解析值与**全部校验问题**。
+		 *
+		 * 服务端读取单元格时会先做公式反转义(去掉导出时给 `=`/`+`/`-`/`@` 开头文本
+		 * 前置的单引号),所以这里拿到的就是用户看到的原文;前端按「有任一 issue
+		 * 就整批不落值」处理,不做部分导入。
+		 */
 		mutationOptions: taskMutation((input: ReportPreviewSource) =>
-			"taskId" in input
-				? apiRequest<ReportExcelResult>("POST", `/tasks/${input.taskId}/report/excel/preview`, {
-						body: { fileBase64: input.fileBase64 },
-					})
-				: apiRequest<ReportExcelResult>("POST", `/task-report-templates/${input.reportId}/excel/preview`, {
-						body: { fileBase64: input.fileBase64 },
-					}),
+			apiRequest<ReportExcelResult>("POST", reportSourcePath(input, "/excel/preview"), {
+				body: { fileBase64: input.fileBase64 },
+			}),
 		),
 	},
 
 	reportTemplateList: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "reportTemplateList"] }),
 		queryOptions: (options?: QueryExtra) => ({
-			...taskQuery(["taskClose", "reportTemplateList"], async () => {
-				const rows = (await apiRequest<{ rows: ReportTemplateRaw[] }>("GET", "/task-report-templates")).rows;
-				return rows.map(
-					(row): TaskReportTemplateRow => ({
-						id: row.id,
-						name: row.name,
-						creator_id: row.creatorId,
-						payload: row.payload,
-						shared: row.shared ? 1 : 0,
-						canManage: row.canManage,
-						createdAt: row.createdAt,
-						updatedAt: row.updatedAt,
-					}),
-				);
-			}),
+			...taskQuery(
+				["taskClose", "reportTemplateList"],
+				async () => (await apiRequest<{ rows: ReportTemplateRaw[] }>("GET", "/task-report-templates")).rows,
+			),
 			...options,
 		}),
 	},
@@ -758,7 +676,7 @@ export const taskCloseTables = {
 		),
 	},
 	reportTemplateUpdate: {
-		mutationOptions: taskMutation((input: { id: string; name?: string; payload?: unknown; shared?: boolean }) => {
+		mutationOptions: taskMutation((input: { id: string; name?: string; payload: unknown; shared?: boolean }) => {
 			const { id, ...body } = input;
 			return apiRequest<{ success: boolean }>("PUT", `/task-report-templates/${id}`, { body });
 		}),
@@ -770,11 +688,10 @@ export const taskCloseTables = {
 	},
 
 	workflowList: {
-		queryFilter: (_input?: unknown) => ({ queryKey: ["taskClose", "workflowList"] }),
 		queryOptions: (options?: QueryExtra) => ({
 			...taskQuery(["taskClose", "workflowList"], async () => {
 				const rows = (await apiRequest<{ rows: TaskWorkflowRow[] }>("GET", "/task-workflows")).rows;
-				return rows.map((row) => ({ ...row, payload: row.payload }));
+				return rows;
 			}),
 			...options,
 		}),

@@ -5,14 +5,14 @@ import { toast } from "sonner";
 import { BlockHeader, InspectorSection } from "#/components/modules/task-close/block-header";
 import { InfoTooltip } from "#/components/modules/task-close/info-tooltip";
 import { TaskActionDialog } from "#/components/modules/task-close/task-action-dialog";
-import { Checkbox } from "#/components/ui/checkbox";
+import { ChannelPicker } from "#/components/modules/task-close/task-reminder-config";
 import { Tag } from "#/components/ui/tag";
 import { toastApiError } from "#/lib/api/error";
-import { useTRPC } from "#/lib/api/trpc-compat";
+import { taskClose } from "#/lib/api/task-close";
 import { newId } from "#/lib/ids";
 import { channelLabel, deliveryStatusLabel } from "#/lib/notification-status";
 import { REMINDER_COOLDOWN_MINUTES } from "#/lib/task/close-spec";
-import { CHANNEL_LABELS, REMINDER_CHANNELS, type ReminderChannel } from "#/lib/task/reminder-spec";
+import type { ReminderChannel } from "#/lib/task/reminder-spec";
 import { formatLocalMinute } from "#/lib/time";
 
 type Recipient = { id: string; name: string };
@@ -23,8 +23,7 @@ type Recipient = { id: string; name: string };
  * 取数走 `taskReminderSchedulePreview`(只给未来待发的,升序,前 5 条 + 总数 + 最后一次)。
  */
 function ReminderPlanPreview({ taskId }: { taskId: string }) {
-	const trpc = useTRPC();
-	const query = useQuery(trpc.taskClose.taskReminderSchedulePreview.queryOptions({ taskId }));
+	const query = useQuery(taskClose.taskReminderSchedulePreview.queryOptions({ taskId }));
 	const plan = query.data;
 	return (
 		<InfoTooltip
@@ -58,10 +57,8 @@ function ReminderPlanPreview({ taskId }: { taskId: string }) {
 }
 
 /**
- * 任务提醒记录 —— **只列真正投递过的**(即时提醒 / 节点催办 / 到点发出去的定时提醒)。
- *
- * 定时提醒的排期(待发 / 已取消)是内部行为,不在页面上展示:没到点的东西列出来,
- * 会让人误以为"已经提醒过了";到点真发出去之后,它就以一条普通投递记录出现在这里。
+ * 任务提醒 —— 计划与投递分开展示：计划是还没到点的排期（标「计划」，绝不冒充"已送达"）；
+ * 投递是真正发出去的记录（即时提醒 / 节点催办 / 到点发出的定时提醒）。
  */
 export function TaskReminders({
 	taskId,
@@ -72,8 +69,7 @@ export function TaskReminders({
 	recipient: Recipient | null;
 	onClose: () => void;
 }) {
-	const trpc = useTRPC();
-	const history = useQuery({ ...trpc.taskClose.reminderHistory.queryOptions({ taskId }), refetchInterval: 15000 });
+	const history = useQuery({ ...taskClose.reminderHistory.queryOptions({ taskId }), refetchInterval: 15000 });
 	const planned = history.data?.planned ?? [];
 	const records = history.data?.records ?? [];
 	const plannedTotal = history.data?.plannedTotal ?? 0;
@@ -136,20 +132,20 @@ export function TaskReminders({
 }
 
 function ReminderDialog({ taskId, recipient, onClose }: { taskId: string; recipient: Recipient; onClose: () => void }) {
-	const trpc = useTRPC();
 	const client = useQueryClient();
 	const [channels, setChannels] = useState<ReminderChannel[]>(["in_app"]);
+	/** 弹窗生命周期内只生成一次:重试沿用同一 requestId,服务端据此幂等去重 */
 	const [requestId] = useState(() => newId());
 	const [submitted, setSubmitted] = useState(false);
 	const [result, setResult] = useState<"sent" | "cooldown" | "reused" | null>(null);
 	const send = useMutation(
-		trpc.taskClose.reminderSend.mutationOptions({
+		taskClose.reminderSend.mutationOptions({
 			onSuccess: async (response) => {
 				const status = response.results[0]?.status ?? "sent";
 				setResult(status);
 				if (status === "cooldown") toast.info(`该参与人处于 ${REMINDER_COOLDOWN_MINUTES} 分钟冷却期，已跳过提醒。`);
 				else toast.success("提醒已提交", { description: "投递情况可在提醒记录中查看。" });
-				await client.invalidateQueries(trpc.taskClose.reminderHistory.queryFilter({ taskId }));
+				await client.invalidateQueries(taskClose.pathFilter());
 			},
 			onError: toastApiError,
 		}),
@@ -177,23 +173,13 @@ function ReminderDialog({ taskId, recipient, onClose }: { taskId: string; recipi
 		>
 			<fieldset>
 				<legend className="mb-2 text-sm font-medium">提醒方式</legend>
-				<div className="flex flex-wrap gap-4">
-					{REMINDER_CHANNELS.map((channel) => (
-						<label key={channel} htmlFor={`instant-${channel}`} className="flex items-center gap-2 text-sm">
-							<Checkbox
-								id={`instant-${channel}`}
-								disabled={submitted || send.isPending}
-								checked={channels.includes(channel)}
-								onCheckedChange={(checked) =>
-									setChannels((current) =>
-										checked ? [...current, channel] : current.filter((item) => item !== channel),
-									)
-								}
-							/>
-							{CHANNEL_LABELS[channel]}
-						</label>
-					))}
-				</div>
+				<ChannelPicker
+					idPrefix="instant"
+					value={channels}
+					onChange={setChannels}
+					disabled={submitted || send.isPending}
+					showLabel={false}
+				/>
 			</fieldset>
 			{result && (
 				<p className="text-sm">

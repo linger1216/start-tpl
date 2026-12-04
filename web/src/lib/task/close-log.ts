@@ -1,11 +1,11 @@
 /**
  * 任务闭环(`tc_log`)活动日志的**词表与文本** —— 客户端安全:不引 DB、不引 React、不引图标。
  *
- * 为什么单独一个文件(而不是塞进 `routers/task/`(组合入口 `index.ts`)):
- *  - 库里只存**英文事件码**与**状态 value**;中文是"读取时算出来的",router 与界面都要用这套词表;
- *  - 该 router 会连带拉起 tRPC 运行时,而这个文件要被前端 / 纯函数测试直接 import。
+ * 为什么单独一个文件(而不是塞进 `lib/api/task-close.ts`):
+ *  - 库里只存**英文事件码**与**状态 value**;中文是"读取时算出来的",接口层与界面都要用这套词表;
+ *  - 该 API 模块会连带引入客户端运行时,而这个文件要被前端 / 纯函数测试直接 import。
  *
- * 图标与色调**不在这里**(lucide 是客户端概念,别让它进 router 的 import 图)——
+ * 图标与色调**不在这里**(lucide 是客户端概念,别让它进接口层的 import 图)——
  * 见 `components/modules/task-close/task-log.tsx` 的注册表。
  */
 
@@ -64,7 +64,7 @@ export function logCategoryOf(event: string): TaskLogCategory | null {
 }
 
 /**
- * 一行日志的**读取形状**(router 出参 / 界面入参共用)。
+ * 一行日志的**读取形状**(接口出参 / 界面入参共用)。
  *
  * `targetName` 由读取侧按 `event` 决定去哪张表查 —— 尽力而为:查不到回退 null,界面显示 id。
  * (`targetId` 是 `tc_log` 里的原值:动作 / 评论 / 人的 id;`task.*` 事件为 null。)
@@ -195,10 +195,11 @@ export function describeLog(item: TaskLogItem, ctx: LogTextContext): { title: st
 		case "member.transfer":
 			return { title: memberTitle("member.transfer"), note: "新执行人(主);原执行人改为参与者" };
 		case "report.submit": {
-			const pushed = typeof detail.pushed === "number" ? String(detail.pushed) : null;
+			// 新数据写 summary(可能是工作簿份数);老数据只有 pushed 行数,退回后者
+			const summary = text(detail.summary);
 			return {
 				title: TASK_LOG_LABEL["report.submit"],
-				note: pushed ? `本次提交 ${pushed} 行` : null,
+				note: summary ?? (typeof detail.pushed === "number" ? `本次提交 ${detail.pushed} 行` : null),
 			};
 		}
 		default:

@@ -19,41 +19,33 @@ import { Input } from "#/components/ui/input";
 import type { MultiSelectOption } from "#/components/ui/multi-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { toastApiError } from "#/lib/api/error";
-import { useTRPC } from "#/lib/api/trpc-compat";
+import { taskClose } from "#/lib/api/task-close";
 
 /** 下发子任务及其筛选、手动分配数据。 */
 export function TaskDispatchDialog({
 	open,
 	onOpenChange,
 	taskId,
-	reportSchema: rawSchema,
 	meId,
 	userOptions,
 }: {
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
 	taskId: string;
-	reportSchema: unknown;
 	meId: string;
 	userOptions: MultiSelectOption[];
 }) {
-	const trpc = useTRPC();
 	const client = useQueryClient();
-	const dispatchReportQuery = useQuery(trpc.taskClose.reportGet.queryOptions({ taskId }, { enabled: open }));
+	// 按需查询:只有弹窗打开才取填报,拿模板 schema 与可分配的数据行
+	const dispatchReportQuery = useQuery(taskClose.reportGet.queryOptions({ taskId }, { enabled: open }));
 	const [dispatchIds, setDispatchIds] = useState<string[]>([]);
 	const [dispatchRules, setDispatchRules] = useState<Record<string, { field: string; value: string }>>({});
 	const [dispatchModes, setDispatchModes] = useState<Record<string, "filter" | "manual">>({});
 	const [dispatchManualRows, setDispatchManualRows] = useState<Record<string, number[]>>({});
 	const dispatchMutation = useMutation(
-		trpc.taskClose.taskDispatch.mutationOptions({
+		taskClose.taskDispatch.mutationOptions({
 			onSuccess: async (result) => {
-				await Promise.all([
-					client.invalidateQueries(trpc.taskClose.taskGet.queryFilter({ id: taskId })),
-					client.invalidateQueries(trpc.taskClose.taskChildrenList.queryFilter({ taskId })),
-					client.invalidateQueries(trpc.taskClose.taskList.queryFilter()),
-					client.invalidateQueries(trpc.taskClose.reportGet.queryFilter({ taskId })),
-					client.invalidateQueries(trpc.taskClose.logList.queryFilter({ taskId })),
-				]);
+				await client.invalidateQueries(taskClose.pathFilter());
 				onOpenChange(false);
 				setDispatchIds([]);
 				setDispatchRules({});
@@ -65,16 +57,19 @@ export function TaskDispatchDialog({
 		}),
 	);
 
-	const reportSchema = rawSchema as {
-		kind: "TABLE" | "OBJECT" | "EXCEL";
-		fields: Array<{ id: string; label: string; type: string }>;
-	} | null;
+	// reportGet 的 schema 已由服务端解析好(任务快照优先,缺失时回落模板当前 payload);
+	// 还没取到就当作「没有可筛选字段」,不阻塞弹窗渲染
+	const reportSchema = dispatchReportQuery.data?.template.schema ?? null;
+	// 等值筛选只支持标量字段:数组 / 多选 / 附件无法用一个值比较
 	const scopeFields =
 		reportSchema?.kind === "TABLE"
-			? reportSchema.fields.filter((field) => field.type !== "multiselect" && field.type !== "attachment")
+			? reportSchema.fields.filter(
+					(field) => field.type !== "array" && field.type !== "multiselect" && field.type !== "attachment",
+				)
 			: [];
 	const allocationPreviewFields = reportSchema?.kind === "TABLE" ? reportSchema.fields.slice(0, 4) : [];
 	const allocationRows = dispatchReportQuery.data?.allocationRows ?? [];
+	/** 已被任一执行人选中的行:同一次下发里一条数据行不能重复分派 */
 	const manualRowSelections = new Set(Object.values(dispatchManualRows).flat());
 	const missingManualSelection = dispatchIds.some(
 		(userId) => (dispatchModes[userId] ?? "filter") === "manual" && !(dispatchManualRows[userId]?.length ?? 0),
@@ -106,6 +101,7 @@ export function TaskDispatchDialog({
 		dispatchMutation.mutate({
 			taskId: taskId,
 			targets,
+			// 母版填报的乐观锁:弹窗打开后填报被改过,服务端返回冲突而不是按过期行下发
 			expectedRevision: dispatchReportQuery.data?.report.revision,
 		});
 	};

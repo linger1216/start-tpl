@@ -7,11 +7,16 @@ import { ActionIconButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { toastApiError } from "#/lib/api/error";
-import { useTRPC } from "#/lib/api/trpc-compat";
+import { taskClose } from "#/lib/api/task-close";
 import { downloadReportWorkbook } from "#/lib/task/report-download";
 import { MAX_REPORT_FILE_BYTES, type TaskReportSchema } from "#/lib/task/report-spec";
 
-/** 一次导入的结果:成功 / 失败条数 + 失败原因(最多列前几条) */
+/**
+ * 一次导入的结果。
+ *
+ * 采用**整批语义**:只要有失败行,`ok` 恒为 0(整批不落值),`failed` 是校验问题条数。
+ * 不按「成功几行 / 失败几行」部分导入 —— 半份数据比没有更难排查。
+ */
 type ImportOutcome = { ok: number; failed: number; messages: string[] };
 
 /**
@@ -41,36 +46,34 @@ export function TaskReportExcel({
 	/** 导入成功后把解析结果交给调用方;只读视图(父任务汇总)不传 */
 	onImport?: (value: unknown) => void;
 }) {
-	const trpc = useTRPC();
 	const inputRef = useRef<HTMLInputElement>(null);
 	const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
 
 	/** 服务端只认一个:任务视角或模板视角(调用点保证传了其中之一) */
 	const source = taskId ? { taskId } : { reportId: reportId ?? "" };
-	const downloadTemplate = useMutation(
-		trpc.taskClose.reportExcelDownload.mutationOptions({
-			onSuccess: (result) => downloadReportWorkbook(result.fileBase64, "填报模版.xlsx"),
-			onError: toastApiError,
-		}),
-	);
-	const exportData = useMutation(
-		trpc.taskClose.reportExcelDownload.mutationOptions({
-			onSuccess: (result) => downloadReportWorkbook(result.fileBase64, "填报数据.xlsx"),
+	const download = useMutation(
+		taskClose.reportExcelDownload.mutationOptions({
+			onSuccess: (result, variables) =>
+				downloadReportWorkbook(
+					result.fileBase64,
+					result.fileName ?? (variables.templateOnly ? "填报模板.xlsx" : "填报数据.xlsx"),
+				),
 			onError: toastApiError,
 		}),
 	);
 	const preview = useMutation(
-		trpc.taskClose.reportExcelPreview.mutationOptions({
+		taskClose.reportExcelPreview.mutationOptions({
 			onSuccess: (result) => {
 				const rows = Array.isArray(result.value) ? result.value.length : result.value ? 1 : 0;
-				// 失败以「校验问题条数」为准:OBJECT 的 issue.row 恒为 null,不能据此反推
+				// 失败以「校验问题条数」为准:OBJECT 的 issue.row 恒为 null,不能据此反推失败行数
 				const failed = result.issues.length;
 				const messages = result.issues.slice(0, 5).map((issue) => {
 					const field = schema.fields.find((item) => item.id === issue.field)?.label ?? issue.field;
 					return `${issue.excelRow ? `第 ${issue.excelRow} 行 · ` : ""}${field}${field ? ":" : ""}${issue.message}`;
 				});
-				setOutcome({ ok: Math.max(0, rows - failed), failed, messages });
-				// 有失败行就整批不落值,改好文件再选一次
+				// 整批语义:有失败行时成功条数必须显示 0,否则用户会误以为部分数据已导入
+				setOutcome({ ok: failed > 0 ? 0 : rows, failed, messages });
+				// 全部通过才把值交给调用方落草稿;有失败就只展示原因,改好文件再选一次
 				if (failed === 0) onImport?.(result.value);
 			},
 			onError: (error) => {
@@ -88,6 +91,7 @@ export function TaskReportExcel({
 		}
 		const bytes = new Uint8Array(await file.arrayBuffer());
 		let raw = "";
+		// 分块拼二进制串:整份 `String.fromCharCode(...bytes)` 在 5 MB 文件上会超出参数个数上限
 		for (let offset = 0; offset < bytes.length; offset += 32768)
 			raw += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
 		setOutcome(null);
@@ -104,8 +108,8 @@ export function TaskReportExcel({
 					size="sm"
 					aria-label={"下载模版"}
 					title={"下载模版"}
-					disabled={downloadTemplate.isPending}
-					onClick={() => downloadTemplate.mutate({ ...source, templateOnly: true })}
+					disabled={download.isPending}
+					onClick={() => download.mutate({ ...source, templateOnly: true })}
 				>
 					<Download className="size-3.5" />
 					下载模版
@@ -116,8 +120,8 @@ export function TaskReportExcel({
 						size="sm"
 						aria-label={"导出当前填报"}
 						title={"导出填报"}
-						disabled={exportData.isPending || disabled}
-						onClick={() => exportData.mutate({ taskId, templateOnly: false })}
+						disabled={download.isPending || disabled}
+						onClick={() => download.mutate({ taskId, templateOnly: false })}
 					>
 						<FileDown className="size-3.5" />
 						导出填报
@@ -143,6 +147,7 @@ export function TaskReportExcel({
 					className="hidden"
 					onChange={(event) => {
 						void chooseFile(event.target.files?.[0]);
+						// 清空 value,否则连续选同一个文件不会触发 change
 						event.target.value = "";
 					}}
 				/>

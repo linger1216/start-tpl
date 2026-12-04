@@ -69,7 +69,7 @@ func (c *Controller) ReportOptions(
 	items := make(v1.ListDictReportOptionsRes, 0, len(rows))
 	for _, row := range rows {
 		items = append(items, v1.DictReportOption{
-			Code: row.Code, Name: row.Name, Labels: nonNilStrings(row.Labels),
+			Code: row.Code, Name: row.Name, Labels: convert.NonNilStrings(row.Labels),
 		})
 	}
 	return &items, nil
@@ -187,11 +187,4 @@ func toItem(row dictsvc.Row) (v1.DictItem, error) {
 
 func toItems(items []v1.DictValueItem) ([]dictsvc.Item, error) {
 	return convert.MapStructs[dictsvc.Item](items)
-}
-
-func nonNilStrings(values []string) []string {
-	if values == nil {
-		return []string{}
-	}
-	return values
 }

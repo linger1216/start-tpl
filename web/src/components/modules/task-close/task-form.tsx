@@ -18,7 +18,7 @@ import { Input } from "#/components/ui/input";
 import type { SearchSelectOption } from "#/components/ui/search-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Textarea } from "#/components/ui/textarea";
-import { useTRPC } from "#/lib/api/trpc-compat";
+import { taskClose } from "#/lib/api/task-close";
 import { TASK_PRIORITIES, TASK_PRIORITY_LABEL, type TaskPriority } from "#/lib/task/close-spec";
 import { blankBlock, MAX_ATTACHMENTS, MAX_LINKS, type TaskAttachment, type TaskLinkBlock } from "#/lib/task/payload";
 import { reminderSummaryOf, type TaskReminderConfig, taskReminderConfigSchema } from "#/lib/task/reminder-spec";
@@ -88,7 +88,7 @@ export type CreateTaskPayload = TaskFormCommon & {
 };
 
 /** **编辑**任务的载荷 —— 只有任务本身的字段,流程 / 填报 / 执行人不可改 */
-export type EditTaskPayload = TaskFormCommon & {
+type EditTaskPayload = TaskFormCommon & {
 	links: TaskLinkBlock[];
 	attachments: string[];
 };
@@ -186,8 +186,7 @@ export function TaskForm({
 	defaultDueAt?: string | null;
 }) {
 	const editing = submit.editing;
-	const trpc = useTRPC();
-	const templates = useQuery({ ...trpc.taskClose.reportTemplateList.queryOptions(), enabled: open && !editing });
+	const templates = useQuery({ ...taskClose.reportTemplateList.queryOptions(), enabled: open && !editing });
 	const [reportTemplateId, setReportTemplateId] = useState("");
 	/** 三个可选区的展开态(收起时不卸载,填到一半的东西不丢) */
 	const [fold, setFold] = useState({ report: false, links: false, attach: false, reminder: false });
@@ -232,15 +231,20 @@ export function TaskForm({
 
 	// ── 带数下发(仅表格模板):Excel 模版导入的行 + 过滤条件 ──
 	const selectedTemplate = (templates.data ?? []).find((template) => template.id === reportTemplateId);
+	/**
+	 * 模板 payload 由接口原样返回,界面再按 `taskReportSchema` 解析一次:
+	 * 结构损坏时不渲染导入 / 范围编辑器,避免把坏 schema 带进建任务请求。
+	 */
 	const selectedSchema = useMemo(
 		() => (selectedTemplate ? taskReportSchema.safeParse(selectedTemplate.payload) : null),
 		[selectedTemplate],
 	);
+	// 解析失败按 OBJECT 处理:选择器只决定是否展示表格模板专属的导入区
 	const selectedKind = selectedSchema?.success ? selectedSchema.data.kind : "OBJECT";
 	const selectedFields = selectedSchema?.success ? selectedSchema.data.fields : [];
-	/** 过滤字段 —— 与服务端 `taskCreate` 的判据逐字同口径:多选(值是数组)与附件(值是 id 列表)不能做等值比较 */
+	/** 过滤字段 —— 与服务端数据范围校验同口径:数组、多选与附件字段不能做等值比较 */
 	const filterFieldOptions = selectedFields.filter(
-		(field) => field.type !== "multiselect" && field.type !== "attachment",
+		(field) => field.type !== "array" && field.type !== "multiselect" && field.type !== "attachment",
 	);
 	/** 规则的接口形态:一条等值条件 */
 	const ruleToFilter = (rule?: { field: string; value: string }) =>
@@ -305,6 +309,7 @@ export function TaskForm({
 					report: reportTemplateId
 						? {
 								reportId: reportTemplateId,
+								// 只有导入过行才带 rows;空数组等价于「不带数据底表」,不写进 payload
 								...(importedRows.length ? { rows: importedRows } : {}),
 							}
 						: null,

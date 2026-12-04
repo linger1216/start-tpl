@@ -1,6 +1,6 @@
 /**
  * 稳定序列化(键排序)—— **只用来比**「内容区 / 附件 / 提醒配置有没有变」,别拿去存库。
- * 纯函数、无服务端依赖:router 与 lib 都能用(原先放在 `routers/task/common.ts`,导致 lib 侧想用就得反向依赖)。
+ * 纯函数、不依赖 React / 接口层:前端组件与纯函数测试都能直接 import。
  */
 export function stableJson(value: unknown): string {
 	if (value === null || typeof value !== "object") return JSON.stringify(value) ?? "null";

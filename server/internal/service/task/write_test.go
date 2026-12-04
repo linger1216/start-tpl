@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -184,14 +185,14 @@ func TestUpdateTaskPermissionAndFields(t *testing.T) {
 	insertTaskRow(t, ctx, taskID, "旧任务名", "", creator, "", "open", payload, nil, nil)
 	cleanupTaskRows(t, ctx, taskID)
 
-	if err := tasksvc.Update(ctx, outsider, "修改任务局外人", taskID, tasksvc.UpdateInput{Name: "越权修改"}); err == nil ||
+	if _, err := tasksvc.UpdateWithSync(ctx, outsider, "修改任务局外人", taskID, tasksvc.UpdateInput{Name: "越权修改"}); err == nil ||
 		gerror.Code(err).Code() != consts.CodeForbidden.Code() {
 		t.Fatalf("非创建者修改应 403: %v", err)
 	}
 
 	description := "新说明"
 	priority := 1
-	if err := tasksvc.Update(ctx, creator, "修改任务创建者", taskID, tasksvc.UpdateInput{
+	if _, err := tasksvc.UpdateWithSync(ctx, creator, "修改任务创建者", taskID, tasksvc.UpdateInput{
 		Name: "新任务名", Description: &description, ClearDueAt: true, Priority: &priority,
 		Payload: &tasksvc.ContentInput{
 			Links: []tasksvc.LinkBlock{{Kind: "link", URL: "https://example.com/new"}},
@@ -236,18 +237,18 @@ func TestAttachTaskIdempotentAndConflict(t *testing.T) {
 	insertTaskRow(t, ctx, taskID, "附件任务", "", creator, "", "open", payload, nil, nil)
 	cleanupTaskRows(t, ctx, taskID)
 
-	if err := tasksvc.Attach(ctx, outsider, "附件维护局外人", taskID, tasksvc.AttachInput{
+	if _, err := tasksvc.AttachWithSync(ctx, outsider, "附件维护局外人", taskID, tasksvc.AttachInput{
 		Attachments: []string{fileA, fileB}, HasExpected: true, Expected: []string{fileA},
 	}); err == nil || gerror.Code(err).Code() != consts.CodeForbidden.Code() {
 		t.Fatalf("非创建者维护附件应 403: %v", err)
 	}
 
-	if err := tasksvc.Attach(ctx, creator, "附件维护创建者", taskID, tasksvc.AttachInput{
+	if _, err := tasksvc.AttachWithSync(ctx, creator, "附件维护创建者", taskID, tasksvc.AttachInput{
 		Attachments: []string{fileA, fileB}, HasExpected: true, Expected: []string{fileA},
 	}); err != nil {
 		t.Fatalf("首次维护附件: %v", err)
 	}
-	if err := tasksvc.Attach(ctx, creator, "附件维护创建者", taskID, tasksvc.AttachInput{
+	if _, err := tasksvc.AttachWithSync(ctx, creator, "附件维护创建者", taskID, tasksvc.AttachInput{
 		Attachments: []string{fileA, fileB}, HasExpected: true, Expected: []string{fileA, fileB},
 	}); err != nil {
 		t.Fatalf("幂等维护附件: %v", err)
@@ -272,13 +273,13 @@ func TestAttachTaskIdempotentAndConflict(t *testing.T) {
 		t.Fatalf("维护附件应保留链接: %s", row.Payload)
 	}
 
-	if err := tasksvc.Attach(ctx, creator, "附件维护创建者", taskID, tasksvc.AttachInput{
+	if _, err := tasksvc.AttachWithSync(ctx, creator, "附件维护创建者", taskID, tasksvc.AttachInput{
 		Attachments: []string{fileA}, HasExpected: true, Expected: []string{fileA},
 	}); err == nil || gerror.Code(err).Code() != consts.CodeConflict.Code() {
 		t.Fatalf("预期附件不一致应 409: %v", err)
 	}
 
-	if err := tasksvc.Attach(ctx, creator, "附件维护创建者", taskID, tasksvc.AttachInput{
+	if _, err := tasksvc.AttachWithSync(ctx, creator, "附件维护创建者", taskID, tasksvc.AttachInput{
 		Attachments: []string{fileA}, HasExpected: true, Expected: []string{fileA, fileB},
 	}); err != nil {
 		t.Fatalf("移除附件: %v", err)
@@ -310,7 +311,7 @@ func TestRemoveTaskSubtreeAndReferences(t *testing.T) {
 	insertTaskRow(t, ctx, grandID, "删除孙任务", childID, creator, "", "open", payload, nil, nil)
 	cleanupTaskRows(t, ctx, parentID, childID, grandID)
 
-	if err := tasksvc.Attach(ctx, creator, "删除任务创建者", childID, tasksvc.AttachInput{
+	if _, err := tasksvc.AttachWithSync(ctx, creator, "删除任务创建者", childID, tasksvc.AttachInput{
 		Attachments: []string{fileID},
 	}); err != nil {
 		t.Fatalf("为子任务写引用: %v", err)
@@ -478,8 +479,8 @@ func TestCreateTaskFanoutMembers(t *testing.T) {
 			t.Fatalf("子任务状态不正确: %+v", child)
 		}
 		urls, attachments := taskContentSnapshot(t, child.Payload)
-		if !sameTestStrings(urls, []string{"https://example.com/fanout"}) ||
-			!sameTestStrings(attachments, []string{fileID}) {
+		if !slices.Equal(urls, []string{"https://example.com/fanout"}) ||
+			!slices.Equal(attachments, []string{fileID}) {
 			t.Fatalf("子任务内容未复制: urls=%+v attachments=%+v", urls, attachments)
 		}
 		if members := taskMemberIDs(t, ctx, child.Id); len(members) != 0 {
@@ -620,8 +621,8 @@ func TestDispatchTask(t *testing.T) {
 			t.Fatalf("子任务状态不正确: %+v", child)
 		}
 		urls, attachments := taskContentSnapshot(t, child.Payload)
-		if !sameTestStrings(urls, []string{"https://example.com/dispatch"}) ||
-			!sameTestStrings(attachments, []string{fileID}) {
+		if !slices.Equal(urls, []string{"https://example.com/dispatch"}) ||
+			!slices.Equal(attachments, []string{fileID}) {
 			t.Fatalf("子任务内容未复制: urls=%+v attachments=%+v", urls, attachments)
 		}
 		detail := loadTaskCreateDetail(t, ctx, childID)
@@ -1025,7 +1026,7 @@ func TestUpdateAndAttachWithSyncCountsChildren(t *testing.T) {
 	for _, taskID := range []string{childID, grandID} {
 		content := loadTaskEntity(t, ctx, taskID)
 		_, attachments := taskContentSnapshot(t, content.Payload)
-		if !sameTestStrings(attachments, []string{fileID}) {
+		if !slices.Equal(attachments, []string{fileID}) {
 			t.Fatalf("任务 %s 附件未同步: %+v", taskID, attachments)
 		}
 	}
@@ -1197,19 +1198,19 @@ func TestUpdateTaskExpectedPayload(t *testing.T) {
 	newContent := &tasksvc.ContentInput{
 		Links: []tasksvc.LinkBlock{{Kind: "link", URL: "https://example.com/new"}},
 	}
-	if err := tasksvc.Update(ctx, creator, "并发校验创建者", taskID, tasksvc.UpdateInput{
+	if _, err := tasksvc.UpdateWithSync(ctx, creator, "并发校验创建者", taskID, tasksvc.UpdateInput{
 		Name: "并发任务改名", Payload: newContent, ExpectedPayload: oldExpected,
 	}); err != nil {
 		t.Fatalf("预期内容一致时应允许修改: %v", err)
 	}
 
-	if err := tasksvc.Update(ctx, creator, "并发校验创建者", taskID, tasksvc.UpdateInput{
+	if _, err := tasksvc.UpdateWithSync(ctx, creator, "并发校验创建者", taskID, tasksvc.UpdateInput{
 		Name: "并发任务再次改名", ExpectedPayload: oldExpected,
 	}); err == nil || gerror.Code(err).Code() != consts.CodeConflict.Code() {
 		t.Fatalf("预期内容不一致应返回 409: %v", err)
 	}
 
-	if err := tasksvc.Update(ctx, creator, "并发校验创建者", taskID, tasksvc.UpdateInput{
+	if _, err := tasksvc.UpdateWithSync(ctx, creator, "并发校验创建者", taskID, tasksvc.UpdateInput{
 		Name: "并发任务再次改名", ExpectedPayload: newContent,
 	}); err != nil {
 		t.Fatalf("预期内容恢复一致后应允许修改: %v", err)
@@ -1269,7 +1270,7 @@ func TestUpdateTaskSyncsChildren(t *testing.T) {
 
 	description := "父新说明"
 	priorityNew := 0
-	if err := tasksvc.Update(ctx, creator, "同步任务创建者", parentID, tasksvc.UpdateInput{
+	if _, err := tasksvc.UpdateWithSync(ctx, creator, "同步任务创建者", parentID, tasksvc.UpdateInput{
 		Name: "父任务改名", Description: &description, DueAt: dueNew, Priority: &priorityNew,
 		Payload: &tasksvc.ContentInput{
 			Links:       []tasksvc.LinkBlock{{Kind: "link", URL: "https://example.com/parent-new"}},
@@ -1285,10 +1286,10 @@ func TestUpdateTaskSyncsChildren(t *testing.T) {
 		t.Fatalf("未单独修改的子任务应跟随父任务: %+v", child)
 	}
 	childLinks, childAttachments := taskContentSnapshot(t, child.Payload)
-	if !sameTestStrings(childLinks, []string{"https://example.com/parent-new", "https://example.com/child-own"}) {
+	if !slices.Equal(childLinks, []string{"https://example.com/parent-new", "https://example.com/child-own"}) {
 		t.Fatalf("子任务链接应继承合并: %+v", childLinks)
 	}
-	if !sameTestStrings(childAttachments, []string{fileParent, fileNew, fileChild}) {
+	if !slices.Equal(childAttachments, []string{fileParent, fileNew, fileChild}) {
 		t.Fatalf("子任务附件应继承合并: %+v", childAttachments)
 	}
 
@@ -1298,10 +1299,10 @@ func TestUpdateTaskSyncsChildren(t *testing.T) {
 		t.Fatalf("孙任务应递归跟随: %+v", grand)
 	}
 	grandLinks, grandAttachments := taskContentSnapshot(t, grand.Payload)
-	if !sameTestStrings(grandLinks, []string{"https://example.com/parent-new", "https://example.com/child-own"}) {
+	if !slices.Equal(grandLinks, []string{"https://example.com/parent-new", "https://example.com/child-own"}) {
 		t.Fatalf("孙任务链接应递归继承: %+v", grandLinks)
 	}
-	if !sameTestStrings(grandAttachments, []string{fileParent, fileNew, fileChild}) {
+	if !slices.Equal(grandAttachments, []string{fileParent, fileNew, fileChild}) {
 		t.Fatalf("孙任务附件应递归继承: %+v", grandAttachments)
 	}
 
@@ -1312,12 +1313,12 @@ func TestUpdateTaskSyncsChildren(t *testing.T) {
 	}
 	// 内容区按旧 merge 语义继承:新父值 + 子任务自有值,子任务本地新增不丢失。
 	modifiedLinks, modifiedAttachments := taskContentSnapshot(t, modified.Payload)
-	if !sameTestStrings(modifiedLinks, []string{
+	if !slices.Equal(modifiedLinks, []string{
 		"https://example.com/parent-new", "https://example.com/modified-own",
 	}) {
 		t.Fatalf("已单独修改的子任务链接应按 merge 语义继承: %+v", modifiedLinks)
 	}
-	if !sameTestStrings(modifiedAttachments, []string{fileParent, fileNew}) {
+	if !slices.Equal(modifiedAttachments, []string{fileParent, fileNew}) {
 		t.Fatalf("已单独修改的子任务附件应按 merge 语义继承: %+v", modifiedAttachments)
 	}
 
@@ -1340,16 +1341,178 @@ func TestUpdateTaskSyncsChildren(t *testing.T) {
 	}
 }
 
-func sameTestStrings(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
+// TestUpdateTaskReminderOnlyDoesNotResurrectGrandchildContent 覆盖「父任务只改提醒」的场景：
+// 提醒应递归传播到孙任务，但内容合并不能顺带执行，否则孙任务已删除的继承附件会被复活。
+func TestUpdateTaskReminderOnlyDoesNotResurrectGrandchildContent(t *testing.T) {
+	ctx := taskTestContext(t)
+	creator := insertTaskUser(t, ctx, "提醒同步创建者")
+	fileParent := insertOwnedTaskFile(t, ctx, "提醒同步附件.txt", creator)
+
+	oldReminder := *reminderConfigForTest()
+	newReminder := oldReminder
+	newReminder.Executor.Time = "10:30"
+	marshal := func(attachments []string) string {
+		return marshalTaskPayload(t, map[string]any{
+			"workflow":    workflowPayload(),
+			"attachments": attachments,
+			"reminders":   oldReminder,
+		})
 	}
-	for index := range left {
-		if left[index] != right[index] {
-			return false
+	parentID, childID, grandID := ids.New(), ids.New(), ids.New()
+	insertTaskRow(t, ctx, parentID, "提醒同步任务", "", creator, "", "open", marshal([]string{fileParent}), nil, nil)
+	insertTaskRow(t, ctx, childID, "提醒同步任务", parentID, creator, "", "open", marshal([]string{fileParent}), nil, nil)
+	// 孙任务已删除从父任务继承的附件。
+	insertTaskRow(t, ctx, grandID, "提醒同步任务", childID, creator, "", "open", marshal(nil), nil, nil)
+	cleanupTaskRows(t, ctx, parentID, childID, grandID)
+	cleanupTaskReminders(t, ctx, parentID, childID, grandID)
+
+	if _, err := tasksvc.UpdateWithSync(ctx, creator, "提醒同步创建者", parentID, tasksvc.UpdateInput{
+		Name: "提醒同步任务", ReminderConfig: &newReminder,
+	}); err != nil {
+		t.Fatalf("只改提醒: %v", err)
+	}
+
+	remindersOf := func(entity entity.TcTask) tasksvc.ReminderConfig {
+		var value struct {
+			Reminders tasksvc.ReminderConfig `json:"reminders"`
 		}
+		if err := json.Unmarshal([]byte(entity.Payload), &value); err != nil {
+			t.Fatalf("解析提醒配置: %v", err)
+		}
+		return value.Reminders
 	}
-	return true
+	child := loadTaskEntity(t, ctx, childID)
+	if got := remindersOf(child); got.Executor.Time != newReminder.Executor.Time {
+		t.Fatalf("子任务提醒应跟随父任务: %+v", got)
+	}
+	_, childAttachments := taskContentSnapshot(t, child.Payload)
+	if !slices.Equal(childAttachments, []string{fileParent}) {
+		t.Fatalf("子任务自有内容不应被改动: %+v", childAttachments)
+	}
+
+	grand := loadTaskEntity(t, ctx, grandID)
+	if got := remindersOf(grand); got.Executor.Time != newReminder.Executor.Time {
+		t.Fatalf("孙任务提醒应递归跟随: %+v", got)
+	}
+	_, grandAttachments := taskContentSnapshot(t, grand.Payload)
+	if len(grandAttachments) != 0 {
+		t.Fatalf("只改提醒不应复活孙任务已删除的附件: %+v", grandAttachments)
+	}
+}
+
+// TestUpdateTaskNameOnlyDoesNotSyncReminders 覆盖「只改名称」的场景：
+// 表单仍回传原提醒配置时，不应把未变化的配置写回子任务、记日志或重排提醒。
+func TestUpdateTaskNameOnlyDoesNotSyncReminders(t *testing.T) {
+	ctx := taskTestContext(t)
+	creator := insertTaskUser(t, ctx, "改名提醒创建者")
+	oldReminder := *reminderConfigForTest()
+	payload := marshalTaskPayload(t, map[string]any{
+		"workflow": workflowPayload(), "reminders": oldReminder,
+	})
+	parentID, childID := ids.New(), ids.New()
+	insertTaskRow(t, ctx, parentID, "改名提醒任务", "", creator, "", "open", payload, nil, nil)
+	insertTaskRow(t, ctx, childID, "改名提醒任务", parentID, creator, "", "open", payload, nil, nil)
+	cleanupTaskRows(t, ctx, parentID, childID)
+	cleanupTaskReminders(t, ctx, parentID, childID)
+
+	synced, err := tasksvc.UpdateWithSync(ctx, creator, "改名提醒创建者", parentID, tasksvc.UpdateInput{
+		Name: "改名提醒任务-新", ReminderConfig: &oldReminder,
+	})
+	if err != nil {
+		t.Fatalf("只改名称: %v", err)
+	}
+	if synced != 1 {
+		t.Fatalf("只改名称应只同步 1 条子任务: %d", synced)
+	}
+	_, fields := loadTaskUpdateDetail(t, ctx, childID)
+	if containsTaskString(fields, "reminderConfig") || containsTaskString(fields, "payload") {
+		t.Fatalf("提醒配置未变化不应同步: %+v", fields)
+	}
+	if child := loadTaskEntity(t, ctx, childID); child.Name != "改名提醒任务-新" {
+		t.Fatalf("子任务名称应同步: %+v", child)
+	}
+}
+
+// TestUpdateTaskReminderOnlySyncsReminders 覆盖「只改提醒」的场景：
+// 提醒配置应传播给子任务，内容区不应被顺带标记为同步。
+func TestUpdateTaskReminderOnlySyncsReminders(t *testing.T) {
+	ctx := taskTestContext(t)
+	creator := insertTaskUser(t, ctx, "提醒变更创建者")
+	oldReminder := *reminderConfigForTest()
+	newReminder := oldReminder
+	newReminder.Executor.Time = "10:30"
+	payload := marshalTaskPayload(t, map[string]any{
+		"workflow": workflowPayload(), "reminders": oldReminder,
+	})
+	parentID, childID := ids.New(), ids.New()
+	insertTaskRow(t, ctx, parentID, "提醒变更任务", "", creator, "", "open", payload, nil, nil)
+	insertTaskRow(t, ctx, childID, "提醒变更任务", parentID, creator, "", "open", payload, nil, nil)
+	cleanupTaskRows(t, ctx, parentID, childID)
+	cleanupTaskReminders(t, ctx, parentID, childID)
+
+	synced, err := tasksvc.UpdateWithSync(ctx, creator, "提醒变更创建者", parentID, tasksvc.UpdateInput{
+		Name: "提醒变更任务", ReminderConfig: &newReminder,
+	})
+	if err != nil {
+		t.Fatalf("只改提醒: %v", err)
+	}
+	if synced != 1 {
+		t.Fatalf("只改提醒应同步 1 条子任务: %d", synced)
+	}
+	_, fields := loadTaskUpdateDetail(t, ctx, childID)
+	if !containsTaskString(fields, "reminderConfig") || containsTaskString(fields, "payload") {
+		t.Fatalf("子任务同步字段不正确: %+v", fields)
+	}
+	child := loadTaskEntity(t, ctx, childID)
+	var stored struct {
+		Reminders tasksvc.ReminderConfig `json:"reminders"`
+	}
+	if err = json.Unmarshal([]byte(child.Payload), &stored); err != nil ||
+		stored.Reminders.Executor.Time != newReminder.Executor.Time {
+		t.Fatalf("子任务提醒应跟随父任务: %+v %v", stored.Reminders, err)
+	}
+}
+
+// TestTaskLinksRejectProtocolRelativeURL 覆盖 `//host/path` 协议相对地址：
+// 写入时丢弃，读取历史数据时也不放行。
+func TestTaskLinksRejectProtocolRelativeURL(t *testing.T) {
+	ctx := taskTestContext(t)
+	creator := insertTaskUser(t, ctx, "链接安全创建者")
+	workflowID := insertWorkflow(t, ctx, workflowPayload())
+	taskID, err := tasksvc.Create(ctx, creator, "链接安全创建者", tasksvc.CreateInput{
+		Name: "链接安全任务", WorkflowId: workflowID,
+		Payload: &tasksvc.ContentInput{Links: []tasksvc.LinkBlock{
+			{Kind: "link", URL: "/tasks/1"},
+			{Kind: "link", URL: "//evil.example.com/x"},
+			{Kind: "link", URL: "https://example.com/ok"},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("创建任务: %v", err)
+	}
+	cleanupTaskRows(t, ctx, taskID)
+	links, _ := taskContentSnapshot(t, loadTaskEntity(t, ctx, taskID).Payload)
+	if want := []string{"/tasks/1", "https://example.com/ok"}; !slices.Equal(links, want) {
+		t.Fatalf("协议相对链接应被丢弃: %+v", links)
+	}
+
+	legacyID := ids.New()
+	insertTaskRow(t, ctx, legacyID, "历史链接任务", "", creator, "", "open",
+		marshalTaskPayload(t, map[string]any{
+			"workflow": workflowPayload(),
+			"links": []map[string]any{
+				{"kind": "link", "url": "//evil.example.com/x"},
+				{"kind": "link", "url": "/tasks/2"},
+			},
+		}), nil, nil)
+	cleanupTaskRows(t, ctx, legacyID)
+	detail, err := tasksvc.GetTaskDetail(ctx, creator, legacyID)
+	if err != nil {
+		t.Fatalf("读取任务详情: %v", err)
+	}
+	if len(detail.Links) != 1 || detail.Links[0].URL != "/tasks/2" {
+		t.Fatalf("历史协议相对链接不应放行: %+v", detail.Links)
+	}
 }
 
 func TestRemoveTaskCancelsLiveActionsAndPendingReminders(t *testing.T) {

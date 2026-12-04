@@ -4,13 +4,13 @@ package log
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/model/entity"
 )
 
@@ -74,14 +74,11 @@ func List(ctx context.Context, filter Filter) ([]entity.SysLog, error) {
 }
 
 func parseTime(raw string) (*gtime.Time, error) {
-	raw = strings.TrimSpace(raw)
-	if raw == "" {
+	if strings.TrimSpace(raw) == "" {
 		return nil, nil
 	}
-	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02"} {
-		if value, err := time.ParseInLocation(layout, raw, time.Local); err == nil {
-			return gtime.New(value), nil
-		}
+	if value, ok := convert.ParseTime(raw); ok {
+		return gtime.New(value), nil
 	}
 	return nil, gerror.NewCode(consts.CodeBadRequest, "时间格式不正确")
 }

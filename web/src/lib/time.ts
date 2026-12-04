@@ -63,7 +63,13 @@ export function localDateEndIso(text: string | null | undefined): string | null 
 	return date ? new Date(date.getTime() + 86_400_000 - 1).toISOString() : null;
 }
 
-/** 本地 `YYYY-MM-DDTHH:mm` —— `<input type="datetime-local">` 的 `value`(直接 slice ISO 会拿到 UTC) */
+/**
+ * 本地 `YYYY-MM-DDTHH:mm` —— `<input type="datetime-local">` 的 `value`。
+ *
+ * `datetime-local` 只认「墙上时间」:直接 `toISOString().slice(0, 16)` 拿到的是 UTC,
+ * 东八区回填会差 8 小时。所以先按本地时区格式化,再拼成无时区字符串;
+ * 与 `parseLocalDateTime()` 构成「填报 → 存 ISO → 回填」的往返。
+ */
 export function toLocalMinuteInput(value: Date | string | number | null | undefined): string {
 	const text = formatLocalDateTime(value);
 	return text ? `${text.slice(0, 10)}T${text.slice(11, 16)}` : "";
@@ -72,6 +78,10 @@ export function toLocalMinuteInput(value: Date | string | number | null | undefi
 /**
  * 人写的本地日期时间 → 落库的 ISO-8601;`YYYY-MM-DD HH:mm[:ss]` / `T` 分隔 / `/` 分隔都认,
  * 也吃 Excel 的日期序列号(带小数的时间也在里面);认不出返回 null。
+ *
+ * 返回的是**带时区的 ISO**(`toISOString()` 的 UTC 表示):传输 / 落库统一用 UTC,
+ * 展示时再由 `formatLocalMinute()` 转回本地 —— 这样才和 `toLocalMinuteInput()`
+ * 的 datetime-local 回填闭环,不会来回偏移。
  */
 export function parseLocalDateTime(text: string | number | null | undefined): string | null {
 	if (text === null || text === undefined || text === "") return null;

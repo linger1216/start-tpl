@@ -1,12 +1,13 @@
+// Package task 的直属子任务查询。
+//
+// 子任务只按 parent_id 直接关联，不递归展开；跨层汇总由填报逻辑负责。
+// 可读性沿用父任务同一套 CanRead 规则（子任务创建人/执行人/参与者，或直接父任务相关方）。
 package task
 
 import (
 	"context"
 	"strings"
 
-	"github.com/gogf/gf/v2/errors/gerror"
-
-	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
 )
 
@@ -16,27 +17,16 @@ const (
 )
 
 // ListTaskChildren 分页读取直属子任务,关键字同时匹配任务名与执行人姓名。
+//
+// 返回错误语义：任务不存在为 CodeNotFound，存在但不可见为 CodeForbidden。
+// 分页参数越界时回落到默认值而不是报错，保持列表接口的容错性。
+// 排序使用 created_at,id 双键，保证相同创建时间下分页稳定、不丢行。
 func ListTaskChildren(ctx context.Context, userID, taskID string, filter ChildrenFilter) (*ChildrenResult, error) {
-	task, err := loadTaskRecord(ctx, taskID)
-	if err != nil {
+	if _, err := loadReadableTask(ctx, userID, taskID); err != nil {
 		return nil, err
-	}
-	readable, err := CanRead(ctx, task.Entity.Id, task.Entity.CreatorId, task.Entity.ExecutorId, userID)
-	if err != nil {
-		return nil, err
-	}
-	if !readable {
-		return nil, gerror.NewCode(consts.CodeForbidden, "无权查看这条任务")
 	}
 
-	page := filter.Page
-	if page < 1 {
-		page = 1
-	}
-	pageSize := filter.PageSize
-	if pageSize < 1 || pageSize > maxChildrenPageSize {
-		pageSize = defaultChildrenPageSize
-	}
+	page, pageSize := clampPage(filter.Page, filter.PageSize, defaultChildrenPageSize, maxChildrenPageSize)
 	cols := dao.TcTask.Columns()
 	base := dao.TcTask.Ctx(ctx).Where(cols.ParentId, taskID).WhereNull(cols.DeletedAt)
 	if keyword := strings.TrimSpace(filter.Keyword); keyword != "" {
@@ -60,15 +50,11 @@ func ListTaskChildren(ctx context.Context, userID, taskID string, filter Childre
 	}
 	rows := make([]taskRecord, 0, len(records))
 	for _, record := range records {
-		var row taskRecord
-		if err = record.Struct(&row.Entity); err != nil {
+		row, err := taskRecordOf(record)
+		if err != nil {
 			return nil, err
 		}
-		if value := record[cols.Priority]; value != nil && !value.IsNil() {
-			priority := value.Int()
-			row.Priority = &priority
-		}
-		rows = append(rows, row)
+		rows = append(rows, *row)
 	}
 	items, err := childItemsOf(ctx, rows)
 	if err != nil {

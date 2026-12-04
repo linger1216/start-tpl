@@ -1,11 +1,8 @@
 package task
 
 import (
-	"time"
-
-	"github.com/gogf/gf/v2/os/gtime"
-
 	v1 "stacktpl/server/api/v1"
+	"stacktpl/server/internal/library/convert"
 	tasksvc "stacktpl/server/internal/service/task"
 	workflowsvc "stacktpl/server/internal/service/workflow"
 )
@@ -16,31 +13,20 @@ type Controller struct{}
 // New 创建供 GoFrame 路由绑定的控制器。
 func New() *Controller { return &Controller{} }
 
-func toTaskWorkflowItem(row workflowsvc.Row) v1.TaskWorkflowItem {
-	statuses := make([]v1.TaskWorkflowStatus, 0, len(row.Payload.Statuses))
-	for _, item := range row.Payload.Statuses {
-		statuses = append(statuses, v1.TaskWorkflowStatus{Value: item.Value, Label: item.Label, Terminal: item.Terminal})
-	}
-	edges := make([]v1.TaskWorkflowEdge, 0, len(row.Payload.Edges))
-	for _, item := range row.Payload.Edges {
-		edges = append(edges, v1.TaskWorkflowEdge{From: item.From, To: item.To, Who: item.Who, Via: item.Via})
-	}
-	return v1.TaskWorkflowItem{
-		Id: row.Id, Name: row.Name, Builtin: row.Builtin,
-		CreatedAt: timeString(row.CreatedAt), UpdatedAt: timeString(row.UpdatedAt),
-		Payload: v1.TaskWorkflowPayload{
-			Name: row.Payload.Name, Statuses: statuses, Initial: row.Payload.Initial, Edges: edges,
-		},
+// toTaskFileURL 把服务层文件地址结果映射为统一响应。
+func toTaskFileURL(result *tasksvc.FileURLResult) *v1.TaskFileURLRes {
+	return &v1.TaskFileURLRes{
+		URL: result.URL, OriginName: result.OriginName, ContentType: result.ContentType,
+		Size: result.Size, Ext: result.Ext,
 	}
 }
 
-// timeString 把数据库时间统一成 RFC3339;零值返回 null。
-func timeString(value *gtime.Time) *string {
-	if value == nil || value.IsZero() {
-		return nil
+func toTaskWorkflowItem(row workflowsvc.Row) v1.TaskWorkflowItem {
+	return v1.TaskWorkflowItem{
+		Id: row.Id, Name: row.Name, Builtin: row.Builtin,
+		CreatedAt: convert.TimeString(row.CreatedAt), UpdatedAt: convert.TimeString(row.UpdatedAt),
+		Payload: toTaskWorkflow(row.Payload),
 	}
-	formatted := value.Time.Format(time.RFC3339)
-	return &formatted
 }
 
 func toTaskReminderConfigInput(input *v1.TaskReminderConfig) *tasksvc.ReminderConfig {

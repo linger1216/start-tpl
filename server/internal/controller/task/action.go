@@ -3,10 +3,7 @@ package task
 import (
 	"context"
 
-	"github.com/gogf/gf/v2/errors/gerror"
-
 	v1 "stacktpl/server/api/v1"
-	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/controller/guard"
 	"stacktpl/server/internal/library/convert"
 	tasksvc "stacktpl/server/internal/service/task"
@@ -63,9 +60,6 @@ func (c *Controller) RespondAction(
 	identity, err := guard.Identity(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if req.Approved == nil {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "是否通过不能为空")
 	}
 	commentID, err := tasksvc.RespondAction(
 		ctx, identity.ID, identity.Name, req.Id, req.ActionId, *req.Approved, req.Reason,

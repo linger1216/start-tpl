@@ -158,6 +158,8 @@ export function TaskWorkflowForm({
 
 	const statusOptions = statuses.map((status) => ({ value: status.value, label: status.label }));
 	const statusValues = statuses.map((status) => status.value);
+	const trimmedStatusValues = statusValues.map((value) => value.trim());
+	const uniqueStatusValues = new Set(trimmedStatusValues).size === trimmedStatusValues.length;
 
 	/**
 	 * 同一对 (from,to) 只能有一条边(服务端 `normalizeWorkflow` 会拒)。
@@ -179,7 +181,10 @@ export function TaskWorkflowForm({
 	const canSubmit =
 		name.trim().length > 0 &&
 		statuses.length > 0 &&
-		statuses.every((status) => status.value.trim().length > 0 && status.label.trim().length > 0) &&
+		statuses.every(
+			(status) => status.value.trim().length > 0 && status.value.trim().length <= 32 && status.label.trim().length > 0,
+		) &&
+		uniqueStatusValues &&
 		statusValues.includes(initial) &&
 		duplicateKeys.size === 0 &&
 		edges.every((edge) => statusValues.includes(edge.from) && statusValues.includes(edge.to) && edge.who.length > 0);

@@ -13,27 +13,15 @@ import { Tag } from "#/components/ui/tag";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { useHasPerm } from "#/hooks/use-perms";
 import { toastApiError } from "#/lib/api/error";
-import { useTRPC } from "#/lib/api/trpc-compat";
+import { type ReportTemplateRaw, taskClose } from "#/lib/api/task-close";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import { MAX_ATTACHMENTS } from "#/lib/task/payload";
 import type { TaskReportSchema } from "#/lib/task/report-spec";
 import { taskReportSchema } from "#/lib/task/report-spec";
 import { formatLocalMinute } from "#/lib/time";
 
-/** 卡片页用到的模板投影:`reportTemplateList` 的一行(与 `workflowList` 同形,时间一律 ISO) */
-type ReportTemplateRow = {
-	id: string;
-	name: string;
-	creator_id: string;
-	payload: unknown;
-	shared: number;
-	canManage: boolean;
-	createdAt: string | null;
-	updatedAt: string | null;
-};
-
 /** 把 `payload` 解成模板定义(解析失败给空结构,卡片显示「结构无效」) */
-function parsedReportTemplate(row: ReportTemplateRow) {
+function parsedReportTemplate(row: ReportTemplateRaw) {
 	const result = taskReportSchema.safeParse(row.payload);
 	return result.success ? result.data : { kind: "OBJECT" as const, fields: [] };
 }
@@ -45,7 +33,6 @@ function parsedReportTemplate(row: ReportTemplateRow) {
  * 授权走按钮权限点(`sys:tc_report_template:add/edit/remove`),按钮只是可见性投影,真正拦截在服务端。
  */
 export function TaskReportTemplatesPage() {
-	const trpc = useTRPC();
 	const queryClient = useQueryClient();
 
 	const canAdd = useHasPerm("sys:tc_report_template:add");
@@ -54,13 +41,13 @@ export function TaskReportTemplatesPage() {
 
 	const [form, setForm] = useState<{ templateId: string | null } | null>(null);
 	const [detailId, setDetailId] = useState<string | null>(null);
-	const del = useConfirm<ReportTemplateRow>();
+	const del = useConfirm<ReportTemplateRaw>();
 
-	const listQuery = useQuery(trpc.taskClose.reportTemplateList.queryOptions());
+	const listQuery = useQuery(taskClose.reportTemplateList.queryOptions());
 
-	const invalidate = () => queryClient.invalidateQueries(trpc.taskClose.reportTemplateList.queryFilter());
+	const invalidate = () => queryClient.invalidateQueries(taskClose.pathFilter());
 	const removeMutation = useMutation(
-		trpc.taskClose.reportTemplateRemove.mutationOptions({
+		taskClose.reportTemplateRemove.mutationOptions({
 			onSuccess: writeSuccess(invalidate, {
 				close: del.dismiss,
 				message: () => "模板已删除,已有任务保留原结构",
@@ -69,7 +56,7 @@ export function TaskReportTemplatesPage() {
 		}),
 	);
 
-	const rows = (listQuery.data ?? []) as ReportTemplateRow[];
+	const rows = (listQuery.data ?? []) as ReportTemplateRaw[];
 	const detailRow = rows.find((row) => row.id === detailId) ?? null;
 
 	const stats = useMemo<StatItem[]>(() => {
@@ -78,7 +65,7 @@ export function TaskReportTemplatesPage() {
 				const def = parsedReportTemplate(row);
 				return {
 					fields: acc.fields + def.fields.length,
-					shared: acc.shared + (row.shared === 1 ? 1 : 0),
+					shared: acc.shared + (row.shared ? 1 : 0),
 				};
 			},
 			{ fields: 0, shared: 0 },
@@ -108,7 +95,7 @@ export function TaskReportTemplatesPage() {
 		];
 	}, [rows, listQuery.isError]);
 
-	const openEdit = (row: ReportTemplateRow) => setForm({ templateId: row.id });
+	const openEdit = (row: ReportTemplateRaw) => setForm({ templateId: row.id });
 	const openCreate = () => setForm({ templateId: null });
 
 	return (
@@ -185,7 +172,7 @@ function ReportTemplateCard({
 	onEdit,
 	onDelete,
 }: {
-	row: ReportTemplateRow;
+	row: ReportTemplateRaw;
 	canEdit: boolean;
 	canRemove: boolean;
 	onView: () => void;
@@ -199,7 +186,7 @@ function ReportTemplateCard({
 			viewLabel={`查看填报模板 ${row.name}`}
 			icon={<FileText className="size-4.5" />}
 			badge={
-				row.shared === 1 ? (
+				row.shared ? (
 					<Tag variant="secondary" className="h-7 gap-1 px-2 text-xs">
 						<Share2 className="size-3" aria-hidden />
 						分享
@@ -263,10 +250,10 @@ function TaskReportTemplateDetail({
 	onOpenChange,
 	onEdit,
 }: {
-	row: ReportTemplateRow | null;
+	row: ReportTemplateRaw | null;
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
-	onEdit?: (row: ReportTemplateRow) => void;
+	onEdit?: (row: ReportTemplateRaw) => void;
 }) {
 	const parsed = row ? taskReportSchema.safeParse(row.payload) : null;
 	return (

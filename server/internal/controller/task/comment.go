@@ -5,6 +5,7 @@ import (
 
 	v1 "stacktpl/server/api/v1"
 	"stacktpl/server/internal/controller/guard"
+	"stacktpl/server/internal/library/convert"
 	tasksvc "stacktpl/server/internal/service/task"
 )
 
@@ -43,7 +44,7 @@ func (c *Controller) CreateComment(
 		return nil, err
 	}
 	return &v1.CreateTaskCommentRes{
-		Id: result.Id, MentionIds: nonNilStringSlice(result.MentionIds),
+		Id: result.Id, MentionIds: convert.NonNilStrings(result.MentionIds),
 	}, nil
 }
 
@@ -85,7 +86,7 @@ func toTaskComments(rows []tasksvc.CommentItem) []v1.TaskCommentItem {
 		items = append(items, v1.TaskCommentItem{
 			Id: row.Id, TaskId: row.TaskId, AuthorId: row.AuthorId, AuthorName: row.AuthorName,
 			Content: row.Content, Attachments: toTaskAttachments(row.Attachments),
-			CreatedAt: timeString(row.CreatedAt),
+			CreatedAt: convert.TimeString(row.CreatedAt),
 		})
 	}
 	return items
@@ -98,7 +99,7 @@ func toTaskLogs(rows []tasksvc.LogItem) []v1.TaskLogItem {
 			Id: row.Id, Event: row.Event, FromStatus: row.FromStatus, ToStatus: row.ToStatus,
 			TargetId: row.TargetId, TargetName: row.TargetName, ActorId: row.ActorId,
 			ActorName: row.ActorName, Detail: row.Detail, Excerpt: row.Excerpt,
-			CreatedAt: timeString(row.CreatedAt),
+			CreatedAt: convert.TimeString(row.CreatedAt),
 		})
 	}
 	return items

@@ -1,11 +1,14 @@
 package workflow_test
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/os/gctx"
 
 	"stacktpl/server/internal/config"
+	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/library/ids"
 	workflowsvc "stacktpl/server/internal/service/workflow"
@@ -69,5 +72,27 @@ func TestWorkflowValidation(t *testing.T) {
 	}, actor)
 	if err == nil {
 		t.Fatal("初始态不在状态集合应拒绝")
+	}
+}
+
+func TestWorkflowStatusValidation(t *testing.T) {
+	base := workflowsvc.Status{Value: "open", Label: "进行中"}
+	cases := []struct {
+		name     string
+		statuses []workflowsvc.Status
+	}{
+		{"空状态标识", []workflowsvc.Status{{Value: " ", Label: "空"}, base}},
+		{"超长状态标识", []workflowsvc.Status{{Value: strings.Repeat("a", 33), Label: "超长"}, base}},
+		{"重复状态标识", []workflowsvc.Status{base, {Value: "open", Label: "重复"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := workflowsvc.Create(gctx.New(), workflowsvc.Input{
+				Name: "坏模板", Initial: "open", Statuses: tc.statuses,
+			}, ids.New())
+			if gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+				t.Fatalf("%s 应返回 CodeBadRequest,实际:%v", tc.name, err)
+			}
+		})
 	}
 }

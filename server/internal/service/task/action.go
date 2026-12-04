@@ -1,8 +1,22 @@
+// Package task 的审批 / 征询动作流。
+//
+// 动作状态语义：
+//   - active    当前处理人待处理，可查看/答复/撤回，锁定动作会阻塞任务改状态；
+//   - queued    串行链路中尚未轮到的节点，不出红点、不排节点提醒；
+//   - done      已通过或已回复，不再参与锁定计数；
+//   - rejected  审批被驳回；同链剩余动作由 cancelLiveActions 置为 cancelled；
+//   - cancelled 被撤回/任务删除/进入终态时统一取消，历史仍可查。
+//
+// 锁顺序固定为「task → action → report」：lockTaskAction 先探测 action 的
+// task_id（无锁读），再锁任务行，最后锁动作行；审批结算若涉及任务状态，仍在
+// 同一事务内完成。这样与 write.go 的任务写路径保持同一加锁方向，避免死锁。
+//
+// who 协议：who 为空表示无人可走该边；creator/executor 读任务列，participant
+// 读成员表。管理员旁路 who 判断，但不绕过锁（assertTaskUnlockedTx 仍执行）。
 package task
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 
 	"github.com/gogf/gf/v2/database/gdb"
@@ -11,6 +25,7 @@ import (
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/dbtx"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/model/do"
@@ -35,24 +50,6 @@ const (
 	rejectNotePrefix  = "驳回原因:"
 )
 
-// ActionCommitted 是动作事务提交后的通知 / 外部 I/O 挂载点。
-// 业务与 tc_log 已在同一事务内完成,这里只处理提交后的副作用。
-type ActionCommitted struct {
-	Event       string
-	TaskId      string
-	ActionId    string
-	AssigneeIds []string
-}
-
-// ActionCommittedHook 由通知层在装配阶段注入;为空时不做任何事。
-var ActionCommittedHook func(ctx context.Context, event ActionCommitted)
-
-func fireActionCommitted(ctx context.Context, event ActionCommitted) {
-	if ActionCommittedHook != nil {
-		ActionCommittedHook(ctx, event)
-	}
-}
-
 // CreateActionInput 是发起审批 / 征询入参。
 type CreateActionInput struct {
 	ToStatus        string
@@ -62,6 +59,8 @@ type CreateActionInput struct {
 }
 
 // Transit 沿模板中的 direct 边直接改状态。
+// 仅经由 via=direct 的边，且调用者必须满足 edge.Who；管理员跳过 who 但仍受锁限制。
+// 目标状态必须存在于任务自己的 workflow 快照中，防止模板升级后写入未知状态。
 func Transit(ctx context.Context, actorID, actorName, taskID, toStatus string) error {
 	toStatus = strings.TrimSpace(toStatus)
 	if toStatus == "" {
@@ -78,28 +77,13 @@ func Transit(ctx context.Context, actorID, actorName, taskID, toStatus string) e
 		if err = assertTaskUnlockedTx(ctx, tx, taskID); err != nil {
 			return err
 		}
-		workflow := parsePayload(record.Entity.Payload).Workflow
-		if !workflowHasStatus(workflow, toStatus) {
-			return gerror.NewCodef(consts.CodeBadRequest, "状态图里没有状态:%s", toStatus)
-		}
-		edge, ok := findWorkflowEdge(workflow, record.Entity.FlowStatus, toStatus, "direct")
-		if !ok {
-			return gerror.NewCodef(
-				consts.CodeBadRequest, "没有 %s → %s 的直接转移", record.Entity.FlowStatus, toStatus,
-			)
-		}
 		admin, err := IsAdmin(ctx, actorID)
 		if err != nil {
 			return err
 		}
-		if !admin {
-			allowed, err := edgeWhoAllows(ctx, tx, record.Entity, actorID, edge.Who)
-			if err != nil {
-				return err
-			}
-			if !allowed {
-				return gerror.NewCode(consts.CodeForbidden, "你没有权限做这次状态转移")
-			}
+		edge, err := resolveTransitionEdge(ctx, tx, record.Entity, toStatus, "direct", admin, actorID)
+		if err != nil {
+			return err
 		}
 		fromStatus := record.Entity.FlowStatus
 		now := gtime.Now()
@@ -119,6 +103,11 @@ func Transit(ctx context.Context, actorID, actorName, taskID, toStatus string) e
 }
 
 // CreateAction 发起审批(toStatus 有值)或征询(toStatus 为空)。
+//
+// 审批会创建 is_locking=1 的根动作并锁定任务；征询 is_locking=0，不锁任务。
+// 串行（默认）只激活首节点，其余 queued；并行立即激活全部后续节点并各自排节点提醒。
+// 处理人必须在任务花名册（创建人/执行人/成员）内且用户未删除。
+// 返回根动作 ID；通知在事务提交后统一发送，避免回滚后误报。
 func CreateAction(
 	ctx context.Context, actorID, actorName, taskID string, input CreateActionInput,
 ) (string, error) {
@@ -172,24 +161,10 @@ func CreateAction(
 			if err = assertTaskUnlockedTx(ctx, tx, taskID); err != nil {
 				return err
 			}
-			workflow := parsePayload(record.Entity.Payload).Workflow
-			if !workflowHasStatus(workflow, toStatus) {
-				return gerror.NewCodef(consts.CodeBadRequest, "状态图里没有状态:%s", toStatus)
-			}
-			edge, ok := findWorkflowEdge(workflow, record.Entity.FlowStatus, toStatus, "action")
-			if !ok {
-				return gerror.NewCodef(
-					consts.CodeBadRequest, "没有 %s → %s 的审批边", record.Entity.FlowStatus, toStatus,
-				)
-			}
-			if !admin {
-				allowed, err := edgeWhoAllows(ctx, tx, record.Entity, actorID, edge.Who)
-				if err != nil {
-					return err
-				}
-				if !allowed {
-					return gerror.NewCode(consts.CodeForbidden, "你没有权限发起这次状态变更")
-				}
+			if _, err = resolveTransitionEdge(
+				ctx, tx, record.Entity, toStatus, "action", admin, actorID,
+			); err != nil {
+				return err
 			}
 		}
 
@@ -202,7 +177,7 @@ func CreateAction(
 				return gerror.NewCode(consts.CodeBadRequest, "处理人必须是任务创建人或成员")
 			}
 		}
-		if err = assertTaskUsersExist(ctx, tx, assignees); err != nil {
+		if err = assertTaskUsersExist(ctx, tx, assignees, false, "处理人不存在"); err != nil {
 			return err
 		}
 
@@ -233,6 +208,9 @@ func CreateAction(
 		}
 		notifyIDs = append(notifyIDs, assigneeID)
 
+		// root_action_id 始终指向根动作，用于结算时统计「同一条审批链」；
+		// parent_action_id 只用于串行接力：serial 时每节点指向前驱，形成链；
+		// parallel 时所有节点直接挂在根动作下，彼此并行、互不激活。
 		predecessor := actionID
 		for index, nextAssigneeID := range assignees[1:] {
 			nextID := ids.New()
@@ -286,16 +264,14 @@ func CreateAction(
 	if err != nil {
 		return "", err
 	}
-	fireActionCommitted(ctx, ActionCommitted{
-		Event: "action.create", TaskId: taskID, ActionId: actionID, AssigneeIds: notifyIDs,
-	})
-	notifyTaskUsers(ctx, actorID, "task_action", actionID, taskID, notifyIDs,
+	notifyTaskUsers(ctx, actorID, "action.assigned", "task_action", actionID, taskID, notifyIDs,
 		"task.action.create:"+actionID, "你有待处理的任务动作", "请及时处理任务审批或征询")
 	return actionID, nil
 }
 
 // ViewAction 记录处理人首次查看动作的时间,并取消该动作待发的节点提醒。
 // 只有动作处理人本人能查看;动作必须仍处于 active。
+// 重复查看幂等：ViewedAt 已存在时不覆盖，但仍会取消遗留提醒计划（自愈）。
 func ViewAction(ctx context.Context, actorID, taskID, actionID string) error {
 	return dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		_, action, err := lockTaskAction(ctx, tx, taskID, actionID)
@@ -324,6 +300,11 @@ func ViewAction(ctx context.Context, actorID, taskID, actionID string) error {
 
 // RespondAction 处理审批答复:通过后按串行 / 并行规则结算,驳回即取消同链剩余动作。
 // reason 非空时同时以评论留档,返回评论 ID。
+//
+// 通过的前置条件在结算时重新校验：任务必须仍停在根动作的 FromStatus，且 action
+// 边在当前快照中仍存在。这样可防止审核期间任务被别处转移后错误通过。
+// 是否推进任务状态取决于同 root 下 is_locking 的存活动作数：全部通过才推进，
+// 任一驳回则回到根动作的 FromStatus（任务不进入目标态）。
 func RespondAction(
 	ctx context.Context, actorID, actorName, taskID, actionID string, approved bool, reason string,
 ) (string, error) {
@@ -389,7 +370,7 @@ func RespondAction(
 			if !approved {
 				prefix = rejectNotePrefix
 			}
-			commentID, err = insertActionComment(ctx, tx, taskID, actorID, prefix+reason, nil, now)
+			commentID, err = insertCommentRow(ctx, tx, taskID, actorID, prefix+reason, nil, now)
 			if err != nil {
 				return err
 			}
@@ -404,10 +385,14 @@ func RespondAction(
 			if nextAction != nil {
 				notifyAssignee = nextAction.AssigneeId
 			}
-		} else if err = cancelActionChain(ctx, tx, actorID, taskID, action.RootActionId, now); err != nil {
+		} else if err = cancelLiveActions(ctx, tx, actorID, taskID, action.RootActionId, now); err != nil {
 			return err
 		}
 
+		// 同 root 下剩余存活的锁定动作决定任务是否推进：
+		// 串行链上还有 queued/active 节点时 remaining > 0，任务保持原状态；
+		// 最后一个节点通过才落到根动作的 ToStatus。驳回则立即回到 FromStatus，
+		// 即使任务在审批期间被别处改过，也会被拉回审批起点，避免半通过状态。
 		remaining, err := liveLockingActionCount(ctx, tx, taskID, action.RootActionId)
 		if err != nil {
 			return err
@@ -440,9 +425,9 @@ func RespondAction(
 			FromStatus: logFrom, ToStatus: movedTo,
 			ActorId: actorID, ActorName: actorName, At: now,
 			Detail: map[string]any{
-				"approved": approved, "reason": taskNilIfEmpty(reason),
+				"approved": approved, "reason": convert.NullableActor(reason),
 				"actionStatus": nextStatus, "nextActionId": nextActionID,
-				"commentId": taskNilIfEmpty(commentID),
+				"commentId": convert.NullableActor(commentID),
 			},
 		})
 	})
@@ -450,22 +435,15 @@ func RespondAction(
 		return "", err
 	}
 	if notifyAssignee != "" {
-		fireActionCommitted(ctx, ActionCommitted{
-			Event: "action.activated", TaskId: taskID, AssigneeIds: []string{notifyAssignee},
-		})
-		notifyTaskUsers(ctx, actorID, "task_action", actionID, taskID, []string{notifyAssignee},
+		notifyTaskUsers(ctx, actorID, "action.assigned", "task_action", actionID, taskID, []string{notifyAssignee},
 			"task.action.activate:"+actionID, "任务动作已流转到你", "请及时处理任务审批或征询")
 	}
 	return commentID, nil
 }
 
-// ReplyAction 处理征询答复:只结动作、写日志,不改变任务状态。
-// 答复内容同时以评论留档,返回评论 ID。
-func ReplyAction(ctx context.Context, actorID, actorName, taskID, actionID, content string) (string, error) {
-	return ReplyActionWithMedia(ctx, actorID, actorName, taskID, actionID, content, nil, nil)
-}
-
 // ReplyActionWithMedia 回复征询,可带附件与 @ 提及。
+// 附件必须已上传且归属回复人；@ 仅限任务成员。回复后激活同链下一节点（若有）。
+// 通知分三类：下一处理人、征询发起人、被提及成员，均在提交后发送。
 func ReplyActionWithMedia(
 	ctx context.Context, actorID, actorName, taskID, actionID, content string,
 	attachmentIDs, mentionIDs []string,
@@ -516,7 +494,7 @@ func ReplyActionWithMedia(
 			return err
 		}
 		notifyCreator = action.CreatorId
-		commentID, err = insertActionComment(ctx, tx, taskID, actorID, content, attachments, now)
+		commentID, err = insertCommentRow(ctx, tx, taskID, actorID, content, attachments, now)
 		if err != nil {
 			return err
 		}
@@ -543,51 +521,25 @@ func ReplyActionWithMedia(
 		return "", err
 	}
 	if nextAssignee != "" {
-		fireActionCommitted(ctx, ActionCommitted{
-			Event: "action.activated", TaskId: taskID, AssigneeIds: []string{nextAssignee},
-		})
-		notifyTaskUsers(ctx, actorID, "task_action", actionID, taskID, []string{nextAssignee},
+		notifyTaskUsers(ctx, actorID, "action.assigned", "task_action", actionID, taskID, []string{nextAssignee},
 			"task.action.activate:"+actionID, "任务动作已流转到你", "请及时处理任务审批或征询")
 	}
 	if notifyCreator != "" {
-		notifyTaskUsers(ctx, actorID, "task_action", actionID, taskID, []string{notifyCreator},
+		notifyTaskUsers(ctx, actorID, "action.replied", "task_action", actionID, taskID, []string{notifyCreator},
 			"task.action.reply:"+actionID, "征询已有答复", content)
 	}
 	if len(receivers) > 0 {
-		notifyTaskUsers(ctx, actorID, "task", commentID, taskID, receivers,
+		notifyTaskUsers(ctx, actorID, "comment.mentioned", "task", taskID, taskID, receivers,
 			"task.comment:"+commentID, "征询回复提到了你", content)
 	}
 	return commentID, nil
 }
 
-// insertActionComment 把审批意见 / 征询答复写进评论流;动作答复不带附件。
-func insertActionComment(
-	ctx context.Context, tx gdb.TX, taskID, actorID, content string, attachments []string, now *gtime.Time,
-) (string, error) {
-	commentID := ids.New()
-	cols := dao.TcComment.Columns()
-	data := gdb.Map{
-		cols.Id: commentID, cols.TaskId: taskID, cols.AuthorId: actorID,
-		cols.Content: content, cols.CreatedAt: now, cols.UpdatedAt: now,
-		cols.CreatedBy: actorID, cols.UpdatedBy: actorID, cols.Status: 1,
-	}
-	if len(attachments) > 0 {
-		body, err := json.Marshal(attachments)
-		if err != nil {
-			return "", err
-		}
-		data[cols.Attachments] = string(body)
-	}
-	if _, err := dao.TcComment.Ctx(ctx).TX(tx).Data(data).Insert(); err != nil {
-		return "", err
-	}
-	if err := syncAttachmentRefs(ctx, tx, taskID, "comment", commentID, attachments, actorID, now); err != nil {
-		return "", err
-	}
-	return commentID, nil
-}
-
 // WithdrawAction 撤回动作;审批会取消整条链,征询只取消自己及后续。
+//
+// 权限：动作发起人、任务创建人或管理员。取消范围用 parent_action_id 闭包计算：
+// 审批直接取消同 root 全部节点；征询取消自身及所有后代，避免出现「父已撤回、
+// 子仍 active」的悬空动作。仅更新仍处于 active/queued 的行，已结算的不回退。
 func WithdrawAction(ctx context.Context, actorID, actorName, taskID, actionID string) error {
 	return dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		record, action, err := lockTaskAction(ctx, tx, taskID, actionID)
@@ -671,6 +623,8 @@ func WithdrawAction(ctx context.Context, actorID, actorName, taskID, actionID st
 }
 
 // lockTaskAction 固定锁顺序:先锁任务,再锁动作。
+// 先无锁探测 action 的 task_id，校验动作确实属于该任务后再锁任务行；
+// 这样既不会锁错任务，也保持 task → action 的统一顺序。
 func lockTaskAction(
 	ctx context.Context, tx gdb.TX, taskID, actionID string,
 ) (*taskRecord, *entity.TcAction, error) {
@@ -703,6 +657,8 @@ func lockTaskAction(
 }
 
 // activateNextAction 在同一处理链内激活下一个 queued 节点。
+// 只沿 parent_action_id 前进一个节点；并行流没有 queued 子节点时返回 nil。
+// 激活同时排节点提醒，确保新处理人未查看时能收到提醒。
 func activateNextAction(
 	ctx context.Context, tx gdb.TX, actorID string, task entity.TcTask,
 	action *entity.TcAction, now *gtime.Time,
@@ -737,36 +693,73 @@ func activateNextAction(
 	return &next, nil
 }
 
-// cancelActionChain 取消同一 root 下所有未完成动作,并取消对应提醒与未投递通知。
-func cancelActionChain(ctx context.Context, tx gdb.TX, actorID, taskID, rootActionID string, now *gtime.Time) error {
+// cancelActionsOfTasks 取消给定任务下所有未完成动作,并取消未投递通知。
+//
+// 输入：taskIDs 是任务子树 ID（通常来自 walkTaskDescendants）；tx 必须非 nil，
+// 调用方已处于事务并持有对应任务锁。返回实际置为 cancelled 的动作 ID，
+// 调用方据此继续取消节点提醒或写日志。
+// 只更新 active/queued：done/rejected/cancelled 不回退，保证历史结算不可篡改。
+// 错误会原样返回；通知取消与动作更新在同一事务内，失败整体回滚。
+func cancelActionsOfTasks(
+	ctx context.Context, tx gdb.TX, actorID string, taskIDs []string, now *gtime.Time,
+) ([]string, error) {
+	return cancelActionsOfTasksByRoot(ctx, tx, actorID, taskIDs, "", now)
+}
+
+// cancelActionsOfTasksByRoot 查询并存活动作置为 cancelled;rootActionID 非空时只取同一链。
+func cancelActionsOfTasksByRoot(
+	ctx context.Context, tx gdb.TX, actorID string, taskIDs []string, rootActionID string, now *gtime.Time,
+) ([]string, error) {
 	cols := dao.TcAction.Columns()
-	values, err := dao.TcAction.Ctx(ctx).TX(tx).
-		Where(cols.TaskId, taskID).Where(cols.RootActionId, rootActionID).
-		WhereIn(cols.ActionStatus, liveActionStatuses).WhereNull(cols.DeletedAt).
-		Array(cols.Id)
+	query := dao.TcAction.Ctx(ctx).TX(tx).
+		WhereIn(cols.TaskId, taskIDs).
+		WhereIn(cols.ActionStatus, liveActionStatuses).
+		WhereNull(cols.DeletedAt)
+	if rootActionID != "" {
+		query = query.Where(cols.RootActionId, rootActionID)
+	}
+	values, err := query.Array(cols.Id)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	actionIDs := make([]string, 0, len(values))
 	for _, value := range values {
 		actionIDs = append(actionIDs, value.String())
 	}
 	if len(actionIDs) == 0 {
-		return nil
+		return actionIDs, nil
 	}
 	if _, err = dao.TcAction.Ctx(ctx).TX(tx).
 		WhereIn(cols.Id, actionIDs).
+		WhereIn(cols.ActionStatus, liveActionStatuses).
 		Data(do.TcAction{
 			ActionStatus: actionStatusCancelled, UpdatedAt: now, UpdatedBy: actorID,
 		}).Update(); err != nil {
-		return err
+		return nil, err
 	}
-	if err = cancelActionReminders(ctx, tx, actionIDs, now); err != nil {
-		return err
+	if err = noticesvc.CancelPendingBySource(ctx, tx, "task_action", actionIDs); err != nil {
+		return nil, err
 	}
-	return noticesvc.CancelPendingBySource(ctx, tx, "task_action", actionIDs)
+	return actionIDs, nil
 }
 
+// cancelLiveActions 取消任务下所有未完成动作,并取消对应提醒。
+// rootActionID 非空时只结束同一 root 的链(驳回),为空时结束整任务(进入终态)。
+func cancelLiveActions(
+	ctx context.Context, tx gdb.TX, actorID, taskID, rootActionID string, now *gtime.Time,
+) error {
+	actionIDs, err := cancelActionsOfTasksByRoot(ctx, tx, actorID, []string{taskID}, rootActionID, now)
+	if err != nil {
+		return err
+	}
+	if len(actionIDs) == 0 {
+		return nil
+	}
+	return cancelActionReminders(ctx, tx, actionIDs, now)
+}
+
+// liveLockingActionCount 统计同 root 下仍存活的锁定动作数。
+// 审批结算用它判断「是否全员通过」，done/rejected/cancelled 都不计数。
 func liveLockingActionCount(ctx context.Context, tx gdb.TX, taskID, rootActionID string) (int, error) {
 	cols := dao.TcAction.Columns()
 	return dao.TcAction.Ctx(ctx).TX(tx).
@@ -776,6 +769,10 @@ func liveLockingActionCount(ctx context.Context, tx gdb.TX, taskID, rootActionID
 }
 
 // applyStatusMove 在同一事务内推进任务状态,终态写 closed_at,离开终态清空。
+//
+// closed_at 口径：只在进入终态且原值为空时写入；离开终态必须清空，允许任务重开。
+// 进入终态会取消该任务所有存活动作（审批/征询），避免终态任务仍带待办。
+// 仅当进入或离开终态时重排提醒；普通状态间流转不动提醒计划。
 func applyStatusMove(
 	ctx context.Context, tx gdb.TX, actorID string, record *taskRecord, next string, now *gtime.Time,
 ) (bool, string, error) {
@@ -785,7 +782,7 @@ func applyStatusMove(
 	}
 	workflow := parsePayload(record.Entity.Payload).Workflow
 	if taskStatusTerminal(workflow, next) {
-		if err := cancelLiveTaskActions(ctx, tx, actorID, record.Entity.Id, now); err != nil {
+		if err := cancelLiveActions(ctx, tx, actorID, record.Entity.Id, "", now); err != nil {
 			return false, from, err
 		}
 	}
@@ -818,39 +815,8 @@ func applyStatusMove(
 	return true, from, nil
 }
 
-// cancelLiveTaskActions 进入终态时终止该任务所有未完成动作(审批与征询),并取消提醒与通知。
-func cancelLiveTaskActions(
-	ctx context.Context, tx gdb.TX, actorID, taskID string, now *gtime.Time,
-) error {
-	cols := dao.TcAction.Columns()
-	values, err := dao.TcAction.Ctx(ctx).TX(tx).
-		Where(cols.TaskId, taskID).WhereIn(cols.ActionStatus, liveActionStatuses).
-		WhereNull(cols.DeletedAt).
-		Array(cols.Id)
-	if err != nil {
-		return err
-	}
-	actionIDs := make([]string, 0, len(values))
-	for _, value := range values {
-		actionIDs = append(actionIDs, value.String())
-	}
-	if len(actionIDs) == 0 {
-		return nil
-	}
-	if _, err = dao.TcAction.Ctx(ctx).TX(tx).
-		WhereIn(cols.Id, actionIDs).
-		Data(do.TcAction{
-			ActionStatus: actionStatusCancelled, UpdatedAt: now, UpdatedBy: actorID,
-		}).Update(); err != nil {
-		return err
-	}
-	if err = cancelActionReminders(ctx, tx, actionIDs, now); err != nil {
-		return err
-	}
-	return noticesvc.CancelPendingBySource(ctx, tx, "task_action", actionIDs)
-}
-
 // assertTaskUnlockedTx 锁定期(存在未完成的 is_locking 动作)拒绝直接改状态。
+// 管理员同样受限：旁路只影响 who，不解除锁。
 func assertTaskUnlockedTx(ctx context.Context, tx gdb.TX, taskID string) error {
 	cols := dao.TcAction.Columns()
 	count, err := dao.TcAction.Ctx(ctx).TX(tx).
@@ -873,44 +839,35 @@ func isTaskParticipantTx(ctx context.Context, tx gdb.TX, task entity.TcTask, use
 	return isTaskMemberTx(ctx, tx, task.Id, userID)
 }
 
+// isTaskMemberTx 判断用户是否为任务成员（未软删）；tx 为 nil 时走非事务连接。
 func isTaskMemberTx(ctx context.Context, tx gdb.TX, taskID, userID string) (bool, error) {
 	cols := dao.TcMember.Columns()
-	count, err := dao.TcMember.Ctx(ctx).TX(tx).
+	query := dao.TcMember.Ctx(ctx)
+	if tx != nil {
+		query = query.TX(tx)
+	}
+	count, err := query.
 		Where(cols.TaskId, taskID).Where(cols.UserId, userID).WhereNull(cols.DeletedAt).Count()
 	return count > 0, err
 }
 
-// edgeWhoAllows 实现 who 协议:who 为空不允许;creator / executor 读任务列,participant 读成员表。
+// edgeWhoAllows 实现 who 协议:participant 读成员表,其余角色复用 whoMatches。
+// 调用方负责管理员旁路，这里始终按 who 严格判断。
 func edgeWhoAllows(
 	ctx context.Context, tx gdb.TX, task entity.TcTask, userID string, who []string,
 ) (bool, error) {
 	if len(who) == 0 {
 		return false, nil
 	}
-	for _, role := range who {
-		switch role {
-		case "creator":
-			if task.CreatorId == userID {
-				return true, nil
-			}
-		case "executor":
-			if task.ExecutorId == userID {
-				return true, nil
-			}
-		case "participant":
-			ok, err := isTaskMemberTx(ctx, tx, task.Id, userID)
-			if err != nil {
-				return false, err
-			}
-			if ok {
-				return true, nil
-			}
-		}
+	isParticipant, err := isTaskMemberTx(ctx, tx, task.Id, userID)
+	if err != nil {
+		return false, err
 	}
-	return false, nil
+	return whoMatches(who, task.CreatorId, task.ExecutorId, userID, isParticipant), nil
 }
 
 // taskAssigneeRoster 是可由发起人选择的处理人集合:创建人、执行人、参与者。
+// 不包含管理员：管理员可通过旁路操作，但不应自动出现在业务处理人列表中。
 func taskAssigneeRoster(ctx context.Context, tx gdb.TX, task entity.TcTask) (map[string]bool, error) {
 	cols := dao.TcMember.Columns()
 	values, err := dao.TcMember.Ctx(ctx).TX(tx).
@@ -928,23 +885,73 @@ func taskAssigneeRoster(ctx context.Context, tx gdb.TX, task entity.TcTask) (map
 	return roster, nil
 }
 
-// assertTaskUsersExist 校验处理人都是未删除用户。
-func assertTaskUsersExist(ctx context.Context, tx gdb.TX, userIDs []string) error {
-	if len(userIDs) == 0 {
+// assertTaskUsersExist 校验用户未删除；activeOnly 为 true 时还要求启用。
+// 停用用户仍可作为历史处理人，故动作历史场景传 false。
+// 只统计唯一 ID，避免重复入参导致 count 与 len 误判。
+func assertTaskUsersExist(
+	ctx context.Context, tx gdb.TX, userIDs []string, activeOnly bool, message string,
+) error {
+	unique := uniqueStrings(userIDs)
+	if len(unique) == 0 {
 		return nil
 	}
 	cols := dao.SysUser.Columns()
-	count, err := dao.SysUser.Ctx(ctx).TX(tx).
-		WhereIn(cols.Id, userIDs).WhereNull(cols.DeletedAt).Count()
+	query := dao.SysUser.Ctx(ctx).TX(tx).
+		WhereIn(cols.Id, unique).
+		WhereNull(cols.DeletedAt)
+	if activeOnly {
+		query = query.Where(cols.Status, 1)
+	}
+	count, err := query.Count()
 	if err != nil {
 		return err
 	}
-	if count != len(userIDs) {
-		return gerror.NewCode(consts.CodeNotFound, "处理人不存在")
+	if count != len(unique) {
+		return gerror.NewCode(consts.CodeNotFound, message)
 	}
 	return nil
 }
 
+// resolveTransitionEdge 统一校验「状态存在 → 查边 → who 授权」:
+// 目标状态必须存在于任务快照;from→to 必须有 via 匹配的边;调用者满足
+// edge.Who,管理员旁路 who。错误文案按 via 区分直接转移与审批边。
+func resolveTransitionEdge(
+	ctx context.Context, tx gdb.TX, task entity.TcTask,
+	toStatus, via string, admin bool, actorID string,
+) (WorkflowEdge, error) {
+	workflow := parsePayload(task.Payload).Workflow
+	if !workflowHasStatus(workflow, toStatus) {
+		return WorkflowEdge{}, gerror.NewCodef(consts.CodeBadRequest, "状态图里没有状态:%s", toStatus)
+	}
+	edge, ok := findWorkflowEdge(workflow, task.FlowStatus, toStatus, via)
+	if !ok {
+		if via == "direct" {
+			return WorkflowEdge{}, gerror.NewCodef(
+				consts.CodeBadRequest, "没有 %s → %s 的直接转移", task.FlowStatus, toStatus,
+			)
+		}
+		return WorkflowEdge{}, gerror.NewCodef(
+			consts.CodeBadRequest, "没有 %s → %s 的审批边", task.FlowStatus, toStatus,
+		)
+	}
+	if admin {
+		return edge, nil
+	}
+	allowed, err := edgeWhoAllows(ctx, tx, task, actorID, edge.Who)
+	if err != nil {
+		return WorkflowEdge{}, err
+	}
+	if !allowed {
+		if via == "direct" {
+			return WorkflowEdge{}, gerror.NewCode(consts.CodeForbidden, "你没有权限做这次状态转移")
+		}
+		return WorkflowEdge{}, gerror.NewCode(consts.CodeForbidden, "你没有权限发起这次状态变更")
+	}
+	return edge, nil
+}
+
+// findWorkflowEdge 在任务快照中查 from→to 且 via 匹配的边。
+// via 区分 direct（直接改状态）与 action（走审批），两者不可混用。
 func findWorkflowEdge(workflow Workflow, from, to, via string) (WorkflowEdge, bool) {
 	for _, edge := range workflow.Edges {
 		if edge.From == from && edge.To == to && edge.Via == via {
@@ -954,19 +961,18 @@ func findWorkflowEdge(workflow Workflow, from, to, via string) (WorkflowEdge, bo
 	return WorkflowEdge{}, false
 }
 
+// workflowHasStatus 判断状态是否存在于任务快照。
 func workflowHasStatus(workflow Workflow, value string) bool {
-	for _, status := range workflow.Statuses {
-		if status.Value == value {
-			return true
-		}
-	}
-	return false
+	_, ok := workflowStatusOf(workflow, value)
+	return ok
 }
 
+// isLiveActionStatus 判断动作是否仍占用处理人（可查看/答复/撤回）。
 func isLiveActionStatus(value string) bool {
 	return value == actionStatusActive || value == actionStatusQueued
 }
 
+// duplicateTaskIDs 返回入参中的重复值（按首次出现后的重复次数累加）。
 func duplicateTaskIDs(values []string) []string {
 	seen := make(map[string]bool, len(values))
 	duplicates := make([]string, 0)
@@ -978,11 +984,4 @@ func duplicateTaskIDs(values []string) []string {
 		seen[value] = true
 	}
 	return duplicates
-}
-
-func taskNilIfEmpty(value string) any {
-	if value == "" {
-		return nil
-	}
-	return value
 }

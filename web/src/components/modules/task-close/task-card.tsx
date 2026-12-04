@@ -5,32 +5,11 @@ import { Avatar } from "#/components/ui/avatar";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { Tag } from "#/components/ui/tag.tsx";
+import type { TaskCardItem } from "#/lib/api/task-close";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import { priorityLabelOf, priorityToneOf, taskDeadlineState } from "#/lib/task/close-spec";
 import { formatLocalMinute } from "#/lib/time";
 import { cn } from "#/lib/utils";
-
-/** 卡片要用的任务字段 —— `taskList` 的行与 `taskGet.children` 的行同形 */
-type TaskCardItem = {
-	id: string;
-	name: string;
-	description: string | null;
-	status: string;
-	statusLabel: string;
-	priority: number | null;
-	creatorName: string | null;
-	dueAt: string | null;
-	createdAt: string | null;
-	/** 子任务数 —— >0 时卡片上标「N 个子任务」(子任务在详情页里看) */
-	childCount: number;
-	/** 有审批 / 征询正轮到我处理 —— 列表卡右上角出「待你处理」 */
-	hasMyAction?: boolean;
-	/** 发给谁(执行人)—— fan-out 的子任务一人一条,没这个就看不出是谁的活 */
-	executorId?: string | null;
-	executorName?: string | null;
-	/** 当前状态是结束态(服务端按流程快照算好)—— 结束了就不再提示超期 / 临期 */
-	terminal?: boolean;
-};
 
 /**
  * 任务卡片 —— 「我的任务」列表与详情页「子任务」区**同一张卡**(同类页面必须同形)。
@@ -42,7 +21,7 @@ type TaskCardItem = {
  * fan-out 的父任务是「分派容器」,没有唯一收件人 → 右上角退回类型图标块。
  * 通常由调用方用 `TaskCardLink` 包裹;带卡内动作时,本组件把链接内容和动作行作为卡片内的兄弟节点渲染。
  */
-export function TaskCard({ task, action }: { task: TaskCardItem; action?: ReactNode }) {
+function TaskCard({ task, action }: { task: TaskCardItem & { hasMyAction?: boolean }; action?: ReactNode }) {
 	// 首次渲染保持服务端和客户端一致，挂载后再按本机时钟计算并定期刷新。
 	const [now, setNow] = useState<number | null>(null);
 	useEffect(() => {
@@ -51,7 +30,7 @@ export function TaskCard({ task, action }: { task: TaskCardItem; action?: ReactN
 		const timer = window.setInterval(() => setNow(Date.now()), 60_000);
 		return () => window.clearInterval(timer);
 	}, [task.dueAt]);
-	// 已进入结束状态:不再有期限压力,卡片上不显示「超期 / 临期」
+	// 已进入结束状态:不再有期限压力,卡片上不显示「超期 / 临期」(服务端按 closed_at 判断)
 	const deadline = now === null || task.terminal ? null : taskDeadlineState(task.dueAt, now);
 	// 卡片的宽度上下限由外层栅格轨道给(`minmax(min(…,100%),…)`,每个栅格自己定),高度下限由栅格项 `h-48` 给 ——
 	// 这两条写在这里都没用:Card 自带 `overflow-hidden`,轨道又能缩到 0,只会把超出的内容裁掉。
@@ -102,7 +81,7 @@ export function TaskCard({ task, action }: { task: TaskCardItem; action?: ReactN
 
 			{/* 第三行:描述(两行封顶,弱化成辅助信息) */}
 			<p className="mt-2 line-clamp-2 text-sm leading-relaxed text-muted-foreground">
-				{task.description?.trim() || "（无描述）"}
+				{task.description.trim() || "（无描述）"}
 			</p>
 		</div>
 	);
@@ -188,7 +167,7 @@ export function TaskCardTile({
  *
  * 规则只写这一处:「我的任务」列表与详情页的「子任务」区都走它,免得各处判断漂移。
  */
-export function TaskCardLink({
+function TaskCardLink({
 	task,
 	className,
 	children,

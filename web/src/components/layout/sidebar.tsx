@@ -4,7 +4,7 @@ import { ChevronRight, Layers } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 
 import { useParaRaw } from "#/hooks/use-para-prefs";
-import { useTRPC } from "#/lib/api/trpc-compat";
+import { taskClose } from "#/lib/api/task-close";
 import { APP_SUBTITLE, APP_TITLE } from "#/lib/app-meta";
 import { parseSidebarCollapseMode, SIDEBAR_MODE_CONFIG_KEY, type SidebarCollapseMode } from "#/lib/sidebar-mode";
 import { cn } from "#/lib/utils";
@@ -47,11 +47,10 @@ export function Sidebar({ collapsed, onExpand }: { collapsed: boolean; onExpand?
 	const rail = collapsed && mode === "rail";
 
 	const nodes = useNavNodes();
-	const trpc = useTRPC();
 
 	// 任务闭环红点:待办动作数 + 未读任务通知,30 秒刷新一次。
 	const badgeQuery = useQuery({
-		...trpc.taskClose.menuBadge.queryOptions(),
+		...taskClose.menuBadge.queryOptions(),
 		refetchInterval: 30_000,
 	});
 	const taskDot = (badgeQuery.data?.count ?? 0) > 0;

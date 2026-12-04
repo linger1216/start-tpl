@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Paperclip, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
+import { PaginationControl } from "#/components/modules/shared/pagination-control";
 import { AsyncState } from "#/components/modules/task-close/async-state";
 import { AttachmentChip, TaskAttachmentList } from "#/components/modules/task-close/task-content-attachments";
 import { MentionTextarea, type Participant, useMentionPicker } from "#/components/modules/task-close/task-mention";
@@ -14,7 +15,7 @@ import { Button } from "#/components/ui/button";
 
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { toastApiError } from "#/lib/api/error";
-import { useTRPC } from "#/lib/api/trpc-compat";
+import { taskClose } from "#/lib/api/task-close";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import { REJECT_NOTE_PREFIX } from "#/lib/task/close-spec";
 import type { TaskAttachment } from "#/lib/task/payload";
@@ -51,7 +52,6 @@ export function TaskComments({
 	 */
 	labelledBy?: string;
 }) {
-	const trpc = useTRPC();
 	const queryClient = useQueryClient();
 	const fileRef = useRef<HTMLInputElement | null>(null);
 	const textRef = useRef<HTMLTextAreaElement | null>(null);
@@ -70,23 +70,25 @@ export function TaskComments({
 	const preview = useAttachmentPreview<TaskAttachment>(taskId);
 	const del = useConfirm<{ id: string; authorName: string | null }>();
 
-	const listQuery = useQuery(trpc.taskClose.commentList.queryOptions({ taskId }));
-	// 评论也会进活动日志(`tc_log`)—— 失效要连日志一起,否则「动态」卡还停在发评论之前
+	/** 服务端分页:page / pageSize 变化直接换 query key;total 用于发评论后跳末页 */
+	const [page, setPage] = useState(1);
+	const [pageSize, setPageSize] = useState(20);
+	const listQuery = useQuery(taskClose.commentList.queryOptions({ taskId, page, pageSize }));
+	const total = listQuery.data?.total ?? 0;
 	const invalidate = async () => {
-		await Promise.all([
-			queryClient.invalidateQueries(trpc.taskClose.commentList.queryFilter({ taskId })),
-			queryClient.invalidateQueries(trpc.taskClose.logList.queryFilter({ taskId })),
-		]);
+		await queryClient.invalidateQueries(taskClose.pathFilter());
 	};
 	const mention = useMentionPicker(participants, setContent, textRef);
 
 	const createMutation = useMutation(
-		trpc.taskClose.commentCreate.mutationOptions({
+		taskClose.commentCreate.mutationOptions({
 			onSuccess: writeSuccess(invalidate, {
 				close: () => {
 					setContent("");
 					mention.reset();
 					setAttachments([]);
+					// 评论按时间升序,新评论落在最后一页:跳过去保证可见。
+					setPage(Math.max(1, Math.ceil((total + 1) / pageSize)));
 				},
 			}),
 			onError: toastApiError,
@@ -94,13 +96,13 @@ export function TaskComments({
 	);
 
 	const removeMutation = useMutation(
-		trpc.taskClose.commentRemove.mutationOptions({
+		taskClose.commentRemove.mutationOptions({
 			onSuccess: writeSuccess(invalidate),
 			onError: toastApiError,
 		}),
 	);
 
-	const items = listQuery.data ?? [];
+	const items = listQuery.data?.items ?? [];
 	const canSubmit = content.trim().length > 0 && !uploading && !createMutation.isPending;
 
 	function submit() {
@@ -234,6 +236,17 @@ export function TaskComments({
 					))}
 				</ul>
 			)}
+
+			<PaginationControl
+				page={page}
+				pageSize={pageSize}
+				total={total}
+				onPageChange={setPage}
+				onPageSizeChange={(next) => {
+					setPageSize(next);
+					setPage(1);
+				}}
+			/>
 
 			{preview.dialog}
 

@@ -4,13 +4,13 @@ import { type ReactNode, useRef, useState } from "react";
 import { toast } from "sonner";
 import { ReportSection } from "#/components/modules/task-close/report-section";
 import type { ReportData } from "#/components/modules/task-close/report-types";
-import { SubmitToParentButton } from "#/components/modules/task-close/submit-to-parent";
+import { SubmitToParentButton, useSubmitToParent } from "#/components/modules/task-close/submit-to-parent";
 import { TaskReportExcel } from "#/components/modules/task-close/task-report-excel";
 import { useAttachmentPreview } from "#/components/modules/task-close/use-attachment-preview";
 import { Button } from "#/components/ui/button";
 import { useFileUpload } from "#/hooks/use-file-upload";
 import { toastApiError, trpcErrorCode } from "#/lib/api/error";
-import { useTRPC } from "#/lib/api/trpc-compat";
+import { taskClose } from "#/lib/api/task-close";
 import { formatBytes } from "#/lib/format";
 import { isRecord } from "#/lib/task/json";
 import { MAX_REPORT_FILE_BYTES, type TaskReportSchema } from "#/lib/task/report-spec";
@@ -29,23 +29,31 @@ export function TaskReportExcelFile({
 	data: ReportData;
 	parentControls?: (disabled: boolean) => ReactNode;
 }) {
-	const trpc = useTRPC();
 	const client = useQueryClient();
 	const inputRef = useRef<HTMLInputElement>(null);
 	const { upload } = useFileUpload();
+	/**
+	 * 本地保存的 { 文件 id, revision } 快照。
+	 *
+	 * 组件不直接以父级传回的 data 为编辑状态:上传 / 保存后父级会重新取数,
+	 * 用快照才能立刻反映「刚保存的是哪个文件、版本号多少」,并据此计算 `remoteChanged`。
+	 */
 	const [snapshot, setSnapshot] = useState(() => ({
 		fileId: isRecord(data.report.draft) && typeof data.report.draft.fileId === "string" ? data.report.draft.fileId : "",
 		revision: data.report.revision,
 	}));
 	const { fileId, revision } = snapshot;
+	/** 已上传但保存失败的待提交文件;保留它,供「重试保存」 */
 	const [pendingFile, setPendingFile] = useState<{ id: string; name: string } | null>(null);
+	/** 保存冲突标记(别人先改了填报) */
 	const [conflicted, setConflicted] = useState(false);
 	const [uploading, setUploading] = useState(false);
+	/** 服务端 revision 已前进 = 期间别人保存过,本地快照过期 */
 	const remoteChanged = data.report.revision > revision;
 	const file = data.files.find((item) => item.id === fileId);
 	const preview = useAttachmentPreview<ReportData["files"][number]>(taskId);
 	const save = useMutation(
-		trpc.taskClose.reportSaveDraft.mutationOptions({
+		taskClose.reportSaveDraft.mutationOptions({
 			onSuccess: async (result, variables) => {
 				const draft = variables.draft;
 				setSnapshot({
@@ -54,7 +62,7 @@ export function TaskReportExcelFile({
 				});
 				setPendingFile(null);
 				setConflicted(false);
-				await client.invalidateQueries(trpc.taskClose.reportGet.queryFilter({ taskId }));
+				await client.invalidateQueries(taskClose.pathFilter());
 				toast.success("Excel 填报已保存");
 			},
 			onError: (error) => {
@@ -63,19 +71,12 @@ export function TaskReportExcelFile({
 			},
 		}),
 	);
-	const submit = useMutation(
-		trpc.taskClose.reportSubmitToParent.mutationOptions({
-			onSuccess: async ({ pushed }) => {
-				await Promise.all([
-					client.invalidateQueries(trpc.taskClose.reportGet.queryFilter()),
-					client.invalidateQueries(trpc.taskClose.logList.queryFilter({ taskId })),
-				]);
-				toast.success(`已提交 ${pushed} 个工作簿给父任务`);
-			},
-			onError: toastApiError,
-		}),
-	);
+	const submit = useSubmitToParent((pushed) => `已提交 ${pushed} 个工作簿给父任务`);
 	const busy = uploading || save.isPending || submit.isPending;
+	/**
+	 * 选文件:先校验后缀 / 大小,再上传拿 `sys_file.id`,最后把 id 写成草稿。
+	 * 上传成功但保存失败时保留 `pendingFile`,等用户处理冲突后重试,不用重新上传。
+	 */
 	const pickFile = async (next?: File) => {
 		if (!next) return;
 		if (!next.name.toLowerCase().endsWith(".xlsx")) {
@@ -100,9 +101,13 @@ export function TaskReportExcelFile({
 			/* 保留所选文件，供重新载入后重试。 */
 		}
 	};
+	/**
+	 * 冲突后重新载入:强制取服务端最新填报(`staleTime: 0` 绕过缓存),
+	 * 用最新 revision / fileId 重置本地快照,再允许保存。
+	 */
 	const reloadSnapshot = async () => {
 		try {
-			const latest = await client.fetchQuery({ ...trpc.taskClose.reportGet.queryOptions({ taskId }), staleTime: 0 });
+			const latest = await client.fetchQuery({ ...taskClose.reportGet.queryOptions({ taskId }), staleTime: 0 });
 			if (!latest) throw new Error("任务没有填报");
 			setSnapshot({
 				revision: latest.report.revision,
@@ -116,12 +121,11 @@ export function TaskReportExcelFile({
 			toastApiError(error);
 		}
 	};
+	/** 取附件下载地址(不是文件内容),再交给浏览器在新标签打开 */
 	const downloadFile = async () => {
 		if (!fileId) return;
 		try {
-			const result = await client.fetchQuery(
-				trpc.taskClose.attachmentUrl.queryOptions({ taskId, fileId, download: true }),
-			);
+			const result = await client.fetchQuery(taskClose.attachmentUrl.queryOptions({ taskId, fileId, download: true }));
 			window.open(result.url, "_blank", "noopener,noreferrer");
 		} catch (error) {
 			toastApiError(error);

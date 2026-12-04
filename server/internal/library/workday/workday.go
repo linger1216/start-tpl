@@ -14,17 +14,6 @@ type Calendar interface {
 	Covers(from, to time.Time) bool
 }
 
-// WeekendCalendar 只按周末判断,数据日期不受限。
-type WeekendCalendar struct{}
-
-// IsWorkingDay 判断是否不是周六 / 周日。
-func (WeekendCalendar) IsWorkingDay(value time.Time) bool {
-	return value.Weekday() != time.Saturday && value.Weekday() != time.Sunday
-}
-
-// Covers 没有日期数据上限,恒为 true。
-func (WeekendCalendar) Covers(time.Time, time.Time) bool { return true }
-
 //go:embed calendar.json
 var calendarJSON []byte
 

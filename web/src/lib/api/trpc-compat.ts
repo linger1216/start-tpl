@@ -6,7 +6,6 @@ import { mutationOptions, queryOptions, type UseMutationOptions } from "@tanstac
 import type { NoticeRow } from "#/components/modules/notice/notice-table";
 import type { FileRow } from "#/components/modules/settings/files/table";
 import { apiRequest } from "./client";
-import { taskCloseTables } from "./task-close";
 import type {
 	DataPluginList,
 	DataPluginRow,
@@ -701,7 +700,6 @@ export const apiTables = {
 				}),
 		},
 	},
-	taskClose: taskCloseTables,
 };
 
 /** 临时兼容:页面继续调用 `useTRPC()` 的返回形状。 */

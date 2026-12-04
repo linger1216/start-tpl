@@ -1,18 +1,30 @@
-import { trpcErrorCode } from "#/lib/api/error";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import { roleLabelOf, statusLabelOf, type WorkflowStatus } from "#/lib/task/close-spec";
 
 type Member = { userId: string; name: string | null };
-type Action = {
+
+/** 动作流中的一条动作 —— 详情接口返回的行,与 API 层共用同一形状。 */
+export type TaskActionItem = {
 	id: string;
-	rootActionId: string | null;
-	creatorName: string | null;
-	status: string;
+	rootActionId: string;
 	isLocking: boolean;
 	fromStatus: string | null;
 	toStatus: string | null;
+	creatorId: string;
+	creatorName: string | null;
+	assigneeId: string;
+	assigneeName: string | null;
+	status: string;
 };
 
+/**
+ * 「交给谁」的候选:创建人 / 执行人 / 参与者各一行,按人员 id 去重。
+ *
+ * 入参里的 `meId` + `isAdmin` 决定「我」是否出现在候选里:
+ * - 非管理员不能把动作交给自己,直接过滤掉;
+ * - 管理员例外(代他人发起是管理员场景)。
+ * 执行人只在与创建人重复时被去重收掉(创建人排在最前,先到先得)。
+ */
 export function peopleOptionsOf(input: {
 	creatorId: string;
 	creatorName: string | null;
@@ -49,7 +61,11 @@ export function peopleOptionsOf(input: {
  * `pending` 必须是**已经筛好的**:指给我、且还 `active` 的那几条(筛法在详情页,与服务端
  * 「有没有轮到我的动作」同一判据)。所以这里不再判 `status` —— 进来的都待答复。
  */
-export function todoItemsOf(pending: readonly Action[], all: readonly Action[], statuses: WorkflowStatus[]) {
+export function todoItemsOf(
+	pending: readonly TaskActionItem[],
+	all: readonly TaskActionItem[],
+	statuses: WorkflowStatus[],
+) {
 	return pending.map((row) => {
 		const root = all.find((item) => item.id === row.rootActionId);
 		return {
@@ -63,6 +79,15 @@ export function todoItemsOf(pending: readonly Action[], all: readonly Action[], 
 	});
 }
 
+/**
+ * 「处理顺序」提示:把已选人员 id 换成展示名,并按审批 / 征询两种模式拼一句人话。
+ *
+ * 入参:
+ * - `mode`:`approve` 审批、`consult` 征询、`null` 还没选模式(只给中性提示);
+ * - `ids`:已选人员,**数组顺序就是处理顺序**;
+ * - `people`:候选表,用于查展示名;查不到回退 id;
+ * - `target`:审批通过后的目标状态名(缺省显示「目标状态」)。
+ */
 export function orderHintOf(
 	mode: "approve" | "consult" | null,
 	ids: readonly string[],
@@ -85,20 +110,4 @@ export function orderHintOf(
 					: `通过后进入「${destination}」;驳回则退回当前状态。`
 				: `${ids.length} 位会依次收到征询,先选的人先收到。`,
 	};
-}
-
-/**
- * tRPC 错误 → 「这条任务不存在 / 没权限」的分类。
- *
- * 三种判据都认一遍(实测口径,见 `lib/api/error.trpcErrorCode`):`data.code` 是字符串键、
- * `shape.code` 是数字码 `-32004`、`data.httpStatus` 是 403/404。都认不出来就当普通报错。
- */
-export function isForbiddenError(error: unknown): boolean {
-	const httpStatus = (error as { data?: { httpStatus?: unknown } } | null)?.data?.httpStatus;
-	return trpcErrorCode(error) === "FORBIDDEN" || httpStatus === 403;
-}
-
-export function isNotFoundError(error: unknown): boolean {
-	const err = error as { data?: { httpStatus?: unknown }; shape?: { code?: unknown } } | null;
-	return trpcErrorCode(error) === "NOT_FOUND" || err?.shape?.code === -32004 || err?.data?.httpStatus === 404;
 }

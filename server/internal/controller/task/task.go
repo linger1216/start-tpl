@@ -4,7 +4,6 @@ import (
 	"context"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/os/gtime"
@@ -12,6 +11,7 @@ import (
 	v1 "stacktpl/server/api/v1"
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/controller/guard"
+	"stacktpl/server/internal/library/convert"
 	noticesvc "stacktpl/server/internal/service/notice"
 	tasksvc "stacktpl/server/internal/service/task"
 )
@@ -45,15 +45,17 @@ func (c *Controller) List(ctx context.Context, req *v1.ListTasksReq) (*v1.ListTa
 	items := make([]v1.TaskBriefItem, 0, len(result.Items))
 	for _, row := range result.Items {
 		items = append(items, v1.TaskBriefItem{
-			Id: row.Id, Name: row.Name, Description: row.Description, Status: row.Status,
-			StatusLabel: row.StatusLabel, CreatorId: row.CreatorId, CreatorName: row.CreatorName,
-			ExecutorName: row.ExecutorName, DueAt: timeString(row.DueAt), CreatedAt: timeString(row.CreatedAt),
-			Priority: row.Priority, Terminal: row.Terminal, ChildCount: row.ChildCount,
+			TaskDetailChildItem: v1.TaskDetailChildItem{
+				Id: row.Id, Name: row.Name, Description: row.Description, Status: row.Status,
+				StatusLabel: row.StatusLabel, CreatorId: row.CreatorId, CreatorName: row.CreatorName,
+				ExecutorName: row.ExecutorName, DueAt: convert.TimeString(row.DueAt),
+				CreatedAt: convert.TimeString(row.CreatedAt), Priority: row.Priority,
+				Terminal: row.Terminal, ChildCount: row.ChildCount,
+			},
 			HasMyAction: row.HasMyAction, CanRemove: row.CanRemove,
 		})
 	}
 	return &v1.ListTasksRes{Items: items, Total: result.Total, Stats: v1.TaskListStats{
-		Total: result.Stats.Total, RecentCreated: result.Stats.RecentCreated,
 		DueSoon: result.Stats.DueSoon, Overdue: result.Stats.Overdue, PendingMine: result.Stats.PendingMine,
 	}}, nil
 }
@@ -99,14 +101,11 @@ func parseTaskPriorityFilter(value string) ([]int, error) {
 }
 
 func parseTime(value string) (*gtime.Time, error) {
-	value = strings.TrimSpace(value)
-	if value == "" {
+	if strings.TrimSpace(value) == "" {
 		return nil, nil
 	}
-	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02"} {
-		if parsed, err := time.ParseInLocation(layout, value, time.Local); err == nil {
-			return gtime.New(parsed), nil
-		}
+	if parsed, ok := convert.ParseTime(value); ok {
+		return gtime.New(parsed), nil
 	}
 	return nil, gerror.NewCode(consts.CodeBadRequest, "时间格式必须是 RFC3339、2006-01-02 或 2006-01-02 15:04:05")
 }

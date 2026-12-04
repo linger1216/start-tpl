@@ -178,7 +178,7 @@ func TestUpdateDueAtReschedulesExecutorReminders(t *testing.T) {
 	cleanupTaskReminders(t, ctx, taskID)
 
 	secondDue := gtime.New(time.Now().AddDate(0, 0, 20))
-	if err = tasksvc.Update(ctx, creator, "重排创建者", taskID, tasksvc.UpdateInput{
+	if _, err = tasksvc.UpdateWithSync(ctx, creator, "重排创建者", taskID, tasksvc.UpdateInput{
 		Name: "重排任务", DueAt: secondDue,
 	}); err != nil {
 		t.Fatalf("修改截止时间: %v", err)

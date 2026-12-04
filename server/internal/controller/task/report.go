@@ -3,13 +3,11 @@ package task
 import (
 	"context"
 
-	"github.com/gogf/gf/v2/errors/gerror"
-
 	v1 "stacktpl/server/api/v1"
-	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/controller/guard"
 	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/reportspec"
+	"stacktpl/server/internal/library/xlsx"
 	tasksvc "stacktpl/server/internal/service/task"
 )
 
@@ -30,7 +28,7 @@ func (c *Controller) ListReportTemplates(
 		items = append(items, v1.TaskReportTemplateItem{
 			Id: row.Id, Name: row.Name, Payload: row.Payload, Shared: row.Shared,
 			CreatorId: row.CreatorId, CanManage: row.CanManage,
-			CreatedAt: timeString(row.CreatedAt), UpdatedAt: timeString(row.UpdatedAt),
+			CreatedAt: convert.TimeString(row.CreatedAt), UpdatedAt: convert.TimeString(row.UpdatedAt),
 		})
 	}
 	return &v1.ListTaskReportTemplatesRes{Rows: items}, nil
@@ -98,10 +96,6 @@ func (c *Controller) GetTaskReport(
 	if data == nil {
 		return nil, nil
 	}
-	syncedChildren := make([]v1.TaskReportChildItem, 0, len(data.SyncedChildren))
-	for _, child := range data.SyncedChildren {
-		syncedChildren = append(syncedChildren, toTaskReportChild(child))
-	}
 	composed := make([]v1.TaskReportComposedRowItem, 0, len(data.Composed))
 	for _, row := range data.Composed {
 		composed = append(composed, v1.TaskReportComposedRowItem{
@@ -123,12 +117,12 @@ func (c *Controller) GetTaskReport(
 		Report: v1.TaskReportRowItem{
 			Id: data.Report.Id, TaskId: data.Report.TaskId,
 			Draft: data.Report.Draft, Synced: data.Report.Synced, Revision: data.Report.Revision,
-			CreatedAt: timeString(data.Report.CreatedAt), UpdatedAt: timeString(data.Report.UpdatedAt),
+			CreatedAt: convert.TimeString(data.Report.CreatedAt), UpdatedAt: convert.TimeString(data.Report.UpdatedAt),
 		},
 		Template: v1.TaskReportTemplateRef{Id: data.Template.Id, Schema: data.Template.Schema},
 		Files:    toTaskAttachments(data.Files), CanEdit: data.CanEdit,
-		CanSubmitToParent: data.CanSubmitToParent, SyncedChildren: syncedChildren,
-		ParentParticipates: data.ParentParticipates, Composed: composed,
+		CanSubmitToParent: data.CanSubmitToParent, ParentParticipates: data.ParentParticipates,
+		Composed:    composed,
 		HasChildren: data.HasChildren, AllocationRows: allocationRows, ExcelSources: excelSources,
 	}, nil
 }
@@ -140,9 +134,6 @@ func (c *Controller) SaveTaskReportDraft(
 	identity, err := guard.Identity(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if req.Revision == nil {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "版本不能为空")
 	}
 	revision, err := tasksvc.SaveTaskReportDraft(ctx, identity.ID, req.Id, tasksvc.ReportDraftInput{
 		Revision: *req.Revision, Draft: req.Draft,
@@ -165,7 +156,7 @@ func (c *Controller) SubmitTaskReport(
 	if err != nil {
 		return nil, err
 	}
-	return &v1.SubmitTaskReportRes{Pushed: result.Pushed, SyncedAt: timeString(result.SyncedAt)}, nil
+	return &v1.SubmitTaskReportRes{Pushed: result.Pushed, SyncedAt: convert.TimeString(result.SyncedAt)}, nil
 }
 
 // SetTaskReportParentParticipation 处理设置本级参与汇总请求。
@@ -175,9 +166,6 @@ func (c *Controller) SetTaskReportParentParticipation(
 	identity, err := guard.Identity(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if req.Enabled == nil {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "是否参与不能为空")
 	}
 	enabled, err := tasksvc.SetTaskReportParentParticipation(ctx, identity.ID, req.Id, *req.Enabled)
 	if err != nil {
@@ -193,9 +181,6 @@ func (c *Controller) ClearTaskReportParentDraft(
 	identity, err := guard.Identity(ctx)
 	if err != nil {
 		return nil, err
-	}
-	if req.Revision == nil {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "版本不能为空")
 	}
 	revision, participates, err := tasksvc.ClearTaskParentDraft(ctx, identity.ID, req.Id, *req.Revision)
 	if err != nil {
@@ -248,20 +233,8 @@ func (c *Controller) PreviewTaskReportExcel(
 	if err != nil {
 		return nil, err
 	}
-	issues := make([]v1.TaskReportExcelIssue, 0, len(result.Issues))
-	for _, issue := range result.Issues {
-		issues = append(issues, v1.TaskReportExcelIssue{
-			Row: issue.Row, Field: issue.Field, Message: issue.Message, ExcelRow: issue.ExcelRow,
-		})
-	}
-	res := &v1.PreviewTaskReportExcelRes{Value: result.Value, Issues: issues}
-	if result.Excel != nil {
-		res.Excel = &v1.TaskReportExcelMeta{
-			SheetName: result.Excel.SheetName, RowCount: result.Excel.RowCount,
-			SheetNames: result.Excel.SheetNames,
-		}
-	}
-	return res, nil
+	issues, excel := previewExcelResponseOf(result)
+	return &v1.PreviewTaskReportExcelRes{Value: result.Value, Issues: issues, Excel: excel}, nil
 }
 
 // PreviewTaskReportTemplateExcel 处理填报模板 Excel 预览请求。
@@ -276,31 +249,26 @@ func (c *Controller) PreviewTaskReportTemplateExcel(
 	if err != nil {
 		return nil, err
 	}
+	issues, excel := previewExcelResponseOf(result)
+	return &v1.PreviewTaskReportTemplateExcelRes{Value: result.Value, Issues: issues, Excel: excel}, nil
+}
+
+// previewExcelResponseOf 把工作簿预览结果映射成 HTTP 响应字段。
+func previewExcelResponseOf(result *xlsx.PreviewResult) ([]v1.TaskReportExcelIssue, *v1.TaskReportExcelMeta) {
 	issues := make([]v1.TaskReportExcelIssue, 0, len(result.Issues))
 	for _, issue := range result.Issues {
 		issues = append(issues, v1.TaskReportExcelIssue{
 			Row: issue.Row, Field: issue.Field, Message: issue.Message, ExcelRow: issue.ExcelRow,
 		})
 	}
-	res := &v1.PreviewTaskReportTemplateExcelRes{Value: result.Value, Issues: issues}
+	var excel *v1.TaskReportExcelMeta
 	if result.Excel != nil {
-		res.Excel = &v1.TaskReportExcelMeta{
+		excel = &v1.TaskReportExcelMeta{
 			SheetName: result.Excel.SheetName, RowCount: result.Excel.RowCount,
 			SheetNames: result.Excel.SheetNames,
 		}
 	}
-	return res, nil
-}
-
-func toTaskReportChild(row tasksvc.ReportChild) v1.TaskReportChildItem {
-	filters := make([]v1.TaskReportFilterItem, 0, len(row.Filter))
-	for _, filter := range row.Filter {
-		filters = append(filters, v1.TaskReportFilterItem{Field: filter.Field, Value: filter.Value})
-	}
-	return v1.TaskReportChildItem{
-		TaskId: row.TaskId, Name: row.Name, ExecutorName: row.ExecutorName,
-		Payload: row.Payload, Submitted: row.Submitted, Filter: filters,
-	}
+	return issues, excel
 }
 
 func toReportCreateInput(input *v1.TaskReportBindingInput) *tasksvc.ReportCreateInput {
@@ -328,8 +296,5 @@ func (c *Controller) GetReportFileURL(
 	if err != nil {
 		return nil, err
 	}
-	return &v1.GetTaskReportFileURLRes{
-		URL: result.URL, OriginName: result.OriginName, ContentType: convert.Optional(result.ContentType),
-		Size: result.Size, Ext: convert.Optional(result.Ext),
-	}, nil
+	return toTaskFileURL(result), nil
 }

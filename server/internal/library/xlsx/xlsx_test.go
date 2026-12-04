@@ -109,7 +109,7 @@ func TestCreateAndPreviewRoundTrip(t *testing.T) {
 		t.Fatalf("预览结果不是单行表格: %#v", preview.Value)
 	}
 	row := parsed[0]
-	if row["name"] != "'=SUM(1,2)" || row["count"] != float64(3) ||
+	if row["name"] != "=SUM(1,2)" || row["count"] != float64(3) ||
 		row["when"] != "2026-01-02T10:00:00+08:00" || row["day"] != "2026-01-02" {
 		t.Fatalf("预览字段不正确: %+v", row)
 	}
@@ -159,6 +159,41 @@ func TestCreateEscapesFormula(t *testing.T) {
 		if err != nil || !strings.HasPrefix(value, "'") {
 			t.Fatalf("%q 未转义: %q %v", text, value, err)
 		}
+	}
+}
+
+func TestPreviewUnescapesFormula(t *testing.T) {
+	schema := &reportspec.Schema{
+		Id: "formulaReport", Kind: reportspec.KindObject,
+		Fields: []reportspec.Field{
+			{Id: "text", Label: "文本", Type: reportspec.TypeText},
+			{Id: "files", Label: "附件", Type: reportspec.TypeAttachment},
+		},
+	}
+	previewRow := func(t *testing.T, row map[string]any) map[string]any {
+		t.Helper()
+		body, err := CreateReportWorkbook(schema, []map[string]any{row}, CreateOptions{})
+		if err != nil {
+			t.Fatalf("生成工作簿: %v", err)
+		}
+		preview, err := PreviewReportWorkbook(schema, base64.StdEncoding.EncodeToString(body))
+		if err != nil {
+			t.Fatalf("预览工作簿: %v", err)
+		}
+		parsed, ok := preview.Value.(map[string]any)
+		if !ok {
+			t.Fatalf("预览结果不是单行表单: %#v", preview.Value)
+		}
+		return parsed
+	}
+	for _, text := range []string{"-1", "=1+1", "  =1+1"} {
+		if got := previewRow(t, map[string]any{"text": text})["text"]; got != text {
+			t.Fatalf("%q 往返不一致: %q", text, got)
+		}
+	}
+	files, ok := previewRow(t, map[string]any{"files": []string{"-A", "B"}})["files"].([]any)
+	if !ok || len(files) != 2 || files[0] != "-A" || files[1] != "B" {
+		t.Fatalf("附件往返不一致: %#v", files)
 	}
 }
 

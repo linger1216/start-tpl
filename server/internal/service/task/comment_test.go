@@ -150,13 +150,6 @@ func TestCommentMentionAttachmentAndRemove(t *testing.T) {
 	if err != nil || deletedRef.IsEmpty() || deletedRef[refCols.DeletedAt].IsNil() {
 		t.Fatalf("评论附件引用应保留软删行: %+v %v", deletedRef, err)
 	}
-	readable, err := tasksvc.CanReadTaskAttachment(ctx, taskID, creator, fileID)
-	if err != nil {
-		t.Fatalf("删除评论后附件鉴权出错: %v", err)
-	}
-	if readable {
-		t.Fatal("删除评论后附件读路径不应再放行")
-	}
 	if _, err = tasksvc.GetTaskAttachmentURL(ctx, creator, taskID, fileID, false); err == nil ||
 		gerror.Code(err).Code() != consts.CodeNotFound.Code() {
 		t.Fatalf("删除评论后附件地址应 404: %v", err)
@@ -185,13 +178,13 @@ func TestCommentPaginationAndTaskLogs(t *testing.T) {
 		}
 	}
 	firstPage, err := tasksvc.ListComments(ctx, creator, taskID, tasksvc.CommentFilter{Page: 1, PageSize: 2})
-	if err != nil || firstPage.Total != 3 || len(firstPage.Items) != 2 ||
-		firstPage.Items[0].Id != commentIDs[0] || firstPage.Items[1].Id != commentIDs[1] {
+	if err != nil || firstPage.Total != 3 || firstPage.Page != 1 || firstPage.PageSize != 2 ||
+		len(firstPage.Items) != 2 || firstPage.Items[0].Id != commentIDs[0] || firstPage.Items[1].Id != commentIDs[1] {
 		t.Fatalf("评论第一页不正确: %+v %v", firstPage, err)
 	}
 	secondPage, err := tasksvc.ListComments(ctx, creator, taskID, tasksvc.CommentFilter{Page: 2, PageSize: 2})
-	if err != nil || secondPage.Total != 3 || len(secondPage.Items) != 1 ||
-		secondPage.Items[0].Id != commentIDs[2] {
+	if err != nil || secondPage.Total != 3 || secondPage.Page != 2 || secondPage.PageSize != 2 ||
+		len(secondPage.Items) != 1 || secondPage.Items[0].Id != commentIDs[2] {
 		t.Fatalf("评论第二页不正确: %+v %v", secondPage, err)
 	}
 

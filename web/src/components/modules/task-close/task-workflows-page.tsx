@@ -15,24 +15,14 @@ import { Tag } from "#/components/ui/tag";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { useHasPerm } from "#/hooks/use-perms";
 import { toastApiError } from "#/lib/api/error";
-import { useTRPC } from "#/lib/api/trpc-compat";
+import { type TaskWorkflowRow, taskClose } from "#/lib/api/task-close";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import { formatLocalMinute } from "#/lib/time";
 import { cn } from "#/lib/utils";
 
-/** 卡片页用到的模板投影(`workflowList` 的一行;`payload` 是 JSON,解出来才好看状态 / 边数) */
-type ListItem = {
-	id: string;
-	name: string;
-	payload: unknown;
-	builtin: boolean;
-	createdAt: string | null;
-	updatedAt: string | null;
-};
-
-/** 把 `payload` 解成"模板定义"(`workflowList` 的 `payload` 是 JSON 列,类型是 unknown) */
-function parsed(item: ListItem): WorkflowFormPayload {
-	const payload = (item.payload ?? {}) as Partial<WorkflowFormPayload>;
+/** 把 `payload` 解成"模板定义";缺字段时按空定义回填。 */
+function parsed(item: TaskWorkflowRow): WorkflowFormPayload {
+	const payload = item.payload as Partial<WorkflowFormPayload>;
 	const statuses = payload.statuses ?? [];
 	return {
 		name: payload.name ?? item.name,
@@ -42,7 +32,7 @@ function parsed(item: ListItem): WorkflowFormPayload {
 	};
 }
 
-function toEditing(item: ListItem): WorkflowEditing {
+function toEditing(item: TaskWorkflowRow): WorkflowEditing {
 	return { id: item.id, ...parsed(item) };
 }
 
@@ -53,7 +43,6 @@ function toEditing(item: ListItem): WorkflowEditing {
  * 授权走按钮权限点(`sys:tc_workflow:add/edit/remove`),按钮只是可见性投影,真正拦截在服务端。
  */
 export function TaskWorkflowsPage() {
-	const trpc = useTRPC();
 	const queryClient = useQueryClient();
 
 	const canAdd = useHasPerm("sys:tc_workflow:add");
@@ -62,21 +51,21 @@ export function TaskWorkflowsPage() {
 
 	const [form, setForm] = useState<"create" | WorkflowEditing | null>(null);
 	const [detailId, setDetailId] = useState<string | null>(null);
-	const del = useConfirm<ListItem>();
+	const del = useConfirm<TaskWorkflowRow>();
 
-	const listQuery = useQuery(trpc.taskClose.workflowList.queryOptions());
+	const listQuery = useQuery(taskClose.workflowList.queryOptions());
 
-	const invalidate = () => queryClient.invalidateQueries(trpc.taskClose.pathFilter());
+	const invalidate = () => queryClient.invalidateQueries(taskClose.pathFilter());
 
 	const createMutation = useMutation(
-		trpc.taskClose.workflowCreate.mutationOptions({
+		taskClose.workflowCreate.mutationOptions({
 			onSuccess: writeSuccess(invalidate, { close: () => setForm(null), message: () => "流程模板已创建" }),
 			onError: toastApiError,
 		}),
 	);
 
 	const updateMutation = useMutation(
-		trpc.taskClose.workflowUpdate.mutationOptions({
+		taskClose.workflowUpdate.mutationOptions({
 			onSuccess: writeSuccess(invalidate, {
 				close: () => setForm(null),
 				message: () => "流程模板已保存",
@@ -86,13 +75,13 @@ export function TaskWorkflowsPage() {
 	);
 
 	const removeMutation = useMutation(
-		trpc.taskClose.workflowRemove.mutationOptions({
+		taskClose.workflowRemove.mutationOptions({
 			onSuccess: writeSuccess(invalidate, { close: del.dismiss, message: () => "流程模板已删除" }),
 			onError: toastApiError,
 		}),
 	);
 
-	const items = (listQuery.data ?? []) as ListItem[];
+	const items = listQuery.data ?? [];
 	const detailItem = items.find((item) => item.id === detailId);
 
 	const stats = useMemo<StatItem[]>(() => {
@@ -132,7 +121,7 @@ export function TaskWorkflowsPage() {
 		setForm("create");
 	}
 
-	function openEdit(item: ListItem) {
+	function openEdit(item: TaskWorkflowRow) {
 		setForm(toEditing(item));
 	}
 
@@ -209,7 +198,7 @@ function WorkflowCard({
 	onEdit,
 	onDelete,
 }: {
-	item: ListItem;
+	item: TaskWorkflowRow;
 	canEdit: boolean;
 	canRemove: boolean;
 	onView: () => void;

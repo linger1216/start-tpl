@@ -89,7 +89,7 @@ export const taskReportSchema = z
 		fields: z.array(taskReportFieldSchema).max(100),
 		excel: z
 			.object({
-				templateFileId: z.string().trim().min(1).max(32),
+				templateFileId: z.string().trim().min(1).max(36),
 				sheetName: z.string().trim().min(1).max(31),
 				dataStartRow: z.number().int().min(1).max(10000),
 			})
@@ -118,7 +118,11 @@ export const taskReportSchema = z
 		if (schema.excel) ctx.addIssue({ code: "custom", path: ["excel"], message: "只有 Excel 类型可以配置工作簿模板" });
 		const ids = new Set(schema.fields.map((field) => field.id));
 		if (ids.size !== schema.fields.length) ctx.addIssue({ code: "custom", message: "字段标识不能重复" });
+		const labels = new Set<string>();
 		for (const [index, field] of schema.fields.entries()) {
+			if (labels.has(field.label))
+				ctx.addIssue({ code: "custom", path: ["fields", index, "label"], message: "字段名称不能重复" });
+			labels.add(field.label);
 			if (field.type === "attachment" && field.defaultValue != null)
 				ctx.addIssue({ code: "custom", path: ["fields", index, "defaultValue"], message: "附件不能设置默认值" });
 			if (field.type === "array") {
@@ -131,7 +135,15 @@ export const taskReportSchema = z
 				const itemIds = new Set((field.itemFields ?? []).map((item) => item.id));
 				if (itemIds.size !== (field.itemFields ?? []).length)
 					ctx.addIssue({ code: "custom", path: ["fields", index, "itemFields"], message: "元素字段标识不能重复" });
+				const itemLabels = new Set<string>();
 				for (const [itemIndex, item] of (field.itemFields ?? []).entries()) {
+					if (itemLabels.has(item.label))
+						ctx.addIssue({
+							code: "custom",
+							path: ["fields", index, "itemFields", itemIndex, "label"],
+							message: "元素字段名称不能重复",
+						});
+					itemLabels.add(item.label);
 					if ((item.type === "select" || item.type === "multiselect") && !item.options?.length)
 						ctx.addIssue({
 							code: "custom",
@@ -184,58 +196,6 @@ export function reportRowsOf(schema: TaskReportSchema, payload: unknown): Report
 	if (isRecord(payload) && Array.isArray(payload.__records)) return payload.__records.filter(isRecord) as ReportRow[];
 	return schema.kind === "OBJECT" && isRecord(payload) ? [payload as ReportRow] : [];
 }
-
-/**
- * 新建任务时填报草稿的初值:Excel 是「未选文件」,表格是空行,表单取字段默认值。
- * (清空草稿是另一回事 —— 那里表格/表单一律空,见 `reportClearParentDraft`。)
- */
-export function defaultDraftOf(schema: TaskReportSchema): unknown {
-	if (schema.kind === "EXCEL") return { fileId: null };
-	if (schema.kind === "TABLE") return [];
-	return Object.fromEntries(
-		schema.fields.filter((field) => field.defaultValue !== undefined).map((field) => [field.id, field.defaultValue]),
-	);
-}
-
-/** 只从模板声明的附件字段提取文件 ID，避免把普通文本误当作附件。 */
-export function reportAttachmentIds(schema: TaskReportSchema, rows: readonly unknown[]): string[] {
-	const asIds = (input: unknown) =>
-		Array.isArray(input) ? input.filter((id): id is string => typeof id === "string") : [];
-	const fields = schema.fields.filter((field) => field.type === "attachment" || field.type === "array");
-	const ids: string[] = [];
-	for (const row of rows) {
-		if (!isRecord(row)) continue;
-		for (const field of fields) {
-			if (field.type === "attachment") {
-				ids.push(...asIds(row[field.id]));
-				continue;
-			}
-			// 数组元素的附件字段也要算进来(否则嵌套附件签不出地址、也校验不到存在性)
-			const items = Array.isArray(row[field.id]) ? (row[field.id] as unknown[]) : [];
-			for (const item of items) {
-				if (!isRecord(item)) continue;
-				for (const sub of field.itemFields ?? []) {
-					if (sub.type !== "attachment") continue;
-					ids.push(...asIds(item[sub.id]));
-				}
-			}
-		}
-	}
-	return [...new Set(ids)];
-}
-
-/** 一行填报数据的运行时形状(键 = 字段标识;值 = ReportValue)。建任务直带行(`report.rows`)时用它把关。 */
-export const reportRowSchema = z.record(
-	z.string(),
-	z.union([
-		z.string().max(MAX_TEXT_LENGTH),
-		z.number().finite(),
-		z.boolean(),
-		z.array(z.string().max(200)).max(100),
-		z.array(z.record(z.string(), z.unknown())).max(MAX_ARRAY_ITEMS),
-		z.null(),
-	]),
-);
 
 /** 剪贴板 TSV → 矩形网格;末尾空行丢掉(Excel 复制的尾换行不算一行)。 */
 function parseClipboardGrid(text: string): string[][] {
@@ -346,7 +306,7 @@ function invalidReason(field: ValueField, value: unknown): string | null {
 			return Array.isArray(value) &&
 				value.length <= MAX_ATTACHMENTS &&
 				new Set(value).size === value.length &&
-				value.every((id) => typeof id === "string" && id.length > 0 && id.length <= 32)
+				value.every((id) => typeof id === "string" && id.length > 0 && id.length <= 36)
 				? null
 				: "附件格式无效";
 		case "integer":
@@ -394,9 +354,8 @@ function invalidReason(field: ValueField, value: unknown): string | null {
 	}
 }
 
-/** 填报规模上限(行数 / 序列化字节)—— 保存校验、Excel、建任务入参共用。 */
-export const MAX_REPORT_ROWS = 10000;
-export const MAX_REPORT_BYTES = 2_000_000;
+/** 填报规模上限(行数)—— 保存校验、Excel、建任务入参共用。 */
+const MAX_REPORT_ROWS = 10000;
 /** 填报 Excel 的文件大小上限(字节)—— 前端先行拦截,服务端 base64 上限另算。 */
 export const MAX_REPORT_FILE_BYTES = 5 * 1024 * 1024;
 
@@ -442,12 +401,4 @@ export function updateKeyedItem<T>(items: T[], keys: readonly string[], key: str
 	const index = keys.indexOf(key);
 	if (index < 0 || index >= items.length) return items;
 	return items.map((item, i) => (i === index ? update(item) : item));
-}
-
-/** 行满足所有范围条件；空范围允许所有行。 */
-export function rowMatchesFilter(row: unknown, filter: ReadonlyArray<{ field: string; value: unknown }>): boolean {
-	if (filter.length === 0) return true;
-	if (!isRecord(row)) return false;
-	const record = row;
-	return filter.every((condition) => (record[condition.field] ?? null) === condition.value);
 }

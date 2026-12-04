@@ -1,3 +1,14 @@
+// Package task 的提醒查询与手动发送。
+//
+// 模型分两层：tc_task_reminder 存「计划」，sys_notification/delivery 存实际
+// 「投递」。后台 worker 负责把到点的 pending 计划抢占并发出去；本文件负责：
+//   - 读取未来计划（预览/历史）；
+//   - 手动提醒的幂等与冷却控制。
+//
+// 手动提醒幂等：dedupe_key 由 eventKeyOf("task.reminder", taskID, operator,
+// requestID, recipient) 生成，同一 requestID 重试返回 reused；若 30 分钟内
+// 已向同一接收人投递过手动提醒，则写一条 cooldown 事件并跳过发送。
+// 权限：管理员、创建人、执行人、参与者可查看/发送；管理员旁路不改变冷却规则。
 package task
 
 import (
@@ -96,19 +107,20 @@ type ManualReminderResult struct {
 }
 
 // GetTaskReminderPreview 返回未来待发提醒(前 5 条 + 总数 + 最后一次)。
+// 只统计 scheduled_at 晚于当前时刻的 pending 计划；已投递/已取消的不展示。
 func GetTaskReminderPreview(ctx context.Context, userID, taskID string) (*ReminderPreview, error) {
-	task, err := loadReminderTask(ctx, taskID)
+	task, err := loadTaskRecord(ctx, taskID)
 	if err != nil {
 		return nil, err
 	}
-	allowed, err := canRemindTask(ctx, userID, task)
+	allowed, err := isTaskReader(ctx, nil, task.Entity, userID)
 	if err != nil {
 		return nil, err
 	}
 	if !allowed {
 		return nil, gerror.NewCode(consts.CodeForbidden, "无权查看任务提醒计划")
 	}
-	upcoming, err := pendingRemindersOf(ctx, task.Id, gtime.Now())
+	upcoming, err := pendingRemindersOf(ctx, task.Entity.Id, gtime.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -135,12 +147,16 @@ func GetTaskReminderPreview(ctx context.Context, userID, taskID string) (*Remind
 }
 
 // GetTaskReminderHistory 返回未来计划(最近 3 条)与投递记录(最多 200 条)。
+//
+// 两类事件合并后按时间倒序：手动提醒、计划提醒投递。
+// 非管理员看到的投递错误被脱敏，只保留「未配置联系方式」这类可行动提示，
+// 避免把短信/邮件网关的内部错误暴露给普通成员。
 func GetTaskReminderHistory(ctx context.Context, userID, taskID string) (*ReminderHistory, error) {
-	task, err := loadReminderTask(ctx, taskID)
+	task, err := loadTaskRecord(ctx, taskID)
 	if err != nil {
 		return nil, err
 	}
-	allowed, err := canRemindTask(ctx, userID, task)
+	allowed, err := isTaskReader(ctx, nil, task.Entity, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -151,7 +167,7 @@ func GetTaskReminderHistory(ctx context.Context, userID, taskID string) (*Remind
 	if err != nil {
 		return nil, err
 	}
-	upcoming, err := pendingRemindersOf(ctx, task.Id, gtime.Now())
+	upcoming, err := pendingRemindersOf(ctx, task.Entity.Id, gtime.Now())
 	if err != nil {
 		return nil, err
 	}
@@ -159,15 +175,11 @@ func GetTaskReminderHistory(ctx context.Context, userID, taskID string) (*Remind
 	if len(plannedRows) > reminderHistoryPlanLimit {
 		plannedRows = plannedRows[:reminderHistoryPlanLimit]
 	}
-	actions, err := reminderActionIDs(ctx, task.Id)
+	reminderIDs, err := reminderIDsOfTask(ctx, task.Entity.Id)
 	if err != nil {
 		return nil, err
 	}
-	reminderIDs, err := reminderIDsOfTask(ctx, task.Id)
-	if err != nil {
-		return nil, err
-	}
-	events, err := reminderHistoryNotifications(ctx, task.Id, actions, reminderIDs)
+	events, err := reminderHistoryNotifications(ctx, task.Entity.Id, reminderIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -213,6 +225,10 @@ func GetTaskReminderHistory(ctx context.Context, userID, taskID string) (*Remind
 }
 
 // SendManualReminder 发送手动提醒;同 requestId 幂等,同一接收人 30 分钟内冷却。
+//
+// 事务内先锁任务，再校验候选接收人（创建人/执行人/成员/active 动作处理人），
+// 然后逐个接收人查 dedupe_key 与冷却窗口，最后通过 noticesvc.SendTx 落通知与
+// 投递行。in_app 的实时推送在事务提交后统一 PublishInApp，避免回滚后误推。
 func SendManualReminder(
 	ctx context.Context, userID, taskID string, input ManualReminderInput,
 ) (*ManualReminderResult, error) {
@@ -220,8 +236,8 @@ func SendManualReminder(
 	if err != nil {
 		return nil, err
 	}
-	channels := normalizeReminderChannels(input.Channels)
-	if len(channels) == 0 || len(channels) != len(input.Channels) {
+	channels, channelsOK := normalizeChannelsStrict(input.Channels)
+	if !channelsOK || len(channels) == 0 {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "提醒方式必须是 in_app / sms / email 且不重复")
 	}
 	requestID := strings.TrimSpace(input.RequestId)
@@ -234,18 +250,18 @@ func SendManualReminder(
 	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		results = results[:0]
 		inAppRecipients = inAppRecipients[:0]
-		task, err := lockReminderTask(ctx, tx, taskID)
+		task, err := lockTaskRecord(ctx, tx, taskID)
 		if err != nil {
 			return err
 		}
-		allowed, err := canRemindTaskTx(ctx, tx, userID, task)
+		allowed, err := isTaskReader(ctx, tx, task.Entity, userID)
 		if err != nil {
 			return err
 		}
 		if !allowed {
 			return gerror.NewCode(consts.CodeForbidden, "无权发送任务提醒")
 		}
-		candidates, err := reminderCandidateUsers(ctx, tx, task)
+		candidates, err := reminderCandidateUsers(ctx, tx, task.Entity)
 		if err != nil {
 			return err
 		}
@@ -256,7 +272,7 @@ func SendManualReminder(
 		}
 		now := gtime.Now()
 		for _, recipientID := range recipientIDs {
-			key := eventKeyOf("task.reminder", task.Id, userID, requestID, recipientID)
+			key := eventKeyOf("task.reminder", task.Entity.Id, userID, requestID, recipientID)
 			existing, err := reminderNotificationByDedupe(ctx, tx, key)
 			if err != nil {
 				return err
@@ -272,14 +288,14 @@ func SendManualReminder(
 				results = append(results, item)
 				continue
 			}
-			recent, err := recentManualReminder(ctx, tx, task.Id, recipientID, now.Time)
+			recent, err := recentManualReminder(ctx, tx, task.Entity.Id, recipientID, now.Time)
 			if err != nil {
 				return err
 			}
 			if recent {
 				if _, err = dao.SysNotification.Ctx(ctx).TX(tx).Data(do.SysNotification{
 					Id: ids.New(), Type: "task.reminder.cooldown",
-					SourceType: reminderSourceManual, SourceId: task.Id,
+					SourceType: reminderSourceManual, SourceId: task.Entity.Id,
 					Title: "任务提醒已跳过", Content: "", Path: "", Level: noticesvc.LevelInfo,
 					OperatorId: userID, DedupeKey: key, CreatedAt: now,
 				}).Insert(); err != nil {
@@ -300,9 +316,9 @@ func SendManualReminder(
 				})
 			}
 			notificationID, _, err := noticesvc.SendTx(ctx, tx, noticesvc.SendInput{
-				Type: "task.reminder.manual", SourceType: reminderSourceManual, SourceID: task.Id,
-				Title: "任务提醒：" + task.Name, Content: "请及时查看并处理任务。",
-				Path: reminderPathPrefix + task.Id, OperatorID: userID, DedupeKey: key,
+				Type: "task.reminder.manual", SourceType: reminderSourceManual, SourceID: task.Entity.Id,
+				Title: "任务提醒：" + task.Entity.Name, Content: "请及时查看并处理任务。",
+				Path: reminderPathPrefix + task.Entity.Id, OperatorID: userID, DedupeKey: key,
 				Recipients: recipients,
 			})
 			if err != nil {
@@ -328,6 +344,7 @@ func SendManualReminder(
 	return &ManualReminderResult{Results: results}, nil
 }
 
+// normalizeManualRecipients 校验手动提醒接收人：1..100 个、非空、不重复。
 func normalizeManualRecipients(values []string) ([]string, error) {
 	if len(values) < 1 || len(values) > 100 {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "提醒对象数量必须在 1 到 100 之间")
@@ -348,73 +365,8 @@ func normalizeManualRecipients(values []string) ([]string, error) {
 	return out, nil
 }
 
-func loadReminderTask(ctx context.Context, taskID string) (entity.TcTask, error) {
-	cols := dao.TcTask.Columns()
-	record, err := dao.TcTask.Ctx(ctx).
-		Where(cols.Id, taskID).
-		WhereNull(cols.DeletedAt).
-		One()
-	if err != nil {
-		return entity.TcTask{}, err
-	}
-	if record.IsEmpty() {
-		return entity.TcTask{}, gerror.NewCode(consts.CodeNotFound, "任务不存在")
-	}
-	var task entity.TcTask
-	if err = record.Struct(&task); err != nil {
-		return entity.TcTask{}, err
-	}
-	return task, nil
-}
-
-func lockReminderTask(ctx context.Context, tx gdb.TX, taskID string) (entity.TcTask, error) {
-	cols := dao.TcTask.Columns()
-	record, err := dao.TcTask.Ctx(ctx).TX(tx).
-		Where(cols.Id, taskID).
-		WhereNull(cols.DeletedAt).
-		LockUpdate().
-		One()
-	if err != nil {
-		return entity.TcTask{}, err
-	}
-	if record.IsEmpty() {
-		return entity.TcTask{}, gerror.NewCode(consts.CodeNotFound, "任务不存在")
-	}
-	var task entity.TcTask
-	if err = record.Struct(&task); err != nil {
-		return entity.TcTask{}, err
-	}
-	return task, nil
-}
-
-func canRemindTask(ctx context.Context, userID string, task entity.TcTask) (bool, error) {
-	admin, err := IsAdmin(ctx, userID)
-	if err != nil || admin {
-		return admin, err
-	}
-	if task.CreatorId == userID || task.ExecutorId == userID {
-		return true, nil
-	}
-	return IsParticipant(ctx, task.Id, userID)
-}
-
-func canRemindTaskTx(ctx context.Context, tx gdb.TX, userID string, task entity.TcTask) (bool, error) {
-	admin, err := IsAdmin(ctx, userID)
-	if err != nil || admin {
-		return admin, err
-	}
-	if task.CreatorId == userID || task.ExecutorId == userID {
-		return true, nil
-	}
-	cols := dao.TcMember.Columns()
-	count, err := dao.TcMember.Ctx(ctx).TX(tx).
-		Where(cols.TaskId, task.Id).
-		Where(cols.UserId, userID).
-		WhereNull(cols.DeletedAt).
-		Count()
-	return count > 0, err
-}
-
+// reminderCandidateUsers 收集手动提醒的合法接收人：创建人、执行人、成员、
+// 当前 active 动作处理人，并只保留未删除用户。返回 map 同时携带发送所需邮箱/手机号。
 func reminderCandidateUsers(
 	ctx context.Context, tx gdb.TX, task entity.TcTask,
 ) (map[string]entity.SysUser, error) {
@@ -465,6 +417,8 @@ func reminderCandidateUsers(
 	return users, nil
 }
 
+// pendingRemindersOf 读取未来 pending 计划并按时间升序。
+// 数据库条件只筛状态，时间过滤在内存完成，便于精确使用传入的 now（测试可控）。
 func pendingRemindersOf(ctx context.Context, taskID string, now *gtime.Time) ([]entity.TcTaskReminder, error) {
 	cols := dao.TcTaskReminder.Columns()
 	records, err := dao.TcTaskReminder.Ctx(ctx).
@@ -489,42 +443,33 @@ func pendingRemindersOf(ctx context.Context, taskID string, now *gtime.Time) ([]
 	return rows, nil
 }
 
-func reminderActionIDs(ctx context.Context, taskID string) ([]string, error) {
-	cols := dao.TcAction.Columns()
-	records, err := dao.TcAction.Ctx(ctx).
-		Where(cols.TaskId, taskID).
-		WhereNull(cols.DeletedAt).
-		Fields(cols.Id).
+// taskOwnedIDs 返回指定任务下所有未删除记录的 ID，用于反查提醒相关事件。
+func taskOwnedIDs(ctx context.Context, model *gdb.Model, taskIDColumn, idColumn, taskID string) ([]string, error) {
+	records, err := model.Ctx(ctx).
+		Where(taskIDColumn, taskID).
+		WhereNull("deleted_at").
+		Fields(idColumn).
 		All()
 	if err != nil {
 		return nil, err
 	}
 	idsValue := make([]string, 0, len(records))
 	for _, record := range records {
-		idsValue = append(idsValue, record[cols.Id].String())
+		idsValue = append(idsValue, record[idColumn].String())
 	}
 	return idsValue, nil
 }
 
+// reminderIDsOfTask 返回任务下所有未删除提醒计划 ID，用于反查投递事件。
 func reminderIDsOfTask(ctx context.Context, taskID string) ([]string, error) {
 	cols := dao.TcTaskReminder.Columns()
-	records, err := dao.TcTaskReminder.Ctx(ctx).
-		Where(cols.TaskId, taskID).
-		WhereNull(cols.DeletedAt).
-		Fields(cols.Id).
-		All()
-	if err != nil {
-		return nil, err
-	}
-	idsValue := make([]string, 0, len(records))
-	for _, record := range records {
-		idsValue = append(idsValue, record[cols.Id].String())
-	}
-	return idsValue, nil
+	return taskOwnedIDs(ctx, dao.TcTaskReminder.Ctx(ctx), cols.TaskId, cols.Id, taskID)
 }
 
+// reminderHistoryNotifications 汇总两类提醒事件并按创建时间倒序、去重、截断。
+// 分批查询（每批 200）避免 IN 列表过长；最终上限 200 条控制响应体积。
 func reminderHistoryNotifications(
-	ctx context.Context, taskID string, actionIDs, reminderIDs []string,
+	ctx context.Context, taskID string, reminderIDs []string,
 ) ([]entity.SysNotification, error) {
 	all := make([]entity.SysNotification, 0)
 	manual, err := reminderNotificationsBySource(ctx, reminderSourceManual, []string{taskID}, "task.reminder.manual")
@@ -532,11 +477,6 @@ func reminderHistoryNotifications(
 		return nil, err
 	}
 	all = append(all, manual...)
-	actionEvents, err := reminderNotificationsBySource(ctx, "task_action", actionIDs, "action.unviewed")
-	if err != nil {
-		return nil, err
-	}
-	all = append(all, actionEvents...)
 	scheduledEvents, err := reminderNotificationsBySource(ctx, reminderSourceScheduled, reminderIDs, "")
 	if err != nil {
 		return nil, err
@@ -560,6 +500,8 @@ func reminderHistoryNotifications(
 	return events, nil
 }
 
+// reminderNotificationsBySource 按来源分批查询通知事件。
+// notificationType 为空表示不限定类型（计划提醒有多种渠道事件）。
 func reminderNotificationsBySource(
 	ctx context.Context, sourceType string, sourceIDs []string, notificationType string,
 ) ([]entity.SysNotification, error) {
@@ -594,6 +536,7 @@ func reminderNotificationsBySource(
 	return out, nil
 }
 
+// reminderDeliveriesOf 按通知 ID 分批读取投递行，并按创建时间倒序。
 func reminderDeliveriesOf(
 	ctx context.Context, notificationIDs []string,
 ) ([]entity.SysNotificationDelivery, error) {
@@ -628,32 +571,23 @@ func reminderDeliveriesOf(
 	return out, nil
 }
 
+// reminderUserNames 复用 userNames 的分批查询，并把可空姓名转成字符串视图；
+// 已删除用户不在 map 中，调用方回退显示占位名。
 func reminderUserNames(ctx context.Context, userIDs []string) (map[string]string, error) {
-	names := map[string]string{}
-	userIDs = uniqueStrings(userIDs)
-	if len(userIDs) == 0 {
-		return names, nil
+	names, err := userNames(ctx, userIDs)
+	if err != nil {
+		return nil, err
 	}
-	cols := dao.SysUser.Columns()
-	for start := 0; start < len(userIDs); start += 200 {
-		end := start + 200
-		if end > len(userIDs) {
-			end = len(userIDs)
-		}
-		records, err := dao.SysUser.Ctx(ctx).
-			WhereIn(cols.Id, userIDs[start:end]).
-			Fields(cols.Id, cols.Name).
-			All()
-		if err != nil {
-			return nil, err
-		}
-		for _, record := range records {
-			names[record[cols.Id].String()] = record[cols.Name].String()
+	out := make(map[string]string, len(names))
+	for id, name := range names {
+		if name != nil {
+			out[id] = *name
 		}
 	}
-	return names, nil
+	return out, nil
 }
 
+// reminderRecipientIDsOf 提取计划行的接收人 ID。
 func reminderRecipientIDsOf(rows []entity.TcTaskReminder) []string {
 	idsValue := make([]string, 0, len(rows))
 	for _, row := range rows {
@@ -662,6 +596,7 @@ func reminderRecipientIDsOf(rows []entity.TcTaskReminder) []string {
 	return idsValue
 }
 
+// reminderHistoryUserIDs 汇总历史展示需要解析姓名的用户 ID（操作人、接收人、计划接收人）。
 func reminderHistoryUserIDs(
 	events []entity.SysNotification,
 	deliveries []entity.SysNotificationDelivery,
@@ -678,6 +613,7 @@ func reminderHistoryUserIDs(
 	return idsValue
 }
 
+// reminderNotificationIDsOf 提取事件 ID，用于批量查投递行。
 func reminderNotificationIDsOf(events []entity.SysNotification) []string {
 	idsValue := make([]string, 0, len(events))
 	for _, event := range events {
@@ -686,6 +622,7 @@ func reminderNotificationIDsOf(events []entity.SysNotification) []string {
 	return idsValue
 }
 
+// reminderKindOf 归一化提醒类型；未知值按执行人提醒展示。
 func reminderKindOf(value string) string {
 	if value == reminderKindNode {
 		return reminderKindNode
@@ -693,6 +630,7 @@ func reminderKindOf(value string) string {
 	return reminderKindExecutor
 }
 
+// reminderNameOf 取用户姓名；查不到时回退「已删除用户」，保证历史可读。
 func reminderNameOf(names map[string]string, userID string) string {
 	if name, ok := names[userID]; ok && name != "" {
 		return name
@@ -700,6 +638,8 @@ func reminderNameOf(names map[string]string, userID string) string {
 	return reminderUnknownUserLabel
 }
 
+// reminderNotificationByDedupe 按 dedupe_key 查已有通知；不存在返回 (nil,nil)。
+// 这是手动提醒幂等的判定点，包含 cooldown 占位事件。
 func reminderNotificationByDedupe(
 	ctx context.Context, tx gdb.TX, dedupeKey string,
 ) (*entity.SysNotification, error) {
@@ -717,6 +657,9 @@ func reminderNotificationByDedupe(
 	return &notification, nil
 }
 
+// recentManualReminder 判断接收人在冷却窗口内是否已收到过手动提醒。
+// 只统计类型为 task.reminder.manual 的实际投递，cooldown 占位事件不参与，
+// 否则连续重试会被自身写下的跳过记录永久拦截。
 func recentManualReminder(
 	ctx context.Context, tx gdb.TX, taskID, recipientID string, now time.Time,
 ) (bool, error) {
@@ -736,6 +679,8 @@ func recentManualReminder(
 	return !value.IsEmpty(), nil
 }
 
+// redactReminderDeliveryError 对非管理员脱敏投递错误。
+// 仅放行可行动的两类配置提示，其余统一为通用文案，避免泄露网关细节。
 func redactReminderDeliveryError(message string, admin bool) *string {
 	message = strings.TrimSpace(message)
 	if message == "" {
@@ -748,6 +693,7 @@ func redactReminderDeliveryError(message string, admin bool) *string {
 	return &redacted
 }
 
+// eventTime 取通知创建时间；nil 返回零值，排序时自然沉底。
 func eventTime(event entity.SysNotification) time.Time {
 	if event.CreatedAt == nil {
 		return time.Time{}
@@ -755,6 +701,7 @@ func eventTime(event entity.SysNotification) time.Time {
 	return event.CreatedAt.Time
 }
 
+// deliveryTime 取投递创建时间；nil 返回零值。
 func deliveryTime(delivery entity.SysNotificationDelivery) time.Time {
 	if delivery.CreatedAt == nil {
 		return time.Time{}

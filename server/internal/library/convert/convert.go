@@ -17,13 +17,32 @@ func Optional(value string) *string {
 	return &value
 }
 
-// TimeString 时间 → RFC3339(UTC)字符串;nil 原样返回 nil。
+// NonNilStrings nil 切片 → 空切片,保证 JSON 输出 [] 而不是 null。
+func NonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
+	}
+	return values
+}
+
+// TimeString 时间 → RFC3339(UTC)字符串;nil 或零值返回 nil。
 func TimeString(value *gtime.Time) *string {
-	if value == nil {
+	if value == nil || value.IsZero() {
 		return nil
 	}
 	text := value.Time.UTC().Format(time.RFC3339)
 	return &text
+}
+
+// ParseTime 依次按 RFC3339、2006-01-02 15:04:05、2006-01-02 解析,统一使用本地时区。
+func ParseTime(value string) (time.Time, bool) {
+	value = strings.TrimSpace(value)
+	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02"} {
+		if parsed, err := time.ParseInLocation(layout, value, time.Local); err == nil {
+			return parsed, true
+		}
+	}
+	return time.Time{}, false
 }
 
 // Nullable 空串 → NULL,用于插入。

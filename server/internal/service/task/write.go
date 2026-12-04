@@ -1,8 +1,22 @@
+// Package task 的任务写路径：创建、下发、修改、附件维护与删除。
+//
+// 事务与锁顺序（所有写路径一致）：
+//  1. 普通写路径先锁当前任务行（lockTaskRecord，SELECT ... FOR UPDATE）；
+//  2. 子任务同步沿 parent → child 单向递归；删除子树时先锁父任务再锁当前任务；
+//  3. 填报相关写路径统一 task → tc_task_report，动作路径统一 task → action。
+//
+// 终态口径：closed_at 是任务关闭的唯一事实。创建时若初始态本身终态，直接写
+// closed_at；状态推进/动作处理只在该列为空时允许继续写。列表统计的「未结束」
+// 一律用 closed_at IS NULL 判断。
+//
+// 快照口径：workflow 与 report schema 在创建时复制进 payload，后续模板修改
+// 不影响历史任务；payload 只合并内容区字段，不覆盖其他键。
 package task
 
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -18,6 +32,7 @@ import (
 	"stacktpl/server/internal/library/reportspec"
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
+	filesvc "stacktpl/server/internal/service/file"
 	noticesvc "stacktpl/server/internal/service/notice"
 )
 
@@ -89,6 +104,11 @@ type AttachInput struct {
 
 // Create 新建任务:复制流程模板快照,初始化状态并写创建日志。
 // 0/1 个执行人走单任务路径;>=2 个执行人时创建 1 个父任务 + N 个直属子任务。
+//
+// 事务边界：模板/成员/附件/填报的校验与全部插入在同一事务；通知在提交后发送。
+// fan-out 的父任务执行人固定为创建人，只用于汇总，不承接执行动作。
+// 失败场景：模板不存在/缺初始态、成员不存在、附件非本人上传、表格填报行冲突
+// 都会整事务回滚，不会留下半个任务树。
 func Create(ctx context.Context, actorID, actorName string, input CreateInput) (string, error) {
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
@@ -134,7 +154,7 @@ func Create(ctx context.Context, actorID, actorName string, input CreateInput) (
 		memberUsers := make([]string, 0, len(executors)+len(participants))
 		memberUsers = append(memberUsers, executors...)
 		memberUsers = append(memberUsers, participants...)
-		if err = assertTaskMemberUsersExist(ctx, tx, memberUsers, "任务成员不存在"); err != nil {
+		if err = assertTaskUsersExist(ctx, tx, memberUsers, true, "任务成员不存在"); err != nil {
 			return err
 		}
 
@@ -156,7 +176,7 @@ func Create(ctx context.Context, actorID, actorName string, input CreateInput) (
 		}
 		basePayload := ""
 		if plan == nil {
-			basePayload, err = buildTaskPayload(record[cols.Payload].String(), content)
+			basePayload, err = buildTaskPayloadWithReport(record[cols.Payload].String(), content, nil)
 			if err != nil {
 				return err
 			}
@@ -292,15 +312,15 @@ func Create(ctx context.Context, actorID, actorName string, input CreateInput) (
 	}
 	if len(executors) >= 2 {
 		for _, child := range fanoutChildren {
-			notifyTaskUsers(ctx, actorID, "task", child.id, child.id, []string{child.executor},
+			notifyTaskUsers(ctx, actorID, "task.assigned", "task", child.id, child.id, []string{child.executor},
 				"task.create:"+child.id, "你有一条新任务", "请及时查看并处理任务")
 		}
 		if len(participants) > 0 {
-			notifyTaskUsers(ctx, actorID, "task", taskID, taskID, participants,
+			notifyTaskUsers(ctx, actorID, "task.assigned", "task", taskID, taskID, participants,
 				"task.create:"+taskID, "你有一条新任务", "请及时查看并处理任务")
 		}
 	} else {
-		notifyTaskUsers(ctx, actorID, "task", taskID, taskID, append(append([]string{}, executors...), participants...),
+		notifyTaskUsers(ctx, actorID, "task.assigned", "task", taskID, taskID, append(append([]string{}, executors...), participants...),
 			"task.create:"+taskID, "你有一条新任务", "请及时查看并处理任务")
 	}
 	return taskID, nil
@@ -322,6 +342,7 @@ type taskRecordInput struct {
 }
 
 // insertTaskRecord 写入一条任务行;空字符串与 nil 都落 NULL。
+// 空值显式转 NULL 而不是空串，保证唯一索引/统计口径不受空串干扰。
 func insertTaskRecord(
 	ctx context.Context, tx gdb.TX, input taskRecordInput, actorID string, now *gtime.Time,
 ) error {
@@ -361,6 +382,11 @@ func insertTaskRecord(
 
 // Dispatch 把任务下发给直属执行人,每个目标生成一条独立子任务。
 // 父任务带填报绑定时,按目标数据范围复制一份独立草稿。
+//
+// 锁顺序：先锁父任务，再读父填报行（reportSaveDraft 同样顺序），确保手动
+// 按行分配看到稳定的行序；ExpectedRevision 只对手动分配强制校验。
+// 数据行不可重复分派：taken 在一次下发内全局去重，避免两份草稿包含同一行。
+// 子任务复制父任务的执行人/内容/填报绑定，但不复制动作与成员关系。
 func Dispatch(
 	ctx context.Context, actorID, actorName, taskID string, input DispatchInput,
 ) ([]string, error) {
@@ -399,7 +425,7 @@ func Dispatch(
 			return gerror.NewCode(consts.CodeBadRequest, "已结束的任务不能继续下发")
 		}
 		parentPayload := parsePayload(parent.Entity.Payload)
-		if err = assertTaskMemberUsersExist(ctx, tx, targetUserIDs, "下发对象不存在"); err != nil {
+		if err = assertTaskUsersExist(ctx, tx, targetUserIDs, true, "下发对象不存在"); err != nil {
 			return err
 		}
 
@@ -563,13 +589,14 @@ func Dispatch(
 		if index >= len(targetUserIDs) {
 			break
 		}
-		notifyTaskUsers(ctx, actorID, "task", childID, childID, []string{targetUserIDs[index]},
+		notifyTaskUsers(ctx, actorID, "task.assigned", "task", childID, childID, []string{targetUserIDs[index]},
 			"task.dispatch:"+childID, "任务已下发给你", "请及时查看并处理任务")
 	}
 	return childIDs, nil
 }
 
 // normalizeDispatchTargets 校验下发对象数量、空值、重复与分配方式。
+// Mode 缺省为 filter；manual 与 filter 互斥，manual 必须给出非空且不重复的行号。
 func normalizeDispatchTargets(targets []DispatchTarget) ([]DispatchTarget, error) {
 	if len(targets) < 1 || len(targets) > maxDispatchTargets {
 		return nil, gerror.NewCodef(
@@ -639,13 +666,15 @@ func hasReportFilterRaw(raw json.RawMessage) bool {
 	return trimmed != "" && trimmed != "null" && trimmed != "[]"
 }
 
-// Update 修改任务本体字段与内容区;状态流转不在这里。
-func Update(ctx context.Context, actorID, actorName, taskID string, input UpdateInput) error {
-	_, err := UpdateWithSync(ctx, actorID, actorName, taskID, input)
-	return err
-}
-
-// UpdateWithSync 与 Update 相同,额外返回同步更新的直属 / 下级任务数。
+// UpdateWithSync 修改任务本体字段与内容区;状态流转不在这里。
+// 返回同步更新的直属 / 下级任务数。
+//
+// 锁顺序：先锁当前任务，再在 syncChildrenFromParent 内锁直属子任务并递归；
+// 始终自顶向下，避免父子并发修改互锁。
+// 并发口径：ExpectedPayload 按「规范化后的内容区」比较，而不是原始 JSON 文本，
+// 避免键顺序/空白差异造成误冲突。
+// 提醒重排按变更维度拆分：截止时间或执行人规则变 → 重排执行人提醒；
+// 仅节点规则变 → 只重排节点提醒，减少无意义的计划重建。
 func UpdateWithSync(
 	ctx context.Context, actorID, actorName, taskID string, input UpdateInput,
 ) (int, error) {
@@ -757,7 +786,7 @@ func UpdateWithSync(
 		}
 
 		reminderChanged := false
-		if nextReminderConfig != nil && !sameReminderConfig(*nextReminderConfig, previousReminderConfig) {
+		if nextReminderConfig != nil && !sameJSONValue(*nextReminderConfig, previousReminderConfig) {
 			merged, mergeErr := mergePayloadReminders(nextPayloadValue, *nextReminderConfig)
 			if mergeErr != nil {
 				return mergeErr
@@ -790,19 +819,23 @@ func UpdateWithSync(
 		} else if input.ClearPriority {
 			nextPriority = nil
 		}
+		executorConfigChanged := nextReminderConfig != nil &&
+			!sameJSONValue(nextReminderConfig.Executor, previousReminderConfig.Executor)
+		nodeConfigChanged := nextReminderConfig != nil &&
+			!sameJSONValue(nextReminderConfig.Node, previousReminderConfig.Node)
+		var syncReminders *ReminderConfig
+		if executorConfigChanged || nodeConfigChanged {
+			syncReminders = nextReminderConfig
+		}
 		if synced, err = syncChildrenFromParent(ctx, tx, actorID, actorName, *record, taskSyncValues{
 			Name: name, Description: nextDescription, DueAt: nextDueAt,
-			Priority: nextPriority, Payload: nextPayloadValue, Reminders: nextReminderConfig,
+			Priority: nextPriority, Payload: nextPayloadValue, Reminders: syncReminders,
 		}, payloadChanged, now); err != nil {
 			return err
 		}
 		nextTask := record.Entity
 		nextTask.DueAt = nextDueAt
 		nextTask.Payload = nextPayloadValue
-		executorConfigChanged := nextReminderConfig != nil &&
-			!sameReminderConfig(nextReminderConfig.Executor, previousReminderConfig.Executor)
-		nodeConfigChanged := nextReminderConfig != nil &&
-			!sameReminderConfig(nextReminderConfig.Node, previousReminderConfig.Node)
 		if dueChanged || executorConfigChanged {
 			if err = rescheduleTaskReminders(ctx, tx, nextTask, now, reminderKindExecutor); err != nil {
 				return err
@@ -827,13 +860,10 @@ func UpdateWithSync(
 	return synced, nil
 }
 
-// Attach 只维护任务附件,其余内容与状态图快照保持不变。
-func Attach(ctx context.Context, actorID, actorName, taskID string, input AttachInput) error {
-	_, err := AttachWithSync(ctx, actorID, actorName, taskID, input)
-	return err
-}
-
-// AttachWithSync 与 Attach 相同,额外返回同步更新的直属 / 下级任务数。
+// AttachWithSync 只维护任务附件,其余内容与状态图快照保持不变。
+// 返回同步更新的直属 / 下级任务数。
+// HasExpected 为 true 时按附件列表做乐观并发校验；顺序敏感，比较的是规范化列表。
+// 附件变化会触发子任务内容继承合并与引用表同步。
 func AttachWithSync(
 	ctx context.Context, actorID, actorName, taskID string, input AttachInput,
 ) (int, error) {
@@ -853,7 +883,7 @@ func AttachWithSync(
 		}
 
 		current := taskContentOf(record.Entity.Payload)
-		if input.HasExpected && !sameTaskStrings(current.Attachments, input.Expected) {
+		if input.HasExpected && !slices.Equal(current.Attachments, input.Expected) {
 			return gerror.NewCode(consts.CodeConflict, "附件已被修改，请刷新后重试")
 		}
 		next := normalizeTaskContent(ContentInput{Links: current.Links, Attachments: input.Attachments})
@@ -915,7 +945,11 @@ type taskSyncValues struct {
 //
 // 字段仅在「子任务仍等于父任务修改前的值」时跟随,本地改过的保留自己的值;
 // 内容区按继承合并语义处理(新父值 + 子任务自有值,旧父值不再保留)。
-// 不同步 status / workflow / executor / members / report / reminders。
+// 不同步 status / workflow / executor / members / report；提醒配置仅在子任务仍等于父任务旧值时跟随。
+//
+// 加锁方式：先 FOR UPDATE 锁定直接子任务行，再逐条更新并递归；递归沿 parent→child
+// 单向推进，不会回到父级，因此不会与自身形成锁环。
+// 返回 synced 是实际发生变更的任务总数（含后代），供前端提示同步范围。
 func syncChildrenFromParent(
 	ctx context.Context, tx gdb.TX, actorID, actorName string,
 	parent taskRecord, next taskSyncValues, payloadChanged bool, now *gtime.Time,
@@ -930,14 +964,12 @@ func syncChildrenFromParent(
 		return 0, err
 	}
 	synced := 0
+	oldParentConfig := reminderConfigOfPayload(parent.Entity.Payload)
+	reminderChangedForChildren := next.Reminders != nil && !sameJSONValue(*next.Reminders, oldParentConfig)
 	for _, record := range records {
-		child := taskRecord{}
-		if err = record.Struct(&child.Entity); err != nil {
+		child, err := taskRecordOf(record)
+		if err != nil {
 			return synced, err
-		}
-		if value := record[cols.Priority]; value != nil && !value.IsNil() {
-			priority := value.Int()
-			child.Priority = &priority
 		}
 
 		data := gdb.Map{}
@@ -984,7 +1016,7 @@ func syncChildrenFromParent(
 			changedFields = append(changedFields, "priority")
 		}
 
-		childPayloadChanged := false
+		childContentChanged := false
 		if payloadChanged {
 			merged, changed, mergeErr := mergeInheritedPayload(
 				parent.Entity.Payload, next.Payload, child.Entity.Payload,
@@ -995,15 +1027,14 @@ func syncChildrenFromParent(
 			if changed {
 				data[cols.Payload] = merged
 				childNext.Payload = merged
-				childPayloadChanged = true
+				childContentChanged = true
 				changedFields = append(changedFields, "payload")
 			}
 		}
 		childReminderChanged := false
-		if next.Reminders != nil {
-			oldParentConfig := reminderConfigOfPayload(parent.Entity.Payload)
+		if reminderChangedForChildren {
 			childConfig := reminderConfigOfPayload(child.Entity.Payload)
-			if sameReminderConfig(childConfig, oldParentConfig) {
+			if sameJSONValue(childConfig, oldParentConfig) {
 				merged, mergeErr := mergePayloadReminders(childNext.Payload, *next.Reminders)
 				if mergeErr != nil {
 					return synced, mergeErr
@@ -1011,7 +1042,6 @@ func syncChildrenFromParent(
 				data[cols.Payload] = merged
 				childNext.Payload = merged
 				childNext.Reminders = next.Reminders
-				childPayloadChanged = true
 				childReminderChanged = true
 				changedFields = append(changedFields, "reminderConfig")
 			}
@@ -1026,7 +1056,7 @@ func syncChildrenFromParent(
 			Where(cols.Id, child.Entity.Id).Data(data).Update(); err != nil {
 			return synced, err
 		}
-		if childPayloadChanged {
+		if childContentChanged {
 			content := taskContentOf(childNext.Payload)
 			if err = syncTaskAttachmentRefs(
 				ctx, tx, child.Entity.Id, content.Attachments, actorID, now,
@@ -1059,7 +1089,7 @@ func syncChildrenFromParent(
 		}
 		synced++
 		descendantCount, err := syncChildrenFromParent(
-			ctx, tx, actorID, actorName, child, childNext, childPayloadChanged, now,
+			ctx, tx, actorID, actorName, *child, childNext, childContentChanged, now,
 		)
 		if err != nil {
 			return synced, err
@@ -1071,6 +1101,7 @@ func syncChildrenFromParent(
 
 // mergeInheritedPayload 按旧语义合并内容区:新父值在前,子任务独有值随后,
 // 旧父值不再保留;workflow / report / reminders 等其他 payload 字段原样保留。
+// 去重与清洗统一交给 normalizeTaskContent;返回 changed=false 表示子任务内容未变。
 func mergeInheritedPayload(previousRaw, nextRaw, childRaw string) (string, bool, error) {
 	previous := taskContentOf(previousRaw)
 	nextContent := taskContentOf(nextRaw)
@@ -1080,41 +1111,25 @@ func mergeInheritedPayload(previousRaw, nextRaw, childRaw string) (string, bool,
 	for _, link := range previous.Links {
 		previousLinks[link.URL] = true
 	}
-	seenLinks := make(map[string]bool, len(nextContent.Links)+len(childContent.Links))
 	links := make([]LinkBlock, 0, len(nextContent.Links)+len(childContent.Links))
-	for _, link := range nextContent.Links {
-		if seenLinks[link.URL] {
-			continue
-		}
-		seenLinks[link.URL] = true
-		links = append(links, LinkBlock{Kind: "link", URL: link.URL})
-	}
+	links = append(links, nextContent.Links...)
 	for _, link := range childContent.Links {
-		if previousLinks[link.URL] || seenLinks[link.URL] {
+		if previousLinks[link.URL] {
 			continue
 		}
-		seenLinks[link.URL] = true
-		links = append(links, LinkBlock{Kind: "link", URL: link.URL})
+		links = append(links, link)
 	}
 
 	previousAttachments := make(map[string]bool, len(previous.Attachments))
 	for _, fileID := range previous.Attachments {
 		previousAttachments[fileID] = true
 	}
-	seenAttachments := make(map[string]bool, len(nextContent.Attachments)+len(childContent.Attachments))
 	attachments := make([]string, 0, len(nextContent.Attachments)+len(childContent.Attachments))
-	for _, fileID := range nextContent.Attachments {
-		if seenAttachments[fileID] {
-			continue
-		}
-		seenAttachments[fileID] = true
-		attachments = append(attachments, fileID)
-	}
+	attachments = append(attachments, nextContent.Attachments...)
 	for _, fileID := range childContent.Attachments {
-		if previousAttachments[fileID] || seenAttachments[fileID] {
+		if previousAttachments[fileID] {
 			continue
 		}
-		seenAttachments[fileID] = true
 		attachments = append(attachments, fileID)
 	}
 
@@ -1129,6 +1144,7 @@ func mergeInheritedPayload(previousRaw, nextRaw, childRaw string) (string, bool,
 	return payload, true, nil
 }
 
+// sameTaskPriority 比较可空优先级；nil 与 nil 相等，nil 与具体值不等。
 func sameTaskPriority(left, right *int) bool {
 	if left == nil || right == nil {
 		return left == nil && right == nil
@@ -1137,6 +1153,12 @@ func sameTaskPriority(left, right *int) bool {
 }
 
 // Remove 软删任务及其后代,清理附件引用并逐条写删除日志。
+//
+// 锁顺序：先锁父任务（若存在），再锁当前任务，随后自顶向下锁子树；
+// 父任务先锁是为了与「父任务修改同步子任务」串行，避免删除过程中被同步。
+// 副作用顺序：取消 active/queued 动作 → 取消待发通知 → 取消提醒计划
+// → 软删任务 → 软删附件引用。全部同事务，任何一步失败整体回滚。
+// 返回实际删除的任务数（含后代），供前端提示。
 func Remove(ctx context.Context, actorID, actorName, taskID string) (int, error) {
 	deletedCount := 0
 	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
@@ -1180,34 +1202,9 @@ func Remove(ctx context.Context, actorID, actorName, taskID string) (int, error)
 			return gerror.NewCode(consts.CodeForbidden, "只有任务创建者或管理员可以删除任务")
 		}
 
-		subtree := []taskRecord{*locked}
-		seen := map[string]bool{locked.Entity.Id: true}
-		frontier := []string{locked.Entity.Id}
-		for len(frontier) > 0 {
-			records, err := dao.TcTask.Ctx(ctx).TX(tx).
-				WhereIn(cols.ParentId, frontier).WhereNull(cols.DeletedAt).
-				OrderAsc(cols.Id).LockUpdate().All()
-			if err != nil {
-				return err
-			}
-			next := make([]string, 0, len(records))
-			for _, descendant := range records {
-				row := taskRecord{}
-				if err = descendant.Struct(&row.Entity); err != nil {
-					return err
-				}
-				if seen[row.Entity.Id] {
-					continue
-				}
-				if value := descendant[cols.Priority]; value != nil && !value.IsNil() {
-					priority := value.Int()
-					row.Priority = &priority
-				}
-				seen[row.Entity.Id] = true
-				subtree = append(subtree, row)
-				next = append(next, row.Entity.Id)
-			}
-			frontier = next
+		subtree, err := walkTaskDescendants(ctx, tx, locked, true, false, cols.Id)
+		if err != nil {
+			return err
 		}
 
 		idsValue := make([]string, 0, len(subtree))
@@ -1215,30 +1212,8 @@ func Remove(ctx context.Context, actorID, actorName, taskID string) (int, error)
 			idsValue = append(idsValue, row.Entity.Id)
 		}
 		now := gtime.Now()
-		actionCols := dao.TcAction.Columns()
-		actionRecords, err := dao.TcAction.Ctx(ctx).TX(tx).
-			WhereIn(actionCols.TaskId, idsValue).
-			WhereIn(actionCols.ActionStatus, []string{"active", "queued"}).
-			WhereNull(actionCols.DeletedAt).
-			Fields(actionCols.Id).All()
-		if err != nil {
+		if _, err = cancelActionsOfTasks(ctx, tx, actorID, idsValue, now); err != nil {
 			return err
-		}
-		actionIDs := make([]string, 0, len(actionRecords))
-		for _, record := range actionRecords {
-			actionIDs = append(actionIDs, record[actionCols.Id].String())
-		}
-		if len(actionIDs) > 0 {
-			if _, err = dao.TcAction.Ctx(ctx).TX(tx).
-				WhereIn(actionCols.Id, actionIDs).
-				WhereIn(actionCols.ActionStatus, []string{"active", "queued"}).
-				Data(do.TcAction{ActionStatus: "cancelled", UpdatedAt: now, UpdatedBy: actorID}).
-				Update(); err != nil {
-				return err
-			}
-			if err = noticesvc.CancelPendingBySource(ctx, tx, "task_action", actionIDs); err != nil {
-				return err
-			}
 		}
 		if err = noticesvc.CancelPendingBySource(ctx, tx, "task", idsValue); err != nil {
 			return err
@@ -1280,6 +1255,7 @@ func Remove(ctx context.Context, actorID, actorName, taskID string) (int, error)
 }
 
 // lockTaskRecord 在事务内锁定一条未删除任务。
+// 不存在返回 CodeNotFound；调用方必须处于 dbtx.Transaction 中，否则行锁立即释放。
 func lockTaskRecord(ctx context.Context, tx gdb.TX, taskID string) (*taskRecord, error) {
 	record, err := lockTaskRecordOptional(ctx, tx, taskID)
 	if err != nil {
@@ -1292,6 +1268,7 @@ func lockTaskRecord(ctx context.Context, tx gdb.TX, taskID string) (*taskRecord,
 }
 
 // lockTaskRecordOptional 锁定任务;不存在时返回 nil。
+// 用于「父任务可能已被删除」的场景（如删除子任务前的父任务加锁）。
 func lockTaskRecordOptional(ctx context.Context, tx gdb.TX, taskID string) (*taskRecord, error) {
 	cols := dao.TcTask.Columns()
 	record, err := dao.TcTask.Ctx(ctx).TX(tx).
@@ -1302,15 +1279,7 @@ func lockTaskRecordOptional(ctx context.Context, tx gdb.TX, taskID string) (*tas
 	if record.IsEmpty() {
 		return nil, nil
 	}
-	row := &taskRecord{}
-	if err = record.Struct(&row.Entity); err != nil {
-		return nil, err
-	}
-	if value := record[cols.Priority]; value != nil && !value.IsNil() {
-		priority := value.Int()
-		row.Priority = &priority
-	}
-	return row, nil
+	return taskRecordOf(record)
 }
 
 type taskLogEntry struct {
@@ -1326,6 +1295,8 @@ type taskLogEntry struct {
 }
 
 // writeTaskLog 与业务同事务写 tc_log;日志只增不改。
+// Detail 由调用方传 map，这里统一序列化；actor 名称截断到 64 字符，
+// 避免超长昵称撑破列宽导致整笔业务失败。
 func writeTaskLog(ctx context.Context, tx gdb.TX, entry taskLogEntry) error {
 	var detail any
 	if entry.Detail != nil {
@@ -1352,6 +1323,7 @@ func writeTaskLog(ctx context.Context, tx gdb.TX, entry taskLogEntry) error {
 }
 
 // syncTaskAttachmentRefs 把 payload.attachments 同步到引用表;唯一键冲突时复用旧行。
+// source_type=task、source_id=taskID，表示任务内容区附件。
 func syncTaskAttachmentRefs(
 	ctx context.Context, tx gdb.TX, taskID string, fileIDs []string, actorID string, now *gtime.Time,
 ) error {
@@ -1359,6 +1331,10 @@ func syncTaskAttachmentRefs(
 }
 
 // syncAttachmentRefs 按来源(任务 / 评论)同步附件引用;唯一键冲突时复用旧行。
+//
+// 为什么不物理删除：唯一键 (source_type,source_id,file_id) 仍在，物理删除后
+// 同一文件重新加入会撞键；这里改为「恢复软删行 / 更新排序 / 软删多余行」。
+// Unscoped 读取才能看到已软删行，否则重复添加同一附件会插入失败。
 func syncAttachmentRefs(
 	ctx context.Context, tx gdb.TX, taskID, sourceType, sourceID string,
 	fileIDs []string, actorID string, now *gtime.Time,
@@ -1423,6 +1399,11 @@ func syncAttachmentRefs(
 }
 
 // assertTaskAttachments 校验附件已确认;新增引用必须是当前操作人上传。
+//
+// 事务内先查 sys_file：文件必须存在且 file_status=1（上传完成）。
+// 归属规则：新增附件必须由 actor 上传；existingIDs 中的旧附件允许保留，
+// 这样编辑时不会因为附件来自其他成员而失败。created_by 为空的历史文件放行。
+// 缺文件与未完成上传合并计数，返回聚合错误，避免逐条暴露细节。
 func assertTaskAttachments(
 	ctx context.Context, tx gdb.TX, fileIDs, existingIDs []string, actorID string,
 ) error {
@@ -1436,7 +1417,7 @@ func assertTaskAttachments(
 	}
 	records, err := query.
 		WhereIn(cols.Id, fileIDs).
-		Where(cols.FileStatus, 1).
+		Where(cols.FileStatus, filesvc.FileStatusReady).
 		Fields(cols.Id, cols.CreatedBy).
 		All()
 	if err != nil {
@@ -1468,6 +1449,8 @@ func assertTaskAttachments(
 	return nil
 }
 
+// decodeTaskWorkflowSnapshot 解析并校验流程模板快照，要求初始态存在。
+// 只做结构底线校验（合法 JSON + 初始态在集合内），不校验边可达性。
 func decodeTaskWorkflowSnapshot(raw string) (Workflow, error) {
 	var snapshot Workflow
 	if strings.TrimSpace(raw) == "" || json.Unmarshal([]byte(raw), &snapshot) != nil {
@@ -1477,45 +1460,31 @@ func decodeTaskWorkflowSnapshot(raw string) (Workflow, error) {
 	if initial == "" {
 		return Workflow{}, gerror.NewCode(consts.CodeBadRequest, "流程模板缺少初始状态")
 	}
-	for _, status := range snapshot.Statuses {
-		if status.Value == initial {
-			snapshot.Initial = initial
-			return snapshot, nil
-		}
+	if _, ok := workflowStatusOf(snapshot, initial); !ok {
+		return Workflow{}, gerror.NewCodef(consts.CodeBadRequest, "初始态「%s」不在状态集合里", initial)
 	}
-	return Workflow{}, gerror.NewCodef(consts.CodeBadRequest, "初始态「%s」不在状态集合里", initial)
+	snapshot.Initial = initial
+	return snapshot, nil
 }
 
+// taskStatusTerminal 查询状态是否为终态；未知状态按非终态处理。
 func taskStatusTerminal(snapshot Workflow, value string) bool {
-	for _, status := range snapshot.Statuses {
-		if status.Value == value {
-			return status.Terminal
-		}
-	}
-	return false
+	status, ok := workflowStatusOf(snapshot, value)
+	return ok && status.Terminal
 }
 
-func buildTaskPayload(workflowRaw string, content ContentInput) (string, error) {
-	fields := map[string]json.RawMessage{}
-	if strings.TrimSpace(workflowRaw) != "" {
-		if !json.Valid([]byte(workflowRaw)) {
-			return "", gerror.NewCode(consts.CodeBadRequest, "流程模板内容不正确")
-		}
-		fields["workflow"] = json.RawMessage(workflowRaw)
-	}
-	return marshalPayloadFields(fields, content)
-}
-
+// mergePayloadContent 只替换 payload 的 links/attachments，保留 workflow/report/
+// reminders 等其余键；坏 payload 直接报 400 而不是静默丢弃。
 func mergePayloadContent(raw string, content ContentInput) (string, error) {
-	fields := map[string]json.RawMessage{}
-	if strings.TrimSpace(raw) != "" {
-		if json.Unmarshal([]byte(raw), &fields) != nil {
-			return "", gerror.NewCode(consts.CodeBadRequest, "任务内容格式不正确")
-		}
+	fields, err := decodePayloadObject(raw)
+	if err != nil {
+		return "", err
 	}
 	return marshalPayloadFields(fields, content)
 }
 
+// marshalPayloadFields 写回 links/attachments：空列表删除键而不是写入 []，
+// 保持 payload 紧凑并让历史数据判断「字段缺失」等价于空。
 func marshalPayloadFields(fields map[string]json.RawMessage, content ContentInput) (string, error) {
 	if len(content.Links) == 0 {
 		delete(fields, "links")
@@ -1542,6 +1511,7 @@ func marshalPayloadFields(fields map[string]json.RawMessage, content ContentInpu
 	return string(body), nil
 }
 
+// taskContentOf 从 payload 提取内容区，并统一 kind=link 的链接形状。
 func taskContentOf(raw string) ContentInput {
 	payload := parsePayload(raw)
 	links := make([]LinkBlock, 0, len(payload.Links))
@@ -1551,6 +1521,8 @@ func taskContentOf(raw string) ContentInput {
 	return ContentInput{Links: links, Attachments: payload.Attachments}
 }
 
+// normalizeTaskContent 清洗内容区：链接限 30 条/URL 2000 rune、附件限 20 个/ID 36。
+// 非法链接（非 link、javascript: 等）与重复项被丢弃而非报错，保持前端编辑容错。
 func normalizeTaskContent(input ContentInput) ContentInput {
 	links := make([]LinkBlock, 0, len(input.Links))
 	seenLinks := map[string]bool{}
@@ -1576,8 +1548,9 @@ func normalizeTaskContent(input ContentInput) ContentInput {
 	return ContentInput{Links: links, Attachments: attachments}
 }
 
+// taskContentEqual 顺序敏感地比较内容区；与前端「增删导致顺序变化」语义一致。
 func taskContentEqual(left, right ContentInput) bool {
-	if len(left.Links) != len(right.Links) || len(left.Attachments) != len(right.Attachments) {
+	if len(left.Links) != len(right.Links) {
 		return false
 	}
 	for index := range left.Links {
@@ -1585,21 +1558,10 @@ func taskContentEqual(left, right ContentInput) bool {
 			return false
 		}
 	}
-	return sameTaskStrings(left.Attachments, right.Attachments)
+	return slices.Equal(left.Attachments, right.Attachments)
 }
 
-func sameTaskStrings(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for index := range left {
-		if left[index] != right[index] {
-			return false
-		}
-	}
-	return true
-}
-
+// sameTaskTime 按时间点比较可空时间，忽略时区表示差异。
 func sameTaskTime(left, right *gtime.Time) bool {
 	if left == nil || right == nil {
 		return left == nil && right == nil
@@ -1607,6 +1569,7 @@ func sameTaskTime(left, right *gtime.Time) bool {
 	return left.Time.Equal(right.Time)
 }
 
+// taskTimeText 把时间转成日志展示值；nil 输出 JSON null 而不是空串。
 func taskTimeText(value *gtime.Time) any {
 	if value == nil {
 		return nil
@@ -1614,6 +1577,7 @@ func taskTimeText(value *gtime.Time) any {
 	return value.Time.Format(time.RFC3339)
 }
 
+// taskTextOrNil 把空白文本转 nil，用于「清空字段」写库与日志。
 func taskTextOrNil(value string) any {
 	if strings.TrimSpace(value) == "" {
 		return nil
@@ -1621,10 +1585,12 @@ func taskTextOrNil(value string) any {
 	return value
 }
 
+// taskLogField 构造字段变更日志结构 {key,from,to}，前端据此渲染 diff。
 func taskLogField(key string, from, to any) map[string]any {
 	return map[string]any{"key": key, "from": from, "to": to}
 }
 
+// truncateTaskActorName 按 rune 截断操作人名称，避免多字节字符被截半。
 func truncateTaskActorName(value string, max int) string {
 	if utf8.RuneCountInString(value) <= max {
 		return value

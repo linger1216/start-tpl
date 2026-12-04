@@ -77,7 +77,7 @@ function toneOf(item: TaskLogItem): string {
  * 拆成两块对外:
  *  - `TaskLogList` —— 纯列表(无 Card 标题,便于内嵌到任意 block);样式是「贯穿竖线 + 节点」时间轴
  *
- * 数据由详情页统一取(`logList`),同一批 `items` 还给右栏上方的「状态流」用 —— 一处查询供两处。
+ * 数据由详情页单独取(`taskClose.logList`),只用于右栏「动态」;流程状态由详情接口的 `reached` 提供。
  * 认不出的 `event` 有占位(见 `describeLog` 的 default 分支),不崩、不错位。
  */
 

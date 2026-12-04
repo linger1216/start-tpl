@@ -3,6 +3,7 @@ package task_test
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 
@@ -126,18 +127,6 @@ func reportDraftRegions(t *testing.T, raw string) []string {
 	return regions
 }
 
-func sameReportStrings(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for index := range left {
-		if left[index] != right[index] {
-			return false
-		}
-	}
-	return true
-}
-
 func reportTemplateRowsByID(rows []tasksvc.ReportTemplateRow) map[string]*tasksvc.ReportTemplateRow {
 	out := make(map[string]*tasksvc.ReportTemplateRow, len(rows))
 	for index := range rows {
@@ -214,6 +203,101 @@ func TestReportTemplateVisibilityAndManage(t *testing.T) {
 		Where(dao.TcReportTemplate.Columns().Id, privateID).One()
 	if err != nil || deleted[dao.TcReportTemplate.Columns().DeletedAt].IsNil() {
 		t.Fatalf("模板应软删: %+v %v", deleted, err)
+	}
+}
+
+func TestReportTemplateUpdateKeepsRulesAndItemConditions(t *testing.T) {
+	ctx := taskTestContext(t)
+	owner := insertTaskUser(t, ctx, "模板高级属性创建人")
+	schema := reportSchemaJSON(t, "advancedSchema", "TABLE", []map[string]any{
+		{
+			"id": "items", "label": "明细", "type": "array",
+			"itemFields": []map[string]any{
+				{
+					"id": "kind", "label": "类别", "type": "text", "readOnly": true,
+					"requiredWhen": map[string]any{"field": "amount", "equals": 1},
+				},
+				{"id": "amount", "label": "数量", "type": "integer"},
+			},
+		},
+		{"id": "start", "label": "起始", "type": "text"},
+		{"id": "end", "label": "结束", "type": "text"},
+	}, map[string]any{
+		"rules": []map[string]any{
+			{"left": "start", "op": "lte", "right": "end", "message": "起始不能晚于结束"},
+		},
+	})
+	templateID := insertReportTemplate(t, ctx, "高级属性模板", owner, false, schema)
+	if err := tasksvc.UpdateReportTemplate(ctx, owner, templateID, tasksvc.ReportTemplateUpdateInput{
+		Payload: schema,
+	}); err != nil {
+		t.Fatalf("保存模板: %v", err)
+	}
+	record, err := dao.TcReportTemplate.Ctx(ctx).
+		Where(dao.TcReportTemplate.Columns().Id, templateID).One()
+	if err != nil || record.IsEmpty() {
+		t.Fatalf("读取模板: %v", err)
+	}
+	var stored struct {
+		Rules []struct {
+			Message string `json:"message"`
+		} `json:"rules"`
+		Fields []struct {
+			ItemFields []struct {
+				ReadOnly     bool `json:"readOnly"`
+				RequiredWhen *struct {
+					Field  string `json:"field"`
+					Equals int    `json:"equals"`
+				} `json:"requiredWhen"`
+			} `json:"itemFields"`
+		} `json:"fields"`
+	}
+	if err = json.Unmarshal([]byte(record[dao.TcReportTemplate.Columns().Payload].String()), &stored); err != nil {
+		t.Fatalf("解析模板: %v", err)
+	}
+	if len(stored.Rules) != 1 || stored.Rules[0].Message != "起始不能晚于结束" {
+		t.Fatalf("模板规则丢失: %+v", stored.Rules)
+	}
+	if len(stored.Fields) == 0 || len(stored.Fields[0].ItemFields) == 0 {
+		t.Fatalf("元素字段丢失: %+v", stored.Fields)
+	}
+	item := stored.Fields[0].ItemFields[0]
+	if !item.ReadOnly || item.RequiredWhen == nil ||
+		item.RequiredWhen.Field != "amount" || item.RequiredWhen.Equals != 1 {
+		t.Fatalf("元素字段 requiredWhen/readOnly 丢失: %+v", item)
+	}
+}
+
+func TestReportTemplateRejectsDuplicateLabels(t *testing.T) {
+	ctx := taskTestContext(t)
+	owner := insertTaskUser(t, ctx, "重复字段名创建人")
+	duplicate := reportSchemaJSON(t, "duplicateLabel", "OBJECT", []map[string]any{
+		{"id": "name", "label": "姓名", "type": "text"},
+		{"id": "alias", "label": " 姓名 ", "type": "text"},
+	}, nil)
+	if _, err := tasksvc.CreateReportTemplate(ctx, owner, tasksvc.ReportTemplateInput{
+		Name: "重复字段名", Payload: duplicate,
+	}); !taskBadRequest(err) {
+		t.Fatalf("重复字段名创建应 400: %v", err)
+	}
+	valid := reportSchemaJSON(t, "validLabel", "OBJECT", []map[string]any{
+		{"id": "name", "label": "姓名", "type": "text"},
+		{"id": "age", "label": "年龄", "type": "integer"},
+	}, nil)
+	templateID := insertReportTemplate(t, ctx, "合法字段名", owner, false, valid)
+	if err := tasksvc.UpdateReportTemplate(ctx, owner, templateID, tasksvc.ReportTemplateUpdateInput{
+		Payload: duplicate,
+	}); !taskBadRequest(err) {
+		t.Fatalf("重复字段名修改应 400: %v", err)
+	}
+	stored, err := dao.TcReportTemplate.Ctx(ctx).
+		Where(dao.TcReportTemplate.Columns().Id, templateID).One()
+	if err != nil {
+		t.Fatalf("读取模板: %v", err)
+	}
+	payload := stored[dao.TcReportTemplate.Columns().Payload].String()
+	if !strings.Contains(payload, `"validLabel"`) || strings.Contains(payload, "duplicateLabel") {
+		t.Fatalf("校验失败的模板不应落库: %+v", stored)
 	}
 }
 
@@ -387,7 +471,7 @@ func TestTaskReportComposeParticipationAndClear(t *testing.T) {
 	if err != nil {
 		t.Fatalf("父任务填报: %v", err)
 	}
-	if data == nil || !data.HasChildren || len(data.SyncedChildren) != 1 ||
+	if data == nil || !data.HasChildren ||
 		data.ParentParticipates || len(data.Composed) != 1 ||
 		data.Composed[0].Row["region"] != "east" || data.Composed[0].Status != "submitted" {
 		t.Fatalf("父任务组合不正确: %+v", data)
@@ -506,7 +590,7 @@ func TestCreateTaskWithReportAndDispatch(t *testing.T) {
 	}
 	cleanupTaskRows(t, ctx, singleID)
 	singleRow := loadReportEntity(t, ctx, singleID)
-	if regions := reportDraftRegions(t, singleRow.Draft); !sameReportStrings(regions, []string{"east"}) {
+	if regions := reportDraftRegions(t, singleRow.Draft); !slices.Equal(regions, []string{"east"}) {
 		t.Fatalf("单任务草稿未按 filter 切行: %s", singleRow.Draft)
 	}
 	singleTask := loadTaskEntity(t, ctx, singleID)
@@ -536,7 +620,7 @@ func TestCreateTaskWithReportAndDispatch(t *testing.T) {
 	}
 	cleanupTaskRows(t, ctx, fanoutID)
 	parentRow := loadReportEntity(t, ctx, fanoutID)
-	if regions := reportDraftRegions(t, parentRow.Draft); !sameReportStrings(regions, []string{"east", "west"}) {
+	if regions := reportDraftRegions(t, parentRow.Draft); !slices.Equal(regions, []string{"east", "west"}) {
 		t.Fatalf("父任务母版草稿不正确: %s", parentRow.Draft)
 	}
 	childRecords, err := dao.TcTask.Ctx(ctx).
@@ -551,7 +635,7 @@ func TestCreateTaskWithReportAndDispatch(t *testing.T) {
 		childIDs = append(childIDs, childID)
 		childRow := loadReportEntity(t, ctx, childID)
 		want := executorRegions[record[dao.TcTask.Columns().ExecutorId].String()]
-		if regions := reportDraftRegions(t, childRow.Draft); !sameReportStrings(regions, []string{want}) {
+		if regions := reportDraftRegions(t, childRow.Draft); !slices.Equal(regions, []string{want}) {
 			t.Fatalf("子任务草稿未按成员 filter 切行: got=%s want=%s", childRow.Draft, want)
 		}
 	}
@@ -594,7 +678,7 @@ func TestCreateTaskWithReportAndDispatch(t *testing.T) {
 	}
 	cleanupTaskRows(t, ctx, dispatchIDs...)
 	dispatchRow := loadReportEntity(t, ctx, dispatchIDs[0])
-	if regions := reportDraftRegions(t, dispatchRow.Draft); !sameReportStrings(regions, []string{"west"}) {
+	if regions := reportDraftRegions(t, dispatchRow.Draft); !slices.Equal(regions, []string{"west"}) {
 		t.Fatalf("下发布草稿未按 filter 切行: %s", dispatchRow.Draft)
 	}
 	dispatchTask := loadTaskEntity(t, ctx, dispatchIDs[0])

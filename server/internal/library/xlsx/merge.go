@@ -3,10 +3,13 @@ package xlsx
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/xuri/excelize/v2"
+
+	"stacktpl/server/internal/library/reportspec"
 )
 
 // MergeExcelWorkbooks 以模板工作表为母版,追加所有子任务非空数据行。
@@ -223,27 +226,14 @@ func headerValue(value any) string {
 		}
 		return "FALSE"
 	}
-	if number, ok := numberValue(value); ok {
+	if number, ok := reportspec.NumberValue(value); ok {
 		return strconv.FormatFloat(number, 'f', -1, 64)
 	}
 	return fmt.Sprint(value)
 }
 
 func equalHeaderRows(left, right [][]string) bool {
-	if len(left) != len(right) {
-		return false
-	}
-	for rowIndex := range left {
-		if len(left[rowIndex]) != len(right[rowIndex]) {
-			return false
-		}
-		for columnIndex := range left[rowIndex] {
-			if left[rowIndex][columnIndex] != right[rowIndex][columnIndex] {
-				return false
-			}
-		}
-	}
-	return true
+	return slices.EqualFunc(left, right, slices.Equal)
 }
 
 func rowIsEmpty(row []any) bool {

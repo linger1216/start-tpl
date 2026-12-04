@@ -1,3 +1,14 @@
+// Package task 的填报 Excel 导入导出。
+//
+// 安全与契约：
+//   - 只接受私有桶、file_status=1、扩展名 xlsx、大小 ≤5 MB 的对象；
+//   - 读取走 storage.GetObject 并带大小上限，防止对象存储返回超大内容；
+//   - Excel 必须严格匹配模板契约（sheet 名、数据起始行、表头），
+//     解析失败统一转 400 并返回 issues，不把底层 xlsx 错误直接透出；
+//   - 导出模板时样例行只用于推导样式，不输出数据行。
+//
+// 权限：任务导出要求可读；Excel 导入要求可编辑（创建人/执行人）且无子任务；
+// 模板预览允许上传者、管理员，或文件被当前用户可见模板引用。
 package task
 
 import (
@@ -20,9 +31,8 @@ import (
 
 const (
 	reportExcelContentType = "xlsx"
-	reportTemplateFileName = "填报模版.xlsx"
+	reportTemplateFileName = "填报模板.xlsx"
 	reportDataFileName     = "填报数据.xlsx"
-	reportTemplateExport   = "填报模板.xlsx"
 )
 
 // ReportFile 是导出的工作簿。
@@ -32,19 +42,14 @@ type ReportFile struct {
 }
 
 // ExportTaskReport 导出任务填报;templateOnly 只出空模版。
+// 非 Excel 类型按 schema 现生成工作簿；Excel 类型读取模板与所有已提交子文件，
+// 通过 xlsx.MergeExcelWorkbooks 合并且不修改模板原有格式。
 func ExportTaskReport(
 	ctx context.Context, userID, taskID string, templateOnly bool,
 ) (*ReportFile, error) {
-	task, err := loadTaskRecord(ctx, taskID)
+	task, err := loadReadableTask(ctx, userID, taskID)
 	if err != nil {
 		return nil, err
-	}
-	readable, err := CanRead(ctx, task.Entity.Id, task.Entity.CreatorId, task.Entity.ExecutorId, userID)
-	if err != nil {
-		return nil, err
-	}
-	if !readable {
-		return nil, gerror.NewCode(consts.CodeForbidden, "无权导出填报")
 	}
 	record, err := loadTaskReportRow(ctx, taskID, nil, false)
 	if err != nil {
@@ -64,18 +69,17 @@ func ExportTaskReport(
 		}
 		return &ReportFile{FileBase64: base64.StdEncoding.EncodeToString(body), FileName: name}, nil
 	}
-	submitted, err := submittedChildrenOf(ctx, nil, task.Entity.Id)
+	submitted, parentParticipates, composed, err := composeReportView(ctx, nil, task, binding, schema, record)
 	if err != nil {
 		return nil, err
 	}
-	parentParticipates := submitted.HasChildren && binding.ParentParticipates
 	if schema.Kind == reportspec.KindExcel {
 		config := schema.Excel
 		if config == nil {
 			return nil, gerror.NewCode(consts.CodeBadRequest, "Excel 填报配置无效")
 		}
 		snapshot := reportExcelSnapshotOf(
-			rawJSONValue(record.Draft), submitted.Children, parentParticipates, submitted.HasChildren,
+			task.Entity.Id, rawJSONValue(record.Draft), submitted.Children, parentParticipates, submitted.HasChildren,
 		)
 		fileIDs, _ := snapshot["fileIds"].([]string)
 		templateBytes, readErr := readTaskExcelFile(ctx, config.TemplateFileId)
@@ -99,12 +103,6 @@ func ExportTaskReport(
 		return &ReportFile{
 			FileBase64: base64.StdEncoding.EncodeToString(merged), FileName: reportDataFileName,
 		}, nil
-	}
-	composed, err := composedReportRows(
-		schema, rawJSONValue(record.Draft), submitted.Children, parentParticipates, submitted.HasChildren,
-	)
-	if err != nil {
-		return nil, err
 	}
 	rows := make([]map[string]any, 0, len(composed))
 	owners := make([]string, 0, len(composed))
@@ -149,7 +147,7 @@ func ExportTaskReportTemplate(
 	if err != nil {
 		return nil, err
 	}
-	body, name, err := buildTemplateWorkbook(ctx, schema, reportTemplateExport)
+	body, name, err := buildTemplateWorkbook(ctx, schema, reportTemplateFileName)
 	if err != nil {
 		return nil, err
 	}
@@ -157,6 +155,7 @@ func ExportTaskReportTemplate(
 }
 
 // PreviewTaskReportExcel 解析任务上报的 Excel;只有创建人/执行人且无子任务时可导入。
+// 父任务禁止整表导入：其数据应来自子任务提交，整表写会绕过汇总口径。
 func PreviewTaskReportExcel(
 	ctx context.Context, userID, taskID, fileBase64 string,
 ) (*xlsx.PreviewResult, error) {
@@ -193,6 +192,7 @@ func PreviewTaskReportExcel(
 }
 
 // PreviewTaskReportTemplateExcel 解析模板视角上传的工作簿;模板可见即可。
+// 该接口只预览、不落库，供模板作者校验格式。
 func PreviewTaskReportTemplateExcel(
 	ctx context.Context, userID, templateID, fileBase64 string,
 ) (*xlsx.PreviewResult, error) {
@@ -208,6 +208,7 @@ func PreviewTaskReportTemplateExcel(
 }
 
 // buildTemplateWorkbook 只出空模版:Excel 用原模板文件,其余按 schema 现生成。
+// Excel 模板会先合并空子集，借此校验 sheet 名与起始行；失败即模板不可用。
 func buildTemplateWorkbook(
 	ctx context.Context, schema *reportspec.Schema, fileName string,
 ) ([]byte, string, error) {
@@ -215,9 +216,6 @@ func buildTemplateWorkbook(
 		return nil, "", gerror.NewCode(consts.CodeBadRequest, "填报结构不能为空")
 	}
 	if schema.Kind == reportspec.KindExcel {
-		if schema.Excel == nil {
-			return nil, "", gerror.NewCode(consts.CodeBadRequest, "Excel 填报配置无效")
-		}
 		body, err := readTaskExcelFile(ctx, schema.Excel.TemplateFileId)
 		if err != nil {
 			return nil, "", err
@@ -239,6 +237,7 @@ func buildTemplateWorkbook(
 }
 
 // loadVisibleReportTemplate 读取模板并校验分享/创建人/管理员可见性。
+// 不存在与无权限统一返回 CodeForbidden，避免通过状态码枚举模板 ID。
 func loadVisibleReportTemplate(
 	ctx context.Context, userID, templateID string,
 ) (*entity.TcReportTemplate, *reportspec.Schema, error) {
@@ -270,6 +269,9 @@ func loadVisibleReportTemplate(
 }
 
 // readTaskExcelFile 读取已确认的私有桶 XLSX 对象。
+// 三重限制：file_status=1、扩展名 xlsx、大小 ≤5 MB；对象必须位于私有桶，
+// 防止模板配置引用公开桶中的任意对象。读取层再次限制长度，抵御元数据与实际
+// 对象大小不一致的情况。
 func readTaskExcelFile(ctx context.Context, fileID string) ([]byte, error) {
 	fileID = strings.TrimSpace(fileID)
 	if fileID == "" {
@@ -277,7 +279,7 @@ func readTaskExcelFile(ctx context.Context, fileID string) ([]byte, error) {
 	}
 	cols := dao.SysFile.Columns()
 	record, err := dao.SysFile.Ctx(ctx).
-		Where(cols.Id, fileID).Where(cols.FileStatus, 1).One()
+		Where(cols.Id, fileID).Where(cols.FileStatus, filesvc.FileStatusReady).One()
 	if err != nil {
 		return nil, err
 	}
@@ -314,8 +316,9 @@ func readTaskExcelFile(ctx context.Context, fileID string) ([]byte, error) {
 	return body, nil
 }
 
+// attachmentNamesOf 批量解析附件显示名，供导出时写入“附件列”的可读文件名。
 func attachmentNamesOf(ctx context.Context, fileIDs []string) (map[string]string, error) {
-	files, err := reportFilesOf(ctx, fileIDs)
+	files, err := attachmentsByIDs(ctx, fileIDs, false)
 	if err != nil {
 		return nil, err
 	}
@@ -327,14 +330,12 @@ func attachmentNamesOf(ctx context.Context, fileIDs []string) (map[string]string
 }
 
 // validateExcelTemplateWorkbook 在事务外校验模板文件可读且目标 sheet/起始行可用。
+// 预检不锁行，因此事务内还会再次校验文件归属；这里主要失败在格式/契约问题。
 func validateExcelTemplateWorkbook(
 	ctx context.Context, actorID string, schema *reportspec.Schema, existing []string,
 ) error {
 	if schema == nil || schema.Kind != reportspec.KindExcel {
 		return nil
-	}
-	if schema.Excel == nil {
-		return gerror.NewCode(consts.CodeBadRequest, "Excel 填报配置无效")
 	}
 	if err := assertReportTemplateFile(ctx, nil, actorID, schema, existing); err != nil {
 		return err
@@ -349,6 +350,8 @@ func validateExcelTemplateWorkbook(
 	return nil
 }
 
+// existingReportTemplateFileIDs 读取模板当前引用的 Excel 文件，用于编辑时放行旧文件。
+// 查询失败按无旧文件处理，不阻塞后续归属校验。
 func existingReportTemplateFileIDs(ctx context.Context, templateID string) []string {
 	cols := dao.TcReportTemplate.Columns()
 	record, err := dao.TcReportTemplate.Ctx(ctx).Where(cols.Id, templateID).One()
@@ -362,6 +365,7 @@ func existingReportTemplateFileIDs(ctx context.Context, templateID string) []str
 	return []string{schema.Excel.TemplateFileId}
 }
 
+// reportExcelError 把 xlsx 解析错误归一化为 400；已有业务错误码的原样返回。
 func reportExcelError(err error) error {
 	if err == nil {
 		return nil
@@ -373,6 +377,8 @@ func reportExcelError(err error) error {
 }
 
 // validateExcelDraftFile 在事务外校验上传的 Excel 结构,避免保存成功、导出才失败。
+// 只处理 Excel 种类且 draft 带 fileId 的情况；模板+上传文件做一次内存合并，
+// 从而提前发现 sheet 名/表头/起始行不匹配。真正保存仍在事务内重新校验归属。
 func validateExcelDraftFile(ctx context.Context, actorID, taskID string, draft any) error {
 	record, ok := draft.(map[string]any)
 	if !ok {
@@ -410,6 +416,7 @@ func validateExcelDraftFile(ctx context.Context, actorID, taskID string, draft a
 
 // GetTaskReportFileURL 为填报模板的 Excel 预览签地址:
 // 允许上传者本人、管理员,或文件被当前用户可见的模板引用。
+// 模板引用同时兼容 camelCase/snake_case 两种历史 JSON 键，避免旧模板无法预览。
 func GetTaskReportFileURL(ctx context.Context, userID, fileID string) (*FileURLResult, error) {
 	fileID = strings.TrimSpace(fileID)
 	if fileID == "" {
@@ -420,7 +427,7 @@ func GetTaskReportFileURL(ctx context.Context, userID, fileID string) (*FileURLR
 	if err != nil {
 		return nil, err
 	}
-	if file.IsEmpty() || file[fileCols.FileStatus].Int() != 1 {
+	if file.IsEmpty() || file[fileCols.FileStatus].Int() != filesvc.FileStatusReady {
 		return nil, gerror.NewCode(consts.CodeNotFound, "文件不存在或还没上传完成")
 	}
 	admin, err := IsAdmin(ctx, userID)
@@ -443,18 +450,14 @@ func GetTaskReportFileURL(ctx context.Context, userID, fileID string) (*FileURLR
 	if !allowed {
 		return nil, gerror.NewCode(consts.CodeForbidden, "无权预览这个文件")
 	}
-	result, err := filesvc.URL(ctx, fileID, false)
-	if err != nil {
-		return nil, err
-	}
-	return &FileURLResult{URL: result.URL, OriginName: result.OriginName, ContentType: result.ContentType, Size: file[fileCols.Size].Int64(), Ext: file[fileCols.Ext].String()}, nil
+	return fileURLResultOf(ctx, fileID, file, false)
 }
 
-// FileURLResult 是任务域文件预览地址。
+// FileURLResult 是任务域文件访问地址与元数据。
 type FileURLResult struct {
-	URL         string
-	OriginName  string
-	ContentType string
-	Size        int64
-	Ext         string
+	URL         string  `json:"url"`
+	OriginName  string  `json:"originName"`
+	ContentType *string `json:"contentType"`
+	Size        int64   `json:"size"`
+	Ext         *string `json:"ext"`
 }

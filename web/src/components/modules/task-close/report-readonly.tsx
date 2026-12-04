@@ -10,7 +10,7 @@ import {
 import { AttachmentChip } from "#/components/modules/task-close/task-content-attachments";
 import { useAttachmentPreview } from "#/components/modules/task-close/use-attachment-preview";
 import { useStableKeys } from "#/hooks/use-stable-keys";
-import { formatLocalDate } from "#/lib/time";
+import { formatLocalMinute } from "#/lib/time";
 
 export function ReportValueView({
 	taskId,
@@ -88,7 +88,8 @@ function plainTextOf(field: ReportFieldLike, value: Value | undefined): string {
 		return picked.length === 0 ? "—" : picked.join("、");
 	}
 	if (field.type === "select") return String(value);
-	if (field.type === "datetime") return formatLocalDate(value as string) || String(value);
+	// 日期时间按本地时区展示到分:直接 String(ISO) 会把 UTC 原样露出来
+	if (field.type === "datetime") return formatLocalMinute(value as string) || String(value);
 	if (typeof value === "boolean") return value ? "是" : "否";
 	if (Array.isArray(value)) return value.length === 0 ? "—" : `${value.length} 项`;
 	return textValueOf(value);

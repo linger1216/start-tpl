@@ -21,7 +21,8 @@
     "file-viewer:assets": "file-viewer-copy-assets ./web/public/file-viewer",
     "server": "go run ./server",
     "go:test": "go test ./server/...",
-    "go:vet": "go vet ./server/..."
+    "go:vet": "go vet ./server/...",
+    "test:web": "node --experimental-strip-types --test web/src/lib/time.test.ts web/src/lib/task/report-template-payload.test.ts"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",

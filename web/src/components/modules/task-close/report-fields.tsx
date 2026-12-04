@@ -22,7 +22,7 @@ import { Input } from "#/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { MAX_ATTACHMENTS } from "#/lib/task/payload";
 import { MAX_ARRAY_ITEMS, updateKeyedItem } from "#/lib/task/report-spec";
-import { formatLocalDate, parseLocalDateTime } from "#/lib/time";
+import { parseLocalDateTime, toLocalMinuteInput } from "#/lib/time";
 import { cn } from "#/lib/utils";
 
 function ClearButton({ label, onClear, className }: { label: string; onClear: () => void; className?: string }) {
@@ -200,17 +200,30 @@ export function ReportField({
 			</div>
 		);
 	}
-	// 日期时间字段仍以 ISO 保存；日历按本地日期显示，修改时使用当天零点。
-	const isDateTime = field.type === "datetime";
-	const date = isDateTime ? formatLocalDate(value as string | null) : String(value ?? "");
+	// 日期时间字段仍以 ISO 保存;输入框用本地 `YYYY-MM-DDTHH:mm`,回写走 parseLocalDateTime,保留时分。
+	if (field.type === "datetime") {
+		return (
+			<ClearableInput
+				type="datetime-local"
+				aria-label={field.label}
+				aria-invalid={invalid || undefined}
+				value={toLocalMinuteInput(value as string | null)}
+				disabled={disabled}
+				className="w-full"
+				clearLabel={`清空${field.label}`}
+				onClear={() => onChange(null)}
+				onChange={(event) => onChange(parseLocalDateTime(event.target.value))}
+			/>
+		);
+	}
 	return (
 		<DatePicker
 			aria-label={field.label}
 			aria-invalid={invalid || undefined}
-			value={date}
+			value={String(value ?? "")}
 			disabled={disabled}
 			className="w-full min-w-36"
-			onChange={(next) => onChange(!next ? null : isDateTime ? parseLocalDateTime(`${next}T00:00`) : next)}
+			onChange={(next) => onChange(next || null)}
 		/>
 	);
 }

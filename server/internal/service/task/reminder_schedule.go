@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/library/workday"
 	"stacktpl/server/internal/model/do"
@@ -54,10 +56,17 @@ type scheduledReminder struct {
 	At            time.Time
 }
 
-// eventKeyOf 生成版本化、无歧义的幂等键。
-// 不再依赖 JSON 序列化细节:每个 part 带类型与长度前缀,改字段时升级 keyVersion。
+// eventKeyVersion 是 event_key 的编码版本。参与键的字段或编码规则变化时必须
+// 升级版本，否则新旧规则可能生成相同摘要，导致历史计划被错误复用/覆盖。
 const eventKeyVersion = "v1"
 
+// eventKeyOf 生成版本化、无歧义的幂等键。
+//
+// 输入：prefix 是业务域（如 task.schedule）;parts 是参与身份的事件字段，
+// 只允许 nil、字符串、整数与 []string。返回 "<prefix>:<version>:<sha256>"。
+// 设计上不再依赖 JSON 序列化细节：每个 part 带类型与长度前缀，字符串/切片
+// 不会因分隔符或拼接产生歧义；切片顺序与重复不影响结果。
+// 失败场景：不支持的 part 类型会 panic（见 writeEventKeyPart），应在测试期暴露。
 func eventKeyOf(prefix string, parts ...any) string {
 	var body strings.Builder
 	body.WriteString(prefix)
@@ -71,6 +80,11 @@ func eventKeyOf(prefix string, parts ...any) string {
 	return fmt.Sprintf("%s:%s:%x", prefix, eventKeyVersion, sum)
 }
 
+// writeEventKeyPart 把单个 event_key 组成部分编码成带类型与长度前缀的片段。
+// 字符串带长度前缀，避免 "a"+"bc" 与 "ab"+"c" 生成相同摘要；切片在编码
+// 内部排序去重，调用方无需关心渠道顺序。只接受 nil/字符串/整数/[]string，
+// 其他类型（尤其 float）直接 panic：event_key 是幂等与去重的根，静默降级
+// 会让两个不同事件撞键，宁可启动/测试期立即暴露。
 func writeEventKeyPart(body *strings.Builder, value any) {
 	switch typed := value.(type) {
 	case nil:
@@ -110,6 +124,8 @@ func writeEventKeyPart(body *strings.Builder, value any) {
 	}
 }
 
+// eventKey 由计划的身份字段推导去重键，包含接收人、动作、偏移与计划时刻。
+// 时刻用 Unix 秒而不是格式化字符串，避免时区/精度差异；渠道顺序不影响键。
 func (item scheduledReminder) eventKey() string {
 	return eventKeyOf("task.schedule",
 		item.TaskId,
@@ -122,6 +138,9 @@ func (item scheduledReminder) eventKey() string {
 	)
 }
 
+// doRow 把排期事件投影成插入行；action_id 为空时写 NULL，
+// 避免执行人提醒占用节点提醒的关联列。channels 序列化失败时忽略错误，
+// 因为值来自已校验的 []string，不会失败。
 func (item scheduledReminder) doRow(key string, now *gtime.Time) do.TcTaskReminder {
 	body, _ := json.Marshal(item.Channels)
 	var actionID any
@@ -136,7 +155,13 @@ func (item scheduledReminder) doRow(key string, now *gtime.Time) do.TcTaskRemind
 	}
 }
 
-// insertScheduled 按 event_key 幂等写入;已取消的行复活为 pending,已发送的行不重复创建。
+// insertScheduled 按 event_key 幂等写入计划。
+//
+// 同一批内先按 key 去重（保留首次出现）。查询 existing 必须用 Unscoped
+// 语义？这里没有软删过滤：event_key 唯一键包含已软删行，故只按 key 查询
+// 全部状态。已取消的行复活为 pending，已发送的行保持 sent 不重复创建；
+// 其余已存在行保持原状。tx 必须非 nil，调用方处于事务中。
+// 每批 200 个 key，避免 IN 列表过长；插入与复活都在同一事务内。
 func insertScheduled(
 	ctx context.Context, tx gdb.TX, values []scheduledReminder, now *gtime.Time,
 ) error {
@@ -199,6 +224,8 @@ func insertScheduled(
 	return nil
 }
 
+// chunkReminderKeys 把去重后的排期切成每批 200 条，控制 IN 查询规模。
+// map 遍历无序，但同批内顺序不影响幂等结果（每行自带唯一 event_key）。
 func chunkReminderKeys(values map[string]scheduledReminder) [][]scheduledReminder {
 	all := make([]scheduledReminder, 0, len(values))
 	for _, value := range values {
@@ -216,6 +243,9 @@ func chunkReminderKeys(values map[string]scheduledReminder) [][]scheduledReminde
 }
 
 // cancelTaskReminders 取消任务已排的待发提醒,并取消对应未投递通知。
+// kind 为空时同时取消执行人/节点两类；非空时只取消该类（转交执行人时用）。
+// 只把 pending 置为 cancelled，已发送行保留历史；通知按提醒 ID 取消，
+// 已投递的通知不会被撤回。tx 必须非 nil。
 func cancelTaskReminders(
 	ctx context.Context, tx gdb.TX, taskID string, now *gtime.Time, kind string,
 ) error {
@@ -253,6 +283,9 @@ func cancelTaskReminders(
 }
 
 // cancelActionReminders 取消动作对应的待发节点提醒与未投递通知。
+// cancelActionReminders 取消动作对应的待发节点提醒与未投递通知。
+// actionIDs 分批查询，空集合直接返回。只处理 pending，不改变已发送历史；
+// 动作结算/撤回/取消时调用，保证处理人不会在动作结束后再收到节点提醒。
 func cancelActionReminders(ctx context.Context, tx gdb.TX, actionIDs []string, now *gtime.Time) error {
 	if len(actionIDs) == 0 {
 		return nil
@@ -289,6 +322,9 @@ func cancelActionReminders(ctx context.Context, tx gdb.TX, actionIDs []string, n
 }
 
 // scheduleNodeReminders 为刚激活的动作排节点未查看提醒。
+// 动作无激活时间或任务已终态时跳过：终态任务不应再产生待办提醒。
+// 规则来自任务 payload 的提醒快照，排期基于激活时刻 + afterMinutes；
+// 非工作日的提醒在 expandNodeReminderEvents 内顺延。
 func scheduleNodeReminders(
 	ctx context.Context, tx gdb.TX, task entity.TcTask, action entity.TcAction, now *gtime.Time,
 ) error {
@@ -382,7 +418,7 @@ func rescheduleTaskReminders(
 		if err = record.Struct(&row); err != nil {
 			return err
 		}
-		if !desiredMatchesRow(row, desired) {
+		if !reminderMatches(row, desired...) {
 			sentIDs = append(sentIDs, row.Id)
 		}
 	}
@@ -392,7 +428,7 @@ func rescheduleTaskReminders(
 
 	invalidIDs := make([]string, 0)
 	for _, row := range existing {
-		if !desiredMatchesRow(row, desired) {
+		if !reminderMatches(row, desired...) {
 			invalidIDs = append(invalidIDs, row.Id)
 		}
 	}
@@ -411,7 +447,10 @@ func rescheduleTaskReminders(
 
 	additions := make([]scheduledReminder, 0)
 	for _, item := range desired {
-		if !item.At.After(now.Time) || desiredMatchesExisting(item, existing) {
+		matched := slices.ContainsFunc(existing, func(row entity.TcTaskReminder) bool {
+			return reminderMatches(row, item)
+		})
+		if !item.At.After(now.Time) || matched {
 			continue
 		}
 		item.Id = ids.New()
@@ -420,6 +459,9 @@ func rescheduleTaskReminders(
 	return insertScheduled(ctx, tx, additions, now)
 }
 
+// pendingNodeActions 返回仍会触发节点提醒的动作：active 且未被查看、未删除。
+// queued 尚未轮到处理，不排提醒；已查看（ViewedAt 非空）说明处理人已知晓，
+// 计划已被 ViewAction 取消，重排时也不应再补回。
 func pendingNodeActions(ctx context.Context, tx gdb.TX, taskID string) ([]entity.TcAction, error) {
 	cols := dao.TcAction.Columns()
 	records, err := dao.TcAction.Ctx(ctx).TX(tx).
@@ -442,8 +484,9 @@ func pendingNodeActions(ctx context.Context, tx gdb.TX, taskID string) ([]entity
 	return rows, nil
 }
 
-func desiredMatchesExisting(item scheduledReminder, rows []entity.TcTaskReminder) bool {
-	for _, row := range rows {
+// reminderMatches 判断已有行是否与任一期望事件等价;Kind 不区分大小写。
+func reminderMatches(row entity.TcTaskReminder, desired ...scheduledReminder) bool {
+	for _, item := range desired {
 		if strings.EqualFold(row.Kind, item.Kind) &&
 			row.ActionId == item.ActionId &&
 			row.RecipientId == item.RecipientId &&
@@ -456,54 +499,52 @@ func desiredMatchesExisting(item scheduledReminder, rows []entity.TcTaskReminder
 	return false
 }
 
-func desiredMatchesRow(row entity.TcTaskReminder, desired []scheduledReminder) bool {
-	for _, item := range desired {
-		if row.Kind == item.Kind &&
-			row.ActionId == item.ActionId &&
-			row.RecipientId == item.RecipientId &&
-			row.OffsetMinutes == item.OffsetMinutes &&
-			row.ScheduledAt != nil && row.ScheduledAt.Unix() == item.At.Unix() &&
-			equalChannels(channelsOfJSON(row.Channels), item.Channels) {
-			return true
-		}
-	}
-	return false
-}
-
+// equalChannels 顺序无关地比较渠道集合；重复项不在此处去重，
+// 调用方传入的渠道通常已经过 normalizeChannelsStrict。
 func equalChannels(left, right []string) bool {
-	if len(left) != len(right) {
-		return false
-	}
 	leftCopy := append([]string(nil), left...)
 	rightCopy := append([]string(nil), right...)
 	sort.Strings(leftCopy)
 	sort.Strings(rightCopy)
-	for index := range leftCopy {
-		if leftCopy[index] != rightCopy[index] {
-			return false
-		}
-	}
-	return true
+	return slices.Equal(leftCopy, rightCopy)
 }
 
+// channelsOfJSON 解析数据库中的渠道 JSON；坏数据返回 nil（视为无渠道），
+// 未知渠道被 normalizeReminderChannels 丢弃，确保历史脏数据不会触发投递。
 func channelsOfJSON(raw string) []string {
 	var values []string
 	if json.Unmarshal([]byte(raw), &values) != nil {
 		return nil
 	}
+	return normalizeReminderChannels(values)
+}
+
+// normalizeChannelsStrict 校验并规范化提醒渠道。
+//
+// 输入：任意渠道字符串列表（可能来自 query 的逗号拆分）。
+// 返回：trim 后的有效渠道；ok=false 表示整组非法，调用方应返回 400。
+// 规则：只支持 in_app/sms/email；空串、未知渠道、重复值、超过 3 个都直接
+// 拒绝，而不是静默丢弃——保存提醒配置时静默降级会让用户以为配置成功，
+// 实际收不到通知。
+func normalizeChannelsStrict(values []string) ([]string, bool) {
+	if len(values) > 3 {
+		return nil, false
+	}
 	out := make([]string, 0, len(values))
 	seen := map[string]bool{}
 	for _, value := range values {
 		value = strings.TrimSpace(value)
-		if !supportedReminderChannels[value] || seen[value] {
-			continue
+		if value == "" || seen[value] || !supportedReminderChannels[value] {
+			return nil, false
 		}
 		seen[value] = true
 		out = append(out, value)
 	}
-	return out
+	return out, true
 }
 
+// normalizeReminderChannels 是读取历史数据时的宽松归一：丢弃未知/重复项，
+// 保留顺序，不报错。写入路径必须用 normalizeChannelsStrict。
 func normalizeReminderChannels(values []string) []string {
 	out := make([]string, 0, len(values))
 	seen := map[string]bool{}
@@ -518,25 +559,20 @@ func normalizeReminderChannels(values []string) []string {
 	return out
 }
 
+// reminderConfigOfPayload 从任务 payload 读取提醒配置；缺失/损坏时回落默认。
+// 这是后台排期与手动发送共用的唯一入口，保证两条路径对默认值理解一致。
 func reminderConfigOfPayload(raw string) ReminderConfig {
 	return parseReminderConfig(parsePayload(raw).Reminders)
 }
 
 // prepareReminderConfig 校验并规范化入参;不支持的渠道直接拒绝,不做静默丢弃。
 func prepareReminderConfig(input ReminderConfig) (ReminderConfig, error) {
-	executorChannels := normalizeReminderChannels(input.Executor.Channels)
-	nodeChannels := normalizeReminderChannels(input.Node.Channels)
-	if len(executorChannels) != len(input.Executor.Channels) ||
-		len(nodeChannels) != len(input.Node.Channels) {
+	executorChannels, executorOK := normalizeChannelsStrict(input.Executor.Channels)
+	nodeChannels, nodeOK := normalizeChannelsStrict(input.Node.Channels)
+	if !executorOK || !nodeOK {
 		return ReminderConfig{}, gerror.NewCode(
 			consts.CodeBadRequest, "提醒方式必须是 in_app / sms / email 且不重复",
 		)
-	}
-	if executorChannels == nil {
-		executorChannels = []string{}
-	}
-	if nodeChannels == nil {
-		nodeChannels = []string{}
 	}
 	config := ReminderConfig{
 		Executor: ExecutorReminderRule{
@@ -553,11 +589,9 @@ func prepareReminderConfig(input ReminderConfig) (ReminderConfig, error) {
 
 // mergePayloadReminders 把提醒配置并进完整 payload,保留 workflow / 内容区 / report。
 func mergePayloadReminders(raw string, config ReminderConfig) (string, error) {
-	fields := map[string]json.RawMessage{}
-	if strings.TrimSpace(raw) != "" {
-		if json.Unmarshal([]byte(raw), &fields) != nil {
-			return "", gerror.NewCode(consts.CodeBadRequest, "任务内容格式不正确")
-		}
+	fields, err := decodePayloadObject(raw)
+	if err != nil {
+		return "", err
 	}
 	body, err := json.Marshal(config)
 	if err != nil {
@@ -571,12 +605,9 @@ func mergePayloadReminders(raw string, config ReminderConfig) (string, error) {
 	return string(merged), nil
 }
 
-func sameReminderConfig(left, right any) bool {
-	leftBody, leftErr := json.Marshal(left)
-	rightBody, rightErr := json.Marshal(right)
-	return leftErr == nil && rightErr == nil && string(leftBody) == string(rightBody)
-}
-
+// terminalTask 判断任务是否已结束：软删或处于终态。
+// 删除中的任务也视为终态，避免删除事务尚未提交时重排提醒又写回计划。
+// 终态判定读任务自己的 workflow 快照（status.Terminal），不看状态文本。
 func terminalTask(task entity.TcTask) bool {
 	if task.DeletedAt != nil && !task.DeletedAt.IsZero() {
 		return true
@@ -629,11 +660,8 @@ func previewExecutorReminderRule(
 }
 
 func parseReminderDueAt(value string) (time.Time, error) {
-	value = strings.TrimSpace(value)
-	for _, layout := range []string{time.RFC3339, "2006-01-02 15:04:05", "2006-01-02"} {
-		if parsed, err := time.ParseInLocation(layout, value, time.Local); err == nil {
-			return parsed, nil
-		}
+	if parsed, ok := convert.ParseTime(value); ok {
+		return parsed, nil
 	}
 	return time.Time{}, gerror.NewCode(consts.CodeBadRequest, "截止时间写成了一段没法解析的日期")
 }

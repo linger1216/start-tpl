@@ -1,20 +1,10 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Download, ExternalLink } from "lucide-react";
+import { Download } from "lucide-react";
 import { useState } from "react";
-import { TaskFileViewer } from "#/components/modules/task-close/task-file-viewer";
-import { Button, buttonVariants } from "#/components/ui/button";
-import {
-	DIALOG_FIT,
-	Dialog,
-	DialogBody,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
-} from "#/components/ui/dialog";
+import { TaskFilePreviewDialog } from "#/components/modules/task-close/task-file-preview-dialog";
+import { Button } from "#/components/ui/button";
 import { toastApiError } from "#/lib/api/error";
-import { useTRPC } from "#/lib/api/trpc-compat";
+import { taskClose } from "#/lib/api/task-close";
 import { formatBytes } from "#/lib/format";
 import type { TaskAttachment } from "#/lib/task/payload";
 
@@ -37,12 +27,11 @@ function TaskAttachmentPreview({
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
 }) {
-	const trpc = useTRPC();
 	const queryClient = useQueryClient();
 	const [downloading, setDownloading] = useState(false);
 	const fileId = attachment?.id ?? "";
 	const urlOptions = (next: { fileId: string; download?: boolean }) =>
-		trpc.taskClose.attachmentUrl.queryOptions({ taskId, ...next });
+		taskClose.attachmentUrl.queryOptions({ taskId, ...next });
 
 	const urlQuery = useQuery({
 		...urlOptions({ fileId }),
@@ -66,40 +55,23 @@ function TaskAttachmentPreview({
 	}
 
 	return (
-		<Dialog open={open} onOpenChange={onOpenChange}>
-			{/* 高度**必须定死**:预览器根节点自带 `height:100%`,百分比只能挂到有确定高度的父级上。
-			    `max-h` 撑开的父级高度仍是 auto → 预览器塌成 0 高(看着就是"高度不对")。 */}
-			<DialogContent className={`${DIALOG_FIT} h-[85vh] sm:max-w-3xl`}>
-				<DialogHeader className="shrink-0">
-					<DialogTitle className="wrap-break-word">{attachment?.name ?? "附件"}</DialogTitle>
-					<DialogDescription>
-						{attachment && Number.isFinite(attachment.size) ? formatBytes(attachment.size) : ""}
-					</DialogDescription>
-				</DialogHeader>
-				<DialogBody className="min-h-40">
-					{!attachment ? null : !url ? (
-						<p className="text-sm text-muted-foreground">{urlQuery.isError ? "取不到地址。" : "正在取地址…"}</p>
-					) : (
-						<TaskFileViewer fileId={attachment.id} url={url} name={attachment.name} />
-					)}
-				</DialogBody>
-				<DialogFooter className="gap-2">
-					<Button variant="ghost" onClick={() => onOpenChange(false)}>
-						关闭
-					</Button>
-					{url ? (
-						<a href={url} target="_blank" rel="noreferrer" className={buttonVariants({ variant: "outline" })}>
-							<ExternalLink className="size-3.5" />
-							新标签打开
-						</a>
-					) : null}
-					<Button disabled={downloading || !attachment} onClick={() => void download()}>
-						<Download className="size-3.5" />
-						{downloading ? "准备中…" : "下载"}
-					</Button>
-				</DialogFooter>
-			</DialogContent>
-		</Dialog>
+		<TaskFilePreviewDialog
+			open={open}
+			onOpenChange={onOpenChange}
+			url={url}
+			fileId={attachment?.id ?? ""}
+			name={attachment?.name ?? ""}
+			title={attachment?.name ?? "附件"}
+			description={attachment && Number.isFinite(attachment.size) ? formatBytes(attachment.size) : ""}
+			loading="正在取地址…"
+			error={urlQuery.isError ? "取不到地址。" : undefined}
+			footerExtra={
+				<Button disabled={downloading || !attachment} onClick={() => void download()}>
+					<Download className="size-3.5" />
+					{downloading ? "准备中…" : "下载"}
+				</Button>
+			}
+		/>
 	);
 }
 

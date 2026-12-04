@@ -10,6 +10,7 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/consts"
+	"stacktpl/server/internal/library/convert"
 	tasksvc "stacktpl/server/internal/service/task"
 	workflowsvc "stacktpl/server/internal/service/workflow"
 )
@@ -42,10 +43,10 @@ func TestParseTimeFormats(t *testing.T) {
 func TestTimeOutputRFC3339(t *testing.T) {
 	at := gtime.New(time.Date(2026, 12, 4, 8, 30, 0, 0, time.Local))
 
-	if got := timeString(nil); got != nil {
+	if got := convert.TimeString(nil); got != nil {
 		t.Fatalf("nil 时间应输出 null: %v", *got)
 	}
-	formatted := timeString(at)
+	formatted := convert.TimeString(at)
 	if formatted == nil {
 		t.Fatal("时间不应为空")
 	}
@@ -97,7 +98,7 @@ func TestParseTaskPriorityFilter(t *testing.T) {
 }
 
 func TestTaskChildDTOExecutorId(t *testing.T) {
-	rows := []tasksvc.ChildItem{{Id: "child-1", ExecutorId: nil}}
+	rows := []tasksvc.ChildItem{{TaskCard: tasksvc.TaskCard{Id: "child-1"}}}
 
 	listJSON, err := json.Marshal(toTaskChildren(rows))
 	if err != nil {

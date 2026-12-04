@@ -1,3 +1,10 @@
+// Package xlsx 负责任务填报工作簿的生成、合并与预览。
+//
+// 设计边界:
+//   - 导出只认严格模板契约:数据区必须有样例行,且不得包含合并、数据验证、
+//     条件格式或公式;复杂模板直接拒绝,避免静默产出错误样式。
+//   - 合并只追加子任务非空数据行,表头/列数必须完全一致。
+//   - 所有上传先经 archive/zip 安全预检(大小、条目、宏/外链/嵌入对象/公式)。
 package xlsx
 
 import (
@@ -164,7 +171,7 @@ func setCellValue(book *excelize.File, sheet, axis string, value any) error {
 	case bool:
 		return book.SetCellBool(sheet, axis, typed)
 	default:
-		if number, ok := numberValue(value); ok {
+		if number, ok := reportspec.NumberValue(value); ok {
 			return book.SetCellFloat(sheet, axis, number, -1, 64)
 		}
 		return book.SetCellStr(sheet, axis, fmt.Sprint(value))
@@ -173,14 +180,14 @@ func setCellValue(book *excelize.File, sheet, axis string, value any) error {
 
 // renderCell 是一个值写进单元格的唯一口径。
 func renderCell(field reportspec.Field, value any, human bool, fileNames map[string]string) any {
-	if number, ok := numberValue(value); ok && !math.IsNaN(number) && !math.IsInf(number, 0) {
+	if number, ok := reportspec.NumberValue(value); ok && !math.IsNaN(number) && !math.IsInf(number, 0) {
 		return number
 	}
 	if !human {
 		if _, ok := value.(bool); ok {
 			return value
 		}
-		if values, ok := arrayEntries(value); ok {
+		if values, ok := reportspec.ArrayEntries(value); ok {
 			allStrings := true
 			texts := make([]string, 0, len(values))
 			for _, item := range values {
@@ -207,7 +214,7 @@ func renderCell(field reportspec.Field, value any, human bool, fileNames map[str
 	}
 	switch field.Type {
 	case reportspec.TypeAttachment:
-		ids := stringEntries(value)
+		ids := reportspec.StringValues(value)
 		names := make([]string, 0, len(ids))
 		for _, id := range ids {
 			if name := fileNames[id]; name != "" {
@@ -218,9 +225,9 @@ func renderCell(field reportspec.Field, value any, human bool, fileNames map[str
 		}
 		return escapeFormula(strings.Join(names, "、"))
 	case reportspec.TypeMultiselect:
-		return escapeFormula(strings.Join(stringEntries(value), "、"))
+		return escapeFormula(strings.Join(reportspec.StringValues(value), "、"))
 	case reportspec.TypeArray:
-		items, _ := arrayEntries(value)
+		items, _ := reportspec.ArrayEntries(value)
 		lines := make([]string, 0, len(items))
 		for index, item := range items {
 			record, ok := item.(map[string]any)
@@ -246,78 +253,6 @@ func renderCell(field reportspec.Field, value any, human bool, fileNames map[str
 	return escapeFormula(stringValue(value))
 }
 
-func numberValue(value any) (float64, bool) {
-	switch number := value.(type) {
-	case float64:
-		return number, true
-	case float32:
-		return float64(number), true
-	case int:
-		return float64(number), true
-	case int8:
-		return float64(number), true
-	case int16:
-		return float64(number), true
-	case int32:
-		return float64(number), true
-	case int64:
-		return float64(number), true
-	case uint:
-		return float64(number), true
-	case uint8:
-		return float64(number), true
-	case uint16:
-		return float64(number), true
-	case uint32:
-		return float64(number), true
-	case uint64:
-		return float64(number), true
-	case json.Number:
-		parsed, err := number.Float64()
-		return parsed, err == nil
-	default:
-		return 0, false
-	}
-}
-
-func arrayEntries(value any) ([]any, bool) {
-	switch values := value.(type) {
-	case []any:
-		return values, true
-	case []string:
-		entries := make([]any, 0, len(values))
-		for _, item := range values {
-			entries = append(entries, item)
-		}
-		return entries, true
-	case []map[string]any:
-		entries := make([]any, 0, len(values))
-		for _, item := range values {
-			entries = append(entries, item)
-		}
-		return entries, true
-	default:
-		return nil, false
-	}
-}
-
-func stringEntries(value any) []string {
-	values, ok := arrayEntries(value)
-	if !ok {
-		if text, isString := value.(string); isString && text != "" {
-			return []string{text}
-		}
-		return nil
-	}
-	out := make([]string, 0, len(values))
-	for _, item := range values {
-		if text, isString := item.(string); isString {
-			out = append(out, text)
-		}
-	}
-	return out
-}
-
 func stringValue(value any) string {
 	switch typed := value.(type) {
 	case nil:
@@ -330,7 +265,7 @@ func stringValue(value any) string {
 		}
 		return "否"
 	}
-	if number, ok := numberValue(value); ok {
+	if number, ok := reportspec.NumberValue(value); ok {
 		return strconv.FormatFloat(number, 'f', -1, 64)
 	}
 	return fmt.Sprint(value)
@@ -357,6 +292,22 @@ func escapeFormula(text string) string {
 	}
 	if strings.ContainsRune("=+-@", rune(text[start])) {
 		return "'" + text
+	}
+	return text
+}
+
+// unescapeFormula 是 escapeFormula 的逆操作:转义后的文本以单引号开头,
+// 跳过前导空白后首字符是 = + - @ 时去掉这个单引号。
+func unescapeFormula(text string) string {
+	if !strings.HasPrefix(text, "'") {
+		return text
+	}
+	start := 1
+	for start < len(text) && (text[start] == ' ' || text[start] == '\t' || text[start] == '\n' || text[start] == '\r') {
+		start++
+	}
+	if start < len(text) && strings.ContainsRune("=+-@", rune(text[start])) {
+		return text[1:]
 	}
 	return text
 }

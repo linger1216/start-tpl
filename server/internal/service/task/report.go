@@ -1,3 +1,18 @@
+// Package task 的任务填报：模板、草稿、提交与父子汇总。
+//
+// 数据模型：tc_report_template 存模板；任务 payload.report 存绑定快照
+// （reportId + schema + filter + parentParticipates）；tc_task_report 存
+// draft/synced/revision。revision 是乐观锁，保存/清空必须携带并严格相等。
+//
+// 双向口径：
+//   - draft   当前执行人的工作稿；
+//   - synced  提交给父级的固化数据；父级汇总读取子任务 synced，而不是 draft。
+//
+// 父任务参与汇总：仅当 parentParticipates=true 且存在子任务时，本级 draft/
+// synced 才并入父级视图；清空本级会同时关闭 parentParticipates。
+//
+// 锁顺序：task（lockTaskRecord）→ report 行（loadTaskReportRow FOR UPDATE）。
+// 提交只写本级 synced，不写父任务行；父任务下次读取时动态汇总，避免级联写放大。
 package task
 
 import (
@@ -44,7 +59,7 @@ type ReportTemplateInput struct {
 	Shared  bool
 }
 
-// ReportTemplateUpdateInput 是修改模板入参;nil 表示该字段不动。
+// ReportTemplateUpdateInput 是修改模板入参;Payload 必传并全量覆盖,nil 字段表示不动。
 type ReportTemplateUpdateInput struct {
 	Name    *string
 	Payload json.RawMessage
@@ -70,12 +85,11 @@ type ReportTemplateRef struct {
 
 // ReportChild 是直属子任务已提交的填报。
 type ReportChild struct {
-	TaskId       string              `json:"taskId"`
-	Name         string              `json:"name"`
-	ExecutorName *string             `json:"executorName"`
-	Payload      json.RawMessage     `json:"payload"`
-	Submitted    bool                `json:"submitted"`
-	Filter       []reportspec.Filter `json:"filter"`
+	TaskId       string          `json:"taskId"`
+	Name         string          `json:"name"`
+	ExecutorName *string         `json:"executorName"`
+	Payload      json.RawMessage `json:"payload"`
+	Submitted    bool            `json:"submitted"`
 }
 
 // ReportComposedRow 是父级最终视图中的一行。
@@ -101,7 +115,6 @@ type TaskReportData struct {
 	Files              []DetailAttachment  `json:"files"`
 	CanEdit            bool                `json:"canEdit"`
 	CanSubmitToParent  bool                `json:"canSubmitToParent"`
-	SyncedChildren     []ReportChild       `json:"syncedChildren"`
 	ParentParticipates bool                `json:"parentParticipates"`
 	Composed           []ReportComposedRow `json:"composed"`
 	HasChildren        bool                `json:"hasChildren"`
@@ -129,6 +142,7 @@ type ReportCreateInput struct {
 }
 
 // ListReportTemplates 返回当前用户可见的模板:分享的、自己创建的,管理员全量。
+// CanManage 由服务端计算，前端不自行推导。
 func ListReportTemplates(ctx context.Context, userID string) ([]ReportTemplateRow, error) {
 	admin, err := IsAdmin(ctx, userID)
 	if err != nil {
@@ -157,6 +171,8 @@ func ListReportTemplates(ctx context.Context, userID string) ([]ReportTemplateRo
 }
 
 // CreateReportTemplate 新建模板;Excel 配置先校验确认文件与目标工作表。
+// 事务内再次校验模板文件归属（assertReportTemplateFile），避免 TOCTOU：
+// 文件可能在预检后、写入前被删除或转交。
 func CreateReportTemplate(
 	ctx context.Context, actorID string, input ReportTemplateInput,
 ) (string, error) {
@@ -190,7 +206,8 @@ func CreateReportTemplate(
 	return id, nil
 }
 
-// UpdateReportTemplate 修改模板;只有创建人或管理员可以操作。
+// UpdateReportTemplate 修改模板;Payload 必传并全量覆盖,Name/Shared 可选。
+// 只有创建人或管理员可以操作。已绑定模板的任务持有 schema 快照，因此修改模板不会回溯历史任务。
 func UpdateReportTemplate(
 	ctx context.Context, actorID, templateID string, input ReportTemplateUpdateInput,
 ) error {
@@ -241,6 +258,7 @@ func UpdateReportTemplate(
 }
 
 // RemoveReportTemplate 软删模板;历史任务仍可读取结构快照。
+// 软删而非硬删，保留审计与潜在恢复能力；列表查询统一排除 deleted_at。
 func RemoveReportTemplate(ctx context.Context, actorID, templateID string) error {
 	return dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		if _, err := lockReportTemplate(ctx, tx, templateID, actorID, "删除"); err != nil {
@@ -255,6 +273,7 @@ func RemoveReportTemplate(ctx context.Context, actorID, templateID string) error
 	})
 }
 
+// reportTemplateRowOf 把模板实体转成列表行，并计算当前用户是否可管理。
 func reportTemplateRowOf(row entity.TcReportTemplate, admin bool, userID string) ReportTemplateRow {
 	return ReportTemplateRow{
 		Id: row.Id, Name: row.Name, Payload: rawJSONMessage(row.Payload),
@@ -264,6 +283,8 @@ func reportTemplateRowOf(row entity.TcReportTemplate, admin bool, userID string)
 	}
 }
 
+// lockReportTemplate 在事务内锁定模板并校验创建人/管理员权限。
+// action 只用于错误文案（发布/删除），不影响判定逻辑。
 func lockReportTemplate(
 	ctx context.Context, tx gdb.TX, templateID, actorID, action string,
 ) (*entity.TcReportTemplate, error) {
@@ -290,30 +311,24 @@ func lockReportTemplate(
 	return &template, nil
 }
 
+// assertReportTemplateFile 校验 Excel 模板引用的文件已完成上传且归属操作人。
+// existing 允许沿用旧模板文件（编辑场景），新文件仍要求本人上传。
 func assertReportTemplateFile(
 	ctx context.Context, tx gdb.TX, actorID string, schema *reportspec.Schema, existing []string,
 ) error {
 	if schema == nil || schema.Kind != reportspec.KindExcel {
 		return nil
 	}
-	if schema.Excel == nil {
-		return gerror.NewCode(consts.CodeBadRequest, "Excel 填报配置无效")
-	}
 	return assertTaskAttachments(ctx, tx, []string{schema.Excel.TemplateFileId}, existing, actorID)
 }
 
 // GetTaskReport 读取任务填报视图;任务没有填报时返回 nil。
+// 汇总只读：composed 是父级最终视图；
+// allocationRows 仅表格填报返回，供下发时按行选择。
 func GetTaskReport(ctx context.Context, userID, taskID string) (*TaskReportData, error) {
-	task, err := loadTaskRecord(ctx, taskID)
+	task, err := loadReadableTask(ctx, userID, taskID)
 	if err != nil {
 		return nil, err
-	}
-	readable, err := CanRead(ctx, task.Entity.Id, task.Entity.CreatorId, task.Entity.ExecutorId, userID)
-	if err != nil {
-		return nil, err
-	}
-	if !readable {
-		return nil, gerror.NewCode(consts.CodeForbidden, "无权查看填报")
 	}
 	record, err := loadTaskReportRow(ctx, taskID, nil, false)
 	if err != nil {
@@ -326,14 +341,7 @@ func GetTaskReport(ctx context.Context, userID, taskID string) (*TaskReportData,
 	if err != nil {
 		return nil, err
 	}
-	submitted, err := submittedChildrenOf(ctx, nil, task.Entity.Id)
-	if err != nil {
-		return nil, err
-	}
-	parentParticipates := submitted.HasChildren && binding.ParentParticipates
-	composed, err := composedReportRows(
-		schema, rawJSONValue(record.Draft), submitted.Children, parentParticipates, submitted.HasChildren,
-	)
+	submitted, parentParticipates, composed, err := composeReportView(ctx, nil, task, binding, schema, record)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +352,7 @@ func GetTaskReport(ctx context.Context, userID, taskID string) (*TaskReportData,
 			task.Entity.Id, ownDraft, submitted.Children, parentParticipates, submitted.HasChildren,
 		)
 	}
-	files, err := reportFilesOf(ctx, reportFamilyFileIDs(schema, ownDraft, submitted.Children, excelSources))
+	files, err := attachmentsByIDs(ctx, reportFamilyFileIDs(schema, ownDraft, submitted.Children, excelSources), false)
 	if err != nil {
 		return nil, err
 	}
@@ -358,7 +366,6 @@ func GetTaskReport(ctx context.Context, userID, taskID string) (*TaskReportData,
 		Files:              files,
 		CanEdit:            canEditReport(task, userID),
 		CanSubmitToParent:  task.Entity.ParentId != "",
-		SyncedChildren:     submitted.SubmittedChildren(),
 		ParentParticipates: parentParticipates,
 		Composed:           composed,
 		HasChildren:        submitted.HasChildren,
@@ -368,6 +375,11 @@ func GetTaskReport(ctx context.Context, userID, taskID string) (*TaskReportData,
 }
 
 // SaveTaskReportDraft 保存工作稿;revision 是乐观锁,字段级校验与附件归属都在这里。
+//
+// 事务内顺序：锁任务 → 权限 → 锁填报行 → revision 比对 → schema 校验
+// → 附件归属 → 写 draft/revision → 同步 report_draft 引用。版本不在函数内重试，
+// 冲突直接返回 CodeConflict，由前端刷新后重提。
+// 表格填报允许空行（0 行是合法的清空）；其他类型仍执行字段校验。
 func SaveTaskReportDraft(
 	ctx context.Context, actorID, taskID string, input ReportDraftInput,
 ) (int, error) {
@@ -453,12 +465,7 @@ func SaveTaskReportDraft(
 			return err
 		}
 		nextRevision = record.Revision + 1
-		cols := dao.TcTaskReport.Columns()
-		_, err = dao.TcTaskReport.Ctx(ctx).TX(tx).Where(cols.Id, record.Id).Data(gdb.Map{
-			cols.Draft: body, cols.Revision: nextRevision,
-			cols.UpdatedAt: now, cols.UpdatedBy: actorID,
-		}).Update()
-		if err != nil {
+		if err = updateReportDraftRow(ctx, tx, record.Id, body, nextRevision, actorID, now); err != nil {
 			return err
 		}
 		return syncReportAttachmentRefs(ctx, tx, taskID, "report_draft", schema, next, actorID, now)
@@ -470,6 +477,7 @@ func SaveTaskReportDraft(
 }
 
 // SetTaskReportParentParticipation 设置父任务是否参与汇总。
+// 只有含子任务的父任务可设置；该开关写入任务 payload，随任务快照一起持久化。
 func SetTaskReportParentParticipation(
 	ctx context.Context, actorID, taskID string, enabled bool,
 ) (bool, error) {
@@ -498,12 +506,7 @@ func SetTaskReportParentParticipation(
 		if err != nil {
 			return err
 		}
-		cols := dao.TcTask.Columns()
-		now := gtime.Now()
-		_, err = dao.TcTask.Ctx(ctx).TX(tx).Where(cols.Id, taskID).Data(gdb.Map{
-			cols.Payload: payload, cols.UpdatedAt: now, cols.UpdatedBy: actorID,
-		}).Update()
-		return err
+		return updateTaskPayloadColumns(ctx, tx, taskID, payload, actorID, gtime.Now())
 	})
 	if err != nil {
 		return false, err
@@ -512,6 +515,8 @@ func SetTaskReportParentParticipation(
 }
 
 // ClearTaskParentDraft 清空父任务本级填报并关闭参与汇总。
+// revision 同样严格比对；清空只重置 draft，不删除 synced 历史提交。
+// 返回新的 revision 与关闭后的 parentParticipates（恒为 false）。
 func ClearTaskParentDraft(
 	ctx context.Context, actorID, taskID string, revision int,
 ) (int, bool, error) {
@@ -545,10 +550,6 @@ func ClearTaskParentDraft(
 		if err != nil {
 			return err
 		}
-		binding := parsePayload(task.Entity.Payload).Report
-		if binding == nil {
-			return gerror.NewCode(consts.CodeBadRequest, "任务没有填报配置")
-		}
 		var empty any
 		switch schema.Kind {
 		case reportspec.KindTable:
@@ -564,11 +565,7 @@ func ClearTaskParentDraft(
 		}
 		now := gtime.Now()
 		nextRevision = record.Revision + 1
-		reportCols := dao.TcTaskReport.Columns()
-		if _, err = dao.TcTaskReport.Ctx(ctx).TX(tx).Where(reportCols.Id, record.Id).Data(gdb.Map{
-			reportCols.Draft: body, reportCols.Revision: nextRevision,
-			reportCols.UpdatedAt: now, reportCols.UpdatedBy: actorID,
-		}).Update(); err != nil {
+		if err = updateReportDraftRow(ctx, tx, record.Id, body, nextRevision, actorID, now); err != nil {
 			return err
 		}
 		if err = syncReportAttachmentRefs(ctx, tx, taskID, "report_draft", schema, empty, actorID, now); err != nil {
@@ -580,11 +577,7 @@ func ClearTaskParentDraft(
 		if err != nil {
 			return err
 		}
-		taskCols := dao.TcTask.Columns()
-		_, err = dao.TcTask.Ctx(ctx).TX(tx).Where(taskCols.Id, taskID).Data(gdb.Map{
-			taskCols.Payload: payload, taskCols.UpdatedAt: now, taskCols.UpdatedBy: actorID,
-		}).Update()
-		return err
+		return updateTaskPayloadColumns(ctx, tx, taskID, payload, actorID, now)
 	})
 	if err != nil {
 		return 0, false, err
@@ -593,6 +586,11 @@ func ClearTaskParentDraft(
 }
 
 // SubmitTaskReportToParent 把本级 + 直属子任务已提交版本组合后写入 synced。
+//
+// 汇总口径：表格/默认类型在存在子任务时用 composed 视图覆盖本级 draft；
+// Excel 类型生成包含多个 fileId 的快照。pushed 是实际提交的行数/工作簿数。
+// 只要求子任务已提交（synced 非空），未提交的子任务不计入汇总。
+// 提交只写本级 synced，不直接改父任务，父任务读取时再动态组合。
 func SubmitTaskReportToParent(
 	ctx context.Context, actorID, actorName, taskID string,
 ) (*ReportSubmitResult, error) {
@@ -608,7 +606,7 @@ func SubmitTaskReportToParent(
 		if !canEditReport(task, actorID) {
 			return gerror.NewCode(consts.CodeForbidden, "只有任务创建人或当前执行人可以提交")
 		}
-		_, schema, _, err := taskReportBindingAndSchema(ctx, tx, task)
+		binding, schema, _, err := taskReportBindingAndSchema(ctx, tx, task)
 		if err != nil {
 			return err
 		}
@@ -619,35 +617,31 @@ func SubmitTaskReportToParent(
 		if record == nil {
 			return gerror.NewCode(consts.CodeNotFound, "任务没有填报")
 		}
-		children, err := submittedChildrenOf(ctx, tx, taskID)
+		children, parentParticipates, composed, err := composeReportView(ctx, tx, task, binding, schema, record)
 		if err != nil {
 			return err
 		}
 		ownDraft := rawJSONValue(record.Draft)
-		participates := children.HasChildren && parsePayload(task.Entity.Payload).Report.ParentParticipates
-		composed, err := composedReportRows(
-			schema, ownDraft, children.Children, participates, children.HasChildren,
-		)
-		if err != nil {
-			return err
-		}
 		now := gtime.Now()
 		effective := any(ownDraft)
 		pushed := 1
+		summary := "提交表单填报给父任务"
 		switch schema.Kind {
 		case reportspec.KindExcel:
-			snapshot := reportExcelSnapshotOf(ownDraft, children.Children, participates, children.HasChildren)
+			snapshot := reportExcelSnapshotOf(taskID, ownDraft, children.Children, parentParticipates, children.HasChildren)
 			fileIDs, _ := snapshot["fileIds"].([]string)
 			if len(fileIDs) == 0 {
 				return gerror.NewCode(consts.CodeBadRequest, "请先上传 Excel 填报文件")
 			}
 			effective = snapshot
 			pushed = len(fileIDs)
+			summary = fmt.Sprintf("提交 %d 个工作簿给父任务", pushed)
 		case reportspec.KindTable:
 			if children.HasChildren {
 				effective = composedReportValueOf(composed, taskID, taskExecutorLabel(ctx, task))
 			}
 			pushed = len(reportspec.RowsOf(schema, effective))
+			summary = fmt.Sprintf("提交 %d 行给父任务", pushed)
 		default:
 			if children.HasChildren {
 				effective = composedReportValueOf(composed, taskID, taskExecutorLabel(ctx, task))
@@ -663,6 +657,8 @@ func SubmitTaskReportToParent(
 		if err != nil {
 			return err
 		}
+		// 只固化本级 synced，不写父任务行：父级视图在读取时动态拼装，
+		// 避免提交动作沿树级联写放大，也避免并发提交互相覆盖父级数据。
 		reportCols := dao.TcTaskReport.Columns()
 		if _, err = dao.TcTaskReport.Ctx(ctx).TX(tx).Where(reportCols.Id, record.Id).Data(gdb.Map{
 			reportCols.Synced: body, reportCols.UpdatedAt: now, reportCols.UpdatedBy: actorID,
@@ -671,13 +667,6 @@ func SubmitTaskReportToParent(
 		}
 		if err = syncReportAttachmentRefs(ctx, tx, taskID, "report_synced", schema, effective, actorID, now); err != nil {
 			return err
-		}
-		summary := "提交表单填报给父任务"
-		switch schema.Kind {
-		case reportspec.KindTable:
-			summary = fmt.Sprintf("提交 %d 行给父任务", pushed)
-		case reportspec.KindExcel:
-			summary = fmt.Sprintf("提交 %d 个工作簿给父任务", pushed)
 		}
 		if err = writeTaskLog(ctx, tx, taskLogEntry{
 			TaskId: taskID, Event: "report.submit", ActorId: actorID, ActorName: actorName, At: now,
@@ -702,16 +691,9 @@ type submittedChildrenResult struct {
 	Children    []ReportChild
 }
 
-func (result submittedChildrenResult) SubmittedChildren() []ReportChild {
-	rows := make([]ReportChild, 0)
-	for _, child := range result.Children {
-		if child.Submitted {
-			rows = append(rows, child)
-		}
-	}
-	return rows
-}
-
+// submittedChildrenOf 读取直属子任务及其 synced 数据。
+// Submitted 以 synced 是否存在为判据；没有填报行的子任务视为未提交。
+// tx 为 nil 时使用非事务连接（详情读取），非 nil 时与调用方共享事务快照。
 func submittedChildrenOf(
 	ctx context.Context, tx gdb.TX, taskID string,
 ) (*submittedChildrenResult, error) {
@@ -733,13 +715,8 @@ func submittedChildrenOf(
 	childIDs := make([]string, 0, len(records))
 	executorIDs := make([]string, 0, len(records))
 	for _, record := range records {
-		payload := parsePayload(record[cols.Payload].String())
-		var filter []reportspec.Filter
-		if payload.Report != nil {
-			filter = payload.Report.Filter
-		}
 		children = append(children, ReportChild{
-			TaskId: record[cols.Id].String(), Name: record[cols.Name].String(), Filter: filter,
+			TaskId: record[cols.Id].String(), Name: record[cols.Name].String(),
 		})
 		childIDs = append(childIDs, record[cols.Id].String())
 		executorIDs = append(executorIDs, record[cols.ExecutorId].String())
@@ -772,6 +749,12 @@ func submittedChildrenOf(
 	return &submittedChildrenResult{HasChildren: true, Children: children}, nil
 }
 
+// taskReportBindingAndSchema 读取任务绑定的填报模板与生效 schema。
+//
+// 优先使用 payload.report.schema 里的创建时快照；老任务没有快照时才回落到
+// tc_report_template.payload 的当前内容。这样模板升级不会回溯历史任务，
+// 而历史数据仍能打开。tx 为 nil 时走非事务连接，调用方在事务内应显式传入
+// 以复用同一快照。任务未绑定模板返回 CodeNotFound，坏 schema 返回 400。
 func taskReportBindingAndSchema(
 	ctx context.Context, tx gdb.TX, task *taskRecord,
 ) (*ReportBinding, *reportspec.Schema, json.RawMessage, error) {
@@ -806,6 +789,39 @@ func taskReportBindingAndSchema(
 	return binding, schema, schemaRaw, nil
 }
 
+// composeReportView 汇总本级 draft 与直属子任务已提交版本。
+//
+// 输入：task 必须已可见；binding/schema 来自同一个任务快照；record 是本级
+// tc_task_report 行。tx 为 nil 时走非事务读，在写事务内必须传入，否则可能
+// 读到其他事务尚未提交的旧快照。
+// 返回：submitted 含直属子任务及其 synced；parentParticipates 已按
+// 「存在子任务」收窄；composed 是最终展示行，行数/字节超限返回 400。
+// 失败场景：子任务查询失败、synced 结构损坏、汇总超限；不修改任何数据。
+func composeReportView(
+	ctx context.Context, tx gdb.TX, task *taskRecord,
+	binding *ReportBinding, schema *reportspec.Schema, record *ReportRow,
+) (*submittedChildrenResult, bool, []ReportComposedRow, error) {
+	submitted, err := submittedChildrenOf(ctx, tx, task.Entity.Id)
+	if err != nil {
+		return nil, false, nil, err
+	}
+	parentParticipates := submitted.HasChildren && binding.ParentParticipates
+	composed, err := composedReportRows(
+		schema, rawJSONValue(record.Draft), submitted.Children, parentParticipates, submitted.HasChildren,
+	)
+	if err != nil {
+		return nil, false, nil, err
+	}
+	return submitted, parentParticipates, composed, nil
+}
+
+// composedReportRows 把本级 draft 与子任务 synced 拼成父级视图。
+//
+// parentParticipates 只在存在子任务且开关为 true 时把本级行放在最前；
+// 否则本级行只出现在 All 视图中，不进入需要上报给父级的 composed。
+// 子任务行的 Owner 默认是子任务 ID，可被 synced 内的 __sources 覆盖为
+// 实际数据归属人（按行分配后一行可能属于另一个执行人）。
+// 行数与序列化字节都受上限保护，超限返回 400，避免大填报拖垮接口。
 func composedReportRows(
 	schema *reportspec.Schema,
 	ownDraft any,
@@ -865,6 +881,9 @@ func composedReportRows(
 	return composed, nil
 }
 
+// reportSourcesOf 读取组合快照中的 __sources 行归属信息。
+// 该键只由 composedReportValueOf 写入，属于内部协议，不属于模板字段；
+// 结构损坏时返回 nil，调用方回退到子任务默认归属，不阻断汇总。
 func reportSourcesOf(payload any) []map[string]any {
 	record, ok := payload.(map[string]any)
 	if !ok {
@@ -883,6 +902,9 @@ func reportSourcesOf(payload any) []map[string]any {
 	return sources
 }
 
+// composedReportValueOf 把 composed 行固化成可提交给父任务的快照。
+// __records 是数据行，__sources 与之一一对应地记录归属任务/姓名；父任务
+// 读取时据此还原每行来自哪个执行人。调用方保证 rows 已通过校验。
 func composedReportValueOf(rows []ReportComposedRow, taskID, ownerName string) map[string]any {
 	records := make([]any, 0, len(rows))
 	sources := make([]any, 0, len(rows))
@@ -899,6 +921,12 @@ func composedReportValueOf(rows []ReportComposedRow, taskID, ownerName string) m
 	return map[string]any{"__records": records, "__sources": sources}
 }
 
+// reportExcelSourcesOf 计算 Excel 汇总实际包含哪些工作簿。
+//
+// 无子任务时只收本级文件；有子任务时，本级文件仅在 parentParticipates=true
+// 时加入，之后按子任务顺序追加其 synced 中的 fileIds。
+// Submitted 直接沿用子任务 synced 是否存在，未提交的子任务仍会列出文件引用，
+// 前端可据此提示「已上传但未提交」。
 func reportExcelSourcesOf(
 	taskID string, ownDraft any, children []ReportChild, parentParticipates, hasChildren bool,
 ) []ReportExcelSource {
@@ -931,43 +959,54 @@ func reportExcelSourcesOf(
 	return sources
 }
 
+// reportExcelSnapshotOf 生成提交给父任务的 Excel 快照。
+// 快照只保存 kind 与去重后的 fileIds，不合并工作簿内容；真正合并发生在
+// 读取/导出时，父任务因此能感知子任务后续重新提交的文件变化。
 func reportExcelSnapshotOf(
-	ownDraft any, children []ReportChild, parentParticipates, hasChildren bool,
+	taskID string, ownDraft any, children []ReportChild, parentParticipates, hasChildren bool,
 ) map[string]any {
-	fileIDs := make([]string, 0)
-	if hasChildren {
-		if parentParticipates {
-			fileIDs = append(fileIDs, excelFileIDsOf(ownDraft)...)
-		}
-		for _, child := range children {
-			fileIDs = append(fileIDs, excelFileIDsOf(rawJSONValue(string(child.Payload)))...)
-		}
-	} else {
-		fileIDs = append(fileIDs, excelFileIDsOf(ownDraft)...)
+	sources := reportExcelSourcesOf(taskID, ownDraft, children, parentParticipates, hasChildren)
+	fileIDs := make([]string, 0, len(sources))
+	for _, source := range sources {
+		fileIDs = append(fileIDs, source.FileId)
 	}
 	return map[string]any{"kind": "EXCEL_SNAPSHOT", "fileIds": uniqueStrings(fileIDs)}
 }
 
+// excelFileIDsOf 是 Excel 文件 ID 提取的权威实现:优先单文件 fileId,否则 fileIds;
+// 去空白并去重,保证空串和重复引用不会进入附件同步。
 func excelFileIDsOf(value any) []string {
 	record, ok := value.(map[string]any)
 	if !ok {
 		return nil
 	}
-	if values, ok := record["fileIds"].([]any); ok {
-		ids := make([]string, 0, len(values))
-		for _, value := range values {
-			if fileID, ok := value.(string); ok {
-				ids = append(ids, fileID)
+	if fileID, ok := record["fileId"].(string); ok {
+		if fileID = strings.TrimSpace(fileID); fileID != "" {
+			return []string{fileID}
+		}
+	}
+	var values []string
+	switch raw := record["fileIds"].(type) {
+	case []string:
+		values = raw
+	case []any:
+		for _, item := range raw {
+			if fileID, ok := item.(string); ok {
+				values = append(values, fileID)
 			}
 		}
-		return ids
 	}
-	if fileID, ok := record["fileId"].(string); ok && fileID != "" {
-		return []string{fileID}
+	out := make([]string, 0, len(values))
+	for _, fileID := range values {
+		if fileID = strings.TrimSpace(fileID); fileID != "" {
+			out = append(out, fileID)
+		}
 	}
-	return nil
+	return uniqueStrings(out)
 }
 
+// excelFileIDOf 只读取单文件 Excel 草稿的 fileId；非对象或非字符串返回空串。
+// 与 excelFileIDsOf 的区别：这里不识别 fileIds 数组，用于「本级草稿」场景。
 func excelFileIDOf(value any) string {
 	record, ok := value.(map[string]any)
 	if !ok {
@@ -977,6 +1016,10 @@ func excelFileIDOf(value any) string {
 	return fileID
 }
 
+// reportFamilyFileIDs 收集本次视图需要解析元数据的全部文件 ID。
+// 包括本级字段附件、子任务 synced 附件、Excel 模板、本级 Excel 文件与
+// excelSources 汇总文件；结果保序去重。仅用于批量查元数据，不构成鉴权：
+// 真正的附件归属仍由 tc_attachment_ref 判定。
 func reportFamilyFileIDs(
 	schema *reportspec.Schema,
 	ownDraft any,
@@ -999,35 +1042,10 @@ func reportFamilyFileIDs(
 	return uniqueStrings(fileIDs)
 }
 
-func reportFilesOf(ctx context.Context, fileIDs []string) ([]DetailAttachment, error) {
-	fileIDs = uniqueStrings(fileIDs)
-	if len(fileIDs) == 0 {
-		return []DetailAttachment{}, nil
-	}
-	cols := dao.SysFile.Columns()
-	records, err := dao.SysFile.Ctx(ctx).
-		WhereIn(cols.Id, fileIDs).
-		Fields(cols.Id, cols.OriginName, cols.Size, cols.ContentType).All()
-	if err != nil {
-		return nil, err
-	}
-	byID := make(map[string]DetailAttachment, len(records))
-	for _, record := range records {
-		id := record[cols.Id].String()
-		byID[id] = DetailAttachment{
-			Id: id, Name: record[cols.OriginName].String(), Size: record[cols.Size].Int64(),
-			ContentType: ptrString(record[cols.ContentType].String()),
-		}
-	}
-	rows := make([]DetailAttachment, 0, len(fileIDs))
-	for _, fileID := range fileIDs {
-		if row, ok := byID[fileID]; ok {
-			rows = append(rows, row)
-		}
-	}
-	return rows, nil
-}
-
+// loadTaskReportRow 读取任务的填报行；没有填报时返回 (nil,nil)。
+// forUpdate=true 时加行锁，调用方必须处于事务中并已按 task → report 顺序
+// 持有任务锁，避免与保存草稿/提交互相覆盖。draft/synced 的坏 JSON 会被
+// rawJSONMessage 降级为 nil，不阻断读取。
 func loadTaskReportRow(
 	ctx context.Context, taskID string, tx gdb.TX, forUpdate bool,
 ) (*ReportRow, error) {
@@ -1057,6 +1075,33 @@ func loadTaskReportRow(
 	}, nil
 }
 
+// updateReportDraftRow 写入填报工作稿并推进 revision，调用方负责事务与版本比对。
+func updateReportDraftRow(
+	ctx context.Context, tx gdb.TX, recordID string, body json.RawMessage,
+	revision int, actorID string, now *gtime.Time,
+) error {
+	cols := dao.TcTaskReport.Columns()
+	_, err := dao.TcTaskReport.Ctx(ctx).TX(tx).Where(cols.Id, recordID).Data(gdb.Map{
+		cols.Draft: body, cols.Revision: revision,
+		cols.UpdatedAt: now, cols.UpdatedBy: actorID,
+	}).Update()
+	return err
+}
+
+// updateTaskPayloadColumns 写入任务 payload 及操作人/时间列。
+func updateTaskPayloadColumns(
+	ctx context.Context, tx gdb.TX, taskID, payload, actorID string, now *gtime.Time,
+) error {
+	cols := dao.TcTask.Columns()
+	_, err := dao.TcTask.Ctx(ctx).TX(tx).Where(cols.Id, taskID).Data(gdb.Map{
+		cols.Payload: payload, cols.UpdatedAt: now, cols.UpdatedBy: actorID,
+	}).Update()
+	return err
+}
+
+// decodeReportDraft 把草稿原文解码成通用 JSON 值。
+// 只负责语法层；字段类型、必填与只读校验由 reportspec 完成。
+// 坏 JSON 返回 400「填报格式无效」，不做静默降级，避免保存半截数据。
 func decodeReportDraft(raw json.RawMessage) (any, error) {
 	var value any
 	if err := json.Unmarshal(raw, &value); err != nil {
@@ -1065,6 +1110,9 @@ func decodeReportDraft(raw json.RawMessage) (any, error) {
 	return value, nil
 }
 
+// reportDraftRows 把草稿归一成行数组，并校验顶层形状。
+// 表格必须是非空数组（空数组是合法清空，由调用方另行放行）且行数不超限；
+// 表单/对象必须是一个对象。元素不是对象时返回 400，不猜测字段映射。
 func reportDraftRows(schema *reportspec.Schema, value any) ([]map[string]any, error) {
 	switch schema.Kind {
 	case reportspec.KindTable:
@@ -1093,6 +1141,10 @@ func reportDraftRows(schema *reportspec.Schema, value any) ([]map[string]any, er
 	}
 }
 
+// excelDraftOf 校验并规范化 Excel 草稿。
+// 草稿形状固定为 {"fileId": string|null}；空值表示清空，但仍保留键，避免
+// 前端把「未填写」与「字段缺失」混为一谈。新文件必须由 actor 上传；
+// previous 中的旧文件允许沿用，防止编辑时误伤历史附件归属。
 func excelDraftOf(
 	ctx context.Context, tx gdb.TX, actorID string,
 	schema *reportspec.Schema, previous any, value any,
@@ -1122,15 +1174,15 @@ func excelDraftOf(
 			return nil, err
 		}
 	}
-	if schema.Excel == nil {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "Excel 填报配置无效")
-	}
 	if fileID == "" {
 		return map[string]any{"fileId": nil}, nil
 	}
 	return map[string]any{"fileId": fileID}, nil
 }
 
+// assertReadOnlyReportFields 保证只读字段始终等于模板默认值。
+// 客户端可以回传只读值，但不能修改；比较走 sameJSONValue，避免数值类型
+// 或键顺序差异造成误报。未配置默认值时只读字段必须是 null。
 func assertReadOnlyReportFields(schema *reportspec.Schema, rows []map[string]any) error {
 	readOnly := make([]reportspec.Field, 0)
 	for _, field := range schema.Fields {
@@ -1149,7 +1201,7 @@ func assertReadOnlyReportFields(schema *reportspec.Schema, rows []map[string]any
 					expected = nil
 				}
 			}
-			if !sameReportJSON(row[field.Id], expected) {
+			if !sameJSONValue(row[field.Id], expected) {
 				return gerror.NewCodef(consts.CodeBadRequest, "只读字段不可修改:%s", field.Label)
 			}
 		}
@@ -1157,12 +1209,8 @@ func assertReadOnlyReportFields(schema *reportspec.Schema, rows []map[string]any
 	return nil
 }
 
-func sameReportJSON(left, right any) bool {
-	leftBody, leftErr := json.Marshal(left)
-	rightBody, rightErr := json.Marshal(right)
-	return leftErr == nil && rightErr == nil && string(leftBody) == string(rightBody)
-}
-
+// canEditReport 判定填报编辑权：仅任务创建人与当前执行人。
+// 参与者与其他管理员不在此函数旁路；管理动作权限由 taskPermissions 单独表达。
 func canEditReport(task *taskRecord, userID string) bool {
 	if task == nil {
 		return false
@@ -1170,6 +1218,9 @@ func canEditReport(task *taskRecord, userID string) bool {
 	return task.Entity.CreatorId == userID || task.Entity.ExecutorId == userID
 }
 
+// hasChildTasks 判断任务是否有未删除直属子任务。
+// 只数直属，不递归；父级汇总也只覆盖直属子任务，口径保持一致。
+// tx 为 nil 时走非事务连接。
 func hasChildTasks(ctx context.Context, tx gdb.TX, taskID string) (bool, error) {
 	cols := dao.TcTask.Columns()
 	query := dao.TcTask.Ctx(ctx)
@@ -1180,6 +1231,9 @@ func hasChildTasks(ctx context.Context, tx gdb.TX, taskID string) (bool, error) 
 	return count > 0, err
 }
 
+// taskExecutorLabel 返回组合快照中 Ownership 的展示名。
+// 优先执行人姓名；用户已删除或姓名为空时回退任务名，保证导出表中
+// 「执行人」列不会出现空白。查询失败不阻断导出。
 func taskExecutorLabel(ctx context.Context, task *taskRecord) string {
 	if task.Entity.ExecutorId != "" {
 		names, err := userNames(ctx, []string{task.Entity.ExecutorId})
@@ -1192,12 +1246,14 @@ func taskExecutorLabel(ctx context.Context, task *taskRecord) string {
 	return task.Entity.Name
 }
 
+// updateTaskReportPayload 在任务 payload 的 report 子对象上做浅合并。
+// 只改 updates 指定的键，保留 reportId/schema/filter 等其他键；payload 其他
+// 顶层字段（workflow/links/attachments/reminders）原样保留。
+// payload 或 report 不是合法对象时返回 400，避免把坏结构写回数据库。
 func updateTaskReportPayload(raw string, updates map[string]any) (string, error) {
-	fields := map[string]json.RawMessage{}
-	if strings.TrimSpace(raw) != "" {
-		if err := json.Unmarshal([]byte(raw), &fields); err != nil {
-			return "", gerror.NewCode(consts.CodeBadRequest, "任务内容格式不正确")
-		}
+	fields, err := decodePayloadObject(raw)
+	if err != nil {
+		return "", err
 	}
 	report := map[string]json.RawMessage{}
 	if value, ok := fields["report"]; ok && string(value) != "null" {
@@ -1224,6 +1280,8 @@ func updateTaskReportPayload(raw string, updates map[string]any) (string, error)
 	return string(merged), nil
 }
 
+// buildTaskPayloadWithReport 从流程模板原始 JSON + 内容区构造初始 payload。
+// 模板 JSON 必须是合法对象，否则拒绝创建；binding 为 nil 时不写 report 键。
 func buildTaskPayloadWithReport(
 	workflowRaw string, content ContentInput, binding *ReportBinding,
 ) (string, error) {
@@ -1244,14 +1302,16 @@ func buildTaskPayloadWithReport(
 	return marshalPayloadFields(fields, content)
 }
 
+// buildDispatchTaskPayload 为下发的子任务构造 payload。
+// 从父任务 payload 复制 workflow/reminders/links/attachments，但先删除父级
+// report 再写入子级 binding：子任务的数据范围与绑定快照必须独立，
+// 不能沿用父任务的 report 键。
 func buildDispatchTaskPayload(
 	parentRaw string, content ContentInput, binding *ReportBinding,
 ) (string, error) {
-	fields := map[string]json.RawMessage{}
-	if strings.TrimSpace(parentRaw) != "" {
-		if err := json.Unmarshal([]byte(parentRaw), &fields); err != nil {
-			return "", gerror.NewCode(consts.CodeBadRequest, "任务内容格式不正确")
-		}
+	fields, err := decodePayloadObject(parentRaw)
+	if err != nil {
+		return "", err
 	}
 	delete(fields, "report")
 	if binding != nil {
@@ -1264,6 +1324,9 @@ func buildDispatchTaskPayload(
 	return marshalPayloadFields(fields, content)
 }
 
+// insertTaskReportDraft 创建任务时写入初始填报行。
+// revision 固定从 0 开始；draft 由 reportCreation 按执行人数据范围生成，
+// 调用方必须已在同一事务内校验过绑定模板与附件归属。
 func insertTaskReportDraft(
 	ctx context.Context, tx gdb.TX, taskID string, draft any, actorID string, now *gtime.Time,
 ) error {
@@ -1286,6 +1349,14 @@ type reportCreation struct {
 	executorFilter map[string][]reportspec.Filter
 }
 
+// prepareTaskReportCreation 在建任务事务内解析填报模板并生成分配计划。
+//
+// 输入 input=nil 表示任务不绑定填报，直接返回 (nil,nil)。模板必须可见
+// （共享/本人/管理员），并在此处锁行读取快照；executorFilters 是各执行人
+// 的数据范围（来自创建请求的成员 filter），用于表格填报的按行拆分。
+// 返回的 plan 尚未写库，由调用方按父/子任务分别取 draft 与 binding。
+// 错误：模板缺失/无权/结构坏、数据范围不合法、初始行格式坏或附件无权，
+// 全部返回 400/403/404，由外层事务整体回滚。
 func prepareTaskReportCreation(
 	ctx context.Context, tx gdb.TX, actorID string,
 	input *ReportCreateInput, executorFilters map[string][]reportspec.Filter,
@@ -1368,6 +1439,8 @@ func prepareTaskReportCreation(
 	return plan, nil
 }
 
+// filterOf 返回指定执行人的数据范围：优先其成员级 filter，否则回退任务级
+// reportFilter（即下发给多个执行人时共用的默认范围）。
 func (plan *reportCreation) filterOf(executorID string) []reportspec.Filter {
 	if plan == nil {
 		return nil
@@ -1378,6 +1451,9 @@ func (plan *reportCreation) filterOf(executorID string) []reportspec.Filter {
 	return plan.reportFilter
 }
 
+// draftOf 生成执行人的初始草稿：表格按 filter 从母版行拆分，其余类型
+// 使用模板默认值（对象/表单）或空 Excel 句柄。filter 不匹配任何行时
+// 得到空表格草稿，这是合法状态，由后续编辑补行。
 func (plan *reportCreation) draftOf(executorID string) any {
 	if plan == nil {
 		return nil
@@ -1388,6 +1464,9 @@ func (plan *reportCreation) draftOf(executorID string) any {
 	return reportspec.FilterRows(plan.masterRows, plan.filterOf(executorID))
 }
 
+// parentDraft 生成 fan-out 父任务的初始草稿。
+// 表格父任务保留完整母版行（用于后续汇总/分配），不套执行人 filter；
+// 其余类型与普通任务一致，取模板默认值。
 func (plan *reportCreation) parentDraft() any {
 	if plan == nil {
 		return nil
@@ -1400,6 +1479,9 @@ func (plan *reportCreation) parentDraft() any {
 	return rows
 }
 
+// bindingOf 生成执行人子任务的绑定快照。
+// 快照包含模板 ID、schema 与执行人 filter；写进子任务 payload 后，
+// 即使模板后续修改，子任务仍按创建时结构渲染与校验。
 func (plan *reportCreation) bindingOf(executorID string) *ReportBinding {
 	if plan == nil || plan.template == nil {
 		return nil
@@ -1410,6 +1492,9 @@ func (plan *reportCreation) bindingOf(executorID string) *ReportBinding {
 	}
 }
 
+// parentBinding 生成 fan-out 父任务的绑定快照。
+// 父任务默认不参与汇总（ParentParticipates=false），避免父级行与子任务行
+// 重复计入；需要时由 SetTaskReportParentParticipation 显式打开。
 func (plan *reportCreation) parentBinding() *ReportBinding {
 	if plan == nil || plan.template == nil {
 		return nil
@@ -1419,6 +1504,9 @@ func (plan *reportCreation) parentBinding() *ReportBinding {
 	}
 }
 
+// assertDisjointRows 保证同一母版行不会落入多个执行人的 filter。
+// 只对表格模板且执行人 >= 2 时生效；行同时匹配多个 filter 会让同一数据被
+// 重复下发，返回 400。空 filter 视为全匹配，因此多人下发时必须显式配置范围。
 func (plan *reportCreation) assertDisjointRows(executors []string) error {
 	if plan == nil || plan.schema.Kind != reportspec.KindTable || len(executors) < 2 {
 		return nil
@@ -1437,6 +1525,8 @@ func (plan *reportCreation) assertDisjointRows(executors []string) error {
 	return nil
 }
 
+// parseReportFilterRaw 解析成员级数据范围；空串与 null 视为未配置（nil）。
+// 只做 JSON 形状解码，字段是否存在、类型是否可筛选交给 reportspec.ValidateFilters。
 func parseReportFilterRaw(raw json.RawMessage) ([]reportspec.Filter, error) {
 	if len(strings.TrimSpace(string(raw))) == 0 || string(raw) == "null" {
 		return nil, nil
@@ -1448,6 +1538,9 @@ func parseReportFilterRaw(raw json.RawMessage) ([]reportspec.Filter, error) {
 	return filters, nil
 }
 
+// parseExecutorReportFilters 从创建入参中提取执行人级数据范围。
+// 只处理 role=executor 且非创建人的成员；空 filter 不落 map，交由 filterOf
+// 回退任务级范围。filter JSON 坏时返回 400，不静默忽略以避免错误分配。
 func parseExecutorReportFilters(
 	members []MemberInput, creatorID string,
 ) (map[string][]reportspec.Filter, error) {
@@ -1471,14 +1564,9 @@ func parseExecutorReportFilters(
 	return filters, nil
 }
 
-func rawJSONMessage(value string) json.RawMessage {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" || trimmed == "null" || !json.Valid([]byte(trimmed)) {
-		return nil
-	}
-	return json.RawMessage(trimmed)
-}
-
+// rawJSONValue 把数据库中的 JSON 原文/字节解码成通用值。
+// RawMessage 与 string 走 json.Unmarshal；null、空白或坏 JSON 返回 nil，
+// 让上层按「无数据」处理而不是把坏值当成空对象。其他类型原样返回。
 func rawJSONValue(value any) any {
 	switch item := value.(type) {
 	case json.RawMessage:
@@ -1505,6 +1593,7 @@ func rawJSONValue(value any) any {
 	}
 }
 
+// boolInt 把布尔转成数据库的 0/1 小整数，避免 MySQL 布尔字面量差异。
 func boolInt(value bool) int {
 	if value {
 		return 1
@@ -1518,35 +1607,15 @@ func reportFileIDsOf(schema *reportspec.Schema, value any) []string {
 		return nil
 	}
 	if schema.Kind == reportspec.KindExcel {
-		record, ok := value.(map[string]any)
-		if !ok {
-			return nil
-		}
-		if fileID, ok := record["fileId"].(string); ok && strings.TrimSpace(fileID) != "" {
-			return []string{fileID}
-		}
-		out := make([]string, 0)
-		switch values := record["fileIds"].(type) {
-		case []string:
-			out = append(out, values...)
-		case []any:
-			for _, item := range values {
-				if fileID, ok := item.(string); ok {
-					out = append(out, fileID)
-				}
-			}
-		}
-		filtered := out[:0]
-		for _, fileID := range out {
-			if strings.TrimSpace(fileID) != "" {
-				filtered = append(filtered, fileID)
-			}
-		}
-		return uniqueStrings(filtered)
+		return excelFileIDsOf(value)
 	}
 	return reportspec.AttachmentIDs(schema, reportspec.RowsOf(schema, value))
 }
 
+// syncReportAttachmentRefs 把填报值里的文件 ID 同步到 tc_attachment_ref。
+// source_type 只能是 report_draft 或 report_synced，source_id 固定为任务 ID：
+// 一个任务每种来源只有一份引用集合，重复保存按集合差异增删。
+// 调用方必须处于事务中；附件归属已由保存/提交路径提前校验。
 func syncReportAttachmentRefs(
 	ctx context.Context, tx gdb.TX, taskID, sourceType string,
 	schema *reportspec.Schema, value any, actorID string, now *gtime.Time,

@@ -61,13 +61,8 @@ type Row struct {
 	UpdatedAt *gtime.Time `json:"updatedAt"`
 }
 
-// Input 是创建/修改模板入参。
-type Input struct {
-	Name     string   `json:"name"`
-	Statuses []Status `json:"statuses"`
-	Initial  string   `json:"initial"`
-	Edges    []Edge   `json:"edges"`
-}
+// Input 是创建/修改模板入参；字段与 Payload 完全一致，保留独立名字表达入参语义。
+type Input = Payload
 
 // List 返回未删除的模板。
 func List(ctx context.Context) ([]Row, error) {
@@ -169,22 +164,6 @@ func Remove(ctx context.Context, id, actorID string) error {
 	return nil
 }
 
-// StatusesOf 返回 payload 中的状态定义。
-func StatusesOf(payload Payload) []Status {
-	return payload.Statuses
-}
-
-// TerminalStatuses 返回终态集合。
-func TerminalStatuses(payload Payload) []string {
-	out := make([]string, 0)
-	for _, status := range payload.Statuses {
-		if status.Terminal {
-			out = append(out, status.Value)
-		}
-	}
-	return out
-}
-
 func decodePayload(raw string) (Payload, error) {
 	var payload Payload
 	if strings.TrimSpace(raw) == "" {
@@ -211,8 +190,14 @@ func normalize(input Input) (Payload, error) {
 	values := map[string]bool{}
 	for _, item := range input.Statuses {
 		value := strings.TrimSpace(item.Value)
-		if value == "" || len([]rune(value)) > 32 || values[value] {
-			continue
+		if value == "" {
+			return Payload{}, gerror.NewCode(consts.CodeBadRequest, "状态标识不能为空")
+		}
+		if len([]rune(value)) > 32 {
+			return Payload{}, gerror.NewCodef(consts.CodeBadRequest, "状态标识最长 32 字符:%s", value)
+		}
+		if values[value] {
+			return Payload{}, gerror.NewCodef(consts.CodeBadRequest, "状态标识重复:%s", value)
 		}
 		label := strings.TrimSpace(item.Label)
 		if label == "" {
@@ -220,9 +205,6 @@ func normalize(input Input) (Payload, error) {
 		}
 		values[value] = true
 		statuses = append(statuses, Status{Value: value, Label: label, Terminal: item.Terminal})
-	}
-	if len(statuses) == 0 {
-		return Payload{}, gerror.NewCode(consts.CodeBadRequest, "至少要有 1 个状态")
 	}
 	initial := strings.TrimSpace(input.Initial)
 	if !values[initial] {

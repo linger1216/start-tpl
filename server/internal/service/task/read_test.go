@@ -268,6 +268,45 @@ func TestTaskDetail(t *testing.T) {
 	}
 }
 
+// TestTaskReadDirectParentOnly 锁定可见性只认直接父任务:
+// 直接父任务的创建人/参与者可读子任务,祖父任务相关方不可读孙任务。
+func TestTaskReadDirectParentOnly(t *testing.T) {
+	ctx := taskTestContext(t)
+	rootCreator := insertTaskUser(t, ctx, "父链根创建者")
+	rootMember := insertTaskUser(t, ctx, "父链根参与者")
+	childCreator := insertTaskUser(t, ctx, "父链子创建者")
+	payload := marshalTaskPayload(t, map[string]any{"workflow": workflowPayload()})
+	rootID, childID, grandID := ids.New(), ids.New(), ids.New()
+	insertTaskRow(t, ctx, rootID, "父链根任务", "", rootCreator, "", "open", payload, nil, nil)
+	insertTaskRow(t, ctx, childID, "父链子任务", rootID, childCreator, "", "open", payload, nil, nil)
+	insertTaskRow(t, ctx, grandID, "父链孙任务", childID, childCreator, "", "open", payload, nil, nil)
+	cleanupTaskRows(t, ctx, rootID, childID, grandID)
+	if _, err := dao.TcMember.Ctx(ctx).Data(do.TcMember{
+		Id: ids.New(), TaskId: rootID, UserId: rootMember, Status: 1,
+		CreatedAt: gtime.Now(), UpdatedAt: gtime.Now(),
+	}).Insert(); err != nil {
+		t.Fatalf("创建根任务参与者: %v", err)
+	}
+
+	if _, err := tasksvc.GetTaskDetail(ctx, rootCreator, childID); err != nil {
+		t.Fatalf("直接父任务创建者应可读子任务: %v", err)
+	}
+	if _, err := tasksvc.GetTaskDetail(ctx, rootMember, childID); err != nil {
+		t.Fatalf("直接父任务参与者应可读子任务: %v", err)
+	}
+	for name, userID := range map[string]string{
+		"祖父任务创建者": rootCreator,
+		"祖父任务参与者": rootMember,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := tasksvc.GetTaskDetail(ctx, userID, grandID); err == nil ||
+				gerror.Code(err).Code() != consts.CodeForbidden.Code() {
+				t.Fatalf("祖父任务相关方不应可读孙任务: %v", err)
+			}
+		})
+	}
+}
+
 func TestTaskChildrenList(t *testing.T) {
 	ctx := taskTestContext(t)
 	creator := insertTaskUser(t, ctx, "子任务创建者")

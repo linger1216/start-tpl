@@ -5,11 +5,12 @@ import { Checkbox } from "#/components/ui/checkbox";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
-import { useTRPC } from "#/lib/api/trpc-compat";
+import { taskClose } from "#/lib/api/task-close";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import {
 	CADENCE_LABELS,
 	CHANNEL_LABELS,
+	type Channel,
 	type ExecutorReminderRule,
 	executorSummaryOf,
 	MAX_DAYS_BEFORE,
@@ -24,6 +25,7 @@ import {
 import { formatLocalMinute } from "#/lib/time";
 
 const CADENCE_ITEMS = REMINDER_CADENCES.map((value) => ({ value, label: CADENCE_LABELS[value] }));
+/** 周几展示:与 `formatLocalMinute()` 同用本地时区,Date.getDay() 的 0 = 周日 */
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
 
 /** `提醒时间` 两侧的控件间距统一 8px,别让"频率 / 时间 / 天数"看着像三件不相关的事 */
@@ -35,22 +37,36 @@ function FieldLabel({ htmlFor, children }: { htmlFor: string; children: React.Re
 	);
 }
 
-function ChannelPicker({
+/**
+ * 提醒方式多选(站内 / 邮件 / 短信…),两块提醒配置共用。
+ *
+ * - 纯受控展示组件:只按 `REMINDER_CHANNELS` 顺序增删勾选值,不做「至少选一项」校验;
+ *   业务校验与试错提示留在调用方(两块的启用条件不同)。
+ * - `idPrefix` 必传且两块配置要不同:Checkbox 的 `id` / `htmlFor` 靠它保持唯一,
+ *   否则同一页两个 picker 点标签会串。
+ * - `showLabel={false}` 用于空间紧张、外层已有图例的场景。
+ */
+export function ChannelPicker({
 	idPrefix,
 	value,
 	onChange,
+	disabled = false,
+	showLabel = true,
 }: {
 	idPrefix: string;
-	value: TaskReminderConfig["node"]["channels"];
-	onChange: (channels: TaskReminderConfig["node"]["channels"]) => void;
+	value: readonly Channel[];
+	onChange: (channels: Channel[]) => void;
+	disabled?: boolean;
+	showLabel?: boolean;
 }) {
 	return (
 		<div className="flex flex-wrap items-center gap-3 text-xs">
-			<span className="text-xs text-muted-foreground">提醒方式</span>
+			{showLabel && <span className="text-xs text-muted-foreground">提醒方式</span>}
 			{REMINDER_CHANNELS.map((channel) => (
 				<label key={channel} htmlFor={`${idPrefix}-${channel}`} className="flex items-center gap-1.5">
 					<Checkbox
 						id={`${idPrefix}-${channel}`}
+						disabled={disabled}
 						checked={value.includes(channel)}
 						onCheckedChange={(checked) =>
 							onChange(checked ? [...value, channel] : value.filter((item) => item !== channel))
@@ -66,15 +82,14 @@ function ChannelPicker({
 /**
  * 提醒日期预览:频率那一行右侧一颗图标,**悬停 / 键盘 focus** 出前 5 次提醒的具体日期。
  *
- * 计算走服务端(`reminderRulePreview`)—— 节假日数据(2011–2026)不进客户端包,也保证与真正排期同一份代码。
+ * 计算走服务端(`reminderRulePreview`)—— 节假日数据(2011–2027)不进客户端包,也保证与真正排期同一份代码。
  * 提醒关闭 / 没填截止时间时,图标置灰但**照样能悬停**(用 `aria-disabled` 而不是 `disabled`,
  * 否则鼠标事件不触发,用户就看不到"为什么不能预览")。
  */
 function ReminderPreview({ rule, dueAt }: { rule: ExecutorReminderRule; dueAt: string | null }) {
-	const trpc = useTRPC();
 	const reason = rule.cadence === "off" ? "截止提醒已关闭,先选一个频率。" : dueAt ? null : "先填上截止时间。";
 	const query = useQuery(
-		trpc.taskClose.reminderRulePreview.queryOptions({ executor: rule, dueAt: dueAt ?? "" }, { enabled: !reason }),
+		taskClose.reminderRulePreview.queryOptions({ executor: rule, dueAt: dueAt ?? "" }, { enabled: !reason }),
 	);
 	const preview = query.data;
 	return (
@@ -119,7 +134,7 @@ function ReminderPreview({ rule, dueAt }: { rule: ExecutorReminderRule; dueAt: s
  * - **执行人截止提醒**:频率(关闭 / 每天 / 每周)+ 时间点 + 提前几天(窗口),只在**工作日**提醒;
  * - **节点处理人未查看提醒**:未查看超过 X 时长提醒一次。
  *
- * 规则本身在 `lib/task/reminder-spec.ts`(含工作日展开),这里只做交互。
+ * 规则形状在 `lib/task/reminder-spec.ts`;工作日展开与排期由服务端计算,这里只做交互。
  */
 export function TaskReminderConfigEditor({
 	value,

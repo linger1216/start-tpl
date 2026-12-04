@@ -46,6 +46,10 @@ func TestParseRejectsInvalidSchemas(t *testing.T) {
 	cases := map[string]string{
 		"重复字段": `{"id":"s","kind":"OBJECT","fields":[
 			{"id":"a","label":"A","type":"text"},{"id":"a","label":"B","type":"text"}]}`,
+		"字段名称重复": `{"id":"s","kind":"OBJECT","fields":[
+			{"id":"a","label":"姓名","type":"text"},{"id":"b","label":" 姓名 ","type":"text"}]}`,
+		"元素字段名称重复": `{"id":"s","kind":"OBJECT","fields":[{"id":"a","label":"A","type":"array",
+			"itemFields":[{"id":"x","label":"名称","type":"text"},{"id":"y","label":"名称","type":"text"}]}]}`,
 		"选择缺选项": `{"id":"s","kind":"OBJECT","fields":[{"id":"a","label":"A","type":"select"}]}`,
 		"选项重复": `{"id":"s","kind":"OBJECT","fields":[
 			{"id":"a","label":"A","type":"select","options":["x","x"]}]}`,
@@ -73,6 +77,27 @@ func TestParseRejectsInvalidSchemas(t *testing.T) {
 				t.Fatal("应校验失败")
 			}
 		})
+	}
+}
+
+func TestFileIDLengthLimit(t *testing.T) {
+	fileID := strings.Repeat("f", reportspec.MaxFileIDLength)
+	excel := parseSchema(t, `{"id":"x","kind":"EXCEL","fields":[],
+		"excel":{"templateFileId":"`+fileID+`","sheetName":"Sheet1","dataStartRow":1}}`)
+	if excel.Excel == nil || excel.Excel.TemplateFileId != fileID {
+		t.Fatalf("36 字符文件 ID 应可保存: %+v", excel.Excel)
+	}
+	tooLong := fileID + "f"
+	if _, err := reportspec.Parse([]byte(`{"id":"x","kind":"EXCEL","fields":[],
+		"excel":{"templateFileId":"` + tooLong + `","sheetName":"Sheet1","dataStartRow":1}}`)); err == nil {
+		t.Fatal("超过 36 字符的文件 ID 应校验失败")
+	}
+	attachment := parseSchema(t, `{"id":"o","kind":"OBJECT","fields":[{"id":"file","label":"附件","type":"attachment"}]}`)
+	if issues := reportspec.ValidateValue(attachment, map[string]any{"file": []any{fileID}}); len(issues) != 0 {
+		t.Fatalf("36 字符附件 ID 应合法: %+v", issues)
+	}
+	if issues := reportspec.ValidateValue(attachment, map[string]any{"file": []any{tooLong}}); len(issues) == 0 {
+		t.Fatal("超过 36 字符的附件 ID 应校验失败")
 	}
 }
 
@@ -220,7 +245,8 @@ func TestValidateFiltersAndFilterRows(t *testing.T) {
 	schema := parseSchema(t, `{"id":"t","kind":"TABLE","fields":[
 		{"id":"region","label":"区域","type":"text"},
 		{"id":"tags","label":"标签","type":"multiselect","options":["a"]},
-		{"id":"file","label":"附件","type":"attachment"}
+		{"id":"file","label":"附件","type":"attachment"},
+		{"id":"rows","label":"明细","type":"array","itemFields":[{"id":"note","label":"备注","type":"text"}]}
 	]}`)
 	rows := []map[string]any{
 		{"region": "east", "tags": []any{"a"}},
@@ -234,6 +260,7 @@ func TestValidateFiltersAndFilterRows(t *testing.T) {
 		t.Fatalf("过滤结果不正确: %+v", got)
 	}
 	for name, filters := range map[string][][]reportspec.Filter{
+		"数组字段":  {{reportspec.Filter{Field: "rows", Value: "x"}}},
 		"多选字段":  {{reportspec.Filter{Field: "tags", Value: "a"}}},
 		"附件字段":  {{reportspec.Filter{Field: "file", Value: "f"}}},
 		"字段不存在": {{reportspec.Filter{Field: "missing", Value: "x"}}},

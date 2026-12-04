@@ -94,7 +94,7 @@ func TestTaskReportExportAndPreview(t *testing.T) {
 		t.Fatalf("预览结果不是单行表格: %#v", preview.Value)
 	}
 	row := rows[0]
-	if row["name"] != "'=SUM(1,2)" || row["count"] != float64(3) {
+	if row["name"] != "=SUM(1,2)" || row["count"] != float64(3) {
 		t.Fatalf("预览字段不正确: %+v", row)
 	}
 	if tags, ok := row["tags"].([]any); !ok || len(tags) != 2 || tags[0] != "甲" || tags[1] != "乙" {

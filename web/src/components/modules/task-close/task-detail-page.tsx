@@ -35,12 +35,13 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/component
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { writeSuccess } from "#/hooks/use-ledger-write";
-import { toApiError, toastApiError } from "#/lib/api/error";
+import { toApiError, toastApiError, trpcErrorCode } from "#/lib/api/error";
+import { taskClose } from "#/lib/api/task-close";
 import { useTRPC } from "#/lib/api/trpc-compat";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import { ROLE_LABEL, ROLE_WHY, statusesOf, statusLabelOf } from "#/lib/task/close-spec";
-import { isForbiddenError, isNotFoundError, orderHintOf, peopleOptionsOf, todoItemsOf } from "#/lib/task/close-view";
-import type { TaskAttachment, TaskPayload } from "#/lib/task/payload";
+import { orderHintOf, peopleOptionsOf, todoItemsOf } from "#/lib/task/close-view";
+import type { TaskAttachment, TaskContent } from "#/lib/task/payload";
 import { cn } from "#/lib/utils";
 
 /**
@@ -78,11 +79,19 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 	/** 当前打开的表单弹窗(编辑 / 删任务 / 加成员 / 附件)—— 一个开关,不再一个弹窗一个 boolean */
 	const [dialog, setDialog] = useState<"edit" | "remove" | "member" | "attach" | null>(null);
 	const [dispatchOpen, setDispatchOpen] = useState(false);
+	/** 子任务列表的页码(默认内嵌详情,只有翻页 / 搜索才走独立接口) */
 	const [childrenPage, setChildrenPage] = useState(1);
 	const [childrenKeyword, setChildrenKeyword] = useState("");
-	const editPayloadBaseline = useRef<TaskPayload | null>(null);
+	/**
+	 * 打开编辑弹窗那一刻的内容区基线(links + attachments)。
+	 *
+	 * `taskUpdate` 的 `expectedPayload` 用它做乐观锁:提交时服务端按规范化后的内容区比较,
+	 * 期间别人改了链接 / 附件就返回冲突,而不是静默覆盖;也只有内容未变时才向下级同步。
+	 * 基线必须在**打开弹窗时**取,不能用提交时的最新值,否则乐观锁失去意义。
+	 */
+	const editPayloadBaseline = useRef<TaskContent | null>(null);
 	const [reminderRecipient, setReminderRecipient] = useState<{ id: string; name: string } | null>(null);
-	/** 附件弹窗里的待提交附件(随 `task.payload.attachments` 走) */
+	/** 附件弹窗里的待提交附件(随内容区 attachments 走) */
 	const [draftAttachments, setDraftAttachments] = useState<TaskAttachment[]>([]);
 	const attachmentBaseline = useRef<string[]>([]);
 	/**
@@ -106,29 +115,35 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 	const [respond, setRespond] = useState<{ approved: boolean; id: string; reason: string } | null>(null);
 	/** 正在预览的附件(开弹窗看 / 下载) */
 	const preview = useAttachmentPreview<TaskAttachment>(taskId);
-	/** 动态一次取多少条(分页由 PaginationControl 管) */
+	/** 动态日志的页码(每页 20 条,分页由 PaginationControl 管) */
 	const [logPage, setLogPage] = useState(1);
 	/** 右侧检查器默认展开;收起后主内容占满宽度。 */
 	const [inspectorCollapsed, setInspectorCollapsed] = useState(false);
 
-	const detailQuery = useQuery(trpc.taskClose.taskGet.queryOptions({ id: taskId }));
-	const usersQuery = useQuery(trpc.user.list.queryOptions());
-	const childrenQuery = useQuery(
-		trpc.taskClose.taskChildrenList.queryOptions({
+	const detailQuery = useQuery(taskClose.taskGet.queryOptions({ id: taskId }));
+	// 用户列表只在真正要选人的弹窗里查:详情本身不依赖它,避免首屏多打一次全量用户接口。
+	const usersQuery = useQuery({
+		...trpc.user.list.queryOptions(),
+		enabled: dispatchOpen || dialog === "edit" || dialog === "member",
+	});
+	// 默认渲染详情内嵌的子任务;只有翻页或搜索时才走独立接口,省掉一次重复请求。
+	const childrenQuery = useQuery({
+		...taskClose.taskChildrenList.queryOptions({
 			taskId,
 			page: childrenPage,
 			pageSize: 20,
 			keyword: childrenKeyword || undefined,
 		}),
-	);
-	// 活动日志(`tc_log`):同一批 items 既画右栏「流程动态」里的「事件」段落,流程状态也由它派生
-	const logQuery = useQuery(trpc.taskClose.logList.queryOptions({ taskId, page: logPage, pageSize: 20 }));
+		enabled: childrenPage > 1 || childrenKeyword.trim() !== "",
+	});
+	// 活动日志(tc_log):只画右栏「动态」的事件段落;page 变化换 query key,每页 20 条
+	const logQuery = useQuery(taskClose.logList.queryOptions({ taskId, page: logPage, pageSize: 20 }));
 
-	const invalidate = () => queryClient.invalidateQueries(trpc.taskClose.pathFilter());
+	const invalidate = () => queryClient.invalidateQueries(taskClose.pathFilter());
 
 	/** 「发起审批 / 发起征询」—— 同一个接口:`toStatus` 有值 = 审批(锁任务),为空 = 征询 */
 	const actionMutation = useMutation(
-		trpc.taskClose.actionCreate.mutationOptions({
+		taskClose.actionCreate.mutationOptions({
 			onSuccess: async (_data, variables) => {
 				await invalidate();
 				setActionMode(null);
@@ -141,7 +156,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 
 	/** 转交执行人 */
 	const transferMutation = useMutation(
-		trpc.taskClose.taskTransfer.mutationOptions({
+		taskClose.taskTransfer.mutationOptions({
 			onSuccess: writeSuccess(invalidate, { close: () => setTransferTo(null), message: () => "已转交" }),
 			onError: toastApiError,
 		}),
@@ -149,16 +164,16 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 
 	/** 「改状态」—— 沿模板直接转移边执行 */
 	const transitMutation = useMutation(
-		trpc.taskClose.taskTransit.mutationOptions({
+		taskClose.taskTransit.mutationOptions({
 			onSuccess: writeSuccess(invalidate, { close: () => setStatusTo(null), message: () => "状态已更新" }),
 			onError: toastApiError,
 		}),
 	);
 
 	/** 答复动作(通过 / 驳回)—— 只有指派人本人能答;驳回要写原因(服务端也会拒空的) */
-	const viewMutation = useMutation(trpc.taskClose.actionView.mutationOptions({ onError: toastApiError }));
+	const viewMutation = useMutation(taskClose.actionView.mutationOptions({ onError: toastApiError }));
 	const respondMutation = useMutation(
-		trpc.taskClose.actionRespond.mutationOptions({
+		taskClose.actionRespond.mutationOptions({
 			onSuccess: async (_data, variables) => {
 				await invalidate();
 				setRespond(null);
@@ -170,14 +185,14 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 
 	/** 回复征询 —— 意见(+附件)落成一条评论,征询动作即算处理完(不做"通过 / 驳回"判卷) */
 	const replyMutation = useMutation(
-		trpc.taskClose.actionReply.mutationOptions({
+		taskClose.actionReply.mutationOptions({
 			onSuccess: writeSuccess(invalidate, { message: () => "意见已回复,进了评论区" }),
 			onError: toastApiError,
 		}),
 	);
 
 	const updateMutation = useMutation(
-		trpc.taskClose.taskUpdate.mutationOptions({
+		taskClose.taskUpdate.mutationOptions({
 			onSuccess: writeSuccess(invalidate, {
 				close: () => setDialog(null),
 				message: ({ syncedChildren }) =>
@@ -189,7 +204,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 
 	/** 附件弹窗专用保存 —— 只改 `payload.attachments`(创建者或管理员可修改;链接 / 说明服务端原样保留) */
 	const attachMutation = useMutation(
-		trpc.taskClose.taskAttach.mutationOptions({
+		taskClose.taskAttach.mutationOptions({
 			onSuccess: writeSuccess(invalidate, {
 				close: () => setDialog(null),
 				message: ({ syncedChildren }) =>
@@ -200,11 +215,11 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 	);
 
 	const removeMutation = useMutation(
-		trpc.taskClose.taskRemove.mutationOptions({
+		taskClose.taskRemove.mutationOptions({
 			onSuccess: () => {
 				setDialog(null);
 				toast.success("任务已删除");
-				void queryClient.invalidateQueries({ ...trpc.taskClose.pathFilter(), refetchType: "none" });
+				void queryClient.invalidateQueries({ ...taskClose.pathFilter(), refetchType: "none" });
 				void navigate({ to: "/task-close", replace: true });
 			},
 			onError: toastApiError,
@@ -212,7 +227,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 	);
 
 	const removeChildMutation = useMutation(
-		trpc.taskClose.taskRemove.mutationOptions({
+		taskClose.taskRemove.mutationOptions({
 			onSuccess: async ({ deletedCount }) => {
 				removeChild.dismiss();
 				await invalidate();
@@ -223,7 +238,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 	);
 
 	const memberAddMutation = useMutation(
-		trpc.taskClose.memberAdd.mutationOptions({
+		taskClose.memberAdd.mutationOptions({
 			onSuccess: writeSuccess(invalidate),
 			onError: toastApiError,
 		}),
@@ -243,7 +258,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 	};
 
 	const memberRemoveMutation = useMutation(
-		trpc.taskClose.memberRemove.mutationOptions({
+		taskClose.memberRemove.mutationOptions({
 			onSuccess: writeSuccess(invalidate),
 			onError: toastApiError,
 		}),
@@ -252,9 +267,9 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 	const userOptions = (usersQuery.data ?? []).map((row) => ({ value: row.id, label: row.name }));
 
 	/** 这条 id 在库里已经不存在了(被删 / 别人删了 / 手输错了) */
-	const taskMissing = detailQuery.isError && isNotFoundError(detailQuery.error);
+	const taskMissing = detailQuery.isError && trpcErrorCode(detailQuery.error) === "NOT_FOUND";
 	/** 不是任务相关方(直接访问别人的任务 URL 也走这条) */
-	const taskForbidden = detailQuery.isError && isForbiddenError(detailQuery.error);
+	const taskForbidden = detailQuery.isError && trpcErrorCode(detailQuery.error) === "FORBIDDEN";
 	const bouncedRef = useRef(false);
 
 	// 不存在 / 没权限都不留错误页:提示一声就回「我的任务」(replace —— 这条 URL 不该再进历史)
@@ -458,7 +473,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 				onTransfer={() => setTransferTo("")}
 				onDispatch={() => setDispatchOpen(true)}
 				onEdit={() => {
-					editPayloadBaseline.current = (task.payload as TaskPayload | null) ?? null;
+					editPayloadBaseline.current = { links: own.links, attachments: own.attachmentIds };
 					setDialog("edit");
 				}}
 				onRemove={() => setDialog("remove")}
@@ -689,7 +704,6 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 					open={dispatchOpen}
 					onOpenChange={setDispatchOpen}
 					taskId={task.id}
-					reportSchema={task.reportSchema}
 					meId={meId}
 					userOptions={userOptions}
 				/>

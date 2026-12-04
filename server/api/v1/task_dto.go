@@ -1,8 +1,11 @@
+// 任务详情聚合 DTO。
+//
+// 详情接口把任务、内容区、子任务、成员、动作、到达时间与「我能做什么」
+// 一次性返回，减少前端串行请求。TaskDetailTask 内嵌流程快照，
+// 因此即使模板后改，历史任务仍按创建时口径渲染。字段只读，写操作走独立接口。
 package v1
 
 import (
-	"encoding/json"
-
 	"github.com/gogf/gf/v2/frame/g"
 )
 
@@ -64,28 +67,14 @@ type TaskDetailTask struct {
 	UpdatedAt      *string             `json:"updatedAt"`
 	Priority       *int                `json:"priority"`
 	Terminal       bool                `json:"terminal"`
-	Payload        json.RawMessage     `json:"payload"`
 	Workflow       TaskWorkflowPayload `json:"workflow"`
-	ReportSchema   json.RawMessage     `json:"reportSchema"`
 	ReminderConfig TaskReminderConfig  `json:"reminderConfig"`
 }
 
-// TaskChildItem 是子任务列表项。
+// TaskChildItem 是子任务列表项，在详情子任务基础上额外输出 executorId。
 type TaskChildItem struct {
-	Id           string  `json:"id"`
-	Name         string  `json:"name"`
-	Description  string  `json:"description"`
-	Status       string  `json:"status"`
-	StatusLabel  string  `json:"statusLabel"`
-	CreatorId    string  `json:"creatorId"`
-	CreatorName  *string `json:"creatorName"`
-	ExecutorId   *string `json:"executorId"`
-	ExecutorName *string `json:"executorName"`
-	DueAt        *string `json:"dueAt"`
-	CreatedAt    *string `json:"createdAt"`
-	Priority     *int    `json:"priority"`
-	Terminal     bool    `json:"terminal"`
-	ChildCount   int     `json:"childCount"`
+	TaskDetailChildItem
+	ExecutorId *string `json:"executorId"`
 }
 
 // TaskDetailChildItem 是任务详情内嵌的直属子任务,不输出 executorId。
@@ -145,11 +134,15 @@ type TaskPermissions struct {
 	CanTransfer        bool     `json:"canTransfer"`
 }
 
+// GetTaskReq 是任务详情入参；调用者必须对任务可见。
 type GetTaskReq struct {
 	g.Meta `path:"/tasks/{id}" method:"get" tags:"Task" summary:"任务详情"`
 	Id     string `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
 }
 
+// GetTaskRes 是任务详情聚合结果。
+// Permissions 由服务端统一计算，前端不自行推导；Actions 返回全部未删除动作，
+// 前端按 status 过滤；Reached 记录各状态首次到达时间，用于流程耗时展示。
 type GetTaskRes struct {
 	Task          TaskDetailTask        `json:"task"`
 	Links         []TaskLinkBlock       `json:"links"`
@@ -164,6 +157,7 @@ type GetTaskRes struct {
 	MeId          string                `json:"meId"`
 }
 
+// ListTaskChildrenReq 是直属子任务列表入参；Keyword 模糊匹配名称。
 type ListTaskChildrenReq struct {
 	g.Meta   `path:"/tasks/{id}/children" method:"get" tags:"Task" summary:"任务直属子任务"`
 	Id       string `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
@@ -172,6 +166,7 @@ type ListTaskChildrenReq struct {
 	PageSize int    `json:"pageSize" p:"每页"`
 }
 
+// ListTaskChildrenRes 是直属子任务分页结果。
 type ListTaskChildrenRes struct {
 	Items    []TaskChildItem `json:"items"`
 	Total    int             `json:"total"`
@@ -179,15 +174,19 @@ type ListTaskChildrenRes struct {
 	PageSize int             `json:"pageSize"`
 }
 
+// GetTaskDefaultsReq 是新建任务默认值入参。
 type GetTaskDefaultsReq struct {
 	g.Meta `path:"/tasks/defaults" method:"get" tags:"Task" summary:"新建任务默认值"`
 }
 
+// GetTaskDefaultsRes 是新建任务默认值结果；由服务端按工作日/时区计算。
 type GetTaskDefaultsRes struct {
 	DueAt    *string `json:"dueAt"`
 	Priority int     `json:"priority"`
 }
 
+// GetTaskAttachmentURLReq 是任务附件访问地址入参。
+// Download=true 时返回带 Content-Disposition 的下载地址。
 type GetTaskAttachmentURLReq struct {
 	g.Meta   `path:"/tasks/{id}/attachments/{fileId}/url" method:"get" tags:"Task" summary:"任务附件访问地址"`
 	Id       string `json:"id" in:"path" p:"任务 ID" v:"required|max-length:36"`
@@ -195,10 +194,14 @@ type GetTaskAttachmentURLReq struct {
 	Download bool   `json:"download" p:"是否下载"`
 }
 
-type GetTaskAttachmentURLRes struct {
+// TaskFileURLRes 是任务域文件访问地址结果；URL 为短期签名地址。
+type TaskFileURLRes struct {
 	URL         string  `json:"url"`
 	OriginName  string  `json:"originName"`
 	ContentType *string `json:"contentType"`
 	Size        int64   `json:"size"`
 	Ext         *string `json:"ext"`
 }
+
+// GetTaskAttachmentURLRes 是任务附件访问地址结果。
+type GetTaskAttachmentURLRes = TaskFileURLRes

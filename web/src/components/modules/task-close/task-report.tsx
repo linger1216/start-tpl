@@ -17,7 +17,7 @@ import { DetailRow } from "#/components/ui/detail-row";
 import { Switch } from "#/components/ui/switch";
 import { TableResizeHandle } from "#/components/ui/table-resize-handle";
 import { toastApiError, trpcErrorCode } from "#/lib/api/error";
-import { useTRPC } from "#/lib/api/trpc-compat";
+import { taskClose } from "#/lib/api/task-close";
 import { stableJson } from "#/lib/task/json";
 import {
 	pasteReportGrid,
@@ -31,9 +31,20 @@ import { cn } from "#/lib/utils";
 
 /** 填报与说明、自由回复独立，数据和授权都由服务端提供。 */
 export function TaskReport({ taskId }: { taskId: string }) {
-	const trpc = useTRPC();
-	const report = useQuery(trpc.taskClose.reportGet.queryOptions({ taskId }));
+	const report = useQuery(taskClose.reportGet.queryOptions({ taskId }));
+	/** 编辑器重挂 key:自增一次 = 丢弃本地状态并按最新服务端数据重建 */
 	const [reloadKey, setReloadKey] = useState(0);
+	/**
+	 * 冲突后的「重新载入」。
+	 *
+	 * 只 refetch 不够:编辑器的 draft / revision 是 `useState` 初值,props 变化不会重置。
+	 * 所以先等新数据回来,再 bump `reloadKey` 让编辑器按新 key 重建 —— 等价于
+	 * 丢弃本地未保存内容、回到服务端最新版本。
+	 */
+	const reloadReport = async () => {
+		await report.refetch();
+		setReloadKey((key) => key + 1);
+	};
 	if (report.isPending)
 		return (
 			<ReportSection>
@@ -57,15 +68,7 @@ export function TaskReport({ taskId }: { taskId: string }) {
 		const schema = data.template.schema as Omit<TaskReportSchema, "kind"> & { kind: "EXCEL" };
 		const parentControls = data.canEdit
 			? (disabled = false) => (
-					<ParentReportControls
-						taskId={taskId}
-						data={data}
-						onReload={async () => {
-							await report.refetch();
-							setReloadKey((key) => key + 1);
-						}}
-						disabled={disabled}
-					/>
+					<ParentReportControls taskId={taskId} data={data} onReload={reloadReport} disabled={disabled} />
 				)
 			: undefined;
 		return data.hasChildren ? (
@@ -86,27 +89,14 @@ export function TaskReport({ taskId }: { taskId: string }) {
 		);
 	}
 	if (report.data.hasChildren)
-		return (
-			<TaskReportComposed
-				taskId={taskId}
-				data={report.data}
-				onReload={async () => {
-					await report.refetch();
-					setReloadKey((key) => key + 1);
-				}}
-				reloadKey={reloadKey}
-			/>
-		);
+		return <TaskReportComposed taskId={taskId} data={report.data} onReload={reloadReport} reloadKey={reloadKey} />;
 	return (
 		<TaskReportEditor
 			key={`${report.data.report.id}:${report.data.template.id}:${reloadKey}`}
 			taskId={taskId}
 			schema={report.data.template.schema}
 			data={report.data}
-			onReload={async () => {
-				await report.refetch();
-				setReloadKey((key) => key + 1);
-			}}
+			onReload={reloadReport}
 		/>
 	);
 }
@@ -130,7 +120,7 @@ function TaskReportComposed({
 	reloadKey: number;
 }) {
 	const schema = data.template.schema;
-	const submitSummary = useSubmitToParent(taskId);
+	const submitSummary = useSubmitToParent();
 	const scalarFields = schema.fields.filter((field) => field.type !== "array");
 	const arrayFields = schema.fields.filter((field) => field.type === "array");
 	const controls = data.canEdit
@@ -200,10 +190,9 @@ function ParentReportControls({
 	onReload: () => Promise<void>;
 	disabled?: boolean;
 }) {
-	const trpc = useTRPC();
 	const clear = useConfirm<Record<string, never>>();
 	const participation = useMutation(
-		trpc.taskClose.reportSetParentParticipation.mutationOptions({
+		taskClose.reportSetParentParticipation.mutationOptions({
 			onSuccess: async () => {
 				toast.success("汇总设置已更新");
 				await onReload();
@@ -212,7 +201,7 @@ function ParentReportControls({
 		}),
 	);
 	const clearDraft = useMutation(
-		trpc.taskClose.reportClearParentDraft.mutationOptions({
+		taskClose.reportClearParentDraft.mutationOptions({
 			onSuccess: async () => {
 				clear.dismiss();
 				toast.success("本级填报已清空");
@@ -257,7 +246,6 @@ function TaskReportEditor({
 	onReload: () => Promise<void>;
 	parentControls?: (disabled: boolean) => ReactNode;
 }) {
-	const trpc = useTRPC();
 	const client = useQueryClient();
 	const [draft, setDraft] = useState<Row | Row[]>(() =>
 		schema.kind === "TABLE" ? reportRowsOf(schema, data.report.draft) : (data.report.draft as Row | Row[]),
@@ -267,6 +255,7 @@ function TaskReportEditor({
 		Array.isArray(data.report.draft) ? data.report.draft.map(() => crypto.randomUUID()) : [],
 	);
 	const rowKeysRef = useRef(rowKeys);
+	/** 行数据代次:导入 / 重建后自增;异步上传回调据此丢弃过期写入,避免覆盖新草稿 */
 	const generationRef = useRef(0);
 	const replaceRowKeys = (keys: string[]) => {
 		rowKeysRef.current = keys;
@@ -292,11 +281,11 @@ function TaskReportEditor({
 	const [columnSizing, setColumnSizing] = useState<Record<string, number>>({});
 	/** 自动落草稿；冲突时保留本地内容，不覆盖其他人的修改。 */
 	const save = useMutation(
-		trpc.taskClose.reportSaveDraft.mutationOptions({
+		taskClose.reportSaveDraft.mutationOptions({
 			onSuccess: async (result, variables) => {
 				setRevision(result.revision);
 				if (stableJson(draftRef.current) === stableJson(variables.draft)) setDirty(false);
-				await client.invalidateQueries(trpc.taskClose.reportGet.queryFilter({ taskId }));
+				await client.invalidateQueries(taskClose.pathFilter());
 			},
 			onError: (error) => {
 				if (trpcErrorCode(error) === "CONFLICT") {
@@ -322,6 +311,7 @@ function TaskReportEditor({
 	}, [dirty, conflicted, saveFailed, save.isPending, data.canEdit, taskId, revision, draft, save.mutate, schema]);
 	const rows = reportRowsOf(schema, draft) as Row[];
 	const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+	// 行数变少(删除 / 导入)时把当前页夹到末页,避免停在一个没有内容的空页
 	const currentPage = Math.min(page, totalPages);
 	const pageStart = (currentPage - 1) * pageSize;
 	const pageRows = rows.slice(pageStart, pageStart + pageSize);
@@ -347,7 +337,7 @@ function TaskReportEditor({
 		setIssues([]);
 	};
 	/** 手动「提交」= 把子任务当前填报复制成父任务可见的那一版(不改 revision)。 */
-	const sync = useSubmitToParent(taskId);
+	const sync = useSubmitToParent();
 	/** 手动「保存」:把防抖里那一次立刻落库(父任务只读组合视图,没有保存按钮) */
 	const saveNow = async () => {
 		if (conflicted || saveFailed) {
@@ -400,11 +390,13 @@ function TaskReportEditor({
 						disabled={save.isPending || busy}
 						onImport={(value) => {
 							const next = value as Row | Row[];
+							// 整份新数据替换草稿;旧的行 key / 异步写入代次都作废
 							generationRef.current += 1;
 							setDraft(next);
 							replaceRowKeys(Array.isArray(next) ? next.map(() => crypto.randomUUID()) : []);
 							markDirty();
 							setIssues([]);
+							// 导入的是整份数据,从第一页开始看
 							setPage(1);
 						}}
 					/>
@@ -579,6 +571,7 @@ function TaskReportEditor({
 						onPageChange={setPage}
 						onPageSizeChange={(next) => {
 							setPageSize(next);
+							// 每页条数变了,旧页码没有意义,回到第一页
 							setPage(1);
 						}}
 					/>
@@ -607,6 +600,7 @@ function TaskReportEditor({
 								disabled={busy}
 								onClick={() => {
 									replaceRowKeys([...rowKeysRef.current, crypto.randomUUID()]);
+									// 新行追加在末尾;跳到最后一页,否则用户看不到刚加的那行
 									setPage(Math.ceil((rows.length + 1) / pageSize));
 									setDraft([
 										...rows,

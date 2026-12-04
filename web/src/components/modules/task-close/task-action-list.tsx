@@ -4,7 +4,7 @@ import { BlockHeader, InspectorSection } from "#/components/modules/task-close/b
 import { useConfirm } from "#/components/modules/task-close/use-confirm";
 import { ActionButton } from "#/components/ui/action-button";
 import { toastApiError } from "#/lib/api/error";
-import { useTRPC } from "#/lib/api/trpc-compat";
+import { taskClose } from "#/lib/api/task-close";
 
 type Action = { id: string; assigneeName: string | null };
 
@@ -17,14 +17,13 @@ type Action = { id: string; assigneeName: string | null };
  * 这里只留「撤回」:手动催办已经退役(没有写方),「历史催办」是个永远空的弹窗。
  */
 export function TaskActionList({ taskId, actions }: { taskId: string; actions: readonly Action[] }) {
-	const trpc = useTRPC();
 	const client = useQueryClient();
 	const del = useConfirm<Action>();
 	const withdraw = useMutation(
-		trpc.taskClose.actionWithdraw.mutationOptions({
+		taskClose.actionWithdraw.mutationOptions({
 			onSuccess: async () => {
 				del.dismiss();
-				await client.invalidateQueries(trpc.taskClose.pathFilter());
+				await client.invalidateQueries(taskClose.pathFilter());
 				toast.success("动作已撤回");
 			},
 			onError: toastApiError,

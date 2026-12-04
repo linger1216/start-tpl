@@ -1,8 +1,14 @@
+// 任务创建、修改、删除、附件维护与下发的 HTTP 契约。
+//
+// 写接口的服务端不变量：请求体中的附件/链接全部只能是「引用」，真实文件由
+// attachment_ref 指向；修改与下发使用明确的版本/期望值字段避免覆盖并发修改。
+// 多执行人创建会 fan-out 为「1 个父任务 + N 个子任务」，父任务仅用于汇总。
 package v1
 
 import "github.com/gogf/gf/v2/frame/g"
 
 // TaskContentInput 是任务可写内容区(链接 + 附件)。
+// Attachments 是文件 ID 列表，不是 URL；URL 由文件服务按权限临时签发。
 type TaskContentInput struct {
 	Links       []TaskLinkBlock `json:"links" p:"链接" v:"max-length:30"`
 	Attachments []string        `json:"attachments" p:"附件" v:"max-length:20"`
@@ -75,6 +81,8 @@ type AttachTaskRes struct {
 }
 
 // TaskDispatchTargetInput 是一次下发的目标。
+// Mode=filter 时按 Filter 圈定数据行；Mode=manual 时按 RowIndexes 精确选择。
+// 两种模式互斥，具体优先级由 service 判定。
 type TaskDispatchTargetInput struct {
 	UserId string `json:"userId" p:"下发对象" v:"required|max-length:36"`
 	// Mode 为 filter(默认)或 manual。

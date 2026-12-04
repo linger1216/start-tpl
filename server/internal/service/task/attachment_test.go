@@ -54,8 +54,12 @@ func assertTaskAttachmentReadable(
 	t *testing.T, ctx context.Context, taskID, userID, fileID string, want bool,
 ) {
 	t.Helper()
-	got, err := tasksvc.CanReadTaskAttachment(ctx, taskID, userID, fileID)
-	if err != nil {
+	// 用签发入口复核归属:不可读或未被引用返回 404;存储未配置时 CodeUnavailable
+	// 仍发生在归属校验之后,按「可读」处理。
+	_, err := tasksvc.GetTaskAttachmentURL(ctx, userID, taskID, fileID, false)
+	got := err == nil || gerror.Code(err).Code() == consts.CodeUnavailable.Code()
+	if err != nil && gerror.Code(err).Code() != consts.CodeNotFound.Code() &&
+		gerror.Code(err).Code() != consts.CodeUnavailable.Code() {
 		t.Fatalf("附件鉴权出错: %v", err)
 	}
 	if got != want {

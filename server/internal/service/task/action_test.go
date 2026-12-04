@@ -314,15 +314,15 @@ func TestActionConsultReply(t *testing.T) {
 	if action.ActionStatus != "active" || action.IsLocking != 0 || action.ToStatus != "" {
 		t.Fatalf("征询动作字段不正确: %+v", action)
 	}
-	if _, err = tasksvc.ReplyAction(ctx, outsider, "征询局外人", taskID, actionID, "围观"); err == nil ||
+	if _, err = tasksvc.ReplyActionWithMedia(ctx, outsider, "征询局外人", taskID, actionID, "围观", nil, nil); err == nil ||
 		gerror.Code(err).Code() != consts.CodeForbidden.Code() {
 		t.Fatalf("非被征询人回复应 403: %v", err)
 	}
-	if _, err = tasksvc.ReplyAction(ctx, executor, "征询处理人", taskID, actionID, "   "); err == nil ||
+	if _, err = tasksvc.ReplyActionWithMedia(ctx, executor, "征询处理人", taskID, actionID, "   ", nil, nil); err == nil ||
 		!strings.Contains(err.Error(), "回复内容不能为空") {
 		t.Fatalf("空白回复应 400: %v", err)
 	}
-	commentID, err := tasksvc.ReplyAction(ctx, executor, "征询处理人", taskID, actionID, "先补台账")
+	commentID, err := tasksvc.ReplyActionWithMedia(ctx, executor, "征询处理人", taskID, actionID, "先补台账", nil, nil)
 	if err != nil {
 		t.Fatalf("回复征询: %v", err)
 	}
@@ -343,7 +343,7 @@ func TestActionConsultReply(t *testing.T) {
 	if !strings.Contains(log.Detail, "先补台账") || log.TargetId != commentID {
 		t.Fatalf("action.reply 日志不正确: %+v", log)
 	}
-	if _, err = tasksvc.ReplyAction(ctx, executor, "征询处理人", taskID, actionID, "再补一句"); err == nil ||
+	if _, err = tasksvc.ReplyActionWithMedia(ctx, executor, "征询处理人", taskID, actionID, "再补一句", nil, nil); err == nil ||
 		!strings.Contains(err.Error(), "已经回复过") {
 		t.Fatalf("重复回复应 400: %v", err)
 	}
@@ -401,7 +401,7 @@ func TestActionViewOnlyAssigneeCancelsRemindersAndIsIdempotent(t *testing.T) {
 		t.Fatalf("重复查看不应改写首次查看时间: %v -> %v", firstViewedAt, action.ViewedAt)
 	}
 
-	if _, err = tasksvc.ReplyAction(ctx, executor, "查看处理人", taskID, actionID, "已查看并回复"); err != nil {
+	if _, err = tasksvc.ReplyActionWithMedia(ctx, executor, "查看处理人", taskID, actionID, "已查看并回复", nil, nil); err != nil {
 		t.Fatalf("回复征询: %v", err)
 	}
 	if err = tasksvc.ViewAction(ctx, executor, taskID, actionID); err == nil ||

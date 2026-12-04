@@ -1,8 +1,15 @@
+// Package task 的任务成员管理与执行人转交。
+//
+// 锁顺序：所有成员写操作先 lockTaskRecord（行锁 tc_task），再读写 tc_member；
+// 不反向加锁，避免与状态推进/动作处理交叉死锁。
+// 不变量：创建人永远在 tc_task.creator_id 而不在成员表；执行人也不在成员表；
+// 参与者关系是可见性来源，移除成员前必须确认其没有未完成动作。
 package task
 
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/gogf/gf/v2/database/gdb"
@@ -14,6 +21,7 @@ import (
 	"stacktpl/server/internal/library/dbtx"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/model/do"
+	"stacktpl/server/internal/model/entity"
 )
 
 const (
@@ -35,6 +43,8 @@ type AddMembersInput struct {
 
 // normalizeCreateMembers 校验创建任务成员:创建人不入成员、成员去重、执行人去重。
 // 返回执行人列表(可能是多执行人 fan-out)与参与者列表。
+// 执行人同时出现在 members 中时只保留执行人身份；同一人既当执行人又当参与者
+// 视为参数冲突。所有错误都是 400，不查库。
 func normalizeCreateMembers(members []MemberInput, executorField, creatorID string) ([]string, []string, error) {
 	executors := make([]string, 0, len(members)+1)
 	participants := make([]string, 0, len(members))
@@ -78,27 +88,7 @@ func normalizeCreateMembers(members []MemberInput, executorField, creatorID stri
 	return executors, participants, nil
 }
 
-// assertTaskMemberUsersExist 验证成员用户在启用且未删除状态。
-func assertTaskMemberUsersExist(ctx context.Context, tx gdb.TX, userIDs []string, message string) error {
-	unique := uniqueStrings(userIDs)
-	if len(unique) == 0 {
-		return nil
-	}
-	cols := dao.SysUser.Columns()
-	count, err := dao.SysUser.Ctx(ctx).TX(tx).
-		WhereIn(cols.Id, unique).
-		Where(cols.Status, 1).
-		WhereNull(cols.DeletedAt).
-		Count()
-	if err != nil {
-		return err
-	}
-	if count != len(unique) {
-		return gerror.NewCode(consts.CodeNotFound, message)
-	}
-	return nil
-}
-
+// insertTaskMemberRows 在事务内批量写入成员；调用方已完成去重与存在性校验。
 func insertTaskMemberRows(
 	ctx context.Context, tx gdb.TX, taskID string, userIDs []string, actorID string, now *gtime.Time,
 ) error {
@@ -113,27 +103,20 @@ func insertTaskMemberRows(
 	return nil
 }
 
-// isTaskParticipantUser 判定任务相关方:创建人 / 执行人 / 管理员 / 在成员表里的人。
-func isTaskParticipantUser(
-	ctx context.Context, tx gdb.TX, task *taskRecord, userID string,
-) (bool, error) {
+// isTaskReader 判定任务可读者:管理员旁路,创建人 / 执行人 / 未软删成员。
+// tx 为 nil 时走非事务连接;非 nil 时与调用方共享事务快照。
+func isTaskReader(ctx context.Context, tx gdb.TX, task entity.TcTask, userID string) (bool, error) {
 	admin, err := IsAdmin(ctx, userID)
 	if err != nil || admin {
 		return admin, err
 	}
-	if task.Entity.CreatorId == userID || task.Entity.ExecutorId == userID {
-		return true, nil
-	}
-	cols := dao.TcMember.Columns()
-	count, err := dao.TcMember.Ctx(ctx).TX(tx).
-		Where(cols.TaskId, task.Entity.Id).
-		Where(cols.UserId, userID).
-		WhereNull(cols.DeletedAt).
-		Count()
-	return count > 0, err
+	return isTaskParticipantTx(ctx, tx, task, userID)
 }
 
 // AddMembers 添加参与者;任务相关方可以操作,执行人与创建人不进成员表。
+//
+// 本操作不是幂等的：已存在的成员会返回 400，便于前端提示；但重复 ID 在入参
+// 内会被先去重。日志按人逐条写，保证活动流能还原每次添加。
 func AddMembers(ctx context.Context, actorID, actorName, taskID string, input AddMembersInput) error {
 	userIDs := make([]string, 0, len(input.UserIds))
 	for _, userID := range input.UserIds {
@@ -150,20 +133,20 @@ func AddMembers(ctx context.Context, actorID, actorName, taskID string, input Ad
 		if err != nil {
 			return err
 		}
-		allowed, err := isTaskParticipantUser(ctx, tx, task, actorID)
+		allowed, err := isTaskReader(ctx, tx, task.Entity, actorID)
 		if err != nil {
 			return err
 		}
 		if !allowed {
 			return gerror.NewCode(consts.CodeForbidden, "只有任务创建者、管理员或任务成员可以做这个操作")
 		}
-		if containsString(userIDs, task.Entity.CreatorId) {
+		if slices.Contains(userIDs, task.Entity.CreatorId) {
 			return gerror.NewCode(consts.CodeBadRequest, "创建者不必进成员表(他是 tc_task.creator_id)")
 		}
-		if task.Entity.ExecutorId != "" && containsString(userIDs, task.Entity.ExecutorId) {
+		if task.Entity.ExecutorId != "" && slices.Contains(userIDs, task.Entity.ExecutorId) {
 			return gerror.NewCode(consts.CodeBadRequest, "这个人已经是任务的执行人了")
 		}
-		if err = assertTaskMemberUsersExist(ctx, tx, userIDs, "用户不存在"); err != nil {
+		if err = assertTaskUsersExist(ctx, tx, userIDs, true, "用户不存在"); err != nil {
 			return err
 		}
 		cols := dao.TcMember.Columns()
@@ -196,6 +179,10 @@ func AddMembers(ctx context.Context, actorID, actorName, taskID string, input Ad
 }
 
 // RemoveMember 移除参与者;仅创建者或管理员,关联表硬删。
+//
+// 硬删（Unscoped）是刻意为之：软删会占用 (task_id,user_id) 唯一键，
+// 导致同一用户被移除后无法再次加入。
+// 若该成员仍有 active/queued 未处理动作，禁止移除，避免动作失去处理人。
 func RemoveMember(ctx context.Context, actorID, actorName, taskID, userID string) error {
 	userID = strings.TrimSpace(userID)
 	if userID == "" {
@@ -242,6 +229,11 @@ func RemoveMember(ctx context.Context, actorID, actorName, taskID, userID string
 }
 
 // TransferExecutor 把执行人转交给同任务参与者;管理员或当前执行人可以操作。
+//
+// 事务内的顺序：锁任务 → 权限 → 校验目标 → 改 executor_id → 重排执行人提醒
+// → 维护成员表（新执行人移出、原执行人回补）→ 写日志。提醒重排与执行人变更
+// 必须同事务，否则崩溃窗口会留下「提醒发给旧执行人」的脏计划。
+// 通知在事务提交后发送，失败不影响转交结果。
 func TransferExecutor(ctx context.Context, actorID, actorName, taskID, targetID string) error {
 	targetID = strings.TrimSpace(targetID)
 	if targetID == "" {
@@ -332,7 +324,7 @@ func TransferExecutor(ctx context.Context, actorID, actorName, taskID, targetID 
 	if err != nil {
 		return err
 	}
-	notifyTaskUsers(ctx, actorID, "task", taskID, taskID, []string{targetID},
+	notifyTaskUsers(ctx, actorID, "task.assigned", "task", taskID, taskID, []string{targetID},
 		"task.transfer:"+taskID+":"+targetID, "任务已转交给你", "请及时查看并处理任务")
 	return nil
 }
