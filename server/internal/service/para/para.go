@@ -94,6 +94,23 @@ func List(ctx context.Context) ([]Row, error) {
 	return rows, nil
 }
 
+// GetByKey 读取单个参数,供创建后返回完整资源。
+func GetByKey(ctx context.Context, key string) (*Row, error) {
+	cols := dao.SysPara.Columns()
+	record, err := dao.SysPara.Ctx(ctx).Where(cols.ParaKey, key).WhereNull(cols.DeletedAt).One()
+	if err != nil {
+		return nil, err
+	}
+	if record.IsEmpty() {
+		return nil, gerror.NewCode(consts.CodeNotFound, "参数不存在")
+	}
+	var row entity.SysPara
+	if err = record.Struct(&row); err != nil {
+		return nil, err
+	}
+	return &Row{SysPara: row, Options: decodeOptions(row.ParaOptions)}, nil
+}
+
 func Create(ctx context.Context, key, value string, paraType int, group, remark string, status, editable int, options *Options, actorID string) error {
 	key = strings.TrimSpace(key)
 	if err := validateKey(key); err != nil {

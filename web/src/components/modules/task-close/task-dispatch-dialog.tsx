@@ -18,8 +18,8 @@ import {
 import { Input } from "#/components/ui/input";
 import type { MultiSelectOption } from "#/components/ui/multi-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 
 /** 下发子任务及其筛选、手动分配数据。 */
 export function TaskDispatchDialog({
@@ -103,7 +103,11 @@ export function TaskDispatchDialog({
 					: {}),
 			};
 		});
-		dispatchMutation.mutate({ taskId: taskId, targets });
+		dispatchMutation.mutate({
+			taskId: taskId,
+			targets,
+			expectedRevision: dispatchReportQuery.data?.report.revision,
+		});
 	};
 
 	return (

@@ -36,10 +36,16 @@ func (c *Controller) Page(ctx context.Context, req *v1.PageUsersReq) (*v1.PageUs
 	if err != nil {
 		return nil, err
 	}
+	items, err := toItems(result.Items)
+	if err != nil {
+		return nil, err
+	}
 	return &v1.PageUsersRes{
-		Items: toItems(result.Items),
-		Total: result.Total,
-		Stats: v1.UserStats{Total: result.Stats.Total, Assigned: result.Stats.Assigned},
+		Rows:     items,
+		Total:    result.Total,
+		Page:     result.Page,
+		PageSize: result.PageSize,
+		Stats:    v1.UserStats{Total: result.Stats.Total, Assigned: result.Stats.Assigned},
 	}, nil
 }
 
@@ -57,7 +63,11 @@ func (c *Controller) List(ctx context.Context, req *v1.AllUsersReq) (*v1.ListUse
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ListUsersRes{Rows: toItems(rows)}, nil
+	items, err := toItems(rows)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListUsersRes{Rows: items}, nil
 }
 
 // Create 处理新建账号请求，权限和业务错误交由统一响应中间件处理。
@@ -71,7 +81,11 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateUserReq) (*v1.Cre
 	if err != nil {
 		return nil, err
 	}
-	return &v1.CreateUserRes{Id: row.Id, Name: row.Name, Email: row.Email}, nil
+	item, err := toItem(usersvc.Row{User: *row})
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
 }
 
 // Import 处理批量导入账号请求，权限和业务错误交由统一响应中间件处理。
@@ -227,26 +241,34 @@ func writeUserAuditLog(ctx context.Context, operatorID, operatorName, path, labe
 	})
 }
 
-func toItems(rows []usersvc.Row) []v1.UserItem {
+func toItems(rows []usersvc.Row) ([]v1.UserItem, error) {
 	items := make([]v1.UserItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, toItem(row))
+		item, err := toItem(row)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
 	}
-	return items
+	return items, nil
 }
 
-func toItem(row usersvc.Row) v1.UserItem {
-	user := row.User
-	return v1.UserItem{
-		CommonDto:       v1.NewCommon(user.Id, user.Status, user.CreatedBy, user.UpdatedBy, user.CreatedAt, user.UpdatedAt),
-		Name:            user.Name,
-		Email:           user.Email,
-		Phone:           convert.Optional(user.Phone),
-		EmailVerified:   user.EmailVerified == 1,
-		Image:           convert.Optional(user.Image),
-		DepartmentIds:   row.DepartmentIDs,
-		DepartmentNames: row.DepartmentNames,
-		RoleIds:         row.RoleIDs,
-		RoleNames:       row.RoleNames,
+func toItem(row usersvc.Row) (v1.UserItem, error) {
+	item, err := convert.MapStruct[v1.UserItem](row)
+	if err != nil {
+		return item, err
 	}
+	user := row.User
+	// gconv 负责同名字段,这里只覆盖 DTO 的公共字段和语义转换。
+	item.CommonDto = v1.NewCommon(user.Id, user.Status, user.CreatedBy, user.UpdatedBy, user.CreatedAt, user.UpdatedAt)
+	item.Name = user.Name
+	item.Email = user.Email
+	item.Phone = convert.Optional(user.Phone)
+	item.EmailVerified = user.EmailVerified == 1
+	item.Image = convert.Optional(user.Image)
+	item.DepartmentIds = row.DepartmentIDs
+	item.DepartmentNames = row.DepartmentNames
+	item.RoleIds = row.RoleIDs
+	item.RoleNames = row.RoleNames
+	return item, nil
 }

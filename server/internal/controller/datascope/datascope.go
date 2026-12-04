@@ -4,7 +4,10 @@ import (
 	"context"
 	"strings"
 
+	"github.com/gogf/gf/v2/errors/gerror"
+
 	"stacktpl/server/api/v1"
+	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/controller/guard"
 	"stacktpl/server/internal/library/audit"
 	datascopesvc "stacktpl/server/internal/service/datascope"
@@ -25,7 +28,11 @@ func (c *Controller) Resources(ctx context.Context, req *v1.DataScopeResourcesRe
 	if err != nil {
 		return nil, err
 	}
-	return &v1.DataScopeResourcesRes{Rows: rows}, nil
+	items, err := toDataScopeResources(rows)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.DataScopeResourcesRes{Rows: items}, nil
 }
 
 // Plugins 处理规则可选值域插件请求，权限和业务错误交由统一响应中间件处理。
@@ -37,7 +44,11 @@ func (c *Controller) Plugins(ctx context.Context, req *v1.DataScopePluginsReq) (
 	if err != nil {
 		return nil, err
 	}
-	return &v1.DataScopePluginsRes{Rows: rows}, nil
+	items, err := toDataScopePlugins(rows)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.DataScopePluginsRes{Rows: items}, nil
 }
 
 // ListPolicies 处理数据范围规则请求，权限和业务错误交由统一响应中间件处理。
@@ -49,7 +60,11 @@ func (c *Controller) ListPolicies(ctx context.Context, req *v1.ListDataScopePoli
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ListDataScopePoliciesRes{Rows: rows}, nil
+	items, err := toDataScopePolicies(rows)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListDataScopePoliciesRes{Rows: items}, nil
 }
 
 // CreatePolicy 处理新增数据范围规则请求，权限和业务错误交由统一响应中间件处理。
@@ -66,7 +81,20 @@ func (c *Controller) CreatePolicy(ctx context.Context, req *v1.CreateDataScopePo
 	if err != nil {
 		return nil, err
 	}
-	return &v1.CreateDataScopePolicyRes{Id: id}, nil
+	rows, err := datascopesvc.ListPolicies(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.Id == id {
+			item, mapErr := toDataScopePolicy(row)
+			if mapErr != nil {
+				return nil, mapErr
+			}
+			return &item, nil
+		}
+	}
+	return nil, gerror.NewCode(consts.CodeNotFound, "新增规则后读取失败")
 }
 
 // UpdatePolicy 处理修改数据范围规则请求，权限和业务错误交由统一响应中间件处理。
@@ -128,7 +156,11 @@ func (c *Controller) Preview(ctx context.Context, req *v1.PreviewDataScopeReq) (
 		return nil, err
 	}
 	result.IsMe = targetID == identity.ID
-	return &v1.PreviewDataScopeRes{PreviewResult: result}, nil
+	preview, err := toDataScopePreview(result)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.PreviewDataScopeRes{DataScopePreview: preview}, nil
 }
 
 // ListPlugins 处理值域插件清单请求，权限和业务错误交由统一响应中间件处理。
@@ -140,7 +172,15 @@ func (c *Controller) ListPlugins(ctx context.Context, req *v1.ListDataPluginsReq
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ListDataPluginsRes{Builtin: datascopesvc.BuiltinPlugins(), Custom: custom}, nil
+	builtin, err := toDataScopePlugins(datascopesvc.BuiltinPlugins())
+	if err != nil {
+		return nil, err
+	}
+	rows, err := toDataScopePluginRows(custom)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListDataPluginsRes{Builtin: builtin, Custom: rows}, nil
 }
 
 // TestPlugin 处理试跑值域插件请求，权限和业务错误交由统一响应中间件处理。
@@ -156,7 +196,11 @@ func (c *Controller) TestPlugin(ctx context.Context, req *v1.TestDataPluginReq) 
 	if err != nil {
 		return nil, err
 	}
-	return &v1.TestDataPluginRes{PluginTest: result}, nil
+	pluginTest, err := toDataScopePluginTest(result)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.TestDataPluginRes{DataScopePluginTest: pluginTest}, nil
 }
 
 // CreatePlugin 处理新增值域插件请求，权限和业务错误交由统一响应中间件处理。
@@ -172,12 +216,29 @@ func (c *Controller) CreatePlugin(ctx context.Context, req *v1.CreateDataPluginR
 	if req.Status != nil {
 		status = *req.Status
 	}
-	err = datascopesvc.CreatePlugin(ctx, req.PluginKey, req.Label, req.OutputValues, deref(req.Remark), status, identity.ID)
+	outputs, err := fromDataScopeOutputs(req.OutputValues)
+	if err != nil {
+		return nil, err
+	}
+	err = datascopesvc.CreatePlugin(ctx, req.PluginKey, req.Label, outputs, deref(req.Remark), status, identity.ID)
 	writeAudit(ctx, identity.ID, identity.Name, "/data-plugins", "新增值域插件", req.PluginKey, err)
 	if err != nil {
 		return nil, err
 	}
-	return &v1.CreateDataPluginRes{PluginKey: req.PluginKey}, nil
+	rows, err := datascopesvc.CustomPlugins(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.PluginKey == req.PluginKey {
+			item, mapErr := toDataScopePluginRow(row)
+			if mapErr != nil {
+				return nil, mapErr
+			}
+			return &item, nil
+		}
+	}
+	return nil, gerror.NewCode(consts.CodeNotFound, "新增插件后读取失败")
 }
 
 // UpdatePlugin 处理修改值域插件请求，权限和业务错误交由统一响应中间件处理。
@@ -189,7 +250,11 @@ func (c *Controller) UpdatePlugin(ctx context.Context, req *v1.UpdateDataPluginR
 	if err != nil {
 		return nil, err
 	}
-	err = datascopesvc.UpdatePlugin(ctx, req.PluginKey, req.Label, req.OutputValues, req.Remark, req.Status, identity.ID)
+	outputs, err := fromDataScopeOutputsPtr(req.OutputValues)
+	if err != nil {
+		return nil, err
+	}
+	err = datascopesvc.UpdatePlugin(ctx, req.PluginKey, req.Label, outputs, req.Remark, req.Status, identity.ID)
 	writeAudit(ctx, identity.ID, identity.Name, "/data-plugins", "修改值域插件", req.PluginKey, err)
 	if err != nil {
 		return nil, err

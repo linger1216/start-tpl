@@ -34,7 +34,11 @@ func (c *Controller) Mine(ctx context.Context, req *v1.MineMenusReq) (*v1.MineMe
 	if err != nil {
 		return nil, err
 	}
-	return &v1.MineMenusRes{Rows: toItems(rows), Perms: perms}, nil
+	items, err := toItems(rows)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.MineMenusRes{Rows: items, Perms: perms}, nil
 }
 
 // List 处理全部菜单请求，权限和业务错误交由统一响应中间件处理。
@@ -46,7 +50,11 @@ func (c *Controller) List(ctx context.Context, req *v1.ListMenusReq) (*v1.ListMe
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ListMenusRes{Rows: toItems(rows)}, nil
+	items, err := toItems(rows)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListMenusRes{Rows: items}, nil
 }
 
 // Create 处理新增菜单请求，权限和业务错误交由统一响应中间件处理。
@@ -67,7 +75,10 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateMenuReq) (*v1.Men
 	if err != nil {
 		return nil, err
 	}
-	item := toItem(*row)
+	item, err := toItem(*row)
+	if err != nil {
+		return nil, err
+	}
 	return &item, nil
 }
 
@@ -81,7 +92,10 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateMenuReq) (*v1.Men
 	if err != nil {
 		return nil, err
 	}
-	item := toItem(*row)
+	item, err := toItem(*row)
+	if err != nil {
+		return nil, err
+	}
 	return &item, nil
 }
 
@@ -94,7 +108,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveMenuReq) (*v1.Rem
 	if err := menusvc.Remove(ctx, req.Id, identity.ID); err != nil {
 		return nil, err
 	}
-	return &v1.RemoveMenuRes{}, nil
+	return &v1.RemovedRes{Removed: 1}, nil
 }
 
 // Reorder 处理同级重排请求，权限和业务错误交由统一响应中间件处理。
@@ -106,30 +120,38 @@ func (c *Controller) Reorder(ctx context.Context, req *v1.ReorderMenusReq) (*v1.
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ReorderMenusRes{Updated: updated, Rows: toItems(rows)}, nil
+	items, err := toItems(rows)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ReorderMenusRes{Updated: updated, Rows: items}, nil
 }
 
-func toItems(rows []entity.SysMenu) []v1.MenuItem {
-	if rows == nil {
-		return nil
-	}
+func toItems(rows []entity.SysMenu) ([]v1.MenuItem, error) {
 	items := make([]v1.MenuItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, toItem(row))
+		item, err := toItem(row)
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, item)
 	}
-	return items
+	return items, nil
 }
 
-func toItem(row entity.SysMenu) v1.MenuItem {
-	return v1.MenuItem{
-		CommonDto: v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
-		ParentId:  convert.Optional(row.ParentId),
-		Name:      row.Name,
-		Path:      row.Path,
-		Icon:      convert.Optional(row.Icon),
-		Sort:      row.Sort,
-		Visible:   row.Visible,
-		Type:      row.Type,
-		Perm:      convert.Optional(row.Perm),
+func toItem(row entity.SysMenu) (v1.MenuItem, error) {
+	item, err := convert.MapStruct[v1.MenuItem](row)
+	if err != nil {
+		return item, err
 	}
+	item.CommonDto = v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt)
+	item.ParentId = convert.Optional(row.ParentId)
+	item.Name = row.Name
+	item.Path = row.Path
+	item.Sort = row.Sort
+	item.Visible = row.Visible
+	item.Type = row.Type
+	item.Icon = convert.Optional(row.Icon)
+	item.Perm = convert.Optional(row.Perm)
+	return item, nil
 }

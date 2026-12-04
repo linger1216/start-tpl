@@ -13,8 +13,8 @@ import { Avatar } from "#/components/ui/avatar";
 import { Button } from "#/components/ui/button";
 
 import { writeSuccess } from "#/hooks/use-ledger-write";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import { REJECT_NOTE_PREFIX } from "#/lib/task/close-spec";
 import type { TaskAttachment } from "#/lib/task/payload";
@@ -242,7 +242,7 @@ export function TaskComments({
 				title="删除评论"
 				description={(t) => `删除「${t.authorName ?? PLACEHOLDER_EMPTY}」的这条评论?删除后讨论流里不再显示。`}
 				isPending={removeMutation.isPending}
-				onConfirm={(t) => removeMutation.mutate({ id: t.id }, { onSuccess: del.dismiss })}
+				onConfirm={(t) => removeMutation.mutate({ taskId, id: t.id }, { onSuccess: del.dismiss })}
 			/>
 		</div>
 	);

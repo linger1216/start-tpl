@@ -46,6 +46,27 @@ const HTML_RESPONSE_HINT =
  * 只认一种会在某个版本上静默失效。调用方(详情页的 403/404 判据、填报的 CONFLICT 判据)都基于它。
  */
 export function trpcErrorCode(error: unknown): string | null {
+	// REST 客户端的 ApiError 带 HTTP status —— 映射成旧调用点认识的 tRPC 错码,
+	// 这样 403/404/CONFLICT 的既有判据在迁移后仍然生效。
+	const status = (error as { status?: unknown } | null | undefined)?.status;
+	if (typeof status === "number") {
+		switch (status) {
+			case 400:
+				return "BAD_REQUEST";
+			case 401:
+				return "UNAUTHORIZED";
+			case 403:
+				return "FORBIDDEN";
+			case 404:
+				return "NOT_FOUND";
+			case 409:
+				return "CONFLICT";
+			case 412:
+				return "PRECONDITION_FAILED";
+			case 429:
+				return "TOO_MANY_REQUESTS";
+		}
+	}
 	const err = error as { data?: { code?: unknown }; shape?: { data?: { code?: unknown } } } | null | undefined;
 	const code = err?.data?.code ?? err?.shape?.data?.code;
 	return typeof code === "string" ? code : null;

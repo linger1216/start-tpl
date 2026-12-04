@@ -5,7 +5,7 @@ import { DetailDialog } from "#/components/modules/shared/detail-dialog";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Tag } from "#/components/ui/tag";
-import { useTRPC } from "#/integrations/trpc/react";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import { formatBytes } from "#/lib/format";
 

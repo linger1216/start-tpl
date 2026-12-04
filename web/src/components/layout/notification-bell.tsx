@@ -11,7 +11,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
-import { useTRPC } from "#/integrations/trpc/react";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { noticeLevelOf } from "#/lib/notice-levels";
 import { formatLocalMinute } from "#/lib/time";
 import { useNoticeSse } from "#/lib/use-notice-sse";
@@ -20,7 +20,7 @@ import { useNoticeSse } from "#/lib/use-notice-sse";
  * 顶栏通知铃铛 —— 未读数 + 点开看最近 10 条 + **点一条就标记已读并跳到它指的页面**。
  *
  * 三条刻意的精简:
- *  · **不做独立通知页**:面板里就是全部(最近 10 条),要更多再加;
+ *  · 面板只放最近 10 条,完整台账在 `/notices`;
  *  · **一次请求拿列表和未读数**(`notice.list` 同时返回两样),铃铛不需要两个往返;
  *  · **点击先标已读再跳**,所以数字立刻减 1;`path` 失效时给一句提示而不是白屏。
  *

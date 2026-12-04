@@ -52,31 +52,13 @@ function LoginPage() {
 	const captcha = captchaQuery.data;
 	const needsCaptcha = captcha?.enabled === true;
 	const login = useMutation(loginMutationOptions());
-	const verifyCaptcha = useMutation({
-		...captchaVerifyMutationOptions(),
-		onSuccess: (data) => {
-			setProof(data.proof);
-			setCaptchaOpen(false);
-		},
-		onError: (error) => {
-			toastApiError(error);
-			setProof("");
-			void captchaQuery.refetch();
-		},
-	});
 
-	const submit = (event: React.FormEvent) => {
-		event.preventDefault();
-		if (needsCaptcha && !proof) {
-			toast.error("请先完成安全验证");
-			setCaptchaOpen(true);
-			return;
-		}
+	function submitLogin(captchaProof: string) {
 		login.mutate(
 			{
 				email: email.trim(),
 				password,
-				captchaProof: proof,
+				captchaProof,
 			},
 			{
 				onSuccess: ({ user }) => {
@@ -92,6 +74,39 @@ function LoginPage() {
 				},
 			},
 		);
+	}
+
+	const verifyCaptcha = useMutation({
+		...captchaVerifyMutationOptions(),
+		onSuccess: (data) => {
+			setProof(data.proof);
+			setCaptchaOpen(false);
+			// 验证通过后直接完成登录,不用再点一次「登录」。
+			submitLogin(data.proof);
+		},
+		onError: (error) => {
+			toastApiError(error);
+			setProof("");
+			void captchaQuery.refetch();
+		},
+	});
+
+	const submit = (event: React.FormEvent) => {
+		event.preventDefault();
+		if (captchaQuery.isLoading) {
+			toast.error("安全验证加载中,请稍后再试");
+			return;
+		}
+		if (captchaQuery.isError) {
+			toast.error("安全验证加载失败,请重试");
+			void captchaQuery.refetch();
+			return;
+		}
+		if (needsCaptcha && !proof) {
+			setCaptchaOpen(true);
+			return;
+		}
+		submitLogin(proof);
 	};
 
 	return (
@@ -127,18 +142,7 @@ function LoginPage() {
 						onChange={(event) => setPassword(event.target.value)}
 					/>
 				</label>
-				{needsCaptcha ? (
-					<GoCaptcha.Button
-						config={{ width: 320, height: 40, verticalPadding: 12 }}
-						type={proof ? "success" : "default"}
-						disabled={captchaQuery.isFetching || proof !== ""}
-						title={proof ? "验证通过" : captchaQuery.isFetching ? "安全验证加载中…" : "点击完成安全验证"}
-						clickEvent={() => {
-							if (!captchaQuery.isFetching) setCaptchaOpen(true);
-						}}
-					/>
-				) : null}
-				<Button type="submit" disabled={login.isPending || (needsCaptcha && !proof)}>
+				<Button type="submit" disabled={login.isPending}>
 					{login.isPending ? "登录中…" : "登录"}
 				</Button>
 			</form>

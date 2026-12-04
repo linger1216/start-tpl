@@ -1,7 +1,7 @@
 import { useMutation } from "@tanstack/react-query";
 import { useRouter } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { useTRPC } from "#/integrations/trpc/react";
+import { useTRPC } from "#/lib/api/trpc-compat";
 
 /** 打开一条通知要的最少信息 —— 铃铛与台账页的行都满足 */
 type OpenableNotice = { id: string; read: boolean; path: string | null };

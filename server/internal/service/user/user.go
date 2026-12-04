@@ -44,9 +44,11 @@ type Stats struct {
 
 // PageResult 将当前页、筛选总数和全局统计一起返回。
 type PageResult struct {
-	Items []Row // 当前结果中的条目
-	Total int   // 总数量
-	Stats Stats
+	Items    []Row // 当前结果中的条目
+	Total    int   // 总数量
+	Page     int   // 实际页码(已按服务端规则校正)
+	PageSize int   // 实际每页条数(已按服务端规则校正)
+	Stats    Stats
 }
 
 // Page 查询用户分页，showPhone 控制结果是否包含电话号码。
@@ -87,7 +89,7 @@ func Page(ctx context.Context, keyword string, page, pageSize int, status *int, 
 	if err != nil {
 		return nil, err
 	}
-	return &PageResult{Items: items, Total: total, Stats: stats}, nil
+	return &PageResult{Items: items, Total: total, Page: page, PageSize: pageSize, Stats: stats}, nil
 }
 
 // Get 读取单个用户及其角色/部门,供个人资料页复用。

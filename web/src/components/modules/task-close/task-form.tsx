@@ -18,7 +18,7 @@ import { Input } from "#/components/ui/input";
 import type { SearchSelectOption } from "#/components/ui/search-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Textarea } from "#/components/ui/textarea";
-import { useTRPC } from "#/integrations/trpc/react";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { TASK_PRIORITIES, TASK_PRIORITY_LABEL, type TaskPriority } from "#/lib/task/close-spec";
 import { blankBlock, MAX_ATTACHMENTS, MAX_LINKS, type TaskAttachment, type TaskLinkBlock } from "#/lib/task/payload";
 import { reminderSummaryOf, type TaskReminderConfig, taskReminderConfigSchema } from "#/lib/task/reminder-spec";

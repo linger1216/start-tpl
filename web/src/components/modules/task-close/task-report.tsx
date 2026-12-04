@@ -16,8 +16,8 @@ import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Switch } from "#/components/ui/switch";
 import { TableResizeHandle } from "#/components/ui/table-resize-handle";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError, trpcErrorCode } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { stableJson } from "#/lib/task/json";
 import {
 	pasteReportGrid,

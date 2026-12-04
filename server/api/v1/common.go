@@ -17,6 +17,11 @@ type CommonDto struct {
 	UpdatedAt *string `json:"updatedAt"`
 }
 
+// RemovedRes 是删除接口的统一返回:删除成功的记录数。
+type RemovedRes struct {
+	Removed int `json:"removed"`
+}
+
 // PageReq 是列表接口的公共查询参数。
 type PageReq struct {
 	Page     int    `json:"page"`

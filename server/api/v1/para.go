@@ -44,9 +44,7 @@ type CreateParaReq struct {
 	Options  *ParaOptions `json:"options"`
 }
 
-type CreateParaRes struct {
-	Key string `json:"key"`
-}
+type CreateParaRes = ParaItem
 
 type ParaByKeyReq struct {
 	g.Meta `path:"/params/{key}" method:"get" tags:"Para" summary:"按键读取参数"`
@@ -58,7 +56,7 @@ type ParaByKeyRes struct {
 }
 
 type ParaUpdateReq struct {
-	g.Meta   `path:"/params/{key}" method:"put" tags:"Para" summary:"更新参数值"`
+	g.Meta   `path:"/params/{key}" method:"patch" tags:"Para" summary:"更新参数值"`
 	Key      string       `json:"key" in:"path" p:"键" v:"required"`
 	Value    string       `json:"value"`
 	Type     *int         `json:"type" p:"类型" v:"in:1,2,3,4,5"`

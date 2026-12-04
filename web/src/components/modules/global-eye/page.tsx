@@ -13,8 +13,8 @@ import { DetailRow } from "#/components/ui/detail-row";
 import { RefreshButton } from "#/components/ui/refresh-button";
 import { Spinner } from "#/components/ui/spinner";
 import { Tag } from "#/components/ui/tag";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toApiError, toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 
 /** 常见字段的中文名;没登记的字段直接显示原始 key */
 const FIELD_LABELS: Record<string, string> = {

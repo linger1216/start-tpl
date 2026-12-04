@@ -11,7 +11,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/components/ui/dialog";
-import { useTRPC } from "#/integrations/trpc/react";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { channelLabel, deliveryStatusLabel, UNKNOWN_USER_LABEL } from "#/lib/notification-status";
 import { formatLocalMinute } from "#/lib/time";
 

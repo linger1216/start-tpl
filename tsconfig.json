@@ -7,14 +7,7 @@
     ".output",
     "web/.output",
     ".tanstack",
-    "web/src/components/modules/task-close",
-    "web/src/components/modules/notice",
-    "web/src/components/modules/global-eye",
-    "web/src/components/modules/settings/files",
-    "web/src/components/layout/notification-bell.tsx",
-    "web/src/components/layout/user-switcher.tsx",
-    "web/src/lib/use-notice-sse.ts",
-    "web/src/hooks/use-file-upload.ts"
+    "web/src/components/layout/user-switcher.tsx"
   ],
   "compilerOptions": {
     "target": "ES2022",

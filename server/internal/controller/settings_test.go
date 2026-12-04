@@ -2,10 +2,12 @@ package controller_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,15 +16,21 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/config"
+	authctl "stacktpl/server/internal/controller/auth"
 	datascopectl "stacktpl/server/internal/controller/datascope"
 	dictctl "stacktpl/server/internal/controller/dict"
+	filectl "stacktpl/server/internal/controller/file"
 	logctl "stacktpl/server/internal/controller/log"
+	noticectl "stacktpl/server/internal/controller/notice"
 	paractl "stacktpl/server/internal/controller/para"
 	schedulerctl "stacktpl/server/internal/controller/scheduler"
 	tagctl "stacktpl/server/internal/controller/tag"
+	taskctl "stacktpl/server/internal/controller/task"
+	userctl "stacktpl/server/internal/controller/user"
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/library/session"
+	"stacktpl/server/internal/library/storage"
 	"stacktpl/server/internal/middleware"
 	"stacktpl/server/internal/model/do"
 )
@@ -75,6 +83,12 @@ func TestSettingsControllers(t *testing.T) {
 		_, _ = dao.SysDataPlugin.Ctx(ctx).WhereLike(pluginCols.PluginKey, "ctl_scope_%").Unscoped().Delete()
 		ruleCols := dao.SysCasbinRule.Columns()
 		_, _ = dao.SysCasbinRule.Ctx(ctx).Where(ruleCols.V0, "user:"+userID).Unscoped().Delete()
+		deliveryCols := dao.SysNotificationDelivery.Columns()
+		_, _ = dao.SysNotificationDelivery.Ctx(ctx).Where(deliveryCols.RecipientId, userID).Unscoped().Delete()
+		notificationCols := dao.SysNotification.Columns()
+		_, _ = dao.SysNotification.Ctx(ctx).Where(notificationCols.OperatorId, userID).Unscoped().Delete()
+		fileCols := dao.SysFile.Columns()
+		_, _ = dao.SysFile.Ctx(ctx).Where(fileCols.CreatedBy, userID).Unscoped().Delete()
 		_, _ = dao.SysSession.Ctx(ctx).Where(dao.SysSession.Columns().UserId, userID).Unscoped().Delete()
 		_, _ = dao.SysUser.Ctx(ctx).Where(dao.SysUser.Columns().Id, userID).Unscoped().Delete()
 		_, _ = dao.SysRole.Ctx(ctx).Where(dao.SysRole.Columns().Id, roleID).Unscoped().Delete()
@@ -92,7 +106,7 @@ func TestSettingsControllers(t *testing.T) {
 	s.SetDumpRouterMap(false)
 	s.Group("/api/v1", func(group *ghttp.RouterGroup) {
 		group.Middleware(middleware.Response)
-		group.Bind(dictctl.New(), paractl.New(), tagctl.New(), logctl.New(), datascopectl.New(), schedulerctl.New())
+		group.Bind(authctl.New(), dictctl.New(), paractl.New(), tagctl.New(), logctl.New(), datascopectl.New(), schedulerctl.New(), userctl.New(), filectl.New(), noticectl.New(), taskctl.New())
 	})
 	if err = s.Start(); err != nil {
 		t.Fatalf("启动测试服务: %v", err)
@@ -125,10 +139,29 @@ func TestSettingsControllers(t *testing.T) {
 		return response.StatusCode, payload
 	}
 
-	for _, path := range []string{"/dicts", "/dicts/options", "/dicts/by-code/common_bool", "/params", "/tags", "/logs", "/data-scope/resources", "/data-scope/plugins", "/data-scope/policies", "/data-plugins", "/scheduler/jobs"} {
+	for _, path := range []string{"/dicts", "/dicts/options", "/dicts/report-options", "/dicts/common_bool", "/params", "/tags", "/logs", "/data-scope/resources", "/data-scope/plugins", "/data-scope/policies", "/data-plugins", "/scheduler/jobs", "/files", "/files/all", "/notices", "/task-workflows", "/tasks", "/task-actions/badge"} {
 		if status, payload := call(http.MethodGet, path, nil); status != http.StatusOK {
 			t.Fatalf("GET %s: %d %v", path, status, payload)
 		}
+	}
+	previewPath := "/tasks/reminder-rule/preview?cadence=daily&time=09:00&daysBefore=10&channels=in_app&dueAt=2030-01-01T18:00:00%2B08:00"
+	if status, payload := call(http.MethodGet, previewPath, nil); status != http.StatusOK {
+		t.Fatalf("提醒规则预览: %d %v", status, payload)
+	}
+	if status, _ := call(http.MethodGet, "/tasks/reminder-rule/preview?cadence=daily&time=09:00&daysBefore=10&dueAt=not-a-date", nil); status != http.StatusBadRequest {
+		t.Fatalf("非法截止时间应 400,得到 %d", status)
+	}
+	if status, payload := call(http.MethodGet, "/users?page=1&pageSize=5", nil); status == http.StatusOK {
+		data, _ := payload["data"].(map[string]any)
+		if _, ok := data["rows"]; !ok {
+			t.Fatalf("用户分页应返回 rows: %v", payload)
+		}
+		if data["page"] != float64(1) || data["pageSize"] != float64(5) {
+			t.Fatalf("用户分页页码不正确: %v", data)
+		}
+	}
+	if status, _ := call(http.MethodGet, "/data-scope/preview?resource=sys_role", nil); status != http.StatusNotFound {
+		t.Fatalf("系统表预览应 404,得到 %d", status)
 	}
 
 	suffix := fmt.Sprintf("%d", time.Now().UnixNano())
@@ -168,7 +201,7 @@ func TestSettingsControllers(t *testing.T) {
 	}); status != http.StatusOK {
 		t.Fatalf("创建参数: %d %v", status, payload)
 	}
-	if status, payload := call(http.MethodPut, "/params/"+key, map[string]any{
+	if status, payload := call(http.MethodPatch, "/params/"+key, map[string]any{
 		"value": "false", "editable": 1,
 	}); status != http.StatusOK {
 		t.Fatalf("更新参数: %d %v", status, payload)
@@ -183,6 +216,8 @@ func TestSettingsControllers(t *testing.T) {
 		"outputValues": []map[string]string{{"key": "dept_id", "value": "missing"}}, "status": 1,
 	}); status != http.StatusOK {
 		t.Fatalf("创建值域插件: %d %v", status, payload)
+	} else if status, payload := call(http.MethodGet, "/data-plugins/"+pluginKey+"/evaluation", nil); status != http.StatusOK {
+		t.Fatalf("试跑值域插件: %d %v", status, payload)
 	}
 	ruleID := ""
 	if status, payload := call(http.MethodPost, "/data-scope/policies", map[string]any{
@@ -193,12 +228,18 @@ func TestSettingsControllers(t *testing.T) {
 	} else if data, ok := payload["data"].(map[string]any); ok {
 		ruleID, _ = data["id"].(string)
 	}
-	if status, payload := call(http.MethodGet, "/data-scope/preview?resource=sys_dept&sampleLimit=5", nil); status != http.StatusOK {
+	if ruleID == "" {
+		t.Fatal("创建数据范围规则未返回 id")
+	}
+	if status, payload := call(http.MethodPatch, "/data-scope/policies/"+ruleID, map[string]any{"remark": "控制器测试"}); status != http.StatusOK {
+		t.Fatalf("修改数据范围规则: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodGet, "/data-scope/preview?resource=demo_grid&sampleLimit=5", nil); status != http.StatusOK {
 		t.Fatalf("数据范围预览: %d %v", status, payload)
 	}
 	otherUser, _ := dao.SysUser.Ctx(ctx).WhereNot(dao.SysUser.Columns().Id, userID).Value(dao.SysUser.Columns().Id)
 	if !otherUser.IsNil() {
-		if status, payload := call(http.MethodGet, "/data-scope/preview?resource=sys_dept&userId="+otherUser.String()+"&sampleLimit=7", nil); status != http.StatusOK {
+		if status, payload := call(http.MethodGet, "/data-scope/preview?resource=demo_grid&userId="+otherUser.String()+"&sampleLimit=7", nil); status != http.StatusOK {
 			t.Fatalf("换人预览: %d %v", status, payload)
 		}
 	}
@@ -219,13 +260,13 @@ func TestSettingsControllers(t *testing.T) {
 	if status, payload := call(http.MethodPut, "/scheduler/jobs/"+jobID+"/enabled", map[string]any{"enabled": false}); status != http.StatusOK {
 		t.Fatalf("停用调度: %d %v", status, payload)
 	}
-	if status, payload := call(http.MethodPost, "/scheduler/jobs/"+jobID+"/trigger", nil); status != http.StatusPreconditionFailed {
+	if status, payload := call(http.MethodPost, "/scheduler/jobs/"+jobID+"/executions", nil); status != http.StatusPreconditionFailed {
 		t.Fatalf("停用后触发应 412: %d %v", status, payload)
 	}
 	if status, payload := call(http.MethodPut, "/scheduler/jobs/"+jobID+"/enabled", map[string]any{"enabled": true}); status != http.StatusOK {
 		t.Fatalf("启用调度: %d %v", status, payload)
 	}
-	if status, payload := call(http.MethodPost, "/scheduler/jobs/"+jobID+"/trigger", nil); status != http.StatusOK {
+	if status, payload := call(http.MethodPost, "/scheduler/jobs/"+jobID+"/executions", nil); status != http.StatusAccepted {
 		t.Fatalf("触发调度: %d %v", status, payload)
 	}
 
@@ -236,7 +277,7 @@ func TestSettingsControllers(t *testing.T) {
 	}); status != http.StatusOK {
 		t.Fatalf("创建下拉参数: %d %v", status, payload)
 	}
-	if status, payload := call(http.MethodPut, "/params/"+enumKey, map[string]any{
+	if status, payload := call(http.MethodPatch, "/params/"+enumKey, map[string]any{
 		"value": "b", "options": map[string]any{"source": "custom", "values": []map[string]string{{"label": "A", "value": "a"}}},
 	}); status != http.StatusBadRequest {
 		t.Fatalf("枚举外值应 400: %d %v", status, payload)
@@ -264,6 +305,214 @@ func TestSettingsControllers(t *testing.T) {
 	}
 	if status, payload := call(http.MethodDelete, "/tags/"+rootID, nil); status != http.StatusOK {
 		t.Fatalf("删除标签: %d %v", status, payload)
+	}
+
+	if storageClient, storageErr := storage.Get(); storageErr == nil {
+		storageCfg := storageClient.Config()
+		conn, dialErr := net.DialTimeout("tcp", fmt.Sprintf("%s:%d", storageCfg.Endpoint, storageCfg.Port), time.Second)
+		if dialErr == nil {
+			_ = conn.Close()
+			body := []byte("controller upload")
+			fileName := "controller-" + suffix + ".txt"
+			if status, payload := call(http.MethodPost, "/files/presign", map[string]any{
+				"name": fileName, "size": len(body), "kind": "private",
+			}); status != http.StatusOK {
+				t.Fatalf("文件 presign: %d %v", status, payload)
+			} else if data, ok := payload["data"].(map[string]any); ok {
+				uploadURL, _ := data["uploadUrl"].(string)
+				bucket, _ := data["bucket"].(string)
+				objectKey, _ := data["objectKey"].(string)
+				req, _ := http.NewRequest(http.MethodPut, uploadURL, bytes.NewReader(body))
+				req.Header.Set("Content-Type", "text/plain")
+				resp, err := http.DefaultClient.Do(req)
+				if err != nil {
+					t.Fatalf("文件直传: %v", err)
+				}
+				resp.Body.Close()
+				if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+					t.Fatalf("文件直传状态: %d", resp.StatusCode)
+				}
+				if status, payload := call(http.MethodPost, "/files/confirm", map[string]any{
+					"bucket": bucket, "objectKey": objectKey,
+				}); status != http.StatusOK {
+					t.Fatalf("文件 confirm: %d %v", status, payload)
+				} else if row, ok := payload["data"].(map[string]any); ok {
+					fileID, _ := row["id"].(string)
+					if fileID == "" {
+						t.Fatal("文件 confirm 未返回 id")
+					}
+					if status, payload := call(http.MethodGet, "/files/"+fileID+"/url", nil); status != http.StatusOK {
+						t.Fatalf("文件 url: %d %v", status, payload)
+					}
+					if status, payload := call(http.MethodPatch, "/files/"+fileID, map[string]any{"name": "renamed-" + fileName}); status != http.StatusOK {
+						t.Fatalf("文件重命名: %d %v", status, payload)
+					}
+					if status, payload := call(http.MethodDelete, "/files?ids="+fileID, nil); status != http.StatusOK {
+						t.Fatalf("文件删除: %d %v", status, payload)
+					}
+				}
+			}
+		}
+	}
+
+	workflowName := "控制器流程 " + suffix
+	if status, payload := call(http.MethodPost, "/task-workflows", map[string]any{
+		"name": workflowName, "initial": "open",
+		"statuses": []map[string]any{{"value": "open", "label": "进行中"}, {"value": "done", "label": "完成", "terminal": true}},
+		"edges":    []map[string]any{{"from": "open", "to": "done", "who": []string{"creator"}, "via": "action"}},
+	}); status != http.StatusOK {
+		t.Fatalf("创建流程模板: %d %v", status, payload)
+	} else if data, ok := payload["data"].(map[string]any); ok {
+		workflowID, _ := data["id"].(string)
+		if workflowID == "" {
+			t.Fatal("流程模板未返回 id")
+		}
+		if status, payload := call(http.MethodPut, "/task-workflows/"+workflowID, map[string]any{
+			"name": workflowName + "改", "initial": "open",
+			"statuses": []map[string]any{{"value": "open", "label": "进行中"}, {"value": "done", "label": "完成", "terminal": true}},
+			"edges":    []map[string]any{{"from": "open", "to": "done", "who": []string{"creator"}, "via": "direct"}},
+		}); status != http.StatusOK {
+			t.Fatalf("修改流程模板: %d %v", status, payload)
+		}
+		if status, payload := call(http.MethodDelete, "/task-workflows/"+workflowID, nil); status != http.StatusOK {
+			t.Fatalf("删除流程模板: %d %v", status, payload)
+		}
+	}
+	if status, payload := call(http.MethodDelete, "/task-workflows/wf-default", nil); status != http.StatusBadRequest {
+		t.Fatalf("默认流程模板应拒绝删除: %d %v", status, payload)
+	}
+
+	taskParentID, taskChildID, taskFileID := ids.New(), ids.New(), ids.New()
+	if _, err = dao.SysFile.Ctx(ctx).Data(do.SysFile{
+		Id: taskFileID, Bucket: "app-private", ObjectKey: "2026/12/" + taskFileID + ".txt",
+		OriginName: "控制器任务附件.txt", Ext: "txt", ContentType: "text/plain", Size: 6,
+		FileStatus: 1, Status: 1, CreatedBy: userID, CreatedAt: gtime.Now(), UpdatedAt: gtime.Now(),
+	}).Insert(); err != nil {
+		t.Fatalf("插入任务附件: %v", err)
+	}
+	taskPayload, err := json.Marshal(map[string]any{
+		"workflow": map[string]any{
+			"name": "控制器流程", "initial": "open",
+			"statuses": []map[string]any{{"value": "open", "label": "进行中"}, {"value": "done", "label": "完成", "terminal": true}},
+			"edges":    []map[string]any{{"from": "open", "to": "done", "who": []string{"creator"}, "via": "direct"}},
+		},
+		"attachments": []string{taskFileID},
+	})
+	if err != nil {
+		t.Fatalf("序列化任务 payload: %v", err)
+	}
+	for _, row := range []do.TcTask{
+		{Id: taskParentID, Name: "控制器父任务", FlowStatus: "open", CreatorId: userID, Payload: string(taskPayload), Priority: 1, Status: 1, CreatedAt: gtime.Now(), UpdatedAt: gtime.Now()},
+		{Id: taskChildID, Name: "控制器子任务", FlowStatus: "open", CreatorId: userID, ParentId: taskParentID, Payload: string(taskPayload), Status: 1, CreatedAt: gtime.Now(), UpdatedAt: gtime.Now()},
+	} {
+		if _, err = dao.TcTask.Ctx(ctx).Data(row).Insert(); err != nil {
+			t.Fatalf("插入任务: %v", err)
+		}
+	}
+	t.Cleanup(func() {
+		taskIDs := []string{taskParentID, taskChildID}
+		_, _ = dao.TcAction.Ctx(ctx).WhereIn(dao.TcAction.Columns().TaskId, taskIDs).Unscoped().Delete()
+		_, _ = dao.TcLog.Ctx(ctx).WhereIn(dao.TcLog.Columns().TaskId, taskIDs).Unscoped().Delete()
+		_, _ = dao.TcComment.Ctx(ctx).WhereIn(dao.TcComment.Columns().TaskId, taskIDs).Unscoped().Delete()
+		_, _ = dao.TcTaskReport.Ctx(ctx).WhereIn(dao.TcTaskReport.Columns().TaskId, taskIDs).Unscoped().Delete()
+		_, _ = dao.TcMember.Ctx(ctx).WhereIn(dao.TcMember.Columns().TaskId, taskIDs).Unscoped().Delete()
+		_, _ = dao.TcAttachmentRef.Ctx(ctx).WhereIn(dao.TcAttachmentRef.Columns().TaskId, taskIDs).Unscoped().Delete()
+		_, _ = dao.TcTask.Ctx(ctx).WhereIn(dao.TcTask.Columns().Id, taskIDs).Unscoped().Delete()
+	})
+	if status, payload := call(http.MethodGet, "/tasks/"+taskParentID, nil); status != http.StatusOK {
+		t.Fatalf("任务详情: %d %v", status, payload)
+	} else if data, ok := payload["data"].(map[string]any); !ok {
+		t.Fatalf("任务详情缺少 data: %v", payload)
+	} else if task, ok := data["task"].(map[string]any); !ok || task["id"] != taskParentID {
+		t.Fatalf("任务详情本体不正确: %v", data)
+	} else if children, ok := data["children"].([]any); !ok || len(children) != 1 {
+		t.Fatalf("任务详情子任务不正确: %v", data)
+	} else if permissions, ok := data["permissions"].(map[string]any); !ok || permissions["isAdmin"] != true {
+		t.Fatalf("任务详情权限不正确: %v", data)
+	}
+	if status, payload := call(http.MethodGet, "/tasks/"+taskParentID+"/children?page=1&pageSize=10&keyword=子任务", nil); status != http.StatusOK {
+		t.Fatalf("任务子任务列表: %d %v", status, payload)
+	} else if data, ok := payload["data"].(map[string]any); !ok || data["total"] != float64(1) {
+		t.Fatalf("任务子任务列表不正确: %v", payload)
+	}
+	if status, payload := call(http.MethodGet, "/tasks/defaults", nil); status != http.StatusOK {
+		t.Fatalf("任务默认值: %d %v", status, payload)
+	} else if data, ok := payload["data"].(map[string]any); !ok || data["priority"] != float64(2) || data["dueAt"] == nil {
+		t.Fatalf("任务默认值不正确: %v", payload)
+	}
+	if status, payload := call(http.MethodGet, "/tasks/"+taskParentID+"/attachments/"+taskFileID+"/url", nil); status != http.StatusNotFound {
+		t.Fatalf("没有附件引用行时不应放行: %d %v", status, payload)
+	}
+	if _, err = dao.TcAttachmentRef.Ctx(ctx).Data(do.TcAttachmentRef{
+		Id: ids.New(), TaskId: taskParentID, SourceType: "task", SourceId: taskParentID,
+		FileId: taskFileID, Sort: 0, Status: 1, CreatedAt: gtime.Now(), UpdatedAt: gtime.Now(),
+	}).Insert(); err != nil {
+		t.Fatalf("插入任务附件引用: %v", err)
+	}
+	if status, payload := call(http.MethodGet, "/tasks/"+taskParentID+"/attachments/"+ids.New()+"/url", nil); status != http.StatusNotFound {
+		t.Fatalf("非任务附件应 404: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodGet, "/tasks/"+taskParentID+"/attachments/"+taskFileID+"/url", nil); status == http.StatusNotFound {
+		t.Fatalf("任务附件归属校验不应拒绝: %d %v", status, payload)
+	}
+
+	noticeTitle := "控制器通知 " + suffix
+	if status, payload := call(http.MethodPost, "/notices", map[string]any{
+		"userIds": []string{userID}, "title": noticeTitle, "body": "正文", "path": "/notices", "level": "info",
+	}); status != http.StatusOK {
+		t.Fatalf("发送通知: %d %v", status, payload)
+	}
+	noticeDeliveryID := ""
+	if status, payload := call(http.MethodGet, "/notices?limit=10", nil); status != http.StatusOK {
+		t.Fatalf("通知列表: %d %v", status, payload)
+	} else if data, ok := payload["data"].(map[string]any); !ok || data["unread"].(float64) < 1 {
+		t.Fatalf("通知列表应含未读: %v", payload)
+	} else if items, ok := data["items"].([]any); !ok || len(items) == 0 {
+		t.Fatalf("通知列表缺少条目: %v", payload)
+	} else if item, ok := items[0].(map[string]any); ok {
+		noticeDeliveryID, _ = item["id"].(string)
+	}
+	if noticeDeliveryID == "" {
+		t.Fatal("通知列表没有投递 ID")
+	}
+	if status, payload := call(http.MethodPost, "/notices/read", map[string]any{"id": noticeDeliveryID}); status != http.StatusOK {
+		t.Fatalf("标记通知已读: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodPost, "/notices/read-all", nil); status != http.StatusOK {
+		t.Fatalf("全部已读: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodGet, "/notices/history?limit=10", nil); status != http.StatusOK {
+		t.Fatalf("投递记录: %d %v", status, payload)
+	} else if data, ok := payload["data"].(map[string]any); !ok {
+		t.Fatalf("投递记录响应不正确: %v", payload)
+	} else if rows, ok := data["rows"].([]any); !ok || len(rows) == 0 {
+		t.Fatalf("投递记录缺少行: %v", payload)
+	} else if row, ok := rows[0].(map[string]any); ok {
+		if id, _ := row["id"].(string); id != "" {
+			if status, payload := call(http.MethodGet, "/notices/history/"+id+"/attempts", nil); status != http.StatusOK {
+				t.Fatalf("投递尝试记录: %d %v", status, payload)
+			}
+		}
+	}
+
+	streamCtx, streamCancel := context.WithTimeout(context.Background(), 3*time.Second)
+	streamReq, _ := http.NewRequestWithContext(streamCtx, http.MethodGet, base+"/notices/stream", nil)
+	streamReq.Header.Set("X-Access-Token", token)
+	streamResp, streamErr := http.DefaultClient.Do(streamReq)
+	if streamErr != nil {
+		streamCancel()
+		t.Fatalf("通知 SSE: %v", streamErr)
+	}
+	streamBuf := make([]byte, 32)
+	n, _ := streamResp.Body.Read(streamBuf)
+	streamResp.Body.Close()
+	streamCancel()
+	if streamResp.StatusCode != http.StatusOK || !strings.Contains(string(streamBuf[:n]), "connected") {
+		t.Fatalf("通知 SSE 首帧不正确: %d %q", streamResp.StatusCode, string(streamBuf[:n]))
+	}
+
+	if status, payload := call(http.MethodDelete, "/auth/session", nil); status != http.StatusOK {
+		t.Fatalf("退出登录: %d %v", status, payload)
 	}
 
 	// 清理可能残留的标签

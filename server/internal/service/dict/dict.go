@@ -32,6 +32,13 @@ type OptionRef struct {
 	Name string // 显示名称
 }
 
+// ReportOption 是填报模板可引用的启用字典及其显示名称。
+type ReportOption struct {
+	Code   string
+	Name   string
+	Labels []string
+}
+
 type Row struct {
 	entity.SysDict
 	Items []Item // 当前结果中的条目
@@ -80,6 +87,32 @@ func Options(ctx context.Context) ([]OptionRef, error) {
 	// 逐项处理查询结果。
 	for _, record := range records {
 		rows = append(rows, OptionRef{Code: record[cols.Code].String(), Name: record[cols.Name].String()})
+	}
+	return rows, nil
+}
+
+// ReportOptions 返回启用字典的 code / name / 字典项显示名称,按编码升序。
+func ReportOptions(ctx context.Context) ([]ReportOption, error) {
+	cols := dao.SysDict.Columns()
+	records, err := dao.SysDict.Ctx(ctx).
+		Where(cols.Status, 1).
+		WhereNull(cols.DeletedAt).
+		Fields(cols.Code, cols.Name, cols.Items).
+		OrderAsc(cols.Code).
+		All()
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]ReportOption, 0, len(records))
+	for _, record := range records {
+		items := decodeItems(record[cols.Items].String())
+		labels := make([]string, 0, len(items))
+		for _, item := range items {
+			labels = append(labels, item.Label)
+		}
+		rows = append(rows, ReportOption{
+			Code: record[cols.Code].String(), Name: record[cols.Name].String(), Labels: labels,
+		})
 	}
 	return rows, nil
 }

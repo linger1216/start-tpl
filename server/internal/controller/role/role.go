@@ -36,7 +36,11 @@ func (c *Controller) List(ctx context.Context, req *v1.ListRolesReq) (*v1.ListRo
 	}
 	items := make([]v1.RoleItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, toItem(row.Role, row.MemberCount))
+		item, mapErr := toItem(row.Role, row.MemberCount)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		items = append(items, item)
 	}
 	return &v1.ListRolesRes{Rows: items}, nil
 }
@@ -51,7 +55,10 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateRoleReq) (*v1.Rol
 	if err != nil {
 		return nil, err
 	}
-	item := toItem(*row, 0)
+	item, err := toItem(*row, 0)
+	if err != nil {
+		return nil, err
+	}
 	return &item, nil
 }
 
@@ -65,7 +72,10 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateRoleReq) (*v1.Rol
 	if err != nil {
 		return nil, err
 	}
-	item := toItem(*row, 0)
+	item, err := toItem(*row, 0)
+	if err != nil {
+		return nil, err
+	}
 	return &item, nil
 }
 
@@ -94,13 +104,16 @@ func (c *Controller) Users(ctx context.Context, req *v1.RoleUsersReq) (*v1.RoleU
 	}
 	items := make([]v1.RoleUserItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, v1.RoleUserItem{
-			Id:              row.ID,
-			UserId:          row.UserID,
-			UserName:        row.UserName,
-			UserEmail:       row.UserEmail,
-			DepartmentNames: row.DepartmentNames,
-		})
+		item, err := convert.MapStruct[v1.RoleUserItem](row)
+		if err != nil {
+			return nil, err
+		}
+		item.Id = row.ID
+		item.UserId = row.UserID
+		item.UserName = row.UserName
+		item.UserEmail = row.UserEmail
+		item.DepartmentNames = row.DepartmentNames
+		items = append(items, item)
 	}
 	return &v1.RoleUsersRes{Rows: items}, nil
 }
@@ -118,7 +131,7 @@ func (c *Controller) AddUser(ctx context.Context, req *v1.AddRoleUserReq) (*v1.S
 }
 
 // RemoveUser 处理移出角色请求，权限和业务错误交由统一响应中间件处理。
-func (c *Controller) RemoveUser(ctx context.Context, req *v1.RemoveRoleUserReq) (*v1.SuccessRes, error) {
+func (c *Controller) RemoveUser(ctx context.Context, req *v1.RemoveRoleUserReq) (*v1.RemovedRes, error) {
 	identity, err := guard.Require(ctx, "sys:role:user")
 	if err != nil {
 		return nil, err
@@ -126,7 +139,7 @@ func (c *Controller) RemoveUser(ctx context.Context, req *v1.RemoveRoleUserReq) 
 	if err := rolesvc.RemoveUser(ctx, req.Id, req.UserId, identity.ID); err != nil {
 		return nil, err
 	}
-	return &v1.SuccessRes{Success: true}, nil
+	return &v1.RemovedRes{Removed: 1}, nil
 }
 
 // MenuIDs 处理角色已授权菜单请求，权限和业务错误交由统一响应中间件处理。
@@ -154,12 +167,15 @@ func (c *Controller) SetMenus(ctx context.Context, req *v1.SetRoleMenusReq) (*v1
 	return &v1.SetRoleMenusRes{Count: count}, nil
 }
 
-func toItem(row entity.SysRole, memberCount int) v1.RoleItem {
-	return v1.RoleItem{
-		CommonDto:   v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
-		Name:        row.Name,
-		Sort:        row.Sort,
-		Remark:      convert.Optional(row.Remark),
-		MemberCount: memberCount,
+func toItem(row entity.SysRole, memberCount int) (v1.RoleItem, error) {
+	item, err := convert.MapStruct[v1.RoleItem](row)
+	if err != nil {
+		return item, err
 	}
+	item.CommonDto = v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt)
+	item.Name = row.Name
+	item.Sort = row.Sort
+	item.Remark = convert.Optional(row.Remark)
+	item.MemberCount = memberCount
+	return item, nil
 }

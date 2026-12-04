@@ -3,8 +3,6 @@ package v1
 import (
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
-
-	"stacktpl/server/internal/service/scheduler"
 )
 
 type ListScheduledJobsReq struct {
@@ -12,17 +10,17 @@ type ListScheduledJobsReq struct {
 }
 
 type ListScheduledJobsRes struct {
-	Rows []scheduler.Row `json:"rows"`
+	Rows []ScheduledJobItem `json:"rows"`
 }
 
 type ListJobExecutionsReq struct {
 	g.Meta `path:"/scheduler/jobs/{id}/executions" method:"get" tags:"Scheduler" summary:"调度执行记录"`
 	Id     string `json:"id" in:"path" p:"任务 ID" v:"required|max-length:36"`
-	Limit  int    `json:"limit" in:"query" p:"条数"`
+	Limit  int    `json:"limit" in:"query" p:"条数" v:"between:0,200"`
 }
 
 type ListJobExecutionsRes struct {
-	Rows []scheduler.ExecutionRow `json:"rows"`
+	Rows []ScheduledJobExecutionItem `json:"rows"`
 }
 
 type SetJobEnabledReq struct {
@@ -51,7 +49,7 @@ type ConfigureJobScheduleRes struct {
 }
 
 type TriggerJobReq struct {
-	g.Meta `path:"/scheduler/jobs/{id}/trigger" method:"post" tags:"Scheduler" summary:"手动安排执行"`
+	g.Meta `path:"/scheduler/jobs/{id}/executions" method:"post" tags:"Scheduler" summary:"手动安排执行"`
 	Id     string `json:"id" in:"path" p:"任务 ID" v:"required|max-length:36"`
 }
 

@@ -23,15 +23,17 @@ type UserStats struct {
 type PageUsersReq struct {
 	g.Meta   `path:"/users" method:"get" tags:"User" summary:"用户分页"`
 	Keyword  string `json:"keyword"`
-	Page     int    `json:"page"`
-	PageSize int    `json:"pageSize"`
+	Page     int    `json:"page" v:"between:0,100000"`
+	PageSize int    `json:"pageSize" v:"between:0,100"`
 	Status   *int   `json:"status" p:"状态" v:"in:0,1"`
 }
 
 type PageUsersRes struct {
-	Items []UserItem `json:"items"`
-	Total int        `json:"total"`
-	Stats UserStats  `json:"stats"`
+	Rows     []UserItem `json:"rows"`
+	Total    int        `json:"total"`
+	Page     int        `json:"page"`
+	PageSize int        `json:"pageSize"`
+	Stats    UserStats  `json:"stats"`
 }
 
 type AllUsersReq struct {
@@ -66,14 +68,10 @@ type ImportUsersRes struct {
 	Duplicates []ImportFeedback `json:"duplicates"`
 }
 
-type CreateUserRes struct {
-	Id    string `json:"id"`
-	Name  string `json:"name"`
-	Email string `json:"email"`
-}
+type CreateUserRes = UserItem
 
 type UpdateUserReq struct {
-	g.Meta        `path:"/users/{id}" method:"put" tags:"User" summary:"修改账号"`
+	g.Meta        `path:"/users/{id}" method:"patch" tags:"User" summary:"修改账号"`
 	Id            string   `json:"id" in:"path" p:"ID" v:"required"`
 	Name          string   `json:"name" p:"姓名" v:"required|max-length:128"`
 	Email         string   `json:"email" p:"邮箱" v:"required|email|max-length:255"`

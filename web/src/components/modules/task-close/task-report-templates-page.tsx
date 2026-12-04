@@ -12,8 +12,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#
 import { Tag } from "#/components/ui/tag";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { useHasPerm } from "#/hooks/use-perms";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import { MAX_ATTACHMENTS } from "#/lib/task/payload";
 import type { TaskReportSchema } from "#/lib/task/report-spec";

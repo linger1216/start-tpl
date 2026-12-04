@@ -3,9 +3,13 @@
  * 实际发 REST 请求。模块迁移完成后可逐步替换为显式 hooks。
  */
 import { mutationOptions, queryOptions, type UseMutationOptions } from "@tanstack/react-query";
+import type { NoticeRow } from "#/components/modules/notice/notice-table";
+import type { FileRow } from "#/components/modules/settings/files/table";
 import { apiRequest } from "./client";
+import { taskCloseTables } from "./task-close";
 import type {
 	DataPluginList,
+	DataPluginRow,
 	DataPluginTest,
 	DataScopePluginOption,
 	DataScopeResource,
@@ -15,6 +19,7 @@ import type {
 	DepartmentRow,
 	DictOptionRef,
 	DictRowShape,
+	GlobalEyeTreeNode,
 	JobExecution,
 	LogRowShape,
 	MenuMine,
@@ -191,13 +196,13 @@ export const apiTables = {
 		},
 		create: {
 			mutationOptions: mutation((input: { name: string; email: string; password: string }) =>
-				apiRequest<{ id: string; name: string; email: string }>("POST", "/users", { body: input }),
+				apiRequest<UserRow>("POST", "/users", { body: input }),
 			),
 		},
 		update: {
 			mutationOptions: mutation((input: { id: string } & Record<string, unknown>) => {
 				const { id, ...body } = input;
-				return apiRequest<{ id: string; name: string; email: string }>("PUT", `/users/${id}`, { body });
+				return apiRequest<{ id: string; name: string; email: string }>("PATCH", `/users/${id}`, { body });
 			}),
 		},
 		resetPassword: {
@@ -274,10 +279,16 @@ export const apiTables = {
 					async () => (await apiRequest<{ rows: DictOptionRef[] }>("GET", "/dicts/options")).rows,
 				),
 		},
+		reportOptions: {
+			queryOptions: () =>
+				query<Array<{ code: string; name: string; labels: string[] }>>(["dict", "reportOptions"], () =>
+					apiRequest<Array<{ code: string; name: string; labels: string[] }>>("GET", "/dicts/report-options"),
+				),
+		},
 		byCode: {
 			queryOptions: (input: { code: string }) =>
 				query<DictRowShape>(["dict", "byCode", input.code], () =>
-					apiRequest<DictRowShape>("GET", `/dicts/by-code/${input.code}`),
+					apiRequest<DictRowShape>("GET", `/dicts/${input.code}`),
 				),
 		},
 		import: {
@@ -311,7 +322,7 @@ export const apiTables = {
 				const { editable, ...rest } = input;
 				const body: Record<string, unknown> = { ...rest };
 				if (editable !== undefined) body.editable = editable ? 1 : 0;
-				return apiRequest<{ key: string }>("POST", "/params", { body });
+				return apiRequest<ParaRowShape>("POST", "/params", { body });
 			}),
 		},
 		update: {
@@ -319,7 +330,7 @@ export const apiTables = {
 				const { key, editable, ...rest } = input;
 				const body: Record<string, unknown> = { ...rest };
 				if (editable !== undefined) body.editable = editable ? 1 : 0;
-				return apiRequest<{ key: string; value: string }>("PUT", `/params/${key}`, { body });
+				return apiRequest<{ key: string; value: string }>("PATCH", `/params/${key}`, { body });
 			}),
 		},
 		remove: {
@@ -361,7 +372,7 @@ export const apiTables = {
 		},
 		remove: {
 			mutationOptions: mutation((input: { id: string }) =>
-				apiRequest<{ deleted: number; removedLinks: number }>("DELETE", `/tags/${input.id}`),
+				apiRequest<{ removed: number; removedLinks: number }>("DELETE", `/tags/${input.id}`),
 			),
 		},
 		move: {
@@ -399,13 +410,13 @@ export const apiTables = {
 		},
 		create: {
 			mutationOptions: mutation((input: Record<string, unknown>) =>
-				apiRequest<{ id: string }>("POST", "/data-scope/policies", { body: normalizePolicyBody(input) }),
+				apiRequest<DataScopeRow>("POST", "/data-scope/policies", { body: normalizePolicyBody(input) }),
 			),
 		},
 		update: {
 			mutationOptions: mutation(async (input: { id: string } & Record<string, unknown>) => {
 				const { id, ...body } = input;
-				return apiRequest<{ id: string; status: number; demoted: boolean }>("PUT", `/data-scope/policies/${id}`, {
+				return apiRequest<{ id: string; status: number; demoted: boolean }>("PATCH", `/data-scope/policies/${id}`, {
 					body: normalizePolicyBody(body),
 				});
 			}),
@@ -445,18 +456,18 @@ export const apiTables = {
 		test: {
 			queryOptions: (input: { pluginKey: string }) =>
 				query<DataPluginTest>(["dataPlugin", "test", input.pluginKey], () =>
-					apiRequest<DataPluginTest>("GET", "/data-plugins/test", { query: { pluginKey: input.pluginKey } }),
+					apiRequest<DataPluginTest>("GET", `/data-plugins/${input.pluginKey}/evaluation`),
 				),
 		},
 		create: {
 			mutationOptions: mutation((input: Record<string, unknown>) =>
-				apiRequest<{ pluginKey: string }>("POST", "/data-plugins", { body: input }),
+				apiRequest<DataPluginRow>("POST", "/data-plugins", { body: input }),
 			),
 		},
 		update: {
 			mutationOptions: mutation(async (input: { pluginKey: string } & Record<string, unknown>) => {
 				const { pluginKey, ...body } = input;
-				return apiRequest<{ pluginKey: string }>("PUT", `/data-plugins/${pluginKey}`, { body });
+				return apiRequest<{ pluginKey: string }>("PATCH", `/data-plugins/${pluginKey}`, { body });
 			}),
 		},
 		remove: {
@@ -465,6 +476,165 @@ export const apiTables = {
 					query: { pluginKeys: input.pluginKeys.join(","), force: input.force ? "true" : "false" },
 				}),
 			),
+		},
+	},
+	file: {
+		pathFilter: () => filter("file"),
+		page: {
+			queryOptions: (input: { keyword?: string; page?: number; pageSize?: number }) =>
+				query<{ items: FileRow[]; total: number; stats: { total: number; ready: number; size: number } }>(
+					["file", "page", input],
+					() => apiRequest("GET", "/files", { query: input }),
+				),
+		},
+		list: {
+			queryOptions: (input: { keyword?: string; status?: number; limit?: number } = {}) =>
+				query<FileRow[]>(["file", "list", input], async () => {
+					const rows = (await apiRequest<{ rows: FileRow[] }>("GET", "/files/all", { query: input })).rows;
+					return rows;
+				}),
+		},
+		presign: {
+			mutationOptions: mutation(
+				(input: { name: string; size: number; contentType?: string; hash?: string; kind: "public" | "private" }) =>
+					apiRequest<{
+						instant: boolean;
+						bucket: string;
+						objectKey: string;
+						uploadUrl: string | null;
+						expiresIn: number;
+						file: FileRow | null;
+					}>("POST", "/files/presign", { body: input }),
+			),
+		},
+		confirm: {
+			mutationOptions: mutation((input: { bucket: string; objectKey: string; hash?: string }) =>
+				apiRequest<FileRow>("POST", "/files/confirm", { body: input }),
+			),
+		},
+		url: {
+			queryOptions: (input: { id: string; download?: boolean }) =>
+				query<{ url: string; originName: string; contentType: string; isPublic: boolean }>(["file", "url", input], () =>
+					apiRequest("GET", `/files/${input.id}/url`, { query: { download: input.download } }),
+				),
+		},
+		rename: {
+			mutationOptions: mutation((input: { id: string; name: string }) =>
+				apiRequest<FileRow>("PATCH", `/files/${input.id}`, { body: { name: input.name } }),
+			),
+		},
+		remove: {
+			mutationOptions: mutation((input: { ids: string[] }) =>
+				apiRequest<{ removed: number }>("DELETE", "/files", { query: { ids: input.ids.join(",") } }),
+			),
+		},
+	},
+	notice: {
+		pathFilter: () => filter("notice"),
+		list: {
+			queryOptions: (input: { limit?: number } = {}) =>
+				query<{ items: NoticeRow[]; unread: number }>(["notice", "list", input], () =>
+					apiRequest("GET", "/notices", { query: { limit: input.limit } }),
+				),
+		},
+		read: {
+			mutationOptions: mutation((input: { id: string }) =>
+				apiRequest<{ success: boolean }>("POST", "/notices/read", { body: input }),
+			),
+		},
+		readAll: {
+			mutationOptions: mutation(() => apiRequest<{ updated: number }>("POST", "/notices/read-all")),
+		},
+		create: {
+			mutationOptions: mutation(
+				(input: { userIds: string[]; title: string; body?: string; path?: string; level: string }) =>
+					apiRequest<{ created: number }>("POST", "/notices", { body: input }),
+			),
+		},
+		history: {
+			queryOptions: (input: { limit?: number } = {}, options?: Record<string, unknown>) => ({
+				...query<
+					Array<{
+						id: string;
+						title: string;
+						recipientName: string | null;
+						channel: string;
+						status: string;
+						attempts: number;
+						error: string | null;
+						createdAt: string;
+					}>
+				>(["notice", "history", input], async () => {
+					return (
+						await apiRequest<{
+							rows: Array<{
+								id: string;
+								title: string;
+								recipientName: string | null;
+								channel: string;
+								status: string;
+								attempts: number;
+								error: string | null;
+								createdAt: string;
+							}>;
+						}>("GET", "/notices/history", { query: input })
+					).rows;
+				}),
+				...options,
+			}),
+		},
+		attempts: {
+			queryOptions: (input: { id: string }, options?: Record<string, unknown>) => ({
+				...query<
+					Array<{
+						id: string;
+						number: number;
+						status: string;
+						provider: string | null;
+						error: string | null;
+						startedAt: string;
+						finishedAt: string | null;
+					}>
+				>(["notice", "attempts", input], async () => {
+					return (
+						await apiRequest<{
+							rows: Array<{
+								id: string;
+								number: number;
+								status: string;
+								provider: string | null;
+								error: string | null;
+								startedAt: string;
+								finishedAt: string | null;
+							}>;
+						}>("GET", `/notices/history/${input.id}/attempts`)
+					).rows;
+				}),
+				...options,
+			}),
+		},
+	},
+	globalEye: {
+		pathFilter: () => filter("globalEye"),
+		channelTree: {
+			queryOptions: (input: { refresh?: boolean } = {}, options?: Record<string, unknown>) => ({
+				...query<GlobalEyeTreeNode[]>(["globalEye", "channelTree", input], async () => {
+					return (
+						await apiRequest<{ rows: GlobalEyeTreeNode[] }>("GET", "/global-eye/tree", {
+							query: { refresh: input.refresh },
+						})
+					).rows;
+				}),
+				...options,
+			}),
+		},
+		streamUrl: {
+			queryOptions: (input: { channelId: string }, options?: Record<string, unknown>) => ({
+				...query<{ url: string; httpPlayerUrl: string | null }>(["globalEye", "streamUrl", input], () =>
+					apiRequest("GET", "/global-eye/stream-url", { query: { channelId: input.channelId } }),
+				),
+				...options,
+			}),
 		},
 	},
 	scheduler: {
@@ -498,7 +668,7 @@ export const apiTables = {
 		},
 		trigger: {
 			mutationOptions: mutation((input: { id: string }) =>
-				apiRequest<{ success: boolean; scheduledAt: string }>("POST", `/scheduler/jobs/${input.id}/trigger`),
+				apiRequest<{ success: boolean; scheduledAt: string }>("POST", `/scheduler/jobs/${input.id}/executions`),
 			),
 		},
 		configure: {
@@ -531,6 +701,7 @@ export const apiTables = {
 				}),
 		},
 	},
+	taskClose: taskCloseTables,
 };
 
 /** 临时兼容:页面继续调用 `useTRPC()` 的返回形状。 */

@@ -45,6 +45,9 @@ type Job = {
 };
 const column = createAppColumnHelper<Job>();
 
+const NOTICE_DELIVERY_HANDLER = "notice.delivery";
+const NOTICE_DELIVERY_TIMEZONE = "Asia/Shanghai";
+
 export function SettingsSchedulerPage() {
 	const trpc = useTRPC();
 	const queryClient = useQueryClient();
@@ -122,7 +125,7 @@ export function SettingsSchedulerPage() {
 										setMode(job.cronExpression ? "cron" : "interval");
 										setIntervalText(String(job.intervalSeconds || 60));
 										setCron(job.cronExpression ?? "");
-										setTimezone(job.timezone);
+										setTimezone(job.handler === NOTICE_DELIVERY_HANDLER ? NOTICE_DELIVERY_TIMEZONE : job.timezone);
 									}}
 								>
 									计划
@@ -291,11 +294,20 @@ export function SettingsSchedulerPage() {
 										onChange={(event) => setCron(event.target.value)}
 									/>
 								</DetailRow>
-								<DetailRow label="时区" htmlFor="schedule-timezone">
+								<DetailRow
+									label="时区"
+									htmlFor="schedule-timezone"
+									hint={
+										editing?.handler === NOTICE_DELIVERY_HANDLER
+											? "通知投递固定使用东八区(Asia/Shanghai),不可修改。"
+											: undefined
+									}
+								>
 									<Input
 										id="schedule-timezone"
 										value={timezone}
 										placeholder="Asia/Shanghai"
+										disabled={editing?.handler === NOTICE_DELIVERY_HANDLER}
 										onChange={(event) => setTimezone(event.target.value)}
 									/>
 								</DetailRow>

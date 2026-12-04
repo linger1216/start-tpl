@@ -53,7 +53,7 @@ type LoginRes struct {
 }
 
 type LogoutReq struct {
-	g.Meta `path:"/auth/logout" method:"post" tags:"Auth" summary:"退出登录"`
+	g.Meta `path:"/auth/session" method:"delete" tags:"Auth" summary:"退出登录"`
 }
 
 type LogoutRes struct{}
@@ -141,7 +141,7 @@ type ListSessionsRes struct {
 
 type RemoveSessionReq struct {
 	g.Meta `path:"/auth/sessions/{id}" method:"delete" tags:"Auth" summary:"退出指定设备"`
-	Id     string `json:"id" in:"path"`
+	Id     string `json:"id" in:"path" p:"会话 ID" v:"required|max-length:36"`
 }
 
 type RemoveSessionRes struct {
@@ -182,7 +182,7 @@ type ChangePasswordRes struct{}
 
 type AccessCheckReq struct {
 	g.Meta `path:"/auth/access" method:"get" tags:"Auth" summary:"当前用户能否打开指定页面"`
-	Path   string `json:"path"`
+	Path   string `json:"path" p:"页面路径" v:"required|max-length:255"`
 }
 
 type AccessInfo struct {

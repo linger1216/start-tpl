@@ -72,8 +72,10 @@ export type UserRow = {
 };
 
 export type UserPage = {
-	items: UserRow[];
+	rows: UserRow[];
 	total: number;
+	page: number;
+	pageSize: number;
 	stats: { total: number; assigned: number };
 };
 
@@ -243,4 +245,19 @@ export type JobExecution = {
 	durationMs: number | null;
 	startedAt: string;
 	finishedAt: string | null;
+};
+
+export type GlobalEyeNodeKind = "org" | "device" | "channel";
+export type GlobalEyeNode = {
+	id: string;
+	parentId: string | null;
+	name: string;
+	sort: number;
+	kind: GlobalEyeNodeKind;
+	online: boolean | null;
+	raw: Record<string, unknown>;
+};
+export type GlobalEyeTreeNode = GlobalEyeNode & {
+	depth: number;
+	children: GlobalEyeTreeNode[];
 };

@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useCallback } from "react";
 
 import type { FileRow } from "#/components/modules/settings/files/table";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 
 /**
  * 一条文件上传的公用链路:`算 hash → presign(含秒传短路)→ XHR 直传(带进度)→ confirm`。

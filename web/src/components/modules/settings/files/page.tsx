@@ -20,8 +20,8 @@ import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { usePageSize } from "#/hooks/use-para-prefs";
 import { useHasPerm } from "#/hooks/use-perms";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { formatBytes } from "#/lib/format";
 import { useRowSelection } from "#/lib/table";
 

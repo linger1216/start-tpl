@@ -1,6 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ModulePlaceholder } from "#/components/layout/module-placeholder";
+import { TaskDetailPage } from "#/components/modules/task-close/task-detail-page";
 
 export const Route = createFileRoute("/(main)/task-close/$taskId/")({
-	component: () => <ModulePlaceholder title="任务详情" />,
+	component: TaskCloseDetailRoute,
 });
+
+function TaskCloseDetailRoute() {
+	const { taskId } = Route.useParams();
+	return <TaskDetailPage taskId={taskId} />;
+}

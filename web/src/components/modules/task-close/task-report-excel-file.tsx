@@ -9,8 +9,8 @@ import { TaskReportExcel } from "#/components/modules/task-close/task-report-exc
 import { useAttachmentPreview } from "#/components/modules/task-close/use-attachment-preview";
 import { Button } from "#/components/ui/button";
 import { useFileUpload } from "#/hooks/use-file-upload";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError, trpcErrorCode } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { formatBytes } from "#/lib/format";
 import { isRecord } from "#/lib/task/json";
 import { MAX_REPORT_FILE_BYTES, type TaskReportSchema } from "#/lib/task/report-spec";

@@ -337,6 +337,15 @@ func EnforceAnyPermission(ctx context.Context, userID string, codes []string) (b
 	return false, nil
 }
 
+// IsConfigured 报告权限体系是否已经配置(p 行是否存在)。
+func IsConfigured(ctx context.Context) (bool, error) {
+	snap, err := loadSnapshot(ctx)
+	if err != nil {
+		return false, err
+	}
+	return snap.configured, nil
+}
+
 // HasAnyPermission 判断用户是否满足任一权限码:未启用放行、管理员放行、否则看 Casbin。
 func HasAnyPermission(ctx context.Context, userID string, codes ...string) (bool, error) {
 	snap, err := loadSnapshot(ctx)

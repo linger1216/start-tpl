@@ -19,15 +19,18 @@ func New() *Controller {
 	return &Controller{}
 }
 
-func toItem(row entity.SysTag) v1.TagItem {
-	return v1.TagItem{
-		CommonDto: v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
-		ParentId:  convert.Optional(row.ParentId),
-		Label:     row.Label,
-		Value:     convert.Optional(row.Value),
-		Desc:      convert.Optional(row.Desc),
-		Sort:      row.Sort,
+func toItem(row entity.SysTag) (v1.TagItem, error) {
+	item, err := convert.MapStruct[v1.TagItem](row)
+	if err != nil {
+		return item, err
 	}
+	item.CommonDto = v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt)
+	item.ParentId = convert.Optional(row.ParentId)
+	item.Label = row.Label
+	item.Value = convert.Optional(row.Value)
+	item.Desc = convert.Optional(row.Desc)
+	item.Sort = row.Sort
+	return item, nil
 }
 
 // List 处理标签列表请求，权限和业务错误交由统一响应中间件处理。
@@ -41,7 +44,11 @@ func (c *Controller) List(ctx context.Context, req *v1.ListTagsReq) (*v1.ListTag
 	}
 	items := make([]v1.TagItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, toItem(row.SysTag))
+		item, mapErr := toItem(row.SysTag)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		items = append(items, item)
 	}
 	return &v1.ListTagsRes{Rows: items}, nil
 }
@@ -56,7 +63,10 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateTagReq) (*v1.Crea
 	if err != nil {
 		return nil, err
 	}
-	item := toItem(*row)
+	item, err := toItem(*row)
+	if err != nil {
+		return nil, err
+	}
 	return &item, nil
 }
 
@@ -70,7 +80,10 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateTagReq) (*v1.Upda
 	if err != nil {
 		return nil, err
 	}
-	item := toItem(*row)
+	item, err := toItem(*row)
+	if err != nil {
+		return nil, err
+	}
 	return &item, nil
 }
 
@@ -84,7 +97,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveTagReq) (*v1.Remo
 	if err != nil {
 		return nil, err
 	}
-	return &v1.RemoveTagRes{Deleted: deleted, RemovedLinks: removedLinks}, nil
+	return &v1.RemoveTagRes{Removed: deleted, RemovedLinks: removedLinks}, nil
 }
 
 // Move 处理移动/排序标签请求，权限和业务错误交由统一响应中间件处理。

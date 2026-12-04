@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ModulePlaceholder } from "#/components/layout/module-placeholder";
+import { TaskWorkflowsPage } from "#/components/modules/task-close/task-workflows-page";
 
 export const Route = createFileRoute("/(main)/task-close/workflows")({
-	component: () => <ModulePlaceholder title="流程模板" />,
+	component: TaskWorkflowsPage,
 });

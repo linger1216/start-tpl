@@ -62,7 +62,7 @@ export const captchaVerifyMutationOptions = () =>
 
 export const logoutMutationOptions = () =>
 	mutationOptions({
-		mutationFn: () => apiRequest("POST", "/auth/logout", { body: {} }),
+		mutationFn: () => apiRequest("DELETE", "/auth/session"),
 	});
 
 export type ProfileRef = { id: string; name: string };

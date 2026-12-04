@@ -101,9 +101,40 @@ func TestDictCRUDAndImport(t *testing.T) {
 		t.Fatal("列表应包含新建字典")
 	}
 
+	reportOptions, err := dictsvc.ReportOptions(ctx)
+	if err != nil {
+		t.Fatalf("字典候选: %v", err)
+	}
+	optionFound := false
+	for _, item := range reportOptions {
+		if item.Code == code {
+			optionFound = true
+			if item.Name != "测试字典" || len(item.Labels) != 1 || item.Labels[0] != "甲" {
+				t.Fatalf("字典候选不正确: %+v", item)
+			}
+		}
+	}
+	if !optionFound {
+		t.Fatal("启用字典应出现在填报模板候选中")
+	}
+	for index := 1; index < len(reportOptions); index++ {
+		if reportOptions[index-1].Code > reportOptions[index].Code {
+			t.Fatalf("字典候选应按 code 升序: %+v", reportOptions)
+		}
+	}
+
 	updated, err := dictsvc.Update(ctx, code, "改名", []dictsvc.Item{{Label: "甲", Value: "a"}, {Label: "乙", Value: "b"}}, nil, 0, "")
 	if err != nil || updated.Name != "改名" || updated.Status != 0 {
 		t.Fatalf("更新字典: %+v %v", updated, err)
+	}
+	reportOptions, err = dictsvc.ReportOptions(ctx)
+	if err != nil {
+		t.Fatalf("停用后字典候选: %v", err)
+	}
+	for _, item := range reportOptions {
+		if item.Code == code {
+			t.Fatal("停用字典不应出现在填报模板候选中")
+		}
 	}
 
 	if _, err = dictsvc.Import(ctx, nil, ""); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {

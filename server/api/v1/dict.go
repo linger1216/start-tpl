@@ -36,8 +36,23 @@ type ListDictOptionsRes struct {
 	Rows []DictOptionRef `json:"rows"`
 }
 
+// DictReportOption 是填报模板可引用的字典选项。
+type DictReportOption struct {
+	Code   string   `json:"code"`
+	Name   string   `json:"name"`
+	Labels []string `json:"labels"`
+}
+
+// ListDictReportOptionsReq 是填报模板字典候选入参。
+type ListDictReportOptionsReq struct {
+	g.Meta `path:"/dicts/report-options" method:"get" tags:"Dict" summary:"填报模板字典候选"`
+}
+
+// ListDictReportOptionsRes 是启用字典的候选列表。
+type ListDictReportOptionsRes = []DictReportOption
+
 type DictByCodeReq struct {
-	g.Meta `path:"/dicts/by-code/{code}" method:"get" tags:"Dict" summary:"按编码读取启用的字典"`
+	g.Meta `path:"/dicts/{code}" method:"get" tags:"Dict" summary:"按编码读取启用的字典"`
 	Code   string `json:"code" in:"path" p:"编码" v:"required"`
 }
 
@@ -52,10 +67,7 @@ type CreateDictReq struct {
 	Status *int            `json:"status" p:"状态" v:"in:0,1"`
 }
 
-type CreateDictRes struct {
-	Id   string `json:"id"`
-	Code string `json:"code"`
-}
+type CreateDictRes = DictItem
 
 type UpdateDictReq struct {
 	g.Meta `path:"/dicts/{code}" method:"put" tags:"Dict" summary:"修改字典"`

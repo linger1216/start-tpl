@@ -98,12 +98,41 @@ func SetEnabled(ctx context.Context, id string, enabled bool, actorID string) er
 		return err
 	}
 	if affected, _ := result.RowsAffected(); affected == 0 {
-		return gerror.NewCode(consts.CodeNotFound, "调度任务不存在")
+		// MySQL 对“值没变”的更新可能返回 0;不能把存在但状态相同的任务误判为 404。
+		exists, countErr := dao.SysScheduledJob.Ctx(ctx).
+			Where(cols.Id, id).WhereNull(cols.DeletedAt).Count()
+		if countErr != nil {
+			return countErr
+		}
+		if exists == 0 {
+			return gerror.NewCode(consts.CodeNotFound, "调度任务不存在")
+		}
 	}
 	return nil
 }
 
+// lockedTimezones 是处理器固定时区:这类任务不允许管理端改时区。
+var lockedTimezones = map[string]string{
+	"notice.delivery": "Asia/Shanghai",
+}
+
+func lockedTimezoneOf(handler string) string {
+	return lockedTimezones[handler]
+}
+
 func Configure(ctx context.Context, id, mode string, intervalSeconds int, cronExpression, timezone, actorID string) (*gtime.Time, error) {
+	cols := dao.SysScheduledJob.Columns()
+	handler, err := dao.SysScheduledJob.Ctx(ctx).
+		Where(cols.Id, id).WhereNull(cols.DeletedAt).Value(cols.Handler)
+	if err != nil {
+		return nil, err
+	}
+	if handler.IsEmpty() {
+		return nil, gerror.NewCode(consts.CodeNotFound, "调度任务不存在")
+	}
+	if fixed := lockedTimezoneOf(handler.String()); fixed != "" {
+		timezone = fixed
+	}
 	schedule, err := ParseSchedule(mode, intervalSeconds, cronExpression, timezone)
 	if err != nil {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "调度表达式、时区或间隔无效")

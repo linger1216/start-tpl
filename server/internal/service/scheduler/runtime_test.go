@@ -182,6 +182,12 @@ func TestConfigureTriggerAndDisable(t *testing.T) {
 	if err = SetEnabled(ctx, jobID, false, ""); err != nil {
 		t.Fatalf("停用: %v", err)
 	}
+	if err = SetEnabled(ctx, jobID, false, ""); err != nil {
+		t.Fatalf("重复停用不应误报 404: %v", err)
+	}
+	if err = SetEnabled(ctx, ids.New(), false, ""); err == nil {
+		t.Fatal("不存在的任务应返回 404")
+	}
 	if _, err = Trigger(ctx, jobID, ""); err == nil {
 		t.Fatal("停用后触发应失败")
 	}
@@ -317,4 +323,35 @@ func TestRunStopsOnCanceledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	Run(ctx)
+}
+
+func TestConfigureLocksNoticeDeliveryTimezone(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil || cfg.DatabaseURL == "" {
+		t.Skip("未配置 DATABASE_URL,跳过调度集成测试")
+	}
+	if err = config.ApplyDB(cfg.DatabaseURL); err != nil {
+		t.Fatalf("ApplyDB: %v", err)
+	}
+	ctx := gctx.New()
+	jobID := ids.New()
+	cols := dao.SysScheduledJob.Columns()
+	t.Cleanup(func() {
+		_, _ = dao.SysScheduledJob.Ctx(ctx).Where(cols.Id, jobID).Unscoped().Delete()
+	})
+	if _, err = dao.SysScheduledJob.Ctx(ctx).Data(do.SysScheduledJob{
+		Id: jobID, Name: "test.notice.timezone." + randomHex(4), Handler: "notice.delivery",
+		IntervalSeconds: 10, Status: 1, NextRunAt: gtime.Now(),
+		TimeoutSeconds: 5, MaxAttempts: 2, RetryDelaySeconds: 1, Timezone: "UTC",
+		CreatedAt: gtime.Now(), UpdatedAt: gtime.Now(),
+	}).Insert(); err != nil {
+		t.Fatalf("创建任务: %v", err)
+	}
+	if _, err = Configure(ctx, jobID, "cron", 0, "0 9 * * *", "UTC", ""); err != nil {
+		t.Fatalf("配置 cron: %v", err)
+	}
+	record, err := dao.SysScheduledJob.Ctx(ctx).Where(cols.Id, jobID).One()
+	if err != nil || record.IsEmpty() || record[cols.Timezone].String() != "Asia/Shanghai" {
+		t.Fatalf("通知投递时区应锁定为 Asia/Shanghai: %v %v", record.Map(), err)
+	}
 }

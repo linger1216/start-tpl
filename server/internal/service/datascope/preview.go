@@ -56,7 +56,7 @@ type PreviewResult struct {
 // Preview 按指定用户试算资源规则，并按需返回样张。
 func Preview(ctx context.Context, userID, resource, ruleID string, sampleLimit int, withRows bool) (*PreviewResult, error) {
 	if !identPattern.MatchString(resource) {
-		return &PreviewResult{Total: 0, Visible: 0, Warning: "资源表名不合法", UserID: userID, IsMe: true}, nil
+		return nil, gerror.NewCode(consts.CodeBadRequest, "资源表名不合法")
 	}
 	// 只预览资源列表允许的业务表，避免通过表名直接读取系统表。
 	eligible, err := g.DB().GetValue(ctx, `select 1 from information_schema.tables where `+businessTableFilter+` and binary table_name = ?`, resource)
@@ -64,11 +64,11 @@ func Preview(ctx context.Context, userID, resource, ruleID string, sampleLimit i
 		return nil, err
 	}
 	if eligible.IsEmpty() {
-		return &PreviewResult{UserID: userID, IsMe: true, Warning: "资源表不可用"}, nil
+		return nil, gerror.NewCode(consts.CodeNotFound, "资源表不可用")
 	}
 	meta, err := resourceMeta(ctx, resource)
 	if err != nil {
-		return &PreviewResult{UserID: userID, IsMe: true, Warning: "资源表不可用"}, nil
+		return nil, err
 	}
 	if sampleLimit <= 0 {
 		sampleLimit = 10

@@ -14,8 +14,8 @@ import { useConfirm } from "#/components/modules/task-close/use-confirm";
 import { Tag } from "#/components/ui/tag";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { useHasPerm } from "#/hooks/use-perms";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import { formatLocalMinute } from "#/lib/time";
 import { cn } from "#/lib/utils";
@@ -50,15 +50,15 @@ function toEditing(item: ListItem): WorkflowEditing {
  * 「流程模板」卡片页 —— `tc_workflow` 的增删改查。
  *
  * 模板是**全局配置**:改模板不影响已建任务(它们在创建时复制了状态图快照)。
- * 授权走按钮权限点(`sys:tcWorkflow:add/edit/remove`),按钮只是可见性投影,真正拦截在服务端。
+ * 授权走按钮权限点(`sys:tc_workflow:add/edit/remove`),按钮只是可见性投影,真正拦截在服务端。
  */
 export function TaskWorkflowsPage() {
 	const trpc = useTRPC();
 	const queryClient = useQueryClient();
 
-	const canAdd = useHasPerm("sys:tcWorkflow:add");
-	const canEdit = useHasPerm("sys:tcWorkflow:edit");
-	const canRemove = useHasPerm("sys:tcWorkflow:remove");
+	const canAdd = useHasPerm("sys:tc_workflow:add");
+	const canEdit = useHasPerm("sys:tc_workflow:edit");
+	const canRemove = useHasPerm("sys:tc_workflow:remove");
 
 	const [form, setForm] = useState<"create" | WorkflowEditing | null>(null);
 	const [detailId, setDetailId] = useState<string | null>(null);

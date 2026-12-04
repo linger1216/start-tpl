@@ -79,7 +79,7 @@ export function SettingsUsersPage() {
 			status: statusFilter === "all" ? undefined : Number(statusFilter),
 		}),
 	);
-	const users = (usersQuery.data?.items ?? []) as UserRow[];
+	const users = (usersQuery.data?.rows ?? []) as UserRow[];
 	useEffect(() => {
 		if (!usersQuery.data) return;
 		setPagination((current) => {

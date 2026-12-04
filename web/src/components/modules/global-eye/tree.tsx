@@ -4,25 +4,10 @@ import { EmptyState } from "#/components/layout/empty-state";
 import { SortableTree } from "#/components/modules/shared/sortable-tree";
 import { Tag } from "#/components/ui/tag";
 import { useTreePrefs } from "#/hooks/use-para-prefs";
-import type { TreeNode } from "#/lib/tree";
 
-/** 节点种类:组织 / 设备 / 通道(与 `lib/global-eye.ts` 同口径) */
-export type GlobalEyeNodeKind = "org" | "device" | "channel";
+import type { GlobalEyeNode, GlobalEyeNodeKind, GlobalEyeTreeNode } from "#/lib/api/types";
 
-/** 树节点的业务字段(tRPC `globalEye.channelTree` 出参形状) */
-export type GlobalEyeNode = {
-	id: string;
-	parentId: string | null;
-	name: string;
-	sort: number;
-	kind: GlobalEyeNodeKind;
-	online: boolean | null;
-	/** 通道的完整原始字段 —— 右侧详情面板遍历它展示全部信息 */
-	raw: Record<string, unknown>;
-};
-
-/** 树节点 —— 通用节点形态(`lib/tree.ts`),别再把 depth / children 抄一遍 */
-export type GlobalEyeTreeNode = TreeNode<GlobalEyeNode>;
+export type { GlobalEyeNode, GlobalEyeNodeKind, GlobalEyeTreeNode };
 
 /** 按 id 在（已拼好的）树里找节点 */
 export function findGlobalEyeNode(nodes: GlobalEyeTreeNode[], id: string): GlobalEyeTreeNode | null {

@@ -1,5 +1,4 @@
-import type { inferRouterOutputs } from "@trpc/server";
-import type { TRPCRouter } from "#/integrations/trpc/router";
+import type { TaskReportData } from "#/lib/api/task-close";
 import { isRecord } from "#/lib/task/json";
 import type { ReportValue, TaskReportSchema } from "#/lib/task/report-spec";
 
@@ -12,7 +11,8 @@ export type ReportFieldLike = Omit<TaskReportSchema["fields"][number], "allowEmp
 	allowEmpty?: boolean;
 	required?: boolean;
 };
-export type ReportData = NonNullable<inferRouterOutputs<TRPCRouter>["taskClose"]["reportGet"]>;
+/** 填报详情(旧 tRPC `taskClose.reportGet` 的输出形状,现由 REST 适配层给出)。 */
+export type ReportData = TaskReportData;
 
 /** 未知值 → 字符串数组(非法项丢弃)。 */
 export const stringArrayOf = (value: unknown): string[] =>

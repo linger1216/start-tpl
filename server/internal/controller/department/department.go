@@ -36,7 +36,11 @@ func (c *Controller) List(ctx context.Context, req *v1.ListDepartmentsReq) (*v1.
 	}
 	items := make([]v1.DepartmentItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, toItem(row))
+		item, mapErr := toItem(row)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		items = append(items, item)
 	}
 	return &v1.ListDepartmentsRes{Rows: items}, nil
 }
@@ -51,7 +55,10 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateDepartmentReq) (*
 	if err != nil {
 		return nil, err
 	}
-	item := toItem(*row)
+	item, err := toItem(*row)
+	if err != nil {
+		return nil, err
+	}
 	return &item, nil
 }
 
@@ -65,12 +72,15 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateDepartmentReq) (*
 	if err != nil {
 		return nil, err
 	}
-	item := toItem(*row)
+	item, err := toItem(*row)
+	if err != nil {
+		return nil, err
+	}
 	return &item, nil
 }
 
 // Remove 处理删除部门请求，权限和业务错误交由统一响应中间件处理。
-func (c *Controller) Remove(ctx context.Context, req *v1.RemoveDepartmentReq) (*v1.SuccessRes, error) {
+func (c *Controller) Remove(ctx context.Context, req *v1.RemoveDepartmentReq) (*v1.RemovedRes, error) {
 	identity, err := guard.Require(ctx, "sys:department:remove")
 	if err != nil {
 		return nil, err
@@ -78,7 +88,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveDepartmentReq) (*
 	if err := deptsvc.Remove(ctx, req.Id, identity.ID); err != nil {
 		return nil, err
 	}
-	return &v1.SuccessRes{Success: true}, nil
+	return &v1.RemovedRes{Removed: 1}, nil
 }
 
 // Reorder 处理同级重排请求，权限和业务错误交由统一响应中间件处理。
@@ -104,13 +114,16 @@ func (c *Controller) Members(ctx context.Context, req *v1.DepartmentMembersReq) 
 	}
 	items := make([]v1.DepartmentMember, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, v1.DepartmentMember{
-			Id:        row.ID,
-			UserId:    row.UserID,
-			UserName:  row.UserName,
-			UserEmail: row.UserEmail,
-			RoleNames: row.RoleNames,
-		})
+		item, err := convert.MapStruct[v1.DepartmentMember](row)
+		if err != nil {
+			return nil, err
+		}
+		item.Id = row.ID
+		item.UserId = row.UserID
+		item.UserName = row.UserName
+		item.UserEmail = row.UserEmail
+		item.RoleNames = row.RoleNames
+		items = append(items, item)
 	}
 	return &v1.DepartmentMembersRes{Rows: items}, nil
 }
@@ -128,22 +141,25 @@ func (c *Controller) AddMember(ctx context.Context, req *v1.AddDepartmentMemberR
 }
 
 // RemoveMember 处理移出部门请求，权限和业务错误交由统一响应中间件处理。
-func (c *Controller) RemoveMember(ctx context.Context, req *v1.RemoveDepartmentMemberReq) (*v1.SuccessRes, error) {
+func (c *Controller) RemoveMember(ctx context.Context, req *v1.RemoveDepartmentMemberReq) (*v1.RemovedRes, error) {
 	if _, err := guard.Require(ctx, "sys:department:member"); err != nil {
 		return nil, err
 	}
 	if err := deptsvc.RemoveMember(ctx, req.Id, req.UserId); err != nil {
 		return nil, err
 	}
-	return &v1.SuccessRes{Success: true}, nil
+	return &v1.RemovedRes{Removed: 1}, nil
 }
 
-func toItem(row entity.SysDept) v1.DepartmentItem {
-	return v1.DepartmentItem{
-		CommonDto: v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
-		ParentId:  convert.Optional(row.ParentId),
-		Name:      row.Name,
-		Sort:      row.Sort,
-		Remark:    convert.Optional(row.Remark),
+func toItem(row entity.SysDept) (v1.DepartmentItem, error) {
+	item, err := convert.MapStruct[v1.DepartmentItem](row)
+	if err != nil {
+		return item, err
 	}
+	item.CommonDto = v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt)
+	item.ParentId = convert.Optional(row.ParentId)
+	item.Name = row.Name
+	item.Sort = row.Sort
+	item.Remark = convert.Optional(row.Remark)
+	return item, nil
 }

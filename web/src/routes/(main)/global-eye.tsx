@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ModulePlaceholder } from "#/components/layout/module-placeholder";
+import { GlobalEyeVideoPage } from "#/components/modules/global-eye/page";
 
 export const Route = createFileRoute("/(main)/global-eye")({
-	component: () => <ModulePlaceholder title="全球眼" />,
+	component: GlobalEyeVideoPage,
 });

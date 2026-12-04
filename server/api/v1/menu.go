@@ -60,7 +60,7 @@ type RemoveMenuReq struct {
 	Id     string `json:"id" in:"path" p:"ID" v:"required"`
 }
 
-type RemoveMenuRes struct{}
+type RemoveMenuRes = RemovedRes
 
 type ReorderMenusReq struct {
 	g.Meta     `path:"/menus/order" method:"put" tags:"Menu" summary:"同级重排"`

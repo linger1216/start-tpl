@@ -1,4 +1,4 @@
-// Package cmd 是进程入口:HTTP 服务与内嵌调度器共用同一进程。
+// Package cmd 是进程入口:HTTP 服务、内嵌调度器与通知投递 worker 共用同一进程。
 package cmd
 
 import (
@@ -18,16 +18,23 @@ import (
 	democtl "stacktpl/server/internal/controller/demo"
 	"stacktpl/server/internal/controller/department"
 	"stacktpl/server/internal/controller/dict"
+	filectl "stacktpl/server/internal/controller/file"
+	globaleyectl "stacktpl/server/internal/controller/globaleye"
 	"stacktpl/server/internal/controller/health"
 	logctl "stacktpl/server/internal/controller/log"
 	"stacktpl/server/internal/controller/menu"
+	noticectl "stacktpl/server/internal/controller/notice"
 	"stacktpl/server/internal/controller/para"
 	"stacktpl/server/internal/controller/role"
 	schedulerctl "stacktpl/server/internal/controller/scheduler"
 	tagctl "stacktpl/server/internal/controller/tag"
+	taskctl "stacktpl/server/internal/controller/task"
 	"stacktpl/server/internal/controller/user"
 	"stacktpl/server/internal/middleware"
+	filesvc "stacktpl/server/internal/service/file"
+	noticesvc "stacktpl/server/internal/service/notice"
 	schedulersvc "stacktpl/server/internal/service/scheduler"
+	tasksvc "stacktpl/server/internal/service/task"
 )
 
 // Main 是单一进程入口,由 main.go 调用。
@@ -35,7 +42,7 @@ var Main = &mainCmd{}
 
 type mainCmd struct{}
 
-// Run 装配进程级依赖：加载配置、连接数据库，再启动调度器和 HTTP 路由。
+// Run 装配进程级依赖：加载配置、连接数据库，再启动调度/投递 worker 和 HTTP 路由。
 // API 的参数校验由 GoFrame 执行，Response 中间件负责统一响应格式。
 func (c *mainCmd) Run(ctx context.Context) {
 	cfg, err := config.Load()
@@ -49,6 +56,31 @@ func (c *mainCmd) Run(ctx context.Context) {
 
 	runCtx, stop := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if err = schedulersvc.Register("notice.delivery", noticesvc.ProcessDue); err != nil {
+		g.Log().Fatal(ctx, err)
+	}
+	if err = schedulersvc.Register("file.cleanup", filesvc.CleanupJob); err != nil {
+		g.Log().Fatal(ctx, err)
+	}
+	if err = schedulersvc.Register("task-close.reminders", tasksvc.ProcessDueReminders); err != nil {
+		g.Log().Fatal(ctx, err)
+	}
+	if err = schedulersvc.Seed(ctx, []schedulersvc.Definition{
+		{
+			Name: "通知投递", Handler: "notice.delivery", IntervalSeconds: 10,
+			TimeoutSeconds: 30, MaxAttempts: 3, RetryDelaySeconds: 30, Timezone: "Asia/Shanghai",
+		},
+		{
+			Name: "文件清理", Handler: "file.cleanup", IntervalSeconds: 3600,
+			TimeoutSeconds: 120, MaxAttempts: 3, RetryDelaySeconds: 60, Timezone: "UTC",
+		},
+		{
+			Name: "任务提醒", Handler: "task-close.reminders", IntervalSeconds: 60,
+			TimeoutSeconds: 60, MaxAttempts: 3, RetryDelaySeconds: 30, Timezone: "Asia/Shanghai",
+		},
+	}); err != nil {
+		g.Log().Fatal(ctx, err)
+	}
 	go schedulersvc.Run(runCtx)
 
 	s := g.Server()
@@ -60,7 +92,7 @@ func (c *mainCmd) Run(ctx context.Context) {
 	})
 	s.Group("/api/v1", func(group *ghttp.RouterGroup) {
 		group.Middleware(middleware.Response, middleware.Origin(cfg.PublicOrigins))
-		group.Bind(authctl.New(), menu.New(), department.New(), role.New(), user.New(), dict.New(), para.New(), tagctl.New(), logctl.New(), datascopectl.New(), democtl.New(), schedulerctl.New())
+		group.Bind(authctl.New(), menu.New(), department.New(), role.New(), user.New(), dict.New(), para.New(), tagctl.New(), logctl.New(), datascopectl.New(), democtl.New(), schedulerctl.New(), filectl.New(), noticectl.New(), globaleyectl.New(), taskctl.New())
 	})
 	s.Run()
 }

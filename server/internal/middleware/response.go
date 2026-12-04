@@ -2,6 +2,8 @@
 package middleware
 
 import (
+	"strings"
+
 	"github.com/gogf/gf/v2/errors/gcode"
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/frame/g"
@@ -19,6 +21,10 @@ func Response(r *ghttp.Request) {
 	// 先写头:错误分支(包括 Origin 中间件直接返回的 403)也要带上。
 	if traceID := gctx.CtxId(r.Context()); traceID != "" {
 		r.Response.Header().Set("X-Trace-Id", traceID)
+	}
+	// SSE 流已自行写明 Content-Type 与数据帧,不能再包一层 JSON envelope。
+	if strings.HasPrefix(r.Response.Header().Get("Content-Type"), "text/event-stream") {
+		return
 	}
 	if r.Response.BufferLength() > 0 {
 		return

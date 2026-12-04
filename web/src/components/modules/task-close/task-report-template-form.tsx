@@ -15,8 +15,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#
 import { Switch } from "#/components/ui/switch";
 import { useFileUpload } from "#/hooks/use-file-upload";
 import { writeSuccess } from "#/hooks/use-ledger-write";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { reportFieldsFromHeaders } from "#/lib/task/report-header-import";
 import {
 	MAX_REPORT_FILE_BYTES,

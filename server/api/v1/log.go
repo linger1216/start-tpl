@@ -26,7 +26,7 @@ type ListLogsReq struct {
 	Keyword    string `json:"keyword"`
 	StartTime  string `json:"startTime"`
 	EndTime    string `json:"endTime"`
-	Limit      int    `json:"limit"`
+	Limit      int    `json:"limit" v:"between:0,500"`
 }
 
 type ListLogsRes struct {

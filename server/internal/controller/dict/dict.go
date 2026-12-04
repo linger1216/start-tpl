@@ -30,7 +30,11 @@ func (c *Controller) List(ctx context.Context, req *v1.ListDictsReq) (*v1.ListDi
 	}
 	items := make([]v1.DictItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, toItem(row))
+		item, mapErr := toItem(row)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		items = append(items, item)
 	}
 	return &v1.ListDictsRes{Rows: items}, nil
 }
@@ -51,6 +55,26 @@ func (c *Controller) Options(ctx context.Context, req *v1.ListDictOptionsReq) (*
 	return &v1.ListDictOptionsRes{Rows: items}, nil
 }
 
+// ReportOptions 处理填报模板字典候选请求，权限和业务错误交由统一响应中间件处理。
+func (c *Controller) ReportOptions(
+	ctx context.Context, req *v1.ListDictReportOptionsReq,
+) (*v1.ListDictReportOptionsRes, error) {
+	if _, err := guard.Identity(ctx); err != nil {
+		return nil, err
+	}
+	rows, err := dictsvc.ReportOptions(ctx)
+	if err != nil {
+		return nil, err
+	}
+	items := make(v1.ListDictReportOptionsRes, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, v1.DictReportOption{
+			Code: row.Code, Name: row.Name, Labels: nonNilStrings(row.Labels),
+		})
+	}
+	return &items, nil
+}
+
 // ByCode 处理按编码读取启用的字典请求，权限和业务错误交由统一响应中间件处理。
 func (c *Controller) ByCode(ctx context.Context, req *v1.DictByCodeReq) (*v1.DictByCodeRes, error) {
 	if _, err := guard.Identity(ctx); err != nil {
@@ -60,7 +84,10 @@ func (c *Controller) ByCode(ctx context.Context, req *v1.DictByCodeReq) (*v1.Dic
 	if err != nil {
 		return nil, err
 	}
-	item := toItem(*row)
+	item, err := toItem(*row)
+	if err != nil {
+		return nil, err
+	}
 	return &item, nil
 }
 
@@ -74,11 +101,19 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateDictReq) (*v1.Cre
 	if req.Status != nil {
 		status = *req.Status
 	}
-	row, err := dictsvc.Create(ctx, req.Code, req.Name, toItems(req.Items), req.Remark, status, identity.ID)
+	items, err := toItems(req.Items)
 	if err != nil {
 		return nil, err
 	}
-	return &v1.CreateDictRes{Id: row.Id, Code: row.Code}, nil
+	row, err := dictsvc.Create(ctx, req.Code, req.Name, items, req.Remark, status, identity.ID)
+	if err != nil {
+		return nil, err
+	}
+	item, err := toItem(dictsvc.Row{SysDict: *row, Items: items})
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
 }
 
 // Update 处理修改字典请求，权限和业务错误交由统一响应中间件处理。
@@ -87,7 +122,11 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateDictReq) (*v1.Upd
 	if err != nil {
 		return nil, err
 	}
-	row, err := dictsvc.Update(ctx, req.Code, req.Name, toItems(req.Items), req.Remark, req.Status, identity.ID)
+	items, err := toItems(req.Items)
+	if err != nil {
+		return nil, err
+	}
+	row, err := dictsvc.Update(ctx, req.Code, req.Name, items, req.Remark, req.Status, identity.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -130,10 +169,12 @@ func (c *Controller) Import(ctx context.Context, req *v1.ImportDictsReq) (*v1.Im
 	}, nil
 }
 
-func toItem(row dictsvc.Row) v1.DictItem {
-	items := make([]v1.DictValueItem, 0, len(row.Items))
-	for _, item := range row.Items {
-		items = append(items, v1.DictValueItem{Label: item.Label, Value: item.Value})
+func toItem(row dictsvc.Row) (v1.DictItem, error) {
+	// entity.SysDict 内部有 Items string 列(JSON 原文),与 DTO 的 Items 数组冲突,
+	// 整个 Row 交给 gconv 会报类型不可转换;这里只把 rows.Items 交给 gconv。
+	items, err := convert.MapStructs[v1.DictValueItem](row.Items)
+	if err != nil {
+		return v1.DictItem{}, err
 	}
 	return v1.DictItem{
 		CommonDto: v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
@@ -141,13 +182,16 @@ func toItem(row dictsvc.Row) v1.DictItem {
 		Name:      row.Name,
 		Items:     items,
 		Remark:    convert.Optional(row.Remark),
-	}
+	}, nil
 }
 
-func toItems(items []v1.DictValueItem) []dictsvc.Item {
-	out := make([]dictsvc.Item, 0, len(items))
-	for _, item := range items {
-		out = append(out, dictsvc.Item{Label: item.Label, Value: item.Value})
+func toItems(items []v1.DictValueItem) ([]dictsvc.Item, error) {
+	return convert.MapStructs[dictsvc.Item](items)
+}
+
+func nonNilStrings(values []string) []string {
+	if values == nil {
+		return []string{}
 	}
-	return out
+	return values
 }

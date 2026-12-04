@@ -4,6 +4,8 @@ package consts
 import "github.com/gogf/gf/v2/errors/gcode"
 
 var (
+	// CodeBadGateway 对应 HTTP 502:上游服务异常(如视频平台)。
+	CodeBadGateway = gcode.New(50200, "上游服务异常", nil)
 	// CodeUnavailable 对应 HTTP 503:依赖未就绪(数据库不可达等)。
 	CodeUnavailable = gcode.New(50300, "服务不可用", nil)
 	// CodeBadRequest 对应 HTTP 400。

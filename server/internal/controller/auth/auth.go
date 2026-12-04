@@ -143,7 +143,10 @@ func (c *Controller) Profile(ctx context.Context, req *v1.ProfileReq) (*v1.Profi
 	if err != nil {
 		return nil, err
 	}
-	info := profileInfoOf(ctx, row)
+	info, err := profileInfoOf(ctx, row)
+	if err != nil {
+		return nil, err
+	}
 	return &info, nil
 }
 
@@ -162,11 +165,18 @@ func (c *Controller) UpdateProfile(ctx context.Context, req *v1.UpdateProfileReq
 	if err != nil {
 		return nil, err
 	}
-	info := profileInfoOf(ctx, row)
+	info, err := profileInfoOf(ctx, row)
+	if err != nil {
+		return nil, err
+	}
 	return &info, nil
 }
 
-func profileInfoOf(ctx context.Context, row *usersvc.Row) v1.ProfileInfo {
+func profileInfoOf(ctx context.Context, row *usersvc.Row) (v1.ProfileInfo, error) {
+	info, err := convert.MapStruct[v1.ProfileInfo](row)
+	if err != nil {
+		return info, err
+	}
 	roles := make([]v1.ProfileRef, 0, len(row.RoleIDs))
 	for i, id := range row.RoleIDs {
 		name := ""
@@ -185,17 +195,16 @@ func profileInfoOf(ctx context.Context, row *usersvc.Row) v1.ProfileInfo {
 	}
 	user := row.User
 	isAdmin, _ := permission.IsAdmin(ctx, user.Id)
-	return v1.ProfileInfo{
-		CommonDto:     v1.NewCommon(user.Id, user.Status, user.CreatedBy, user.UpdatedBy, user.CreatedAt, user.UpdatedAt),
-		Name:          user.Name,
-		Email:         user.Email,
-		Phone:         convert.Optional(user.Phone),
-		Image:         convert.Optional(user.Image),
-		EmailVerified: user.EmailVerified == 1,
-		IsAdmin:       isAdmin,
-		Roles:         roles,
-		Departments:   departments,
-	}
+	info.CommonDto = v1.NewCommon(user.Id, user.Status, user.CreatedBy, user.UpdatedBy, user.CreatedAt, user.UpdatedAt)
+	info.Name = user.Name
+	info.Email = user.Email
+	info.Phone = convert.Optional(user.Phone)
+	info.Image = convert.Optional(user.Image)
+	info.EmailVerified = user.EmailVerified == 1
+	info.IsAdmin = isAdmin
+	info.Roles = roles
+	info.Departments = departments
+	return info, nil
 }
 
 // SendEmailVerification 处理发送邮箱验证邮件请求，权限和业务错误交由统一响应中间件处理。
@@ -253,14 +262,17 @@ func (c *Controller) ListSessions(ctx context.Context, req *v1.ListSessionsReq) 
 	}
 	rows := make([]v1.SessionDeviceItem, 0, len(devices))
 	for _, device := range devices {
-		rows = append(rows, v1.SessionDeviceItem{
-			Id:        device.ID,
-			Ip:        device.IP,
-			UserAgent: device.UserAgent,
-			CreatedAt: convert.TimeString(device.CreatedAt),
-			ExpiresAt: convert.TimeString(device.ExpiresAt),
-			Current:   device.Current,
-		})
+		item, mapErr := convert.MapStruct[v1.SessionDeviceItem](device)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		item.Id = device.ID
+		item.Ip = device.IP
+		item.UserAgent = device.UserAgent
+		item.CreatedAt = convert.TimeString(device.CreatedAt)
+		item.ExpiresAt = convert.TimeString(device.ExpiresAt)
+		item.Current = device.Current
+		rows = append(rows, item)
 	}
 	return &v1.ListSessionsRes{Rows: rows}, nil
 }

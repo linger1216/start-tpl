@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ModulePlaceholder } from "#/components/layout/module-placeholder";
+import { TaskReportTemplatesPage } from "#/components/modules/task-close/task-report-templates-page";
 
 export const Route = createFileRoute("/(main)/task-close/report-templates")({
-	component: () => <ModulePlaceholder title="填报模板" />,
+	component: TaskReportTemplatesPage,
 });

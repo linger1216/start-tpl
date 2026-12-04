@@ -12,7 +12,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/components/ui/dialog";
-import { useTRPC } from "#/integrations/trpc/react";
+import { useTRPC } from "#/lib/api/trpc-compat";
 
 /** Excel 模板上传后的在线预览；复用项目文件预览器的 XLSX 渲染链路。 */
 export function TaskReportExcelTemplatePreview({
@@ -28,7 +28,7 @@ export function TaskReportExcelTemplatePreview({
 }) {
 	const trpc = useTRPC();
 	const urlQuery = useQuery({
-		...trpc.file.url.queryOptions({ id: fileId }),
+		...trpc.taskClose.reportFileUrl.queryOptions({ fileId }),
 		enabled: open && Boolean(fileId),
 	});
 	const url = urlQuery.data?.url ?? null;

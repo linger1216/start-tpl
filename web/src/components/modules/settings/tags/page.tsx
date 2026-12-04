@@ -79,7 +79,7 @@ export function SettingsTagsPage() {
 					setSelectedId(null);
 					setValues(null);
 				}
-				toast.success(`已删除 ${outcome.deleted} 个节点`);
+				toast.success(`已删除 ${outcome.removed} 个节点`);
 			},
 			onError: toastApiError,
 		}),

@@ -1,17 +1,13 @@
 package v1
 
-import (
-	"github.com/gogf/gf/v2/frame/g"
-
-	"stacktpl/server/internal/service/datascope"
-)
+import "github.com/gogf/gf/v2/frame/g"
 
 type DataScopeResourcesReq struct {
 	g.Meta `path:"/data-scope/resources" method:"get" tags:"DataScope" summary:"可配置资源表"`
 }
 
 type DataScopeResourcesRes struct {
-	Rows []datascope.ResourceMeta `json:"rows"`
+	Rows []DataScopeResource `json:"rows"`
 }
 
 type DataScopePluginsReq struct {
@@ -19,7 +15,7 @@ type DataScopePluginsReq struct {
 }
 
 type DataScopePluginsRes struct {
-	Rows []datascope.PluginInfo `json:"rows"`
+	Rows []DataScopePluginOption `json:"rows"`
 }
 
 type ListDataScopePoliciesReq struct {
@@ -27,7 +23,7 @@ type ListDataScopePoliciesReq struct {
 }
 
 type ListDataScopePoliciesRes struct {
-	Rows []datascope.PolicyRow `json:"rows"`
+	Rows []DataScopePolicy `json:"rows"`
 }
 
 type CreateDataScopePolicyReq struct {
@@ -41,12 +37,10 @@ type CreateDataScopePolicyReq struct {
 	Status    *int    `json:"status" p:"状态" v:"in:0,1,2"`
 }
 
-type CreateDataScopePolicyRes struct {
-	Id string `json:"id"`
-}
+type CreateDataScopePolicyRes = DataScopePolicy
 
 type UpdateDataScopePolicyReq struct {
-	g.Meta    `path:"/data-scope/policies/{id}" method:"put" tags:"DataScope" summary:"修改数据范围规则"`
+	g.Meta    `path:"/data-scope/policies/{id}" method:"patch" tags:"DataScope" summary:"修改数据范围规则"`
 	Id        string  `json:"id" in:"path" p:"ID" v:"required"`
 	Subject   *string `json:"subject" p:"主体" v:"max-length:48"`
 	Resource  *string `json:"resource" p:"资源表" v:"max-length:64"`
@@ -77,12 +71,12 @@ type PreviewDataScopeReq struct {
 	Resource    string `json:"resource" p:"资源表" v:"required|max-length:64"`
 	RuleId      string `json:"ruleId" p:"规则 ID" v:"max-length:36"`
 	UserId      string `json:"userId" p:"预览用户" v:"max-length:36"`
-	SampleLimit int    `json:"sampleLimit" p:"样张数"`
+	SampleLimit int    `json:"sampleLimit" p:"样张数" v:"between:0,20"`
 	WithRows    bool   `json:"withRows" p:"是否取样张"`
 }
 
 type PreviewDataScopeRes struct {
-	*datascope.PreviewResult
+	*DataScopePreview
 }
 
 type ListDataPluginsReq struct {
@@ -90,39 +84,37 @@ type ListDataPluginsReq struct {
 }
 
 type ListDataPluginsRes struct {
-	Builtin []datascope.PluginInfo `json:"builtin"`
-	Custom  []datascope.PluginRow  `json:"custom"`
+	Builtin []DataScopePluginOption `json:"builtin"`
+	Custom  []DataScopePluginRow    `json:"custom"`
 }
 
 type TestDataPluginReq struct {
-	g.Meta    `path:"/data-plugins/test" method:"get" tags:"DataPlugin" summary:"试跑值域插件"`
-	PluginKey string `json:"pluginKey" in:"query" p:"插件标识" v:"required|max-length:64"`
+	g.Meta    `path:"/data-plugins/{pluginKey}/evaluation" method:"get" tags:"DataPlugin" summary:"试跑值域插件"`
+	PluginKey string `json:"pluginKey" in:"path" p:"插件标识" v:"required|max-length:64"`
 }
 
 type TestDataPluginRes struct {
-	*datascope.PluginTest
+	*DataScopePluginTest
 }
 
 type CreateDataPluginReq struct {
 	g.Meta       `path:"/data-plugins" method:"post" tags:"DataPlugin" summary:"新增值域插件"`
-	PluginKey    string             `json:"pluginKey" p:"插件标识" v:"required|max-length:64"`
-	Label        string             `json:"label" p:"名称" v:"required|max-length:64"`
-	OutputValues []datascope.Output `json:"outputValues" p:"输出值"`
-	Remark       *string            `json:"remark" p:"说明" v:"max-length:255"`
-	Status       *int               `json:"status" p:"状态" v:"in:0,1"`
+	PluginKey    string            `json:"pluginKey" p:"插件标识" v:"required|max-length:64"`
+	Label        string            `json:"label" p:"名称" v:"required|max-length:64"`
+	OutputValues []DataScopeOutput `json:"outputValues" p:"输出值"`
+	Remark       *string           `json:"remark" p:"说明" v:"max-length:255"`
+	Status       *int              `json:"status" p:"状态" v:"in:0,1"`
 }
 
-type CreateDataPluginRes struct {
-	PluginKey string `json:"pluginKey"`
-}
+type CreateDataPluginRes = DataScopePluginRow
 
 type UpdateDataPluginReq struct {
-	g.Meta       `path:"/data-plugins/{pluginKey}" method:"put" tags:"DataPlugin" summary:"修改值域插件"`
-	PluginKey    string              `json:"pluginKey" in:"path" p:"插件标识" v:"required"`
-	Label        *string             `json:"label" p:"名称" v:"max-length:64"`
-	OutputValues *[]datascope.Output `json:"outputValues" p:"输出值"`
-	Remark       *string             `json:"remark" p:"说明" v:"max-length:255"`
-	Status       *int                `json:"status" p:"状态" v:"in:0,1"`
+	g.Meta       `path:"/data-plugins/{pluginKey}" method:"patch" tags:"DataPlugin" summary:"修改值域插件"`
+	PluginKey    string             `json:"pluginKey" in:"path" p:"插件标识" v:"required"`
+	Label        *string            `json:"label" p:"名称" v:"max-length:64"`
+	OutputValues *[]DataScopeOutput `json:"outputValues" p:"输出值"`
+	Remark       *string            `json:"remark" p:"说明" v:"max-length:255"`
+	Status       *int               `json:"status" p:"状态" v:"in:0,1"`
 }
 
 type UpdateDataPluginRes struct {

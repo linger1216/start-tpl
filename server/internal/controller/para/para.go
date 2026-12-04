@@ -19,26 +19,26 @@ func New() *Controller {
 	return &Controller{}
 }
 
-func toOptions(options *parasvc.Options) *v1.ParaOptions {
-	if options == nil {
-		return nil
+func toOptions(options *parasvc.Options) (*v1.ParaOptions, error) {
+	out, err := convert.MapStructPtr[v1.ParaOptions](options)
+	if err != nil || out == nil {
+		return out, err
 	}
-	values := make([]v1.ParaOption, 0, len(options.Values))
-	for _, item := range options.Values {
-		values = append(values, v1.ParaOption{Label: item.Label, Value: item.Value})
+	if out.Values == nil {
+		out.Values = []v1.ParaOption{}
 	}
-	return &v1.ParaOptions{Source: options.Source, Values: values, Code: options.Code}
+	return out, nil
 }
 
-func fromOptions(options *v1.ParaOptions) *parasvc.Options {
-	if options == nil {
-		return nil
+func fromOptions(options *v1.ParaOptions) (*parasvc.Options, error) {
+	out, err := convert.MapStructPtr[parasvc.Options](options)
+	if err != nil || out == nil {
+		return out, err
 	}
-	values := make([]parasvc.Option, 0, len(options.Values))
-	for _, item := range options.Values {
-		values = append(values, parasvc.Option{Label: item.Label, Value: item.Value})
+	if out.Values == nil {
+		out.Values = []parasvc.Option{}
 	}
-	return &parasvc.Options{Source: options.Source, Values: values, Code: options.Code}
+	return out, nil
 }
 
 // List 处理参数列表请求，权限和业务错误交由统一响应中间件处理。
@@ -52,18 +52,34 @@ func (c *Controller) List(ctx context.Context, req *v1.ListParamsReq) (*v1.ListP
 	}
 	items := make([]v1.ParaItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, v1.ParaItem{
-			CommonDto: v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
-			Key:       row.ParaKey,
-			Value:     row.ParaValue,
-			Type:      row.ParaType,
-			Group:     convert.Optional(row.ParaGroup),
-			Remark:    convert.Optional(row.Remark),
-			Editable:  row.Editable == 1,
-			Options:   toOptions(row.Options),
-		})
+		item, mapErr := toItem(row)
+		if mapErr != nil {
+			return nil, mapErr
+		}
+		items = append(items, item)
 	}
 	return &v1.ListParamsRes{Rows: items}, nil
+}
+
+func toItem(row parasvc.Row) (v1.ParaItem, error) {
+	item, err := convert.MapStruct[v1.ParaItem](row)
+	if err != nil {
+		return item, err
+	}
+	// 字段名不一致(para_key → key 等)不能靠 gconv,先转换公共字段再显式覆盖。
+	item.CommonDto = v1.NewCommon(row.Id, row.Status, row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt)
+	item.Key = row.ParaKey
+	item.Value = row.ParaValue
+	item.Type = row.ParaType
+	item.Group = convert.Optional(row.ParaGroup)
+	item.Remark = convert.Optional(row.Remark)
+	item.Editable = row.Editable == 1
+	options, err := toOptions(row.Options)
+	if err != nil {
+		return item, err
+	}
+	item.Options = options
+	return item, nil
 }
 
 // ByKey 处理按键读取参数请求，权限和业务错误交由统一响应中间件处理。
@@ -92,10 +108,22 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateParaReq) (*v1.Cre
 	if status != 0 && status != 1 {
 		status = 1
 	}
-	if err = parasvc.Create(ctx, req.Key, req.Value, req.Type, req.Group, req.Remark, status, editable, fromOptions(req.Options), identity.ID); err != nil {
+	options, err := fromOptions(req.Options)
+	if err != nil {
 		return nil, err
 	}
-	return &v1.CreateParaRes{Key: req.Key}, nil
+	if err = parasvc.Create(ctx, req.Key, req.Value, req.Type, req.Group, req.Remark, status, editable, options, identity.ID); err != nil {
+		return nil, err
+	}
+	row, err := parasvc.GetByKey(ctx, req.Key)
+	if err != nil {
+		return nil, err
+	}
+	item, err := toItem(*row)
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
 }
 
 // Update 处理更新参数值请求，权限和业务错误交由统一响应中间件处理。
@@ -104,7 +132,11 @@ func (c *Controller) Update(ctx context.Context, req *v1.ParaUpdateReq) (*v1.Par
 	if err != nil {
 		return nil, err
 	}
-	if err = parasvc.Update(ctx, req.Key, req.Value, req.Type, req.Group, req.Remark, req.Status, req.Editable, fromOptions(req.Options), identity.ID); err != nil {
+	options, err := fromOptions(req.Options)
+	if err != nil {
+		return nil, err
+	}
+	if err = parasvc.Update(ctx, req.Key, req.Value, req.Type, req.Group, req.Remark, req.Status, req.Editable, options, identity.ID); err != nil {
 		return nil, err
 	}
 	return &v1.ParaUpdateRes{Key: req.Key, Value: req.Value}, nil

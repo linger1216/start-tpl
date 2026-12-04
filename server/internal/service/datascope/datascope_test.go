@@ -99,7 +99,7 @@ func TestPolicyPluginEngine(t *testing.T) {
 	if err != nil || summary.Visible == 0 || len(summary.Rows) != 0 || len(preview.Rows) == 0 {
 		t.Fatalf("样张开关未生效: %v", err)
 	}
-	if blocked, err := datascopesvc.Preview(ctx, userID, "sys_role", "", 1, false); err == nil && (blocked.Warning == "" || blocked.SQL != nil) {
+	if _, err := datascopesvc.Preview(ctx, userID, "sys_role", "", 1, false); err == nil {
 		t.Fatal("系统表不应参与预览")
 	}
 	found := false
@@ -119,7 +119,7 @@ func TestPolicyPluginEngine(t *testing.T) {
 	if err != nil || !demoted || status != datascopesvc.PolicyEnabled {
 		t.Fatalf("改形态应退回启用: status=%d demoted=%v err=%v", status, demoted, err)
 	}
-	if condition, err = datascopesvc.ConditionFor(ctx, userID, "demo_grid"); err != nil || condition != nil {
+	if condition, err = datascopesvc.ConditionFor(ctx, userID, "demo_grid"); err != nil || (condition != nil && !condition.Empty) {
 		t.Fatalf("未上线规则不应生效: %+v %v", condition, err)
 	}
 	if _, _, err = datascopesvc.UpdatePolicy(ctx, policyID, datascopesvc.PolicyUpdate{Status: ptrInt(datascopesvc.PolicyLive)}, userID); err != nil {

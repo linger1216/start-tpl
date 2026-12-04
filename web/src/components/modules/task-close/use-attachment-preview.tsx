@@ -13,8 +13,8 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/components/ui/dialog";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { formatBytes } from "#/lib/format";
 import type { TaskAttachment } from "#/lib/task/payload";
 

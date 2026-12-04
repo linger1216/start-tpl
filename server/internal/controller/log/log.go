@@ -37,21 +37,24 @@ func (c *Controller) List(ctx context.Context, req *v1.ListLogsReq) (*v1.ListLog
 	}
 	items := make([]v1.LogItem, 0, len(rows))
 	for _, row := range rows {
-		items = append(items, v1.LogItem{
-			CommonDto:    v1.NewCommon(row.Id, row.Status, "", "", row.CreatedAt, nil),
-			TraceId:      row.TraceId,
-			Path:         row.Path,
-			Label:        convert.Optional(row.Label),
-			Type:         convert.Optional(row.Type),
-			OperatorId:   convert.Optional(row.OperatorId),
-			OperatorName: convert.Optional(row.OperatorName),
-			Ip:           convert.Optional(row.Ip),
-			Target:       convert.Optional(row.Target),
-			ErrorCode:    convert.Optional(row.ErrorCode),
-			ErrorMessage: convert.Optional(row.ErrorMessage),
-			Input:        convert.Optional(row.Input),
-			DurationMs:   row.DurationMs,
-		})
+		item, err := convert.MapStruct[v1.LogItem](row)
+		if err != nil {
+			return nil, err
+		}
+		item.CommonDto = v1.NewCommon(row.Id, row.Status, "", "", row.CreatedAt, nil)
+		item.TraceId = row.TraceId
+		item.Path = row.Path
+		item.DurationMs = row.DurationMs
+		item.Label = convert.Optional(row.Label)
+		item.Type = convert.Optional(row.Type)
+		item.OperatorId = convert.Optional(row.OperatorId)
+		item.OperatorName = convert.Optional(row.OperatorName)
+		item.Ip = convert.Optional(row.Ip)
+		item.Target = convert.Optional(row.Target)
+		item.ErrorCode = convert.Optional(row.ErrorCode)
+		item.ErrorMessage = convert.Optional(row.ErrorMessage)
+		item.Input = convert.Optional(row.Input)
+		items = append(items, item)
 	}
 	return &v1.ListLogsRes{Rows: items}, nil
 }

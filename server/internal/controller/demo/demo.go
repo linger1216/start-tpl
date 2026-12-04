@@ -25,5 +25,9 @@ func (c *Controller) ListGrids(ctx context.Context, req *v1.ListDemoGridReq) (*v
 	if err != nil {
 		return nil, err
 	}
-	return &v1.ListDemoGridRes{Rows: rows}, nil
+	items, err := toDemoGridItems(rows)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListDemoGridRes{Rows: items}, nil
 }

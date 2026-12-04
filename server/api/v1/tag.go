@@ -45,7 +45,7 @@ type RemoveTagReq struct {
 }
 
 type RemoveTagRes struct {
-	Deleted      int `json:"deleted"`
+	Removed      int `json:"removed"`
 	RemovedLinks int `json:"removedLinks"`
 }
 

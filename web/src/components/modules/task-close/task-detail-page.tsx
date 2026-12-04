@@ -35,8 +35,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/component
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { writeSuccess } from "#/hooks/use-ledger-write";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toApiError, toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import { ROLE_LABEL, ROLE_WHY, statusesOf, statusLabelOf } from "#/lib/task/close-spec";
 import { isForbiddenError, isNotFoundError, orderHintOf, peopleOptionsOf, todoItemsOf } from "#/lib/task/close-view";
@@ -528,13 +528,13 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 							...members.map((member) => ({ id: member.userId, name: member.name ?? "" })),
 						].filter((person) => person.id !== meId && person.name)}
 						onView={async (id) => {
-							await viewMutation.mutateAsync({ id });
+							await viewMutation.mutateAsync({ taskId, id });
 							await invalidate();
 						}}
 						onApprove={(id) => setRespond({ approved: true, id, reason: "" })}
 						onReject={(id) => setRespond({ approved: false, id, reason: "" })}
 						onReply={(id, content, attachments, mentionIds) =>
-							replyMutation.mutate({ id, content, attachments, mentionIds })
+							replyMutation.mutate({ taskId, id, content, attachments, mentionIds })
 						}
 					/>
 				</section>
@@ -656,6 +656,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 
 							{/* 动作记录:只列还活着、且我能撤回的 —— 判据与服务端 `isActionCreatorOrAdmin` 同口径 */}
 							<TaskActionList
+								taskId={task.id}
 								actions={detailQuery.data.actions.filter(
 									(action) => action.status === "active" && (permissions.canManage || meId === action.creatorId),
 								)}
@@ -851,7 +852,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 				onConfirm={() => {
 					if (!respond) return;
 					respondMutation.mutate(
-						{ id: respond.id, approved: respond.approved, reason: respond.reason.trim() || null },
+						{ id: respond.id, taskId, approved: respond.approved, reason: respond.reason.trim() || null },
 						{ onSuccess: () => setRespond(null) },
 					);
 				}}

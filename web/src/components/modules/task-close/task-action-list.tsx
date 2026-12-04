@@ -3,8 +3,8 @@ import { toast } from "sonner";
 import { BlockHeader, InspectorSection } from "#/components/modules/task-close/block-header";
 import { useConfirm } from "#/components/modules/task-close/use-confirm";
 import { ActionButton } from "#/components/ui/action-button";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 
 type Action = { id: string; assigneeName: string | null };
 
@@ -16,7 +16,7 @@ type Action = { id: string; assigneeName: string | null };
  *
  * 这里只留「撤回」:手动催办已经退役(没有写方),「历史催办」是个永远空的弹窗。
  */
-export function TaskActionList({ actions }: { actions: readonly Action[] }) {
+export function TaskActionList({ taskId, actions }: { taskId: string; actions: readonly Action[] }) {
 	const trpc = useTRPC();
 	const client = useQueryClient();
 	const del = useConfirm<Action>();
@@ -50,7 +50,7 @@ export function TaskActionList({ actions }: { actions: readonly Action[] }) {
 				title="撤回动作"
 				description={() => "撤回后动作不能继续答复，尚未送达的提醒将取消。"}
 				isPending={withdraw.isPending}
-				onConfirm={(t) => withdraw.mutate({ id: t.id })}
+				onConfirm={(t) => withdraw.mutate({ taskId, id: t.id })}
 			/>
 		</>
 	);

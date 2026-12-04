@@ -2,8 +2,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { CloudUpload } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "#/components/ui/button";
-import { useTRPC } from "#/integrations/trpc/react";
 import { toastApiError } from "#/lib/api/error";
+import { useTRPC } from "#/lib/api/trpc-compat";
 
 /** 把本任务填报提交给父任务 —— 组合视图 / 编辑器 / Excel 文件三处共用。 */
 export function useSubmitToParent(taskId: string) {
