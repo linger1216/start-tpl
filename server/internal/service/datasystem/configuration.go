@@ -1,0 +1,261 @@
+package datasystem
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"regexp"
+	"strings"
+
+	"github.com/gogf/gf/v2/database/gdb"
+	"github.com/gogf/gf/v2/errors/gerror"
+
+	"stacktpl/server/internal/consts"
+	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/dbtx"
+	"stacktpl/server/internal/library/ids"
+	"stacktpl/server/internal/model/do"
+	"stacktpl/server/internal/model/entity"
+)
+
+var subjectTypePattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,36}$`)
+
+func SaveSource(ctx context.Context, actor Actor, item Source) (Source, error) {
+	item.Name = strings.TrimSpace(item.Name)
+	if item.Name == "" {
+		return Source{}, configError(errors.New("数据源名称不能为空"))
+	}
+	if err := ValidateSource(item.Config); err != nil {
+		return Source{}, configError(err)
+	}
+	document, err := json.Marshal(item.Config)
+	if err != nil {
+		return Source{}, err
+	}
+
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+	data := do.DataSource{Name: item.Name, SourceType: "excel", ConfigJson: string(document), Share: item.Share, Status: item.Status, UpdatedBy: actor.ID}
+	if item.ID == "" {
+		item.ID = ids.New()
+		data.Id, data.CreatedBy = item.ID, actor.ID
+		_, err = dao.DataSource.Ctx(ctx).Data(data).Insert()
+	} else {
+		var previous Source
+		previous, err = GetSource(ctx, actor, item.ID)
+		if err == nil {
+			err = requireConfigManager(previous.CanManage)
+		}
+		if err == nil {
+			err = checkDependentPipelines(ctx, item.ID, item.Status, item.Config)
+		}
+		if err == nil {
+			_, err = dao.DataSource.Ctx(ctx).Where("id", item.ID).Data(data).Update()
+		}
+	}
+	if err != nil {
+		return Source{}, err
+	}
+	return GetSource(ctx, actor, item.ID)
+}
+
+func checkDependentPipelines(ctx context.Context, sourceID string, status int, config SourceConfig) error {
+	var rows []entity.DataPipeline
+	if err := dao.DataPipeline.Ctx(ctx).Where("source_id", sourceID).Where("status", 1).OrderAsc("id").Scan(&rows); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if status != 1 {
+			return dependentConfigError("数据治理配置", row.Name, nil)
+		}
+		pipeline, err := decodePipeline(row, Actor{})
+		if err != nil {
+			return err
+		}
+		if err = ValidatePipeline(config, pipeline.Steps, pipeline.Output); err != nil {
+			return dependentConfigError("数据治理配置", row.Name, err)
+		}
+	}
+	return nil
+}
+
+func SavePipeline(ctx context.Context, actor Actor, item Pipeline) (Pipeline, error) {
+	item.Name = strings.TrimSpace(item.Name)
+	if item.Name == "" {
+		return Pipeline{}, configError(errors.New("数据治理名称不能为空"))
+	}
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+	source, err := GetSource(ctx, actor, item.SourceID)
+	if err != nil {
+		return Pipeline{}, err
+	}
+	if item.Status == 1 && source.Status != 1 {
+		return Pipeline{}, gerror.NewCode(consts.CodeConflict, "请先启用数据源")
+	}
+	if err = ValidatePipeline(source.Config, item.Steps, item.Output); err != nil {
+		return Pipeline{}, configError(err)
+	}
+	if item.Steps == nil {
+		item.Steps = []Step{}
+	}
+	steps, err := json.Marshal(item.Steps)
+	if err != nil {
+		return Pipeline{}, err
+	}
+	output, err := json.Marshal(item.Output)
+	if err != nil {
+		return Pipeline{}, err
+	}
+	data := do.DataPipeline{Name: item.Name, SourceId: item.SourceID, StepsJson: string(steps), OutputJson: string(output), Share: item.Share, Status: item.Status, UpdatedBy: actor.ID}
+	if item.ID == "" {
+		item.ID = ids.New()
+		data.Id, data.CreatedBy = item.ID, actor.ID
+		_, err = dao.DataPipeline.Ctx(ctx).Data(data).Insert()
+	} else {
+		var previous Pipeline
+		previous, err = GetPipeline(ctx, actor, item.ID)
+		if err == nil {
+			err = requireConfigManager(previous.CanManage)
+		}
+		if err == nil {
+			err = checkDependentMappings(ctx, item.ID, item.Status, item.Output)
+		}
+		if err == nil {
+			_, err = dao.DataPipeline.Ctx(ctx).Where("id", item.ID).Data(data).Update()
+		}
+	}
+	if err != nil {
+		return Pipeline{}, err
+	}
+	return GetPipeline(ctx, actor, item.ID)
+}
+
+func checkDependentMappings(ctx context.Context, pipelineID string, status int, output OutputSchema) error {
+	var rows []entity.DataMapping
+	if err := dao.DataMapping.Ctx(ctx).Where("pipeline_id", pipelineID).Where("status", 1).OrderAsc("id").Scan(&rows); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		if status != 1 {
+			return dependentConfigError("数据映射", row.Name, nil)
+		}
+		mapping, err := decodeMapping(row)
+		if err != nil {
+			return err
+		}
+		if err = ValidateMapping(output, mapping.Mapping); err != nil {
+			return dependentConfigError("数据映射", row.Name, err)
+		}
+	}
+	return nil
+}
+
+func SaveMapping(ctx context.Context, actor Actor, item Mapping) (Mapping, error) {
+	item.Name = strings.TrimSpace(item.Name)
+	item.TargetSubjectType = strings.TrimSpace(item.TargetSubjectType)
+	if item.Name == "" || !subjectTypePattern.MatchString(item.TargetSubjectType) {
+		return Mapping{}, configError(errors.New("请填写映射名称及主体类型，类型由字母、数字、下划线或连字符组成"))
+	}
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+	pipeline, err := GetPipeline(ctx, actor, item.PipelineID)
+	if err != nil {
+		return Mapping{}, err
+	}
+	if item.Status == 1 && pipeline.Status != 1 {
+		return Mapping{}, gerror.NewCode(consts.CodeConflict, "请先启用数据治理配置")
+	}
+	if item.Status == 1 || item.ID == "" {
+		if _, err = GetSource(ctx, actor, pipeline.SourceID); err != nil {
+			return Mapping{}, err
+		}
+	}
+	if err = ValidateMapping(pipeline.Output, item.Mapping); err != nil {
+		return Mapping{}, configError(err)
+	}
+	document, err := json.Marshal(item.Mapping)
+	if err != nil {
+		return Mapping{}, err
+	}
+	data := do.DataMapping{Name: item.Name, PipelineId: item.PipelineID, TargetSubjectType: item.TargetSubjectType, MappingJson: string(document), Status: item.Status, UpdatedBy: actor.ID}
+	if item.ID == "" {
+		item.ID = ids.New()
+		data.Id, data.CreatedBy = item.ID, actor.ID
+		_, err = dao.DataMapping.Ctx(ctx).Data(data).Insert()
+	} else if _, err = GetMapping(ctx, actor, item.ID); err == nil {
+		_, err = dao.DataMapping.Ctx(ctx).Where("id", item.ID).Data(data).Update()
+	}
+	if err != nil {
+		return Mapping{}, err
+	}
+	return GetMapping(ctx, actor, item.ID)
+}
+
+func RemoveSources(ctx context.Context, actor Actor, ids []string) (int, error) {
+	return removeDataRecords(ctx, ids, dao.DataSource.Ctx, func(ctx context.Context, id string) error {
+		item, err := GetSource(ctx, actor, id)
+		if err != nil {
+			return err
+		}
+		if err = requireConfigManager(item.CanManage); err != nil {
+			return err
+		}
+		return requireNoConfigReferences(dao.DataPipeline.Ctx(ctx), "source_id", id, "数据治理配置")
+	})
+}
+
+func RemovePipelines(ctx context.Context, actor Actor, ids []string) (int, error) {
+	return removeDataRecords(ctx, ids, dao.DataPipeline.Ctx, func(ctx context.Context, id string) error {
+		item, err := GetPipeline(ctx, actor, id)
+		if err != nil {
+			return err
+		}
+		if err = requireConfigManager(item.CanManage); err != nil {
+			return err
+		}
+		return requireNoConfigReferences(dao.DataMapping.Ctx(ctx), "pipeline_id", id, "数据映射")
+	})
+}
+
+func RemoveMappings(ctx context.Context, actor Actor, ids []string) (int, error) {
+	return removeDataRecords(ctx, ids, dao.DataMapping.Ctx, func(ctx context.Context, id string) error {
+		_, err := GetMapping(ctx, actor, id)
+		return err
+	})
+}
+
+func requireNoConfigReferences(model *gdb.Model, foreignKey, id, label string) error {
+	name, err := model.Where(foreignKey, id).OrderAsc("id").Value("name")
+	if err != nil {
+		return err
+	}
+	if !name.IsNil() {
+		return gerror.NewCodef(consts.CodeConflict, "%s「%s」仍引用此配置，请先调整或删除该配置", label, name.String())
+	}
+	return nil
+}
+
+func removeDataRecords(ctx context.Context, ids []string, model func(context.Context) *gdb.Model, check func(context.Context, string) error) (int, error) {
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+	removed := 0
+	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		for _, id := range ids {
+			if err := check(ctx, id); err != nil {
+				return err
+			}
+		}
+		result, err := model(ctx).TX(tx).WhereIn("id", ids).Delete()
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		removed = int(count)
+		return err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return removed, nil
+}

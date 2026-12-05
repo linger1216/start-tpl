@@ -1,0 +1,211 @@
+package datasystem
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/gogf/gf/v2/database/gdb"
+	"github.com/gogf/gf/v2/errors/gerror"
+
+	"stacktpl/server/internal/consts"
+	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/dbtx"
+	"stacktpl/server/internal/library/ids"
+	"stacktpl/server/internal/model/do"
+	"stacktpl/server/internal/model/entity"
+)
+
+const subjectNameHistoryKey = "subjectName"
+
+type subjectHistory map[string][]HistoryEvent
+
+func SaveSubject(ctx context.Context, actor Actor, input Subject) (Subject, error) {
+	input.SubjectName = strings.TrimSpace(input.SubjectName)
+	input.SubjectType = strings.TrimSpace(input.SubjectType)
+	if input.SubjectName == "" || !subjectTypePattern.MatchString(input.SubjectType) {
+		return Subject{}, configError(errors.New("请填写主体名称及类型，类型由字母、数字、下划线或连字符组成"))
+	}
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+	if input.ID == "" {
+		return createSubject(ctx, actor, input)
+	}
+
+	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		now := time.Now().UTC().Format(time.RFC3339Nano)
+		row, err := lockedSubject(ctx, tx, input.ID)
+		if err != nil {
+			return err
+		}
+		previous, history, err := subjectSnapshot(row)
+		if err != nil {
+			return err
+		}
+		if input.SubjectType != previous.SubjectType {
+			return configError(errors.New("主体建档后不能修改主体类型"))
+		}
+		if err = applyManualSubject(previous, input, history, now, actor.ID); err != nil {
+			return err
+		}
+		data, err := subjectUpdate(previous.Attrs, history, actor.ID)
+		if err != nil {
+			return err
+		}
+		data.SubjectName, data.Status = input.SubjectName, input.Status
+		_, err = dao.DataSubject.Ctx(ctx).TX(tx).Where("id", input.ID).Data(data).Update()
+		return err
+	})
+	if err != nil {
+		return Subject{}, err
+	}
+	return GetSubject(ctx, input.ID)
+}
+
+func createSubject(ctx context.Context, actor Actor, input Subject) (Subject, error) {
+	previous := Subject{Attrs: make(map[string]Attribute, len(input.Attrs))}
+	history := make(subjectHistory)
+	if err := applyManualSubject(previous, input, history, time.Now().UTC().Format(time.RFC3339Nano), actor.ID); err != nil {
+		return Subject{}, err
+	}
+	data, err := subjectUpdate(previous.Attrs, history, actor.ID)
+	if err != nil {
+		return Subject{}, err
+	}
+	id := ids.New()
+	data.Id, data.CreatedBy = id, actor.ID
+	data.SubjectName, data.SubjectType, data.Status = input.SubjectName, input.SubjectType, input.Status
+	if _, err = dao.DataSubject.Ctx(ctx).Data(data).Insert(); err != nil {
+		return Subject{}, err
+	}
+	return GetSubject(ctx, id)
+}
+
+func lockedSubject(ctx context.Context, tx gdb.TX, id string) (entity.DataSubject, error) {
+	return dataRecord[entity.DataSubject](dao.DataSubject.Ctx(ctx).TX(tx).Where("id", id).LockUpdate(), "主体档案")
+}
+
+func subjectSnapshot(row entity.DataSubject) (Subject, subjectHistory, error) {
+	subject, err := decodeSubject(row)
+	if err != nil {
+		return Subject{}, nil, err
+	}
+	history := make(subjectHistory)
+	err = json.Unmarshal([]byte(row.HistoryJson), &history)
+	return subject, history, err
+}
+
+func applyManualSubject(previous, input Subject, history subjectHistory, now, actorID string) error {
+	if input.SubjectName != previous.SubjectName {
+		value, err := json.Marshal(input.SubjectName)
+		if err != nil {
+			return err
+		}
+		history.appendValue(subjectNameHistoryKey, value, now, actorID, Origin{Kind: "manual"})
+	}
+	for key, attr := range input.Attrs {
+		if !validSubjectFieldKey(key) || key == subjectNameHistoryKey {
+			return configError(fmt.Errorf("主体字段名 %q 无效或为保留名称", key))
+		}
+		if err := ValidateValue(attr.Type, attr.Value); err != nil {
+			return configError(fmt.Errorf("字段「%s」%w", key, err))
+		}
+		old, exists := previous.Attrs[key]
+		if exists && old.Type != attr.Type && old.Value != nil {
+			return configError(fmt.Errorf("字段「%s」已有值，不能修改类型", key))
+		}
+		if attr.Value == nil {
+			attr.Value = old.Value
+		} else if old.Value == nil || !EqualValue(old.Value, attr.Value) {
+			if exists && !old.Editable {
+				return gerror.NewCodef(consts.CodeForbidden, "字段「%s」当前不可手工编辑", key)
+			}
+			history.appendValue(key, attr.Value, now, actorID, Origin{Kind: "manual"})
+		}
+		previous.Attrs[key] = attr
+	}
+	return nil
+}
+
+func validSubjectFieldKey(key string) bool {
+	return key != "" && key == strings.TrimSpace(key) && utf8.RuneCountInString(key) <= 128 &&
+		strings.IndexFunc(key, unicode.IsControl) == -1
+}
+
+func (history subjectHistory) appendValue(key string, value json.RawMessage, now, actorID string, origin Origin) {
+	history[key] = append(history[key], HistoryEvent{Value: value, UpdatedAt: now, ActorID: actorID, Source: origin})
+}
+
+func subjectUpdate(attrs map[string]Attribute, history subjectHistory, actorID string) (do.DataSubject, error) {
+	attrsJSON, err := json.Marshal(attrs)
+	if err != nil {
+		return do.DataSubject{}, err
+	}
+	historyJSON, err := json.Marshal(history)
+	if err != nil {
+		return do.DataSubject{}, err
+	}
+	return do.DataSubject{AttrsJson: string(attrsJSON), HistoryJson: string(historyJSON), UpdatedBy: actorID}, nil
+}
+
+func RemoveSubjects(ctx context.Context, ids []string) (int, error) {
+	return removeDataRecords(ctx, ids, dao.DataSubject.Ctx, func(ctx context.Context, id string) error {
+		_, err := GetSubject(ctx, id)
+		return err
+	})
+}
+
+func FieldHistory(ctx context.Context, id, fieldKey string, page, size int) ([]HistoryEntry, int, error) {
+	if !validSubjectFieldKey(fieldKey) {
+		return nil, 0, configError(errors.New("主体字段名无效"))
+	}
+	path, err := json.Marshal(fieldKey)
+	if err != nil {
+		return nil, 0, err
+	}
+	// A bound JSON path extracts only the requested field. JSON quotes keep dotted or quoted field names literal.
+	record, err := dao.DataSubject.DB().GetOne(ctx,
+		"SELECT JSON_EXTRACT(history_json, ?) AS field_history FROM data_subject WHERE id = ? AND deleted_at IS NULL",
+		"$."+string(path), id)
+	if err != nil {
+		return nil, 0, err
+	}
+	if record.IsEmpty() {
+		return nil, 0, gerror.NewCode(consts.CodeNotFound, "主体档案不存在")
+	}
+	value := record["field_history"]
+	events := []HistoryEvent{}
+	if !value.IsNil() {
+		if err = json.Unmarshal([]byte(value.String()), &events); err != nil {
+			return nil, 0, err
+		}
+	}
+	rows := historyPage(events, page, size)
+	return rows, len(events), nil
+}
+
+func historyPage(events []HistoryEvent, page, size int) []HistoryEntry {
+	page, size = pageBounds(page, size)
+	offset := (page - 1) * size
+	end := len(events) - offset
+	rows := make([]HistoryEntry, 0, size)
+	if end <= 0 {
+		return rows
+	}
+	start := max(0, end-size)
+	for i, event := range slices.Backward(events[start:end]) {
+		index := start + i
+		entry := HistoryEntry{HistoryEvent: event, Version: index + 1, BeforePresent: index > 0}
+		if index > 0 {
+			entry.Before = events[index-1].Value
+		}
+		rows = append(rows, entry)
+	}
+	return rows
+}

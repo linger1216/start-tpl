@@ -1,0 +1,254 @@
+package datasystem
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"sync"
+
+	"github.com/gogf/gf/v2/database/gdb"
+	"github.com/gogf/gf/v2/errors/gerror"
+	"github.com/gogf/gf/v2/os/gtime"
+
+	"stacktpl/server/internal/consts"
+	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/model/entity"
+)
+
+// Writes across all four tables share one gate in the single data-system writer.
+var dataWrites sync.Mutex
+
+type ListFilter struct {
+	Page, PageSize int
+	Keyword        string
+	Status         *int
+	ParentID       string
+	SubjectType    string
+}
+
+func pageBounds(page, size int) (int, int) {
+	if size <= 0 {
+		size = 20
+	}
+	return max(1, min(page, 1_000_000)), min(size, 100)
+}
+
+func listDataRows[E any](model *gdb.Model, nameColumn string, filter ListFilter, fields ...any) ([]E, int, error) {
+	if term := strings.TrimSpace(filter.Keyword); term != "" {
+		model = model.WhereLike(nameColumn, "%"+term+"%")
+	}
+	if filter.Status != nil {
+		model = model.Where("status", *filter.Status)
+	}
+	total, err := model.Count()
+	if err != nil {
+		return nil, 0, err
+	}
+	page, size := pageBounds(filter.Page, filter.PageSize)
+	rows := make([]E, 0)
+	if total > 0 {
+		err = model.Fields(fields...).OrderAsc(nameColumn).OrderAsc("id").Page(page, size).Scan(&rows)
+	}
+	return rows, total, err
+}
+
+func dataRecord[E any](model *gdb.Model, label string) (E, error) {
+	var value E
+	record, err := model.One()
+	if err != nil {
+		return value, err
+	}
+	if record.IsEmpty() {
+		return value, gerror.NewCodef(consts.CodeNotFound, "%s不存在或不可访问", label)
+	}
+	return value, record.Struct(&value)
+}
+
+func dataResources[E, T any](rows []E, decode func(E) (T, error)) ([]T, error) {
+	results := make([]T, 0, len(rows))
+	for _, row := range rows {
+		item, err := decode(row)
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, item)
+	}
+	return results, nil
+}
+
+func visibleSources(ctx context.Context, actor Actor) *gdb.Model {
+	model := dao.DataSource.Ctx(ctx)
+	if !actor.Admin {
+		model = model.Where(model.Builder().Where("created_by", actor.ID).WhereOr("share", 1))
+	}
+	return model
+}
+
+func visiblePipelines(ctx context.Context, actor Actor) *gdb.Model {
+	model := dao.DataPipeline.Ctx(ctx)
+	if actor.Admin {
+		return model
+	}
+	// Owners can manage their own Pipeline after a source grant is withdrawn.
+	// Reuse of a shared Pipeline still requires access to its source.
+	shared := model.Builder().Where("share", 1).WhereIn("source_id", visibleSources(ctx, actor).Fields("id"))
+	return model.Where(model.Builder().Where("created_by", actor.ID).WhereOr(shared))
+}
+
+func visibleMappings(ctx context.Context, actor Actor) *gdb.Model {
+	return dao.DataMapping.Ctx(ctx).WhereIn("pipeline_id", visiblePipelines(ctx, actor).Fields("id"))
+}
+
+func configMetadata(createdBy, updatedBy string, createdAt, updatedAt *gtime.Time) Metadata {
+	return Metadata{CreatedBy: createdBy, UpdatedBy: updatedBy, CreatedAt: createdAt, UpdatedAt: updatedAt}
+}
+
+func decodeSource(row entity.DataSource, actor Actor) (Source, error) {
+	result := Source{
+		Metadata: configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
+		ID:       row.Id, Name: row.Name, SourceType: row.SourceType, Status: row.Status,
+		Share: row.Share, CanManage: actor.Admin || actor.ID == row.CreatedBy,
+	}
+	err := json.Unmarshal([]byte(row.ConfigJson), &result.Config)
+	return result, err
+}
+
+func decodePipeline(row entity.DataPipeline, actor Actor) (Pipeline, error) {
+	result := Pipeline{
+		Metadata: configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
+		ID:       row.Id, Name: row.Name, SourceID: row.SourceId, Status: row.Status,
+		Share: row.Share, CanManage: actor.Admin || actor.ID == row.CreatedBy,
+	}
+	if err := json.Unmarshal([]byte(row.StepsJson), &result.Steps); err != nil {
+		return result, err
+	}
+	return result, json.Unmarshal([]byte(row.OutputJson), &result.Output)
+}
+
+func decodeMapping(row entity.DataMapping) (Mapping, error) {
+	result := Mapping{
+		Metadata: configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
+		ID:       row.Id, Name: row.Name, PipelineID: row.PipelineId, Status: row.Status, TargetSubjectType: row.TargetSubjectType,
+	}
+	err := json.Unmarshal([]byte(row.MappingJson), &result.Mapping)
+	return result, err
+}
+
+func decodeSubject(row entity.DataSubject) (Subject, error) {
+	result := Subject{
+		Metadata: configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
+		ID:       row.Id, Status: row.Status, SubjectName: row.SubjectName, SubjectType: row.SubjectType,
+	}
+	if row.UpdatedAt != nil {
+		result.UpdatedAt = row.UpdatedAt.Time.UTC().Format("2006-01-02T15:04:05.000000Z")
+	}
+	if row.AttrsJson == "" {
+		return result, nil
+	}
+	return result, json.Unmarshal([]byte(row.AttrsJson), &result.Attrs)
+}
+
+func ListSources(ctx context.Context, actor Actor, filter ListFilter) ([]Source, int, error) {
+	rows, total, err := listDataRows[entity.DataSource](visibleSources(ctx, actor), "name", filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	results, err := dataResources(rows, func(row entity.DataSource) (Source, error) { return decodeSource(row, actor) })
+	return results, total, err
+}
+
+func ListPipelines(ctx context.Context, actor Actor, filter ListFilter) ([]Pipeline, int, error) {
+	model := visiblePipelines(ctx, actor)
+	if filter.ParentID != "" {
+		model = model.Where("source_id", filter.ParentID)
+	}
+	rows, total, err := listDataRows[entity.DataPipeline](model, "name", filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	results, err := dataResources(rows, func(row entity.DataPipeline) (Pipeline, error) { return decodePipeline(row, actor) })
+	return results, total, err
+}
+
+func ListMappings(ctx context.Context, actor Actor, filter ListFilter) ([]Mapping, int, error) {
+	model := visibleMappings(ctx, actor)
+	if filter.ParentID != "" {
+		model = model.Where("pipeline_id", filter.ParentID)
+	}
+	if filter.SubjectType != "" {
+		model = model.Where("target_subject_type", filter.SubjectType)
+	}
+	rows, total, err := listDataRows[entity.DataMapping](model, "name", filter)
+	if err != nil {
+		return nil, 0, err
+	}
+	results, err := dataResources(rows, decodeMapping)
+	return results, total, err
+}
+
+func ListSubjects(ctx context.Context, filter ListFilter) ([]Subject, int, error) {
+	model := dao.DataSubject.Ctx(ctx)
+	if filter.SubjectType != "" {
+		model = model.Where("subject_type", filter.SubjectType)
+	}
+	rows, total, err := listDataRows[entity.DataSubject](model, "subject_name", filter,
+		"id, subject_name, subject_type, status, created_at, updated_at, created_by, updated_by")
+	if err != nil {
+		return nil, 0, err
+	}
+	results, err := dataResources(rows, decodeSubject)
+	return results, total, err
+}
+
+func GetSource(ctx context.Context, actor Actor, id string) (Source, error) {
+	row, err := dataRecord[entity.DataSource](visibleSources(ctx, actor).Where("id", id), "数据源")
+	if err != nil {
+		return Source{}, err
+	}
+	return decodeSource(row, actor)
+}
+
+func GetPipeline(ctx context.Context, actor Actor, id string) (Pipeline, error) {
+	row, err := dataRecord[entity.DataPipeline](visiblePipelines(ctx, actor).Where("id", id), "数据治理配置")
+	if err != nil {
+		return Pipeline{}, err
+	}
+	return decodePipeline(row, actor)
+}
+
+func GetMapping(ctx context.Context, actor Actor, id string) (Mapping, error) {
+	row, err := dataRecord[entity.DataMapping](visibleMappings(ctx, actor).Where("id", id), "数据映射")
+	if err != nil {
+		return Mapping{}, err
+	}
+	return decodeMapping(row)
+}
+
+func GetSubject(ctx context.Context, id string) (Subject, error) {
+	model := dao.DataSubject.Ctx(ctx).FieldsEx("history_json").Where("id", id)
+	row, err := dataRecord[entity.DataSubject](model, "主体档案")
+	if err != nil {
+		return Subject{}, err
+	}
+	return decodeSubject(row)
+}
+
+func configError(err error) error {
+	return gerror.NewCode(consts.CodeBadRequest, err.Error())
+}
+
+func dependentConfigError(label, name string, cause error) error {
+	message := fmt.Sprintf("启用的%s「%s」依赖此配置", label, name)
+	if cause != nil {
+		message += "，" + cause.Error()
+	}
+	return gerror.NewCode(consts.CodeConflict, message)
+}
+
+func requireConfigManager(canManage bool) error {
+	if !canManage {
+		return gerror.NewCode(consts.CodeForbidden, "只有配置创建者或管理员可以修改")
+	}
+	return nil
+}

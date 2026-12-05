@@ -1,0 +1,286 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { CheckCircle2, CirclePause, type LucideIcon, Plus } from "lucide-react";
+import { type ComponentType, type ReactNode, useDeferredValue, useState } from "react";
+import { toast } from "sonner";
+import { PageFrame } from "#/components/layout/page-frame";
+import { PageHeader } from "#/components/layout/page-header";
+import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
+import { DetailDialog } from "#/components/modules/shared/detail-dialog";
+import { LedgerCard } from "#/components/modules/shared/ledger-card";
+import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
+import { StatCards } from "#/components/modules/shared/stat-cards";
+import { ActionButton } from "#/components/ui/action-button";
+import { Alert } from "#/components/ui/alert";
+import { Button } from "#/components/ui/button";
+import { Input } from "#/components/ui/input";
+import { RefreshButton } from "#/components/ui/refresh-button";
+import { Spinner } from "#/components/ui/spinner";
+import { Tag } from "#/components/ui/tag";
+import { useLedgerTable } from "#/hooks/use-ledger-table";
+import { usePageSize } from "#/hooks/use-para-prefs";
+import { useHasPerm } from "#/hooks/use-perms";
+import type { DataResource } from "#/lib/api/data-system";
+import { toApiError, toastApiError } from "#/lib/api/error";
+import { createAppColumnHelper } from "#/lib/table";
+
+type Row = { id: string; status: 0 | 1; canManage?: boolean; updatedAt?: string };
+
+export type DataEditorProps<T, TInput> = {
+	initial: T | null;
+	pending: boolean;
+	error: string | null;
+	onCancel: () => void;
+	onSave: (input: TInput) => void;
+};
+
+type DataPageProps<T extends Row, TInput> = {
+	title: string;
+	description: string;
+	Icon: LucideIcon;
+	permission: string;
+	resource: DataResource<T, TInput>;
+	getName: (row: T) => string;
+	columns: Array<{ key: string; label: string; render: (row: T) => ReactNode }>;
+	Editor: ComponentType<DataEditorProps<T, TInput>>;
+	Details: ComponentType<{ record: T }>;
+	subjectTypeFilter?: boolean;
+	extraAction?: (row: T) => ReactNode;
+};
+
+export function DataResourcePage<T extends Row, TInput>({
+	title,
+	description,
+	Icon,
+	permission,
+	resource,
+	getName,
+	columns,
+	Editor,
+	Details,
+	subjectTypeFilter,
+	extraAction,
+}: DataPageProps<T, TInput>) {
+	const client = useQueryClient();
+	const canAdd = useHasPerm(`sys:${permission}:add`);
+	const canEdit = useHasPerm(`sys:${permission}:edit`);
+	const canRemove = useHasPerm(`sys:${permission}:remove`);
+	const defaultPageSize = usePageSize();
+	const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: defaultPageSize });
+	const [keyword, setKeyword] = useState("");
+	const [subjectType, setSubjectType] = useState("");
+	const [form, setForm] = useState<{ id?: string } | null>(null);
+	const [viewing, setViewing] = useState<T | null>(null);
+	const [deleting, setDeleting] = useState<T | null>(null);
+	const list = useQuery({
+		...resource.list.queryOptions({
+			page: pagination.pageIndex + 1,
+			pageSize: pagination.pageSize,
+			keyword: useDeferredValue(keyword.trim()),
+			subjectType: useDeferredValue(subjectType.trim()),
+		}),
+		placeholderData: keepPreviousData,
+	});
+	const details = useQuery(resource.detail.queryOptions(form?.id ?? viewing?.id ?? ""));
+	const rows = list.data?.rows ?? [];
+	const total = list.data?.total ?? 0;
+	const invalidate = () => client.invalidateQueries({ queryKey: resource.queryKey });
+	const save = useMutation({
+		...resource.save.mutationOptions(),
+		onSuccess: async () => {
+			setForm(null);
+			await invalidate();
+			toast.success("已保存");
+		},
+	});
+	const remove = useMutation({
+		...resource.remove.mutationOptions(),
+		onSuccess: async () => {
+			setDeleting(null);
+			if (rows.length === 1 && pagination.pageIndex > 0) {
+				setPagination((prev) => ({ ...prev, pageIndex: prev.pageIndex - 1 }));
+			}
+			await invalidate();
+			toast.success("已删除");
+		},
+		onError: toastApiError,
+	});
+
+	function openEditor(id?: string) {
+		save.reset();
+		setViewing(null);
+		setForm({ id });
+	}
+
+	const col = createAppColumnHelper<T>();
+	const { table } = useLedgerTable({
+		columns: [
+			col.display({ id: "name", header: "名称", cell: ({ row }) => getName(row.original) }),
+			...columns.map((column) =>
+				col.display({ id: column.key, header: column.label, cell: ({ row }) => column.render(row.original) }),
+			),
+			col.display({
+				id: "status",
+				header: "状态",
+				cell: ({ row }) => <DataStatus value={row.original.status} />,
+			}),
+			col.display({
+				id: "actions",
+				header: "操作",
+				cell: ({ row }) => (
+					<div className="flex items-center gap-3">
+						<ActionButton onClick={() => setViewing(row.original)}>详情</ActionButton>
+						{extraAction?.(row.original)}
+						{canEdit && row.original.canManage !== false ? (
+							<ActionButton onClick={() => openEditor(row.original.id)}>编辑</ActionButton>
+						) : null}
+						{canRemove && row.original.canManage !== false ? (
+							<ActionButton tone="danger" onClick={() => setDeleting(row.original)}>
+								删除
+							</ActionButton>
+						) : null}
+					</div>
+				),
+			}),
+		],
+		data: rows,
+		getRowId: (row) => row.id,
+		prefKey: permission,
+		manualPagination: true,
+		rowCount: total,
+		state: { pagination },
+		onPaginationChange: setPagination,
+	});
+	const enabled = rows.filter((row) => row.status === 1).length;
+	const editing = form?.id ? details.data : null;
+	const detailError = details.isError ? toApiError(details.error).message : null;
+
+	return (
+		<PageFrame>
+			<PageHeader
+				title={title}
+				description={description}
+				actions={
+					<div className="flex flex-wrap items-center gap-2">
+						<RefreshButton busy={list.isFetching} onClick={() => void list.refetch()} />
+						{canAdd ? (
+							<Button size="sm" onClick={() => openEditor()}>
+								<Plus className="size-3.5" /> 新建
+							</Button>
+						) : null}
+					</div>
+				}
+			/>
+			<StatCards
+				items={[
+					{
+						key: "total",
+						label: "匹配记录",
+						value: list.isError ? "—" : total,
+						Icon,
+						tone: "bg-hue-blue-soft text-hue-blue-fg",
+					},
+					{
+						key: "enabled",
+						label: "本页启用",
+						value: enabled,
+						Icon: CheckCircle2,
+						tone: "bg-hue-teal-soft text-hue-teal-fg",
+					},
+					{
+						key: "disabled",
+						label: "本页停用",
+						value: rows.length - enabled,
+						Icon: CirclePause,
+						tone: "bg-hue-amber-soft text-hue-amber-fg",
+					},
+				]}
+			/>
+			<LedgerToolbar
+				search={keyword}
+				searchPlaceholder="搜索名称"
+				onSearchChange={(next) => {
+					setKeyword(next);
+					table.setPageIndex(0);
+				}}
+				actions={
+					subjectTypeFilter ? (
+						<Input
+							aria-label="筛选主体类型"
+							placeholder="按主体类型筛选"
+							className="h-8 w-48"
+							value={subjectType}
+							onChange={(event) => {
+								setSubjectType(event.target.value);
+								table.setPageIndex(0);
+							}}
+						/>
+					) : null
+				}
+			/>
+			{list.isError ? <Alert variant="danger">{toApiError(list.error).message}</Alert> : null}
+			<LedgerCard
+				title={`${title}清单`}
+				Icon={Icon}
+				count={total}
+				total={total}
+				busy={list.isFetching}
+				showSkeleton={list.isPending}
+				emptyText={list.isError ? "读取失败" : "暂无匹配记录"}
+				table={table}
+			/>
+
+			{form && (!form.id || editing) ? (
+				<Editor
+					key={form.id ?? "new"}
+					initial={editing ?? null}
+					pending={save.isPending}
+					error={save.isError ? toApiError(save.error).message : null}
+					onCancel={() => setForm(null)}
+					onSave={(input) => save.mutate({ id: form.id, input })}
+				/>
+			) : null}
+			{viewing || (form?.id && !editing) ? (
+				<DetailDialog
+					open
+					title={viewing ? getName(viewing) : "编辑记录"}
+					meta={details.data ? { id: details.data.id, updatedAt: details.data.updatedAt } : undefined}
+					onOpenChange={(open) => {
+						if (!open) {
+							setViewing(null);
+							setForm(null);
+						}
+					}}
+					onEdit={
+						viewing && details.data && canEdit && details.data.canManage !== false
+							? () => openEditor(viewing.id)
+							: undefined
+					}
+				>
+					{details.data ? (
+						<Details record={details.data} />
+					) : detailError ? (
+						<Alert variant="danger">{detailError}</Alert>
+					) : (
+						<Spinner className="size-4" />
+					)}
+				</DetailDialog>
+			) : null}
+			<ConfirmDialog
+				open={Boolean(deleting)}
+				onOpenChange={(open) => {
+					if (!open && !remove.isPending) setDeleting(null);
+				}}
+				title={deleting ? `删除「${getName(deleting)}」？` : "删除记录"}
+				description="删除后，该记录将退出当前清单。"
+				isPending={remove.isPending}
+				onConfirm={() => {
+					if (deleting) remove.mutate(deleting.id);
+				}}
+			/>
+		</PageFrame>
+	);
+}
+
+export function DataStatus({ value }: { value: 0 | 1 }) {
+	return <Tag variant={value === 1 ? "outline" : "secondary"}>{value === 1 ? "启用" : "停用"}</Tag>;
+}

@@ -1,0 +1,275 @@
+import { type ReactNode, useState } from "react";
+import { ActionButton } from "#/components/ui/action-button";
+import { Alert } from "#/components/ui/alert";
+import { Button } from "#/components/ui/button";
+import { DetailRow } from "#/components/ui/detail-row";
+import {
+	DIALOG_FIT,
+	Dialog,
+	DialogBody,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "#/components/ui/dialog";
+import { Input } from "#/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
+import { Switch } from "#/components/ui/switch";
+import type { FieldValue, ValueType } from "#/lib/api/data-system";
+import { newId } from "#/lib/ids";
+
+export const valueTypes: Record<ValueType, string> = {
+	text: "文本",
+	date: "日期",
+	number: "数字",
+	boolean: "布尔",
+};
+
+export type RuleRow<T> = { id: string; data: T };
+
+export function ruleRow<T>(data: T): RuleRow<T> {
+	return { id: newId(), data };
+}
+
+export function fieldValueText(value: FieldValue | undefined) {
+	if (value === undefined) return "未填写";
+	if (value === null) return "已清空";
+	if (value === "") return "空文本";
+	if (typeof value === "boolean") return value ? "是" : "否";
+	return String(value);
+}
+
+export function requiredText(value: string, label: string) {
+	const trimmed = value.trim();
+	if (!trimmed) throw new Error(`请填写${label}`);
+	return trimmed;
+}
+
+export function uniqueText(values: string[], label: string) {
+	if (new Set(values).size !== values.length) throw new Error(`${label}不能重复`);
+}
+
+export function DataEditorDialog({
+	title,
+	description,
+	pending,
+	error,
+	onCancel,
+	onSubmit,
+	children,
+}: {
+	title: string;
+	description?: string;
+	pending: boolean;
+	error: string | null;
+	onCancel: () => void;
+	onSubmit: () => void;
+	children: ReactNode;
+}) {
+	const [validationError, setValidationError] = useState<string | null>(null);
+	return (
+		<Dialog open onOpenChange={(open) => !open && !pending && onCancel()}>
+			<DialogContent className={`${DIALOG_FIT} sm:max-w-3xl`}>
+				<DialogHeader className="shrink-0">
+					<DialogTitle>{title}</DialogTitle>
+					{description ? <DialogDescription>{description}</DialogDescription> : null}
+				</DialogHeader>
+				<form
+					className="contents"
+					onSubmit={(event) => {
+						event.preventDefault();
+						if (pending) return;
+						setValidationError(null);
+						try {
+							onSubmit();
+						} catch (caught) {
+							setValidationError(caught instanceof Error ? caught.message : "请检查表单");
+						}
+					}}
+				>
+					<DialogBody className="space-y-3 pr-1">
+						{children}
+						{validationError || error ? (
+							<div role="alert">
+								<Alert variant="danger">{validationError || error}</Alert>
+							</div>
+						) : null}
+					</DialogBody>
+					<DialogFooter>
+						<Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>
+							取消
+						</Button>
+						<Button type="submit" disabled={pending}>
+							{pending ? "保存中…" : "保存"}
+						</Button>
+					</DialogFooter>
+				</form>
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+export function ConfigBasics({
+	name,
+	onName,
+	status,
+	onStatus,
+	shared,
+	onShared,
+}: {
+	name: string;
+	onName: (value: string) => void;
+	status: 0 | 1;
+	onStatus: (value: 0 | 1) => void;
+	shared?: 0 | 1;
+	onShared?: (value: 0 | 1) => void;
+}) {
+	return (
+		<div>
+			<DetailRow label="名称" htmlFor="data-config-name">
+				<Input id="data-config-name" value={name} maxLength={128} onChange={(event) => onName(event.target.value)} />
+			</DetailRow>
+			<DetailRow label="启用">
+				<Switch aria-label="启用" checked={status === 1} onCheckedChange={(on) => onStatus(on ? 1 : 0)} />
+			</DetailRow>
+			{onShared ? (
+				<DetailRow label="共享" hint="允许已有权限的用户复用此配置。">
+					<Switch aria-label="共享" checked={shared === 1} onCheckedChange={(on) => onShared(on ? 1 : 0)} />
+				</DetailRow>
+			) : null}
+		</div>
+	);
+}
+
+export function RuleSelect<T extends string>({
+	id,
+	label,
+	value,
+	onChange,
+	options,
+	emptyLabel = "请选择",
+	disabled,
+}: {
+	id?: string;
+	label: string;
+	value: T | "";
+	onChange: (value: T | "") => void;
+	options: ReadonlyArray<{ value: T; label: string }>;
+	emptyLabel?: string;
+	disabled?: boolean;
+}) {
+	const missing = value && !options.some((option) => option.value === value);
+	return (
+		<Select<T | "">
+			value={value}
+			onValueChange={(next) => {
+				if (next === "") onChange("");
+				else if (next !== null) {
+					const known = options.find((option) => option.value === next);
+					if (known) onChange(known.value);
+				}
+			}}
+		>
+			<SelectTrigger id={id} aria-label={label} className="w-full" disabled={disabled}>
+				<SelectValue>{options.find((option) => option.value === value)?.label ?? (value || emptyLabel)}</SelectValue>
+			</SelectTrigger>
+			<SelectContent alignItemWithTrigger={false} align="start">
+				<SelectItem value="">{emptyLabel}</SelectItem>
+				{missing && <SelectItem value={value}>{value}</SelectItem>}
+				{options.map((option) => (
+					<SelectItem key={option.value} value={option.value}>
+						{option.label}
+					</SelectItem>
+				))}
+			</SelectContent>
+		</Select>
+	);
+}
+
+export const valueTypeOptions = Object.entries(valueTypes).map(([value, label]) => ({
+	value: value as ValueType,
+	label,
+}));
+
+export function RuleRows<T>({
+	label,
+	itemLabel,
+	rows,
+	create,
+	onChange,
+	render,
+	ordered = false,
+	canRemove,
+}: {
+	label: string;
+	itemLabel: string;
+	rows: RuleRow<T>[];
+	create: () => T;
+	onChange: (rows: RuleRow<T>[]) => void;
+	render: (value: T, set: (next: T) => void, id: string) => ReactNode;
+	ordered?: boolean;
+	canRemove?: (value: T) => boolean;
+}) {
+	function move(index: number, direction: -1 | 1) {
+		const destination = index + direction;
+		const next = [...rows];
+		[next[index], next[destination]] = [next[destination], next[index]];
+		onChange(next);
+	}
+	return (
+		<section className="space-y-2">
+			<div className="flex items-center justify-between gap-2">
+				<h3 className="text-sm font-medium">{label}</h3>
+				<ActionButton onClick={() => onChange([...rows, ruleRow(create())])}>{`新增${itemLabel}`}</ActionButton>
+			</div>
+			{rows.map((row, index) => (
+				<div key={row.id} className="space-y-2 rounded-md border border-border px-3 py-2">
+					<div className="flex flex-wrap items-center justify-between gap-2">
+						<span className="text-xs text-muted-foreground">
+							{itemLabel} {index + 1}
+						</span>
+						<div className="flex items-center gap-3">
+							{ordered ? (
+								<>
+									<ActionButton
+										aria-label={`上移${itemLabel} ${index + 1}`}
+										disabled={index === 0}
+										onClick={() => move(index, -1)}
+									>
+										上移
+									</ActionButton>
+									<ActionButton
+										aria-label={`下移${itemLabel} ${index + 1}`}
+										disabled={index === rows.length - 1}
+										onClick={() => move(index, 1)}
+									>
+										下移
+									</ActionButton>
+								</>
+							) : null}
+							{!canRemove || canRemove(row.data) ? (
+								<ActionButton
+									aria-label={`移除${itemLabel} ${index + 1}`}
+									tone="danger"
+									onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
+								>
+									移除
+								</ActionButton>
+							) : null}
+						</div>
+					</div>
+					{render(
+						row.data,
+						(data) => onChange(rows.map((item) => (item.id === row.id ? { ...item, data } : item))),
+						row.id,
+					)}
+				</div>
+			))}
+		</section>
+	);
+}
+
+export function keyOptions(values: string[]) {
+	return [...new Set(values.filter(Boolean))].map((value) => ({ label: value, value }));
+}

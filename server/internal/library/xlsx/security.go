@@ -100,14 +100,16 @@ func readZipEntry(entry *zip.File, limit int64) ([]byte, error) {
 
 // openWorkbook 校验压缩包后解析工作簿。
 func openWorkbook(buffer []byte) (*excelize.File, error) {
+	return openWorkbookWithOptions(buffer, excelize.Options{RawCellValue: true})
+}
+
+func openWorkbookWithOptions(buffer []byte, options excelize.Options) (*excelize.File, error) {
 	if err := inspectArchive(buffer); err != nil {
 		return nil, err
 	}
-	book, err := excelize.OpenReader(bytes.NewReader(buffer), excelize.Options{
-		RawCellValue:      true,
-		UnzipSizeLimit:    MaxUnpackedBytes,
-		UnzipXMLSizeLimit: MaxUnpackedBytes,
-	})
+	options.UnzipSizeLimit = MaxUnpackedBytes
+	options.UnzipXMLSizeLimit = MaxUnpackedBytes
+	book, err := excelize.OpenReader(bytes.NewReader(buffer), options)
 	if err != nil {
 		return nil, errors.New("无法解析 XLSX 文件")
 	}

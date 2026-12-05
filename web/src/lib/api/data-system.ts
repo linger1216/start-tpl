@@ -1,0 +1,207 @@
+import { mutationOptions, queryOptions } from "@tanstack/react-query";
+import { apiRequest } from "./client";
+
+type Status = 0 | 1;
+
+type ResourceRow = {
+	id: string;
+	status: Status;
+	canManage?: boolean;
+	updatedAt?: string;
+};
+
+export type SourceField = { key: string; header: string; required?: boolean };
+
+export type DataSourceInput = {
+	name: string;
+	sourceType: "excel";
+	config: { sheet: string; headerRow: number; dataStartRow: number; fields: SourceField[] };
+	share: Status;
+	status: Status;
+};
+export type DataSource = DataSourceInput & ResourceRow;
+
+export type ValueType = "text" | "date" | "number" | "boolean";
+export type FieldValue = string | number | boolean | null;
+export type GovernanceOutput = { key: string; type: ValueType; required?: boolean; fromRaw?: string };
+
+export type GovernanceStep =
+	| { op: "trim"; input: string; output: string }
+	| { op: "normalize_date"; input: string; output: string; params?: { formats?: string[] | null } | null }
+	| { op: "split_contact"; input: string; outputs: { name: string; phone: string } };
+
+export type DataPipelineInput = {
+	name: string;
+	sourceId: string;
+	steps: GovernanceStep[];
+	output: { fields: GovernanceOutput[] };
+	share: Status;
+	status: Status;
+};
+export type DataPipeline = DataPipelineInput & ResourceRow;
+
+type WriteMode = "update" | "fill_empty";
+export type MatchStrategy = { key: string; primary?: boolean; match: Record<string, string> };
+export type FieldMapping = { from: string; writeMode?: WriteMode };
+export type DataMappingInput = {
+	name: string;
+	pipelineId: string;
+	targetSubjectType: string;
+	mapping: { matchStrategies: MatchStrategy[]; fieldMap: Record<string, FieldMapping> };
+	status: Status;
+};
+export type DataMapping = DataMappingInput & ResourceRow;
+
+export type SubjectAttribute = { type: ValueType; lookup: boolean; editable: boolean; value?: FieldValue };
+export type DataSubjectInput = {
+	subjectName: string;
+	subjectType: string;
+	attrs: Record<string, SubjectAttribute>;
+	status: Status;
+};
+export type DataSubject = DataSubjectInput & ResourceRow;
+
+export type FieldSource = {
+	kind: "manual" | "import";
+	sourceId?: string;
+	sourceName?: string;
+	pipelineId?: string;
+	mappingId?: string;
+	fileName?: string;
+	sheet?: string;
+	row?: number;
+	inputHeaders?: string[];
+	outputField?: string;
+};
+
+type FieldTransition = { beforePresent: boolean; before?: FieldValue; value: FieldValue; source: FieldSource };
+export type FieldHistoryEntry = FieldTransition & { version: number; updatedAt: string; actorId: string };
+type ImportChange = FieldTransition & { subjectId: string; subjectName: string; fieldKey: string };
+type ImportIssue = {
+	code: string;
+	message: string;
+	blocking: boolean;
+	row?: number;
+	mappingId?: string;
+	fieldKey?: string;
+};
+export type ImportPreview = {
+	digest: string;
+	canConfirm: boolean;
+	changes: ImportChange[];
+	issues: ImportIssue[];
+	rowCount: number;
+};
+type ImportResult = { updatedSubjects: number; updatedFields: number };
+async function encodeWorkbook(file: File) {
+	const bytes = new Uint8Array(await file.arrayBuffer());
+	let binary = "";
+	for (let offset = 0; offset < bytes.length; offset += 32768) {
+		binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
+	}
+	return { fileName: file.name, fileBase64: btoa(binary) };
+}
+
+type ListQuery = {
+	page: number;
+	pageSize: number;
+	keyword?: string;
+	sourceId?: string;
+	pipelineId?: string;
+	subjectType?: string;
+};
+type Page<T> = { rows: T[]; total: number };
+
+function dataResource<T extends ResourceRow, TInput>(path: string) {
+	const queryKey = ["data-system", path];
+	return {
+		queryKey,
+		list: {
+			queryOptions: (query: ListQuery) =>
+				queryOptions({
+					queryKey: [...queryKey, "list", query],
+					queryFn: ({ signal }) => apiRequest<Page<T>>("GET", path, { query, signal }),
+				}),
+		},
+		options: {
+			queryOptions: () =>
+				queryOptions({
+					queryKey: [...queryKey, "options"],
+					queryFn: async ({ signal }) => {
+						const rows: T[] = [];
+						const pageSize = 100;
+						let total = 0;
+						for (let page = 1; page === 1 || rows.length < total; page += 1) {
+							const result = await apiRequest<Page<T>>("GET", path, { query: { page, pageSize }, signal });
+							const next = result.rows ?? [];
+							if (next.length === 0) break;
+							rows.push(...next);
+							total = result.total;
+						}
+						return Array.from(new Map(rows.map((row) => [row.id, row])).values());
+					},
+				}),
+		},
+		detail: {
+			queryOptions: (id: string) =>
+				queryOptions({
+					queryKey: [...queryKey, "detail", id],
+					queryFn: ({ signal }) => apiRequest<T>("GET", `${path}/${encodeURIComponent(id)}`, { signal }),
+					enabled: Boolean(id),
+				}),
+		},
+		save: {
+			mutationOptions: () =>
+				mutationOptions({
+					mutationFn: ({ id, input }: { id?: string; input: TInput }) =>
+						id
+							? apiRequest<T>("PUT", `${path}/${encodeURIComponent(id)}`, { body: input })
+							: apiRequest<T>("POST", path, { body: input }),
+				}),
+		},
+		remove: {
+			mutationOptions: () =>
+				mutationOptions({
+					mutationFn: (id: string) => apiRequest("DELETE", path, { query: { ids: id } }),
+				}),
+		},
+	};
+}
+
+export const dataApi = {
+	sources: dataResource<DataSource, DataSourceInput>("/data-sources"),
+	pipelines: dataResource<DataPipeline, DataPipelineInput>("/data-pipelines"),
+	mappings: dataResource<DataMapping, DataMappingInput>("/data-mappings"),
+	subjects: dataResource<DataSubject, DataSubjectInput>("/data-subjects"),
+	fieldHistory: {
+		queryOptions: (id: string, fieldKey: string, page: number, pageSize: number) =>
+			queryOptions({
+				queryKey: ["data-system", "/data-subjects", "field-history", id, fieldKey, page, pageSize],
+				queryFn: ({ signal }) =>
+					apiRequest<Page<FieldHistoryEntry>>("GET", `/data-subjects/${encodeURIComponent(id)}/field-history`, {
+						query: { fieldKey, page, pageSize },
+						signal,
+					}),
+			}),
+	},
+	importPreview: {
+		mutationOptions: (pipelineId: string) =>
+			mutationOptions({
+				mutationFn: async (file: File) =>
+					apiRequest<ImportPreview>("POST", `/data-pipelines/${encodeURIComponent(pipelineId)}/import-previews`, {
+						body: await encodeWorkbook(file),
+					}),
+			}),
+	},
+	confirmImport: {
+		mutationOptions: (pipelineId: string) =>
+			mutationOptions({
+				mutationFn: async ({ file, digest }: { file: File; digest: string }) =>
+					apiRequest<ImportResult>("POST", `/data-pipelines/${encodeURIComponent(pipelineId)}/imports`, {
+						body: { ...(await encodeWorkbook(file)), digest },
+					}),
+			}),
+	},
+};
+
+export type DataResource<TRow extends ResourceRow, TInput> = ReturnType<typeof dataResource<TRow, TInput>>;

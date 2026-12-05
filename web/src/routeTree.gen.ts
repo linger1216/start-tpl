@@ -16,6 +16,11 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as mainIndexRouteImport } from './routes/(main)/index'
 import { Route as mainGlobalEyeRouteImport } from './routes/(main)/global-eye'
 import { Route as mainNoticesRouteImport } from './routes/(main)/notices'
+import { Route as mainDataSystemIndexRouteImport } from './routes/(main)/data-system/index'
+import { Route as mainDataSystemMappingsRouteImport } from './routes/(main)/data-system/mappings'
+import { Route as mainDataSystemPipelinesRouteImport } from './routes/(main)/data-system/pipelines'
+import { Route as mainDataSystemSourcesRouteImport } from './routes/(main)/data-system/sources'
+import { Route as mainDataSystemSubjectsRouteImport } from './routes/(main)/data-system/subjects'
 import { Route as mainSettingsIndexRouteImport } from './routes/(main)/settings/index'
 import { Route as mainSettingsDataPluginsRouteImport } from './routes/(main)/settings/data-plugins'
 import { Route as mainSettingsDataScopeRouteImport } from './routes/(main)/settings/data-scope'
@@ -67,6 +72,31 @@ const mainGlobalEyeRoute = mainGlobalEyeRouteImport.update({
 const mainNoticesRoute = mainNoticesRouteImport.update({
   id: '/notices',
   path: '/notices',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainDataSystemIndexRoute = mainDataSystemIndexRouteImport.update({
+  id: '/data-system/',
+  path: '/data-system/',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainDataSystemMappingsRoute = mainDataSystemMappingsRouteImport.update({
+  id: '/data-system/mappings',
+  path: '/data-system/mappings',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainDataSystemPipelinesRoute = mainDataSystemPipelinesRouteImport.update({
+  id: '/data-system/pipelines',
+  path: '/data-system/pipelines',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainDataSystemSourcesRoute = mainDataSystemSourcesRouteImport.update({
+  id: '/data-system/sources',
+  path: '/data-system/sources',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainDataSystemSubjectsRoute = mainDataSystemSubjectsRouteImport.update({
+  id: '/data-system/subjects',
+  path: '/data-system/subjects',
   getParentRoute: () => mainRouteRoute,
 } as any)
 const mainSettingsIndexRoute = mainSettingsIndexRouteImport.update({
@@ -169,6 +199,10 @@ export interface FileRoutesByFullPath {
   '/global-eye': typeof mainGlobalEyeRoute
   '/notices': typeof mainNoticesRoute
   '/': typeof mainIndexRoute
+  '/data-system/mappings': typeof mainDataSystemMappingsRoute
+  '/data-system/pipelines': typeof mainDataSystemPipelinesRoute
+  '/data-system/sources': typeof mainDataSystemSourcesRoute
+  '/data-system/subjects': typeof mainDataSystemSubjectsRoute
   '/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/settings/data-scope': typeof mainSettingsDataScopeRoute
   '/settings/departments': typeof mainSettingsDepartmentsRoute
@@ -184,6 +218,7 @@ export interface FileRoutesByFullPath {
   '/settings/users': typeof mainSettingsUsersRoute
   '/task-close/report-templates': typeof mainTaskCloseReportTemplatesRoute
   '/task-close/workflows': typeof mainTaskCloseWorkflowsRoute
+  '/data-system/': typeof mainDataSystemIndexRoute
   '/settings/': typeof mainSettingsIndexRoute
   '/task-close/': typeof mainTaskCloseIndexRoute
   '/task-close/$taskId/': typeof mainTaskCloseTaskIdIndexRoute
@@ -195,6 +230,10 @@ export interface FileRoutesByTo {
   '/global-eye': typeof mainGlobalEyeRoute
   '/notices': typeof mainNoticesRoute
   '/': typeof mainIndexRoute
+  '/data-system/mappings': typeof mainDataSystemMappingsRoute
+  '/data-system/pipelines': typeof mainDataSystemPipelinesRoute
+  '/data-system/sources': typeof mainDataSystemSourcesRoute
+  '/data-system/subjects': typeof mainDataSystemSubjectsRoute
   '/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/settings/data-scope': typeof mainSettingsDataScopeRoute
   '/settings/departments': typeof mainSettingsDepartmentsRoute
@@ -210,6 +249,7 @@ export interface FileRoutesByTo {
   '/settings/users': typeof mainSettingsUsersRoute
   '/task-close/report-templates': typeof mainTaskCloseReportTemplatesRoute
   '/task-close/workflows': typeof mainTaskCloseWorkflowsRoute
+  '/data-system': typeof mainDataSystemIndexRoute
   '/settings': typeof mainSettingsIndexRoute
   '/task-close': typeof mainTaskCloseIndexRoute
   '/task-close/$taskId': typeof mainTaskCloseTaskIdIndexRoute
@@ -223,6 +263,10 @@ export interface FileRoutesById {
   '/(main)/global-eye': typeof mainGlobalEyeRoute
   '/(main)/notices': typeof mainNoticesRoute
   '/(main)/': typeof mainIndexRoute
+  '/(main)/data-system/mappings': typeof mainDataSystemMappingsRoute
+  '/(main)/data-system/pipelines': typeof mainDataSystemPipelinesRoute
+  '/(main)/data-system/sources': typeof mainDataSystemSourcesRoute
+  '/(main)/data-system/subjects': typeof mainDataSystemSubjectsRoute
   '/(main)/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/(main)/settings/data-scope': typeof mainSettingsDataScopeRoute
   '/(main)/settings/departments': typeof mainSettingsDepartmentsRoute
@@ -238,6 +282,7 @@ export interface FileRoutesById {
   '/(main)/settings/users': typeof mainSettingsUsersRoute
   '/(main)/task-close/report-templates': typeof mainTaskCloseReportTemplatesRoute
   '/(main)/task-close/workflows': typeof mainTaskCloseWorkflowsRoute
+  '/(main)/data-system/': typeof mainDataSystemIndexRoute
   '/(main)/settings/': typeof mainSettingsIndexRoute
   '/(main)/task-close/': typeof mainTaskCloseIndexRoute
   '/(main)/task-close/$taskId/': typeof mainTaskCloseTaskIdIndexRoute
@@ -251,6 +296,10 @@ export interface FileRouteTypes {
     | '/global-eye'
     | '/notices'
     | '/'
+    | '/data-system/mappings'
+    | '/data-system/pipelines'
+    | '/data-system/sources'
+    | '/data-system/subjects'
     | '/settings/data-plugins'
     | '/settings/data-scope'
     | '/settings/departments'
@@ -266,6 +315,7 @@ export interface FileRouteTypes {
     | '/settings/users'
     | '/task-close/report-templates'
     | '/task-close/workflows'
+    | '/data-system/'
     | '/settings/'
     | '/task-close/'
     | '/task-close/$taskId/'
@@ -277,6 +327,10 @@ export interface FileRouteTypes {
     | '/global-eye'
     | '/notices'
     | '/'
+    | '/data-system/mappings'
+    | '/data-system/pipelines'
+    | '/data-system/sources'
+    | '/data-system/subjects'
     | '/settings/data-plugins'
     | '/settings/data-scope'
     | '/settings/departments'
@@ -292,6 +346,7 @@ export interface FileRouteTypes {
     | '/settings/users'
     | '/task-close/report-templates'
     | '/task-close/workflows'
+    | '/data-system'
     | '/settings'
     | '/task-close'
     | '/task-close/$taskId'
@@ -304,6 +359,10 @@ export interface FileRouteTypes {
     | '/(main)/global-eye'
     | '/(main)/notices'
     | '/(main)/'
+    | '/(main)/data-system/mappings'
+    | '/(main)/data-system/pipelines'
+    | '/(main)/data-system/sources'
+    | '/(main)/data-system/subjects'
     | '/(main)/settings/data-plugins'
     | '/(main)/settings/data-scope'
     | '/(main)/settings/departments'
@@ -319,6 +378,7 @@ export interface FileRouteTypes {
     | '/(main)/settings/users'
     | '/(main)/task-close/report-templates'
     | '/(main)/task-close/workflows'
+    | '/(main)/data-system/'
     | '/(main)/settings/'
     | '/(main)/task-close/'
     | '/(main)/task-close/$taskId/'
@@ -380,6 +440,41 @@ declare module '@tanstack/react-router' {
       path: '/notices'
       fullPath: '/notices'
       preLoaderRoute: typeof mainNoticesRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/data-system/': {
+      id: '/(main)/data-system/'
+      path: '/data-system'
+      fullPath: '/data-system/'
+      preLoaderRoute: typeof mainDataSystemIndexRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/data-system/mappings': {
+      id: '/(main)/data-system/mappings'
+      path: '/data-system/mappings'
+      fullPath: '/data-system/mappings'
+      preLoaderRoute: typeof mainDataSystemMappingsRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/data-system/pipelines': {
+      id: '/(main)/data-system/pipelines'
+      path: '/data-system/pipelines'
+      fullPath: '/data-system/pipelines'
+      preLoaderRoute: typeof mainDataSystemPipelinesRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/data-system/sources': {
+      id: '/(main)/data-system/sources'
+      path: '/data-system/sources'
+      fullPath: '/data-system/sources'
+      preLoaderRoute: typeof mainDataSystemSourcesRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/data-system/subjects': {
+      id: '/(main)/data-system/subjects'
+      path: '/data-system/subjects'
+      fullPath: '/data-system/subjects'
+      preLoaderRoute: typeof mainDataSystemSubjectsRouteImport
       parentRoute: typeof mainRouteRoute
     }
     '/(main)/settings/': {
@@ -515,6 +610,10 @@ interface mainRouteRouteChildren {
   mainGlobalEyeRoute: typeof mainGlobalEyeRoute
   mainNoticesRoute: typeof mainNoticesRoute
   mainIndexRoute: typeof mainIndexRoute
+  mainDataSystemMappingsRoute: typeof mainDataSystemMappingsRoute
+  mainDataSystemPipelinesRoute: typeof mainDataSystemPipelinesRoute
+  mainDataSystemSourcesRoute: typeof mainDataSystemSourcesRoute
+  mainDataSystemSubjectsRoute: typeof mainDataSystemSubjectsRoute
   mainSettingsDataPluginsRoute: typeof mainSettingsDataPluginsRoute
   mainSettingsDataScopeRoute: typeof mainSettingsDataScopeRoute
   mainSettingsDepartmentsRoute: typeof mainSettingsDepartmentsRoute
@@ -530,6 +629,7 @@ interface mainRouteRouteChildren {
   mainSettingsUsersRoute: typeof mainSettingsUsersRoute
   mainTaskCloseReportTemplatesRoute: typeof mainTaskCloseReportTemplatesRoute
   mainTaskCloseWorkflowsRoute: typeof mainTaskCloseWorkflowsRoute
+  mainDataSystemIndexRoute: typeof mainDataSystemIndexRoute
   mainSettingsIndexRoute: typeof mainSettingsIndexRoute
   mainTaskCloseIndexRoute: typeof mainTaskCloseIndexRoute
   mainTaskCloseTaskIdIndexRoute: typeof mainTaskCloseTaskIdIndexRoute
@@ -539,6 +639,10 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainGlobalEyeRoute: mainGlobalEyeRoute,
   mainNoticesRoute: mainNoticesRoute,
   mainIndexRoute: mainIndexRoute,
+  mainDataSystemMappingsRoute: mainDataSystemMappingsRoute,
+  mainDataSystemPipelinesRoute: mainDataSystemPipelinesRoute,
+  mainDataSystemSourcesRoute: mainDataSystemSourcesRoute,
+  mainDataSystemSubjectsRoute: mainDataSystemSubjectsRoute,
   mainSettingsDataPluginsRoute: mainSettingsDataPluginsRoute,
   mainSettingsDataScopeRoute: mainSettingsDataScopeRoute,
   mainSettingsDepartmentsRoute: mainSettingsDepartmentsRoute,
@@ -554,6 +658,7 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainSettingsUsersRoute: mainSettingsUsersRoute,
   mainTaskCloseReportTemplatesRoute: mainTaskCloseReportTemplatesRoute,
   mainTaskCloseWorkflowsRoute: mainTaskCloseWorkflowsRoute,
+  mainDataSystemIndexRoute: mainDataSystemIndexRoute,
   mainSettingsIndexRoute: mainSettingsIndexRoute,
   mainTaskCloseIndexRoute: mainTaskCloseIndexRoute,
   mainTaskCloseTaskIdIndexRoute: mainTaskCloseTaskIdIndexRoute,

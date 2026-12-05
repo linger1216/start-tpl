@@ -1,0 +1,331 @@
+package datasystem
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/gogf/gf/v2/database/gdb"
+	"github.com/gogf/gf/v2/errors/gerror"
+
+	"stacktpl/server/internal/consts"
+	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/dbtx"
+	"stacktpl/server/internal/library/xlsx"
+	"stacktpl/server/internal/model/entity"
+)
+
+type importConfig struct {
+	source   Source
+	pipeline Pipeline
+	mappings []Mapping
+}
+
+type workbookUpload struct {
+	name string
+	data []byte
+	hash string
+}
+
+func decodeWorkbook(name, content string) (workbookUpload, error) {
+	name = strings.TrimSpace(name)
+	if name == "" || !strings.EqualFold(path.Ext(name), ".xlsx") ||
+		strings.ContainsAny(name, "/\\") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
+		return workbookUpload{}, configError(errors.New("请选择 .xlsx 文件"))
+	}
+	encoding := base64.StdEncoding
+	if len(content) > encoding.EncodedLen(xlsx.MaxFileBytes) {
+		return workbookUpload{}, configError(errors.New("Excel 文件不能超过 5 MB"))
+	}
+	data, err := encoding.DecodeString(content)
+	if err != nil || len(data) == 0 {
+		return workbookUpload{}, configError(errors.New("Excel 文件内容无效"))
+	}
+	if len(data) > xlsx.MaxFileBytes {
+		return workbookUpload{}, configError(errors.New("Excel 文件不能超过 5 MB"))
+	}
+	hash := sha256.Sum256(data)
+	return workbookUpload{name: name, data: data, hash: hex.EncodeToString(hash[:])}, nil
+}
+
+func getImportConfig(ctx context.Context, actor Actor, pipelineID string) (importConfig, error) {
+	pipeline, err := GetPipeline(ctx, actor, pipelineID)
+	if err != nil {
+		return importConfig{}, err
+	}
+	source, err := GetSource(ctx, actor, pipeline.SourceID)
+	if err != nil {
+		return importConfig{}, err
+	}
+	if pipeline.Status != 1 || source.Status != 1 {
+		return importConfig{}, gerror.NewCode(consts.CodeConflict, "请先启用数据源及数据治理配置")
+	}
+	var rows []entity.DataMapping
+	if err = dao.DataMapping.Ctx(ctx).Where("pipeline_id", pipelineID).Where("status", 1).OrderAsc("id").Scan(&rows); err != nil {
+		return importConfig{}, err
+	}
+	mappings, err := dataResources(rows, decodeMapping)
+	if err != nil {
+		return importConfig{}, err
+	}
+	if len(mappings) == 0 {
+		return importConfig{}, gerror.NewCode(consts.CodeConflict, "请先为该治理配置建立并启用数据映射")
+	}
+	return importConfig{source: source, pipeline: pipeline, mappings: mappings}, nil
+}
+
+func (config importConfig) fingerprint() string {
+	type configState struct {
+		ID        string
+		UpdatedAt string
+		Values    any
+	}
+	states := make([]configState, 0, 2+len(config.mappings))
+	states = append(states,
+		configState{config.source.ID, metadataStamp(config.source.Metadata), config.source},
+		configState{config.pipeline.ID, metadataStamp(config.pipeline.Metadata), config.pipeline},
+	)
+	for _, mapping := range config.mappings {
+		states = append(states, configState{mapping.ID, metadataStamp(mapping.Metadata), mapping})
+	}
+	// Persisted typed JSON objects contain only values supported by encoding/json.
+	body, _ := json.Marshal(states)
+	sum := sha256.Sum256(body)
+	return hex.EncodeToString(sum[:])
+}
+
+func metadataStamp(metadata Metadata) string {
+	if metadata.UpdatedAt == nil {
+		return ""
+	}
+	return metadata.UpdatedAt.Time.UTC().Format(time.RFC3339Nano)
+}
+
+func importSubjects(ctx context.Context, tx gdb.TX, mappings []Mapping) ([]Subject, error) {
+	types := make([]string, 0, len(mappings))
+	for _, mapping := range mappings {
+		types = append(types, mapping.TargetSubjectType)
+	}
+	slices.Sort(types)
+	types = slices.Compact(types)
+
+	model := dao.DataSubject.Ctx(ctx).FieldsEx("history_json").Where("status", 1).
+		WhereIn("subject_type", types).OrderAsc("id")
+	if tx != nil {
+		model = model.TX(tx)
+	}
+	var records []entity.DataSubject
+	if err := model.Scan(&records); err != nil {
+		return nil, err
+	}
+	return dataResources(records, decodeSubject)
+}
+
+func makeImportPreview(upload workbookUpload, actor Actor, config importConfig, rows []GovernedRow, issues []Issue, subjects []Subject) (Preview, error) {
+	preview := Preview{Changes: []Change{}, Issues: append([]Issue{}, issues...), RowCount: len(rows)}
+	for _, issue := range issues {
+		if issue.Blocking {
+			return preview, nil
+		}
+	}
+	changes, mappingIssues, matchedSubjects := ComputePreview(upload.name, config.source, config.pipeline, config.mappings, subjects, rows)
+	preview.Changes = append(preview.Changes, changes...)
+	preview.Issues = append(preview.Issues, mappingIssues...)
+	preview.CanConfirm = len(changes) > 0
+
+	matched := make(map[string]bool, len(matchedSubjects)+len(changes))
+	for _, id := range matchedSubjects {
+		matched[id] = true
+	}
+	for _, change := range changes {
+		matched[change.SubjectID] = true
+	}
+
+	type subjectState struct {
+		ID, UpdatedAt string
+		Subject       Subject
+	}
+	states := make([]subjectState, 0, len(matched))
+	for _, subject := range subjects {
+		if matched[subject.ID] {
+			states = append(states, subjectState{subject.ID, subject.UpdatedAt, subject})
+		}
+	}
+	payload := struct {
+		ActorID, File, FileName, Config string
+		Subjects                        []subjectState
+		Preview                         Preview
+	}{actor.ID, upload.hash, upload.name, config.fingerprint(), states, preview}
+	encoded, err := json.Marshal(payload)
+	if err != nil {
+		return Preview{}, err
+	}
+	hash := sha256.Sum256(encoded)
+	preview.Digest = hex.EncodeToString(hash[:])
+	return preview, nil
+}
+
+func PreviewImport(ctx context.Context, actor Actor, pipelineID, fileName, content string) (Preview, error) {
+	upload, err := decodeWorkbook(fileName, content)
+	if err != nil {
+		return Preview{}, err
+	}
+	config, subjects, err := importPreviewSnapshot(ctx, actor, pipelineID)
+	if err != nil {
+		return Preview{}, err
+	}
+	rows, issues, err := GovernWorkbook(upload.data, config.source.Config, config.pipeline.Steps, config.pipeline.Output)
+	if err != nil {
+		return Preview{}, err
+	}
+	return makeImportPreview(upload, actor, config, rows, issues, subjects)
+}
+
+func importPreviewSnapshot(ctx context.Context, actor Actor, pipelineID string) (importConfig, []Subject, error) {
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+	config, err := getImportConfig(ctx, actor, pipelineID)
+	if err != nil {
+		return importConfig{}, nil, err
+	}
+	subjects, err := importSubjects(ctx, nil, config.mappings)
+	return config, subjects, err
+}
+
+func ConfirmImport(ctx context.Context, actor Actor, pipelineID, fileName, content, digest string) (ImportResult, error) {
+	upload, err := decodeWorkbook(fileName, content)
+	if err != nil {
+		return ImportResult{}, err
+	}
+
+	dataWrites.Lock()
+	config, err := getImportConfig(ctx, actor, pipelineID)
+	dataWrites.Unlock()
+	if err != nil {
+		return ImportResult{}, importConfigChanged(err)
+	}
+	rows, issues, err := GovernWorkbook(upload.data, config.source.Config, config.pipeline.Steps, config.pipeline.Output)
+	if err != nil {
+		return ImportResult{}, err
+	}
+	fingerprint := config.fingerprint()
+
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+	config, err = getImportConfig(ctx, actor, pipelineID)
+	if err != nil {
+		return ImportResult{}, importConfigChanged(err)
+	}
+	if fingerprint != config.fingerprint() {
+		return ImportResult{}, stalePreview()
+	}
+	var result ImportResult
+	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		subjects, err := importSubjects(ctx, tx, config.mappings)
+		if err != nil {
+			return err
+		}
+		preview, err := makeImportPreview(upload, actor, config, rows, issues, subjects)
+		if err != nil {
+			return err
+		}
+		if !preview.CanConfirm || preview.Digest != digest {
+			return stalePreview()
+		}
+		result, err = commitImportChanges(ctx, tx, actor, config.pipeline.Output, preview.Changes, subjects)
+		return err
+	})
+	if err != nil {
+		return ImportResult{}, err
+	}
+	return result, nil
+}
+
+func importConfigChanged(err error) error {
+	switch gerror.Code(err).Code() {
+	case consts.CodeNotFound.Code(), consts.CodeConflict.Code():
+		return stalePreview()
+	default:
+		return err
+	}
+}
+
+func stalePreview() error {
+	return gerror.NewCode(consts.CodeConflict, "文件、配置或档案已变化，请重新预览")
+}
+
+func commitImportChanges(ctx context.Context, tx gdb.TX, actor Actor, output OutputSchema, changes []Change, subjects []Subject) (ImportResult, error) {
+	groups := make(map[string][]Change)
+	for _, change := range changes {
+		groups[change.SubjectID] = append(groups[change.SubjectID], change)
+	}
+	outputTypes := make(map[string]string, len(output.Fields))
+	for _, field := range output.Fields {
+		outputTypes[field.Key] = field.Type
+	}
+
+	// importSubjects orders rows by ID. Keep the same order when taking write locks.
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, expected := range subjects {
+		updates, ok := groups[expected.ID]
+		if !ok {
+			continue
+		}
+		row, err := lockedSubject(ctx, tx, expected.ID)
+		if err != nil {
+			return ImportResult{}, importConfigChanged(err)
+		}
+		current, history, err := subjectSnapshot(row)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		if !sameImportSubject(expected, current) {
+			return ImportResult{}, stalePreview()
+		}
+		for _, change := range updates {
+			attr, exists := current.Attrs[change.FieldKey]
+			if !exists {
+				attr.Type = outputTypes[change.Source.OutputField]
+			}
+			if attr.Type == "" {
+				return ImportResult{}, fmt.Errorf("缺少治理输出字段 %q", change.Source.OutputField)
+			}
+			attr.Value = change.Value
+			current.Attrs[change.FieldKey] = attr
+			history.appendValue(change.FieldKey, change.Value, now, actor.ID, change.Source)
+		}
+		data, err := subjectUpdate(current.Attrs, history, actor.ID)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		if _, err = dao.DataSubject.Ctx(ctx).TX(tx).Where("id", current.ID).Data(data).Update(); err != nil {
+			return ImportResult{}, err
+		}
+	}
+	return ImportResult{UpdatedSubjects: len(groups), UpdatedFields: len(changes)}, nil
+}
+
+func sameImportSubject(expected, current Subject) bool {
+	if expected.UpdatedAt != current.UpdatedAt || expected.Status != current.Status ||
+		expected.SubjectName != current.SubjectName || expected.SubjectType != current.SubjectType ||
+		len(expected.Attrs) != len(current.Attrs) {
+		return false
+	}
+	for key, field := range expected.Attrs {
+		actual, exists := current.Attrs[key]
+		if !exists || field.Type != actual.Type || field.Lookup != actual.Lookup || field.Editable != actual.Editable ||
+			(field.Value == nil) != (actual.Value == nil) || !EqualValue(field.Value, actual.Value) {
+			return false
+		}
+	}
+	return true
+}
