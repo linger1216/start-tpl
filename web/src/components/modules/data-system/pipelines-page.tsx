@@ -16,14 +16,17 @@ import {
 	dataApi,
 	type GovernanceOutput,
 	type GovernanceStep,
+	type SourceField,
+	type ValueType,
 } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { DetailTable, RowIndex } from "./detail-kit";
 import {
 	ConfigBasics,
 	DataEditorDialog,
-	keyOptions,
+	outputLabels,
 	RuleGrid,
+	type RuleRow,
 	RuleSelect,
 	requiredText,
 	ruleRow,
@@ -48,19 +51,90 @@ type StepDraft = {
 	name: string;
 	phone: string;
 	formats: string;
+	/** 原地修改:输出与输入同一个字段,不改名 */
+	inPlace: boolean;
+	/** 本步产出的字段类型 */
+	type: ValueType;
+	/** 本步产出的字段是否必填 */
+	required: boolean;
 };
 
 function newStep(): StepDraft {
-	return { op: "trim", input: "", output: "", name: "", phone: "", formats: "YYYY-MM-DD" };
+	return {
+		op: "trim",
+		input: "",
+		output: "",
+		name: "",
+		phone: "",
+		formats: "YYYY-MM-DD",
+		inPlace: false,
+		type: "text",
+		required: false,
+	};
 }
 
 function dateFormats(step: Extract<GovernanceStep, { op: "normalize_date" }>) {
 	return step.params?.formats?.length ? step.params.formats : ["YYYY-MM-DD"];
 }
 
-function stepDraft(step: GovernanceStep): StepDraft {
-	if (step.op === "split_contact") return { ...newStep(), ...step, ...step.outputs };
-	return { ...newStep(), ...step, formats: step.op === "normalize_date" ? dateFormats(step).join("，") : "" };
+function stepDraft(step: GovernanceStep, outputs: GovernanceOutput[]): StepDraft {
+	if (step.op === "split_contact") {
+		const name = step.outputs.name;
+		return {
+			...newStep(),
+			...step,
+			...step.outputs,
+			type: outputs.find((field) => field.key === name)?.type ?? "text",
+			required: outputs.find((field) => field.key === name)?.required ?? false,
+		};
+	}
+	const draft: StepDraft = {
+		...newStep(),
+		...step,
+		formats: step.op === "normalize_date" ? dateFormats(step).join("，") : "",
+		type: outputs.find((field) => field.key === step.output)?.type ?? "text",
+		required: outputs.find((field) => field.key === step.output)?.required ?? false,
+	};
+	// 输出与输入同名的,就是「原地修改」——载入时还原这个状态。
+	if (draft.output && draft.output === draft.input) draft.inPlace = true;
+	return draft;
+}
+
+/** 一步产出的业务键:原地修改时就是输入键,拆分则产出两个。 */
+function stepOutputKeys(step: StepDraft) {
+	if (step.op === "split_contact") return [step.name.trim(), step.phone.trim()];
+	return [step.inPlace ? step.input.trim() : step.output.trim()];
+}
+
+/**
+ * 某一步可用的输入项:**显示名给人看,业务键给程序用**。
+ *
+ * 源字段的显示名是 Excel 表头;前面步骤的产出沿用它输入的名字
+ * (拆分则拆成「…·姓名」「…·手机号」)。重名的显示名补上业务键,免得两个选项看着一样。
+ */
+function inputOptions(steps: RuleRow<StepDraft>[], sourceFields: SourceField[], currentId: string) {
+	const labels = new Map<string, string>();
+	const options: Array<{ value: string; label: string }> = [];
+	const add = (value: string, label: string) => {
+		if (!value) return;
+		const shown = options.some((option) => option.label === label) ? `${label}（${value}）` : label;
+		options.push({ value, label: shown });
+		labels.set(value, shown);
+	};
+	for (const field of sourceFields) add(field.key, field.header);
+	for (const row of steps) {
+		if (row.id === currentId) break;
+		const step = row.data;
+		const inputLabel = labels.get(step.input) ?? step.input;
+		if (step.op === "split_contact") {
+			add(step.name.trim(), `${inputLabel}·姓名`);
+			add(step.phone.trim(), `${inputLabel}·手机号`);
+		} else if (!step.inPlace) {
+			// 原地修改不产出新键,输入键本来就能选。
+			add(step.output.trim(), inputLabel);
+		}
+	}
+	return { options, labels };
 }
 
 function stepPayload(step: StepDraft): GovernanceStep {
@@ -71,7 +145,7 @@ function stepPayload(step: StepDraft): GovernanceStep {
 		if (name === phone) throw new Error("姓名和手机号要使用不同的输出字段");
 		return { op: step.op, input, outputs: { name, phone } };
 	}
-	const output = requiredText(step.output, "步骤输出字段");
+	const output = step.inPlace ? input : requiredText(step.output, "步骤输出字段");
 	if (step.op === "normalize_date") {
 		const formats = step.formats
 			.split(/[,，]/)
@@ -83,8 +157,6 @@ function stepPayload(step: StepDraft): GovernanceStep {
 	return { op: step.op, input, output };
 }
 
-const emptyOutput = (): GovernanceOutput => ({ key: "", type: "text" });
-
 function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipeline, DataPipelineInput>) {
 	const [basics, setBasics] = useState(() => ({
 		name: initial?.name ?? "",
@@ -92,44 +164,56 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 		status: initial?.status ?? 1,
 		sourceId: initial?.sourceId ?? "",
 	}));
-	const [steps, setSteps] = useState(() => (initial?.steps ?? []).map((step) => ruleRow(stepDraft(step))));
-	const [outputs, setOutputs] = useState(() => (initial?.output.fields ?? [emptyOutput()]).map(ruleRow));
+	const [steps, setSteps] = useState(() =>
+		(initial?.steps ?? []).map((step) => ruleRow(stepDraft(step, initial?.output.fields ?? []))),
+	);
+	/**
+	 * 旧配置里「直接取原始列」的输出不是任何一步的产出,编辑时原样带回去,
+	 * 否则一保存就被步骤产出的字段覆盖掉了。
+	 */
+	const [carriedOutputs] = useState<GovernanceOutput[]>(() => {
+		const produced = new Set(
+			(initial?.steps ?? []).flatMap((step) =>
+				step.op === "split_contact" ? [step.outputs.name, step.outputs.phone] : [step.output],
+			),
+		);
+		return (initial?.output.fields ?? []).filter((field) => !produced.has(field.key));
+	});
 	const sourceQuery = useQuery(dataApi.sources.options.queryOptions());
 	const sources = sourceQuery.data ?? [];
 	const source = sources.find((item) => item.id === basics.sourceId);
 	const sourceOptions = sources
 		.filter((item) => basics.status === 0 || item.status === 1 || item.id === basics.sourceId)
 		.map((item) => ({ value: item.id, label: item.name }));
-	const rawKeys = source?.config.fields.map((field) => field.key) ?? [];
-	const rawOptions = keyOptions(rawKeys);
+	const sourceFields = source?.config.fields ?? [];
+	const rawKeys = sourceFields.map((field) => field.key);
 
 	function savePipeline() {
 		const name = requiredText(basics.name, "名称");
 		if (!basics.sourceId) throw new Error("请选择数据源");
 		const available = new Set(rawKeys);
-		const produced = new Set<string>();
 		const payloadSteps = steps.map(({ data }) => {
 			const step = stepPayload(data);
 			if (!available.has(step.input)) throw new Error(`找不到步骤输入字段「${step.input}」`);
-			if (step.op === "split_contact") {
-				available.add(step.outputs.name);
-				available.add(step.outputs.phone);
-				produced.add(step.outputs.name);
-				produced.add(step.outputs.phone);
-			} else {
-				available.add(step.output);
-				produced.add(step.output);
-			}
+			for (const key of stepOutputKeys(data)) available.add(key);
 			return step;
 		});
-		if (!outputs.length) throw new Error("请定义至少一个输出字段");
-		const fields = outputs.map(({ data }) => {
-			const key = requiredText(data.key, "输出业务键");
-			if (data.fromRaw ? !rawKeys.includes(data.fromRaw) : !produced.has(key)) {
-				throw new Error(`输出字段「${key}」要由治理步骤或原始字段提供`);
+		// 输出字段由治理步骤产出:一步可能产出多个(联系人拆分)。
+		const fields: GovernanceOutput[] = [];
+		const seen = new Set<string>();
+		for (const { data } of steps) {
+			for (const key of stepOutputKeys(data)) {
+				if (!key || seen.has(key)) continue;
+				seen.add(key);
+				fields.push({ key, type: data.type, required: data.required });
 			}
-			return { key, type: data.type, required: data.required, fromRaw: data.fromRaw || undefined };
-		});
+		}
+		for (const field of carriedOutputs) {
+			if (seen.has(field.key)) continue;
+			seen.add(field.key);
+			fields.push(field);
+		}
+		if (!fields.length) throw new Error("请至少添加一个治理步骤");
 		uniqueText(
 			fields.map(({ key }) => key),
 			"输出业务键",
@@ -141,8 +225,9 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑数据治理" : "新建数据治理"}
-			description="治理步骤按顺序执行。映射规则可以引用下方声明的输出字段。"
+			description="治理步骤按顺序执行，每一步产出的字段都可被映射规则引用。"
 			onSubmit={savePipeline}
+			className="sm:max-w-4xl"
 		>
 			<ConfigBasics
 				name={basics.name}
@@ -165,19 +250,14 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 			<RuleGrid
 				label="治理步骤"
 				itemLabel="步骤"
-				template="grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.3fr)_4.5rem]"
-				header={["操作", "输入字段", "输出字段", "参数"]}
+				template="grid-cols-[6.5rem_minmax(0,1fr)_minmax(0,1.5fr)_4.5rem_minmax(0,1fr)_3rem_4.5rem]"
+				header={["操作", "输入字段", "输出字段", "类型", "参数", "必填"]}
 				rows={steps}
 				create={newStep}
 				onChange={setSteps}
 				ordered
 				render={(step, set, id) => {
-					const earlierKeys = [...rawKeys];
-					for (const prior of steps) {
-						if (prior.id === id) break;
-						if (prior.data.op === "split_contact") earlierKeys.push(prior.data.name.trim(), prior.data.phone.trim());
-						else earlierKeys.push(prior.data.output.trim());
-					}
+					const { options } = inputOptions(steps, sourceFields, id);
 					return [
 						<RuleSelect
 							key="op"
@@ -185,14 +265,14 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 							value={step.op}
 							options={typeOptions}
 							onChange={(op) => {
-								if (op) set({ ...step, op });
+								if (op) set({ ...step, op, type: op === "normalize_date" ? "date" : "text" });
 							}}
 						/>,
 						<RuleSelect
 							key="in"
 							label="输入字段"
 							value={step.input}
-							options={keyOptions(earlierKeys)}
+							options={options}
 							onChange={(input) => set({ ...step, input })}
 						/>,
 						step.op === "split_contact" ? (
@@ -211,14 +291,39 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 								/>
 							</div>
 						) : (
-							<Input
-								key="out"
-								aria-label="输出字段"
-								value={step.output}
-								placeholder="输出字段"
-								onChange={(event) => set({ ...step, output: event.target.value })}
-							/>
+							<div key="out" className="flex min-w-0 items-center gap-1.5">
+								<Input
+									aria-label="输出业务键"
+									className="min-w-0 flex-1 font-mono text-xs"
+									readOnly={step.inPlace}
+									value={step.inPlace ? step.input : step.output}
+									placeholder="输出业务键"
+									onChange={(event) => set({ ...step, output: event.target.value })}
+								/>
+								{step.inPlace ? (
+									<ActionButton onClick={() => set({ ...step, inPlace: false, output: "" })} className="shrink-0">
+										取消原地
+									</ActionButton>
+								) : (
+									<ActionButton
+										onClick={() => set({ ...step, inPlace: true, output: step.input })}
+										className="shrink-0"
+										disabled={!step.input}
+									>
+										原地修改
+									</ActionButton>
+								)}
+							</div>
 						),
+						<RuleSelect
+							key="type"
+							label="输出类型"
+							value={step.type}
+							options={valueTypeOptions}
+							onChange={(type) => {
+								if (type) set({ ...step, type });
+							}}
+						/>,
 						step.op === "normalize_date" ? (
 							<Input
 								key="fmt"
@@ -232,48 +337,14 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 								—
 							</span>
 						),
+						<Switch
+							key="req"
+							aria-label="输出字段必填"
+							checked={step.required}
+							onCheckedChange={(required) => set({ ...step, required })}
+						/>,
 					];
 				}}
-			/>
-			<RuleGrid
-				label="治理输出"
-				itemLabel="输出字段"
-				template="grid-cols-[minmax(0,1fr)_6rem_minmax(0,1fr)_4rem_1.5rem]"
-				header={["业务键", "字段类型", "直接取原始列", "必填"]}
-				rows={outputs}
-				create={emptyOutput}
-				onChange={setOutputs}
-				render={(field, set) => [
-					<Input
-						key="k"
-						aria-label="输出业务键"
-						value={field.key}
-						onChange={(event) => set({ ...field, key: event.target.value })}
-					/>,
-					<RuleSelect
-						key="t"
-						label="字段类型"
-						value={field.type}
-						options={valueTypeOptions}
-						onChange={(type) => {
-							if (type) set({ ...field, type });
-						}}
-					/>,
-					<RuleSelect
-						key="raw"
-						label="直接取原始列"
-						value={field.fromRaw ?? ""}
-						options={rawOptions}
-						emptyLabel="按业务键取值"
-						onChange={(fromRaw) => set({ ...field, fromRaw })}
-					/>,
-					<Switch
-						key="r"
-						aria-label="输出字段必填"
-						checked={field.required ?? false}
-						onCheckedChange={(required) => set({ ...field, required })}
-					/>,
-				]}
 			/>
 		</DataEditorDialog>
 	);
@@ -282,6 +353,8 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 function PipelineDetails({ record }: { record: DataPipeline }) {
 	const source = useQuery(dataApi.sources.detail.queryOptions(record.sourceId));
 	const steps = record.steps ?? [];
+	const labels = outputLabels(record, source.data?.config.fields ?? []);
+	const stepsWithLabels = steps.map((step) => ({ step, inputLabel: labels.get(step.input) ?? step.input }));
 	return (
 		<div className="space-y-4">
 			<div>
@@ -291,17 +364,26 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 			<DetailTable
 				title="治理步骤（按执行顺序）"
 				count={steps.length}
-				template="grid-cols-[2rem_6rem_minmax(0,1.8fr)_minmax(0,8rem)]"
-				header={["", "操作", "输入 → 输出", "参数"]}
-				rows={steps.map((step, index) => {
-					const output = step.op === "split_contact" ? [step.outputs.name, step.outputs.phone].join("、") : step.output;
+				template="grid-cols-[2rem_6rem_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,8rem)]"
+				header={["", "操作", "输入", "输出", "参数"]}
+				rows={stepsWithLabels.map(({ step, inputLabel }, index) => {
+					const inPlace = step.op !== "split_contact" && step.output === step.input;
+					const outputs =
+						step.op === "split_contact"
+							? [step.outputs.name, step.outputs.phone]
+							: inPlace
+								? [inputLabel]
+								: [step.output];
 					return {
 						key: `${index}-${step.op}`,
 						cells: [
 							<RowIndex key="i" index={index} />,
 							<span key="op">{stepNames[step.op]}</span>,
-							<span key="io" className="truncate font-mono text-xs" title={`${step.input} → ${output}`}>
-								{step.input} → {output}
+							<span key="in" className="truncate" title={step.input}>
+								{inputLabel}
+							</span>,
+							<span key="out" className="truncate font-mono text-xs" title={outputs.join("、")}>
+								{outputs.join("、")}
 							</span>,
 							<span key="p" className="truncate text-xs text-muted-foreground">
 								{step.op === "normalize_date" ? dateFormats(step).join("、") : "—"}
@@ -314,15 +396,7 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 				title="治理输出"
 				count={record.output.fields.length}
 				template="grid-cols-[2rem_minmax(0,1.2fr)_4rem_3.5rem_minmax(0,10rem)]"
-				header={[
-					"",
-					"业务键",
-					"类型",
-					<span key="r" className="block text-center">
-						必填
-					</span>,
-					"取值来源",
-				]}
+				header={["", "业务键", "类型", "必填", "取值来源"]}
 				rows={record.output.fields.map((field, index) => ({
 					key: field.key,
 					cells: [

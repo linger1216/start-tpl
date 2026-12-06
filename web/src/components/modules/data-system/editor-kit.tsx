@@ -16,7 +16,7 @@ import {
 import { Input } from "#/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Switch } from "#/components/ui/switch";
-import type { FieldValue, ValueType } from "#/lib/api/data-system";
+import type { DataPipeline, FieldValue, SourceField, ValueType } from "#/lib/api/data-system";
 import { newId } from "#/lib/ids";
 import { cn } from "#/lib/utils";
 import { RowIndex } from "./detail-kit";
@@ -74,6 +74,7 @@ export function DataEditorDialog({
 	onSubmit,
 	children,
 	aside,
+	className,
 }: {
 	title: string;
 	description?: string;
@@ -84,12 +85,14 @@ export function DataEditorDialog({
 	children: ReactNode;
 	/** 叠在弹窗之上的次级弹窗(例如「从 Excel 识别」);走兄弟节点,不套在表单里。 */
 	aside?: ReactNode;
+	/** 弹窗宽度;列多的表单(如治理步骤)可以要更宽的弹窗 */
+	className?: string;
 }) {
 	const [validationError, setValidationError] = useState<string | null>(null);
 	return (
 		<>
 			<Dialog open onOpenChange={(open) => !open && !pending && onCancel()}>
-				<DialogContent className={`${DIALOG_FIT} sm:max-w-3xl`}>
+				<DialogContent className={cn(`${DIALOG_FIT} sm:max-w-3xl`, className)}>
 					<DialogHeader className="shrink-0">
 						<DialogTitle>{title}</DialogTitle>
 						{description ? <DialogDescription>{description}</DialogDescription> : null}
@@ -231,6 +234,27 @@ export const valueTypeOptions = Object.entries(valueTypes).map(([value, label]) 
 	label,
 }));
 
+/**
+ * 治理产出的业务键 → 显示名。
+ *
+ * 产出沿用它**输入**的名字(源字段的 Excel 表头);联系人拆分则拆成「…·姓名」「…·手机号」。
+ * 显示名只给人看,程序里用的始终是业务键。
+ */
+export function outputLabels(pipeline: DataPipeline | undefined, sourceFields: SourceField[]) {
+	const labels = new Map<string, string>();
+	for (const field of sourceFields) labels.set(field.key, field.header);
+	for (const step of pipeline?.steps ?? []) {
+		const inputLabel = labels.get(step.input) ?? step.input;
+		if (step.op === "split_contact") {
+			labels.set(step.outputs.name, `${inputLabel}·姓名`);
+			labels.set(step.outputs.phone, `${inputLabel}·手机号`);
+		} else {
+			labels.set(step.output, inputLabel);
+		}
+	}
+	return labels;
+}
+
 /** 上移 / 下移一行 —— 返回新数组(不改动原数组)。 */
 export function moveRule<T>(rows: RuleRow<T>[], index: number, direction: -1 | 1) {
 	const destination = index + direction;
@@ -344,8 +368,4 @@ export function RuleGrid<T>({
 			</div>
 		</section>
 	);
-}
-
-export function keyOptions(values: string[]) {
-	return [...new Set(values.filter(Boolean))].map((value) => ({ label: value, value }));
 }

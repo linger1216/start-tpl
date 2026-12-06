@@ -14,8 +14,8 @@ import { DetailTable, RowIndex } from "./detail-kit";
 import {
 	ConfigBasics,
 	DataEditorDialog,
-	keyOptions,
 	moveRule,
+	outputLabels as outputLabelMap,
 	RuleGrid,
 	type RuleRow,
 	RuleSelect,
@@ -68,7 +68,16 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 		.filter((pipeline) => basics.status === 0 || pipeline.status === 1 || pipeline.id === basics.pipelineId)
 		.map((pipeline) => ({ value: pipeline.id, label: pipeline.name }));
 	const pipeline = pipelines.find((candidate) => candidate.id === basics.pipelineId);
-	const outputOptions = keyOptions(pipeline?.output.fields.map((field) => field.key) ?? []);
+	// 治理输出的显示名取自它输入的源字段(Excel 表头),业务键只留在程序里。
+	const sourceQuery = useQuery({
+		...dataApi.sources.detail.queryOptions(pipeline?.sourceId ?? ""),
+		enabled: Boolean(pipeline?.sourceId),
+	});
+	const outputLabels = outputLabelMap(pipeline, sourceQuery.data?.config.fields ?? []);
+	const outputOptions = (pipeline?.output.fields ?? []).map((field) => ({
+		value: field.key,
+		label: outputLabels.get(field.key) ?? field.key,
+	}));
 
 	function saveMapping() {
 		const name = requiredText(basics.name, "名称");
@@ -280,6 +289,13 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 
 function MappingDetails({ record }: { record: DataMapping }) {
 	const pipeline = useQuery(dataApi.pipelines.detail.queryOptions(record.pipelineId));
+	const source = useQuery({
+		...dataApi.sources.detail.queryOptions(pipeline.data?.sourceId ?? ""),
+		enabled: Boolean(pipeline.data?.sourceId),
+	});
+	// 详情也显示可读的表头名,业务键留在 title 里。
+	const labels = outputLabelMap(pipeline.data, source.data?.config.fields ?? []);
+	const label = (key: string) => labels.get(key) ?? key;
 	const strategies = record.mapping.matchStrategies;
 	// 多个策略的条件摊平成一张表 —— 一行一个匹配条件,策略名带上,比「策略一栏、条件下再一栏」更好对。
 	const matches = strategies.flatMap((strategy) =>
@@ -311,8 +327,8 @@ function MappingDetails({ record }: { record: DataMapping }) {
 						<span key="t" className="truncate font-mono text-xs" title={target}>
 							{target}
 						</span>,
-						<span key="f" className="truncate font-mono text-xs text-muted-foreground" title={from}>
-							{from}
+						<span key="f" className="truncate text-muted-foreground" title={from}>
+							{label(from)}
 						</span>,
 					],
 				}))}
@@ -329,8 +345,8 @@ function MappingDetails({ record }: { record: DataMapping }) {
 						<span key="t" className="truncate font-mono text-xs" title={target}>
 							{target}
 						</span>,
-						<span key="f" className="truncate font-mono text-xs text-muted-foreground" title={rule.from}>
-							{rule.from}
+						<span key="f" className="truncate text-muted-foreground" title={rule.from}>
+							{label(rule.from)}
 						</span>,
 						<span key="m">{rule.writeMode === "fill_empty" ? "仅填空值" : "更新不同值"}</span>,
 					],
