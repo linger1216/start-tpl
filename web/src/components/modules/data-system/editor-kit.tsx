@@ -1,5 +1,6 @@
-import { type ReactNode, useState } from "react";
-import { ActionButton } from "#/components/ui/action-button";
+import { ChevronDown, ChevronUp, X } from "lucide-react";
+import { Children, type ReactNode, useState } from "react";
+import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import {
@@ -17,6 +18,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#
 import { Switch } from "#/components/ui/switch";
 import type { FieldValue, ValueType } from "#/lib/api/data-system";
 import { newId } from "#/lib/ids";
+import { cn } from "#/lib/utils";
+import { RowIndex } from "./detail-kit";
 
 export const valueTypes: Record<ValueType, string> = {
 	text: "文本",
@@ -207,7 +210,7 @@ export function RuleSelect<T extends string>({
 				}
 			}}
 		>
-			<SelectTrigger id={id} aria-label={label} className="w-full" disabled={disabled}>
+			<SelectTrigger id={id} aria-label={label} className="w-full min-w-0" disabled={disabled}>
 				<SelectValue>{options.find((option) => option.value === value)?.label ?? (value || emptyLabel)}</SelectValue>
 			</SelectTrigger>
 			<SelectContent alignItemWithTrigger={false} align="start">
@@ -228,80 +231,117 @@ export const valueTypeOptions = Object.entries(valueTypes).map(([value, label]) 
 	label,
 }));
 
-export function RuleRows<T>({
+/** 上移 / 下移一行 —— 返回新数组(不改动原数组)。 */
+export function moveRule<T>(rows: RuleRow<T>[], index: number, direction: -1 | 1) {
+	const destination = index + direction;
+	const next = [...rows];
+	[next[index], next[destination]] = [next[destination], next[index]];
+	return next;
+}
+
+/**
+ * 紧凑规则表 —— 与「有效列」同形:**一行一条规则**,列对齐。
+ *
+ * 卡片式(`RuleRows`)每条规则占 3~5 行;字段一多(20 个档案字段、8 个治理步骤)差别就是
+ * 「一屏」与「三屏」。这里每条规则只占一行,列宽由调用方的 `template` 定。
+ *
+ * `template` 的**末列留给操作列**(移除 / 上移下移),由本组件渲染 —— 调用方只需给宽度。
+ */
+export function RuleGrid<T>({
 	label,
 	itemLabel,
+	template,
+	header,
 	rows,
 	create,
 	onChange,
 	render,
 	ordered = false,
 	canRemove,
+	boxed = true,
+	showIndex = false,
+	extra,
 }: {
 	label: string;
 	itemLabel: string;
+	/** `grid-cols-[...]`;末列是操作列 */
+	template: string;
+	header: ReactNode[];
 	rows: RuleRow<T>[];
 	create: () => T;
 	onChange: (rows: RuleRow<T>[]) => void;
-	render: (value: T, set: (next: T) => void, id: string) => ReactNode;
+	/** 返回该行的单元格(不含序号列与操作列) */
+	render: (value: T, set: (next: T) => void, id: string, index: number) => ReactNode[];
 	ordered?: boolean;
 	canRemove?: (value: T) => boolean;
+	/** 套不套边框;嵌在别的框里时传 false,免得框套框 */
+	boxed?: boolean;
+	/** 左侧加一列序号;`template` 的首列留给它 */
+	showIndex?: boolean;
+	/** 标题行右侧的额外按钮(如「从 Excel 识别」) */
+	extra?: ReactNode;
 }) {
-	function move(index: number, direction: -1 | 1) {
-		const destination = index + direction;
-		const next = [...rows];
-		[next[index], next[destination]] = [next[destination], next[index]];
-		onChange(next);
-	}
 	return (
 		<section className="space-y-2">
 			<div className="flex items-center justify-between gap-2">
 				<h3 className="text-sm font-medium">{label}</h3>
-				<ActionButton onClick={() => onChange([...rows, ruleRow(create())])}>{`新增${itemLabel}`}</ActionButton>
+				<div className="flex items-center gap-3">
+					{extra}
+					<ActionButton onClick={() => onChange([...rows, ruleRow(create())])}>{`新增${itemLabel}`}</ActionButton>
+				</div>
 			</div>
-			{rows.map((row, index) => (
-				<div key={row.id} className="space-y-2 rounded-md border border-border px-3 py-2">
-					<div className="flex flex-wrap items-center justify-between gap-2">
-						<span className="text-xs text-muted-foreground">
-							{itemLabel} {index + 1}
+			<div className={cn("grid gap-y-1", boxed && "rounded-md border border-border p-2")}>
+				<div
+					className={`grid ${template} items-center gap-2 px-1 text-xs font-medium tracking-[0.05em] text-muted-foreground`}
+				>
+					{showIndex ? <span /> : null}
+					{Children.map(header, (cell) => (
+						<span key={String(cell)} className="min-w-0 truncate">
+							{cell}
 						</span>
-						<div className="flex items-center gap-3">
+					))}
+				</div>
+				{rows.map((row, index) => (
+					<div key={row.id} className={`grid ${template} items-center gap-2 border-t border-border/60 px-1 pt-1`}>
+						{showIndex ? <RowIndex index={index} /> : null}
+						{render(
+							row.data,
+							(data) => onChange(rows.map((item) => (item.id === row.id ? { ...item, data } : item))),
+							row.id,
+							index,
+						)}
+						<span className="flex items-center justify-end gap-1">
 							{ordered ? (
 								<>
-									<ActionButton
-										aria-label={`上移${itemLabel} ${index + 1}`}
+									<ActionIconButton
+										label={`上移${itemLabel} ${index + 1}`}
 										disabled={index === 0}
-										onClick={() => move(index, -1)}
+										onClick={() => onChange(moveRule(rows, index, -1))}
 									>
-										上移
-									</ActionButton>
-									<ActionButton
-										aria-label={`下移${itemLabel} ${index + 1}`}
+										<ChevronUp className="size-3.5" />
+									</ActionIconButton>
+									<ActionIconButton
+										label={`下移${itemLabel} ${index + 1}`}
 										disabled={index === rows.length - 1}
-										onClick={() => move(index, 1)}
+										onClick={() => onChange(moveRule(rows, index, 1))}
 									>
-										下移
-									</ActionButton>
+										<ChevronDown className="size-3.5" />
+									</ActionIconButton>
 								</>
 							) : null}
 							{!canRemove || canRemove(row.data) ? (
-								<ActionButton
-									aria-label={`移除${itemLabel} ${index + 1}`}
+								<ActionIconButton
+									label={`移除${itemLabel} ${index + 1}`}
 									tone="danger"
 									onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
 								>
-									移除
-								</ActionButton>
+									<X className="size-3.5" />
+								</ActionIconButton>
 							) : null}
-						</div>
+						</span>
 					</div>
-					{render(
-						row.data,
-						(data) => onChange(rows.map((item) => (item.id === row.id ? { ...item, data } : item))),
-						row.id,
-					)}
-				</div>
-			))}
+				))}
+			</div>
 		</section>
 	);
 }

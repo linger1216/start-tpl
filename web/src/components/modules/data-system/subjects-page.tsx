@@ -18,12 +18,13 @@ import {
 } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { formatLocalDateTime } from "#/lib/time";
+import { DetailTable, RowIndex } from "./detail-kit";
 import {
 	ConfigBasics,
 	DataEditorDialog,
 	fieldValueText,
+	RuleGrid,
 	type RuleRow,
-	RuleRows,
 	RuleSelect,
 	requiredText,
 	ruleRow,
@@ -144,95 +145,80 @@ function SubjectEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSubje
 					onChange={(event) => setBasics({ ...basics, subjectType: event.target.value })}
 				/>
 			</DetailRow>
-			<RuleRows
+			<RuleGrid
 				label="档案字段"
 				itemLabel="字段"
+				template="grid-cols-[minmax(0,1fr)_6rem_minmax(0,1.4fr)_3.5rem_3.5rem_1.5rem]"
+				header={["字段名称", "字段类型", "字段值", "查找", "可编辑"]}
 				rows={attrs}
 				create={emptyAttribute}
 				onChange={setAttrs}
 				canRemove={(field) => !field.original}
-				render={(field, set, id) => {
+				render={(field, set) => {
 					const lockedValue = field.original?.editable === false;
 					const currentText = inputValue(field);
 					const explicitlyCleared = field.nextValue === null;
-					return (
-						<>
-							<DetailRow label="字段名称" htmlFor={`${id}-key`}>
+					return [
+						<Input
+							key="k"
+							aria-label="字段名称"
+							readOnly={Boolean(field.original)}
+							value={field.key}
+							placeholder="如 房屋编码"
+							onChange={(event) => set({ ...field, key: event.target.value })}
+						/>,
+						<RuleSelect
+							key="t"
+							label="字段类型"
+							value={field.type}
+							options={valueTypeOptions}
+							disabled={field.original?.value !== undefined}
+							onChange={(type) => {
+								if (type) set({ ...field, type, nextValue: undefined });
+							}}
+						/>,
+						<div key="v" className="flex min-w-0 items-center gap-1.5">
+							{lockedValue ? (
+								<span className="truncate">{fieldValueText(field.original?.value)}</span>
+							) : field.type === "boolean" ? (
+								<span className="min-w-0 flex-1">
+									<RuleSelect
+										label="字段值"
+										value={currentText === "true" || currentText === "false" ? currentText : ""}
+										options={booleanOptions}
+										emptyLabel="未填写"
+										onChange={(nextValue) => set({ ...field, nextValue })}
+									/>
+								</span>
+							) : (
 								<Input
-									id={`${id}-key`}
-									readOnly={Boolean(field.original)}
-									value={field.key}
-									placeholder="如 房屋编码"
-									onChange={(event) => set({ ...field, key: event.target.value })}
+									aria-label="字段值"
+									className="min-w-0 flex-1"
+									value={currentText}
+									type={field.type === "text" ? "text" : field.type}
+									step={field.type === "number" ? "any" : undefined}
+									onChange={(event) => set({ ...field, nextValue: event.target.value })}
 								/>
-							</DetailRow>
-							<DetailRow label="字段类型" htmlFor={`${id}-type`}>
-								<RuleSelect
-									id={`${id}-type`}
-									label="字段类型"
-									value={field.type}
-									options={valueTypeOptions}
-									disabled={field.original?.value !== undefined}
-									onChange={(type) => {
-										if (type) set({ ...field, type, nextValue: undefined });
-									}}
-								/>
-							</DetailRow>
-							<DetailRow
-								label="字段值"
-								htmlFor={`${id}-value`}
-								hint={
-									lockedValue && field.editable
-										? "保存后可再次编辑此字段的值。"
-										: explicitlyCleared
-											? "保存后清空此值。"
-											: undefined
-								}
-							>
-								<div className="flex items-center gap-3">
-									{lockedValue ? (
-										<span>{fieldValueText(field.original?.value)}</span>
-									) : field.type === "boolean" ? (
-										<RuleSelect
-											id={`${id}-value`}
-											label="字段值"
-											value={currentText === "true" || currentText === "false" ? currentText : ""}
-											options={booleanOptions}
-											emptyLabel="未填写"
-											onChange={(nextValue) => set({ ...field, nextValue })}
-										/>
-									) : (
-										<Input
-											id={`${id}-value`}
-											value={currentText}
-											type={field.type === "text" ? "text" : field.type}
-											step={field.type === "number" ? "any" : undefined}
-											onChange={(event) => set({ ...field, nextValue: event.target.value })}
-										/>
-									)}
-									{!lockedValue && (currentText !== "" || field.original?.value !== undefined || explicitlyCleared) ? (
-										<ActionButton onClick={() => set({ ...field, nextValue: explicitlyCleared ? undefined : null })}>
-											{explicitlyCleared ? "撤销清空" : "清空"}
-										</ActionButton>
-									) : null}
-								</div>
-							</DetailRow>
-							<DetailRow label="参与主体查找">
-								<Switch
-									aria-label="参与主体查找"
-									checked={field.lookup}
-									onCheckedChange={(lookup) => set({ ...field, lookup })}
-								/>
-							</DetailRow>
-							<DetailRow label="允许手工编辑">
-								<Switch
-									aria-label="允许手工编辑"
-									checked={field.editable}
-									onCheckedChange={(editable) => set({ ...field, editable })}
-								/>
-							</DetailRow>
-						</>
-					);
+							)}
+							{!lockedValue && (currentText !== "" || field.original?.value !== undefined || explicitlyCleared) ? (
+								<ActionButton onClick={() => set({ ...field, nextValue: explicitlyCleared ? undefined : null })}>
+									{explicitlyCleared ? "撤销清空" : "清空"}
+								</ActionButton>
+							) : null}
+						</div>,
+						<Switch
+							key="l"
+							aria-label="参与主体查找"
+							checked={field.lookup}
+							onCheckedChange={(lookup) => set({ ...field, lookup })}
+						/>,
+						<Switch
+							key="e"
+							aria-label="允许手工编辑"
+							checked={field.editable}
+							onCheckedChange={(editable) => set({ ...field, editable })}
+						/>,
+					];
 				}}
 			/>
 		</DataEditorDialog>
@@ -291,38 +277,54 @@ function FieldHistoryDialog({
 
 function SubjectDetails({ record }: { record: DataSubject }) {
 	const [fieldKey, setFieldKey] = useState<string | null>(null);
+	const attrs = Object.entries(record.attrs ?? {});
 	return (
-		<>
-			<DetailRow label="主体名称">
-				<div className="flex items-baseline justify-between gap-3">
-					<span>{record.subjectName}</span>
-					<ActionButton aria-label="主体名称历史" onClick={() => setFieldKey(SUBJECT_NAME_HISTORY)}>
-						历史
-					</ActionButton>
-				</div>
-			</DetailRow>
-			<DetailRow label="主体类型">{record.subjectType}</DetailRow>
-			{Object.entries(record.attrs ?? {}).map(([key, attr]) => (
-				<DetailRow key={key} label={key}>
+		<div className="space-y-4">
+			<div>
+				<DetailRow label="主体名称">
 					<div className="flex items-baseline justify-between gap-3">
-						<div className="min-w-0">
-							<div>{fieldValueText(attr.value)}</div>
-							<div className="text-xs text-muted-foreground">
-								{valueTypes[attr.type]}
-								{attr.lookup ? " · 查找字段" : ""}
-								{attr.editable ? " · 可编辑" : ""}
-							</div>
-						</div>
-						<ActionButton aria-label={`${key}历史`} onClick={() => setFieldKey(key)}>
+						<span>{record.subjectName}</span>
+						<ActionButton aria-label="主体名称历史" onClick={() => setFieldKey(SUBJECT_NAME_HISTORY)}>
 							历史
 						</ActionButton>
 					</div>
 				</DetailRow>
-			))}
+				<DetailRow label="主体类型">{record.subjectType}</DetailRow>
+			</div>
+			<DetailTable
+				title="档案字段"
+				count={attrs.length}
+				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1.2fr)_3.5rem_2.75rem_2.75rem_3rem]"
+				header={["", "字段名", "当前值", "类型", "查找", "可编辑", "历史"]}
+				rows={attrs.map(([key, attr], index) => ({
+					key,
+					cells: [
+						<RowIndex key="i" index={index} />,
+						<span key="k" className="truncate font-mono text-xs" title={key}>
+							{key}
+						</span>,
+						<span key="v" className="truncate" title={fieldValueText(attr.value)}>
+							{fieldValueText(attr.value)}
+						</span>,
+						<span key="t">{valueTypes[attr.type]}</span>,
+						<span key="l" className="text-xs text-muted-foreground">
+							{attr.lookup ? "是" : "—"}
+						</span>,
+						<span key="e" className="text-xs text-muted-foreground">
+							{attr.editable ? "是" : "—"}
+						</span>,
+						<span key="h">
+							<ActionButton aria-label={`${key}历史`} onClick={() => setFieldKey(key)}>
+								历史
+							</ActionButton>
+						</span>,
+					],
+				}))}
+			/>
 			{fieldKey ? (
 				<FieldHistoryDialog key={fieldKey} record={record} fieldKey={fieldKey} onClose={() => setFieldKey(null)} />
 			) : null}
-		</>
+		</div>
 	);
 }
 

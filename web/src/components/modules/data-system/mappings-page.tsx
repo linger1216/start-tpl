@@ -1,19 +1,23 @@
 import { useQuery } from "@tanstack/react-query";
-import { ListChecks } from "lucide-react";
+import { ChevronDown, ChevronUp, ListChecks, X } from "lucide-react";
 import { useState } from "react";
+import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { SearchSelect } from "#/components/ui/search-select";
 import { Switch } from "#/components/ui/switch";
+import { Tag } from "#/components/ui/tag";
 import { type DataMapping, type DataMappingInput, dataApi, type FieldMapping } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
+import { DetailTable, RowIndex } from "./detail-kit";
 import {
 	ConfigBasics,
 	DataEditorDialog,
 	keyOptions,
+	moveRule,
+	RuleGrid,
 	type RuleRow,
-	RuleRows,
 	RuleSelect,
 	requiredText,
 	ruleRow,
@@ -103,29 +107,6 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 		onSave({ ...basics, name, targetSubjectType, mapping: { matchStrategies, fieldMap } });
 	}
 
-	function fieldPair<T extends FieldPair>(pair: T, set: (next: T) => void, id: string) {
-		return (
-			<>
-				<DetailRow label="主体字段" htmlFor={`${id}-target`}>
-					<Input
-						id={`${id}-target`}
-						value={pair.target}
-						onChange={(event) => set({ ...pair, target: event.target.value })}
-					/>
-				</DetailRow>
-				<DetailRow label="治理输出" htmlFor={`${id}-from`}>
-					<RuleSelect
-						id={`${id}-from`}
-						label="治理输出"
-						value={pair.from}
-						options={outputOptions}
-						onChange={(from) => set({ ...pair, from })}
-					/>
-				</DetailRow>
-			</>
-		);
-	}
-
 	return (
 		<DataEditorDialog
 			{...dialog}
@@ -157,73 +138,141 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 					onChange={(event) => setBasics({ ...basics, targetSubjectType: event.target.value })}
 				/>
 			</DetailRow>
-			<RuleRows
-				label="查找策略"
-				itemLabel="策略"
-				rows={strategies}
-				create={emptyStrategy}
-				onChange={setStrategies}
-				ordered
-				render={(strategy, set, id) => (
-					<>
-						<DetailRow label="策略名称" htmlFor={`${id}-key`}>
+			<section className="space-y-2">
+				<div className="flex items-center justify-between gap-2">
+					<h3 className="text-sm font-medium">查找策略</h3>
+					<ActionButton
+						onClick={() =>
+							setStrategies([
+								...strategies,
+								ruleRow({ ...emptyStrategy(), key: String.fromCharCode(65 + strategies.length) }),
+							])
+						}
+					>
+						新增策略
+					</ActionButton>
+				</div>
+				{strategies.map((row, index) => (
+					<div key={row.id} className="space-y-2 rounded-md border border-border p-2">
+						<div className="grid grid-cols-[12rem_minmax(0,1fr)_4.5rem] items-center gap-2">
 							<Input
-								id={`${id}-key`}
-								value={strategy.key}
+								aria-label={`策略 ${index + 1} 名称`}
+								value={row.data.key}
 								placeholder="如 A"
-								onChange={(event) => set({ ...strategy, key: event.target.value })}
-							/>
-						</DetailRow>
-						<DetailRow label="主标识策略" hint="备用策略命中的主体若存在不同主标识，该行会提示冲突。">
-							<Switch
-								aria-label="主标识策略"
-								checked={strategy.primary}
-								onCheckedChange={(primary) =>
-									setStrategies((prev) =>
-										prev.map((row) =>
-											row.id === id
-												? { ...row, data: { ...row.data, primary } }
-												: primary
-													? { ...row, data: { ...row.data, primary: false } }
-													: row,
+								onChange={(event) =>
+									setStrategies(
+										strategies.map((item) =>
+											item.id === row.id ? { ...item, data: { ...item.data, key: event.target.value } } : item,
 										),
 									)
 								}
 							/>
-						</DetailRow>
-						<RuleRows
+							<span className="flex items-center justify-end gap-1.5 text-xs text-muted-foreground">
+								<Switch
+									aria-label="主标识策略"
+									checked={row.data.primary}
+									onCheckedChange={(primary) =>
+										setStrategies((prev) =>
+											prev.map((item) =>
+												item.id === row.id
+													? { ...item, data: { ...item.data, primary } }
+													: primary
+														? { ...item, data: { ...item.data, primary: false } }
+														: item,
+											),
+										)
+									}
+								/>
+								主标识
+							</span>
+							<span className="flex items-center justify-end gap-1">
+								<ActionIconButton
+									label={`上移策略 ${index + 1}`}
+									disabled={index === 0}
+									onClick={() => setStrategies(moveRule(strategies, index, -1))}
+								>
+									<ChevronUp className="size-3.5" />
+								</ActionIconButton>
+								<ActionIconButton
+									label={`下移策略 ${index + 1}`}
+									disabled={index === strategies.length - 1}
+									onClick={() => setStrategies(moveRule(strategies, index, 1))}
+								>
+									<ChevronDown className="size-3.5" />
+								</ActionIconButton>
+								<ActionIconButton
+									label={`移除策略 ${index + 1}`}
+									tone="danger"
+									onClick={() => setStrategies(strategies.filter((item) => item.id !== row.id))}
+								>
+									<X className="size-3.5" />
+								</ActionIconButton>
+							</span>
+						</div>
+						<RuleGrid
+							boxed={false}
 							label="匹配条件"
 							itemLabel="条件"
-							rows={strategy.pairs}
+							template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_1.5rem]"
+							header={["主体字段", "治理输出"]}
+							rows={row.data.pairs}
 							create={emptyPair}
-							onChange={(pairs) => set({ ...strategy, pairs })}
-							render={fieldPair}
+							onChange={(pairs) =>
+								setStrategies(
+									strategies.map((item) => (item.id === row.id ? { ...item, data: { ...item.data, pairs } } : item)),
+								)
+							}
+							render={(pair, set) => [
+								<Input
+									key="t"
+									aria-label="主体字段"
+									value={pair.target}
+									onChange={(event) => set({ ...pair, target: event.target.value })}
+								/>,
+								<RuleSelect
+									key="f"
+									label="治理输出"
+									value={pair.from}
+									options={outputOptions}
+									onChange={(from) => set({ ...pair, from })}
+								/>,
+							]}
 						/>
-					</>
-				)}
-			/>
-			<RuleRows
+					</div>
+				))}
+			</section>
+			<RuleGrid
 				label="写入档案"
 				itemLabel="写入字段"
+				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_1.5rem]"
+				header={["主体字段", "治理输出", "写入方式"]}
 				rows={writes}
 				create={emptyWrite}
 				onChange={setWrites}
-				render={(write, set, id) => (
-					<>
-						{fieldPair(write, set, id)}
-						<DetailRow label="写入方式" htmlFor={`${id}-mode`}>
-							<RuleSelect
-								id={`${id}-mode`}
-								label="写入方式"
-								value={write.writeMode}
-								options={writeModes}
-								onChange={(writeMode) => {
-									if (writeMode) set({ ...write, writeMode });
-								}}
-							/>
-						</DetailRow>
-					</>
-				)}
+				render={(write, set) => [
+					<Input
+						key="t"
+						aria-label="主体字段"
+						value={write.target}
+						onChange={(event) => set({ ...write, target: event.target.value })}
+					/>,
+					<RuleSelect
+						key="f"
+						label="治理输出"
+						value={write.from}
+						options={outputOptions}
+						onChange={(from) => set({ ...write, from })}
+					/>,
+					<RuleSelect
+						key="m"
+						label="写入方式"
+						value={write.writeMode}
+						options={writeModes}
+						onChange={(writeMode) => {
+							if (writeMode) set({ ...write, writeMode });
+						}}
+					/>,
+				]}
 			/>
 		</DataEditorDialog>
 	);
@@ -231,24 +280,62 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 
 function MappingDetails({ record }: { record: DataMapping }) {
 	const pipeline = useQuery(dataApi.pipelines.detail.queryOptions(record.pipelineId));
+	const strategies = record.mapping.matchStrategies;
+	// 多个策略的条件摊平成一张表 —— 一行一个匹配条件,策略名带上,比「策略一栏、条件下再一栏」更好对。
+	const matches = strategies.flatMap((strategy) =>
+		Object.entries(strategy.match).map(([target, from]) => ({ strategy, target, from })),
+	);
 	return (
-		<div>
-			<DetailRow label="治理 Pipeline">{pipeline.data?.name ?? record.pipelineId}</DetailRow>
-			<DetailRow label="目标主体类型">{record.targetSubjectType}</DetailRow>
-			{record.mapping.matchStrategies.map((strategy) => (
-				<DetailRow key={strategy.key} label={`策略 ${strategy.key}${strategy.primary ? " · 主标识" : ""}`}>
-					{Object.entries(strategy.match).map(([target, from]) => (
-						<div key={target}>
-							{target} ← {from}
-						</div>
-					))}
-				</DetailRow>
-			))}
-			{Object.entries(record.mapping.fieldMap).map(([target, rule]) => (
-				<DetailRow key={target} label={target}>
-					{rule.from} · {rule.writeMode === "fill_empty" ? "仅填空值" : "更新不同值"}
-				</DetailRow>
-			))}
+		<div className="space-y-4">
+			<div>
+				<DetailRow label="治理 Pipeline">{pipeline.data?.name ?? record.pipelineId}</DetailRow>
+				<DetailRow label="目标主体类型">{record.targetSubjectType}</DetailRow>
+			</div>
+			<DetailTable
+				title="查找策略（按策略顺序尝试）"
+				count={matches.length}
+				template="grid-cols-[2rem_6.5rem_minmax(0,1fr)_minmax(0,1fr)]"
+				header={["", "策略", "主体字段", "治理输出"]}
+				rows={matches.map(({ strategy, target, from }, index) => ({
+					key: `${strategy.key}-${target}`,
+					cells: [
+						<RowIndex key="i" index={index} />,
+						<span key="s" className="flex items-center gap-1.5">
+							<span className="truncate">{strategy.key}</span>
+							{strategy.primary ? (
+								<Tag variant="outline" className="px-1.5 text-xs">
+									主标识
+								</Tag>
+							) : null}
+						</span>,
+						<span key="t" className="truncate font-mono text-xs" title={target}>
+							{target}
+						</span>,
+						<span key="f" className="truncate font-mono text-xs text-muted-foreground" title={from}>
+							{from}
+						</span>,
+					],
+				}))}
+			/>
+			<DetailTable
+				title="写入档案"
+				count={Object.keys(record.mapping.fieldMap).length}
+				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_6rem]"
+				header={["", "主体字段", "治理输出", "写入方式"]}
+				rows={Object.entries(record.mapping.fieldMap).map(([target, rule], index) => ({
+					key: target,
+					cells: [
+						<RowIndex key="i" index={index} />,
+						<span key="t" className="truncate font-mono text-xs" title={target}>
+							{target}
+						</span>,
+						<span key="f" className="truncate font-mono text-xs text-muted-foreground" title={rule.from}>
+							{rule.from}
+						</span>,
+						<span key="m">{rule.writeMode === "fill_empty" ? "仅填空值" : "更新不同值"}</span>,
+					],
+				}))}
+			/>
 		</div>
 	);
 }

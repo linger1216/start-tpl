@@ -7,8 +7,8 @@ import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { SearchSelect } from "#/components/ui/search-select";
 import { Switch } from "#/components/ui/switch";
+import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
-import { useStableKeys } from "#/hooks/use-stable-keys";
 import { accessQueryOptions } from "#/lib/api/auth";
 import {
 	type DataPipeline,
@@ -18,11 +18,12 @@ import {
 	type GovernanceStep,
 } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
+import { DetailTable, RowIndex } from "./detail-kit";
 import {
 	ConfigBasics,
 	DataEditorDialog,
 	keyOptions,
-	RuleRows,
+	RuleGrid,
 	RuleSelect,
 	requiredText,
 	ruleRow,
@@ -161,9 +162,11 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 				/>
 				{sourceQuery.isError ? <Alert variant="danger">{toApiError(sourceQuery.error).message}</Alert> : null}
 			</DetailRow>
-			<RuleRows
+			<RuleGrid
 				label="治理步骤"
 				itemLabel="步骤"
+				template="grid-cols-[7.5rem_minmax(0,1fr)_minmax(0,1.5fr)_minmax(0,1.3fr)_4.5rem]"
+				header={["操作", "输入字段", "输出字段", "参数"]}
 				rows={steps}
 				create={newStep}
 				onChange={setSteps}
@@ -175,115 +178,102 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 						if (prior.data.op === "split_contact") earlierKeys.push(prior.data.name.trim(), prior.data.phone.trim());
 						else earlierKeys.push(prior.data.output.trim());
 					}
-					return (
-						<>
-							<DetailRow label="操作" htmlFor={`${id}-op`}>
-								<RuleSelect
-									id={`${id}-op`}
-									label="治理操作"
-									value={step.op}
-									options={typeOptions}
-									onChange={(op) => {
-										if (op) set({ ...step, op });
-									}}
+					return [
+						<RuleSelect
+							key="op"
+							label="治理操作"
+							value={step.op}
+							options={typeOptions}
+							onChange={(op) => {
+								if (op) set({ ...step, op });
+							}}
+						/>,
+						<RuleSelect
+							key="in"
+							label="输入字段"
+							value={step.input}
+							options={keyOptions(earlierKeys)}
+							onChange={(input) => set({ ...step, input })}
+						/>,
+						step.op === "split_contact" ? (
+							<div key="out" className="grid gap-1">
+								<Input
+									aria-label="姓名输出"
+									value={step.name}
+									placeholder="姓名输出"
+									onChange={(event) => set({ ...step, name: event.target.value })}
 								/>
-							</DetailRow>
-							<DetailRow label="输入字段" htmlFor={`${id}-input`}>
-								<RuleSelect
-									id={`${id}-input`}
-									label="输入字段"
-									value={step.input}
-									options={keyOptions(earlierKeys)}
-									onChange={(input) => set({ ...step, input })}
+								<Input
+									aria-label="手机号输出"
+									value={step.phone}
+									placeholder="手机号输出"
+									onChange={(event) => set({ ...step, phone: event.target.value })}
 								/>
-							</DetailRow>
-							{step.op === "split_contact" ? (
-								<>
-									<DetailRow label="姓名输出" htmlFor={`${id}-name`}>
-										<Input
-											id={`${id}-name`}
-											value={step.name}
-											placeholder="如 负责人姓名"
-											onChange={(event) => set({ ...step, name: event.target.value })}
-										/>
-									</DetailRow>
-									<DetailRow label="手机号输出" htmlFor={`${id}-phone`}>
-										<Input
-											id={`${id}-phone`}
-											value={step.phone}
-											placeholder="如 负责人手机号"
-											onChange={(event) => set({ ...step, phone: event.target.value })}
-										/>
-									</DetailRow>
-								</>
-							) : (
-								<DetailRow label="输出字段" htmlFor={`${id}-output`}>
-									<Input
-										id={`${id}-output`}
-										value={step.output}
-										onChange={(event) => set({ ...step, output: event.target.value })}
-									/>
-								</DetailRow>
-							)}
-							{step.op === "normalize_date" ? (
-								<DetailRow label="日期格式" htmlFor={`${id}-formats`} hint="按先后顺序尝试，多个格式用逗号隔开。">
-									<Input
-										id={`${id}-formats`}
-										value={step.formats}
-										placeholder="DD/MM/YYYY，YYYY-MM-DD"
-										onChange={(event) => set({ ...step, formats: event.target.value })}
-									/>
-								</DetailRow>
-							) : null}
-						</>
-					);
+							</div>
+						) : (
+							<Input
+								key="out"
+								aria-label="输出字段"
+								value={step.output}
+								placeholder="输出字段"
+								onChange={(event) => set({ ...step, output: event.target.value })}
+							/>
+						),
+						step.op === "normalize_date" ? (
+							<Input
+								key="fmt"
+								aria-label="日期格式"
+								value={step.formats}
+								placeholder="DD/MM/YYYY，YYYY-MM-DD"
+								onChange={(event) => set({ ...step, formats: event.target.value })}
+							/>
+						) : (
+							<span key="fmt" className="text-xs text-muted-foreground">
+								—
+							</span>
+						),
+					];
 				}}
 			/>
-			<RuleRows
+			<RuleGrid
 				label="治理输出"
 				itemLabel="输出字段"
+				template="grid-cols-[minmax(0,1fr)_6rem_minmax(0,1fr)_4rem_1.5rem]"
+				header={["业务键", "字段类型", "直接取原始列", "必填"]}
 				rows={outputs}
 				create={emptyOutput}
 				onChange={setOutputs}
-				render={(field, set, id) => (
-					<>
-						<DetailRow label="业务键" htmlFor={`${id}-key`}>
-							<Input
-								id={`${id}-key`}
-								value={field.key}
-								onChange={(event) => set({ ...field, key: event.target.value })}
-							/>
-						</DetailRow>
-						<DetailRow label="字段类型" htmlFor={`${id}-type`}>
-							<RuleSelect
-								id={`${id}-type`}
-								label="字段类型"
-								value={field.type}
-								options={valueTypeOptions}
-								onChange={(type) => {
-									if (type) set({ ...field, type });
-								}}
-							/>
-						</DetailRow>
-						<DetailRow label="直接取原始列" htmlFor={`${id}-raw`} hint="留空时按业务键取治理后的值。">
-							<RuleSelect
-								id={`${id}-raw`}
-								label="直接取原始列"
-								value={field.fromRaw ?? ""}
-								options={rawOptions}
-								emptyLabel="按业务键取值"
-								onChange={(fromRaw) => set({ ...field, fromRaw })}
-							/>
-						</DetailRow>
-						<DetailRow label="必填">
-							<Switch
-								aria-label="输出字段必填"
-								checked={field.required ?? false}
-								onCheckedChange={(required) => set({ ...field, required })}
-							/>
-						</DetailRow>
-					</>
-				)}
+				render={(field, set) => [
+					<Input
+						key="k"
+						aria-label="输出业务键"
+						value={field.key}
+						onChange={(event) => set({ ...field, key: event.target.value })}
+					/>,
+					<RuleSelect
+						key="t"
+						label="字段类型"
+						value={field.type}
+						options={valueTypeOptions}
+						onChange={(type) => {
+							if (type) set({ ...field, type });
+						}}
+					/>,
+					<RuleSelect
+						key="raw"
+						label="直接取原始列"
+						value={field.fromRaw ?? ""}
+						options={rawOptions}
+						emptyLabel="按业务键取值"
+						onChange={(fromRaw) => set({ ...field, fromRaw })}
+					/>,
+					<Switch
+						key="r"
+						aria-label="输出字段必填"
+						checked={field.required ?? false}
+						onCheckedChange={(required) => set({ ...field, required })}
+					/>,
+				]}
 			/>
 		</DataEditorDialog>
 	);
@@ -292,27 +282,70 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 function PipelineDetails({ record }: { record: DataPipeline }) {
 	const source = useQuery(dataApi.sources.detail.queryOptions(record.sourceId));
 	const steps = record.steps ?? [];
-	const stepKeys = useStableKeys(steps.length, "governance-detail-step");
 	return (
-		<div>
-			<DetailRow label="数据源">{source.data?.name ?? record.sourceId}</DetailRow>
-			<DetailRow label="共享范围">{record.share === 1 ? "已共享" : "私有"}</DetailRow>
-			{steps.map((step, index) => {
-				const output = step.op === "split_contact" ? [step.outputs.name, step.outputs.phone].join("、") : step.output;
-				return (
-					<DetailRow key={stepKeys[index]} label={`步骤 ${index + 1}`}>
-						{stepNames[step.op]} · {step.input} → {output}
-						{step.op === "normalize_date" ? `（${dateFormats(step).join("、")}）` : ""}
-					</DetailRow>
-				);
-			})}
-			{record.output.fields.map((field) => (
-				<DetailRow key={field.key} label={field.key}>
-					{valueTypes[field.type]}
-					{field.required ? " · 必填" : ""}
-					{field.fromRaw ? ` · 直接读取 ${field.fromRaw}` : ""}
-				</DetailRow>
-			))}
+		<div className="space-y-4">
+			<div>
+				<DetailRow label="数据源">{source.data?.name ?? record.sourceId}</DetailRow>
+				<DetailRow label="共享范围">{record.share === 1 ? "已共享" : "私有"}</DetailRow>
+			</div>
+			<DetailTable
+				title="治理步骤（按执行顺序）"
+				count={steps.length}
+				template="grid-cols-[2rem_6rem_minmax(0,1.8fr)_minmax(0,8rem)]"
+				header={["", "操作", "输入 → 输出", "参数"]}
+				rows={steps.map((step, index) => {
+					const output = step.op === "split_contact" ? [step.outputs.name, step.outputs.phone].join("、") : step.output;
+					return {
+						key: `${index}-${step.op}`,
+						cells: [
+							<RowIndex key="i" index={index} />,
+							<span key="op">{stepNames[step.op]}</span>,
+							<span key="io" className="truncate font-mono text-xs" title={`${step.input} → ${output}`}>
+								{step.input} → {output}
+							</span>,
+							<span key="p" className="truncate text-xs text-muted-foreground">
+								{step.op === "normalize_date" ? dateFormats(step).join("、") : "—"}
+							</span>,
+						],
+					};
+				})}
+			/>
+			<DetailTable
+				title="治理输出"
+				count={record.output.fields.length}
+				template="grid-cols-[2rem_minmax(0,1.2fr)_4rem_3.5rem_minmax(0,10rem)]"
+				header={[
+					"",
+					"业务键",
+					"类型",
+					<span key="r" className="block text-center">
+						必填
+					</span>,
+					"取值来源",
+				]}
+				rows={record.output.fields.map((field, index) => ({
+					key: field.key,
+					cells: [
+						<RowIndex key="i" index={index} />,
+						<span key="k" className="truncate font-mono text-xs" title={field.key}>
+							{field.key}
+						</span>,
+						<span key="t">{valueTypes[field.type]}</span>,
+						<span key="r" className="flex justify-center">
+							{field.required ? (
+								<Tag variant="outline" className="px-1.5 text-xs">
+									必填
+								</Tag>
+							) : (
+								<span className="text-xs text-muted-foreground/60">—</span>
+							)}
+						</span>,
+						<span key="s" className="truncate text-xs text-muted-foreground">
+							{field.fromRaw ? `直接读取 ${field.fromRaw}` : "治理值"}
+						</span>,
+					],
+				}))}
+			/>
 		</div>
 	);
 }

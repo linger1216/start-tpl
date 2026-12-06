@@ -1,8 +1,7 @@
-import { Database, Upload, X } from "lucide-react";
+import { Database, Upload } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { toast } from "sonner";
 import type { ExcelHeaderResult } from "#/components/modules/shared/excel-header-import-dialog";
-import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import { DetailRow } from "#/components/ui/detail-row";
@@ -12,7 +11,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#
 import { Tag } from "#/components/ui/tag";
 import { type DataSource, type DataSourceInput, dataApi, type SourceField } from "#/lib/api/data-system";
 import { pinyinKey } from "#/lib/pinyin-key";
-import { ConfigBasics, DataEditorDialog, type RuleRow, requiredText, ruleRow, uniqueText } from "./editor-kit";
+import { DetailTable, RowIndex } from "./detail-kit";
+import {
+	ConfigBasics,
+	DataEditorDialog,
+	RuleGrid,
+	type RuleRow,
+	requiredText,
+	ruleRow,
+	uniqueText,
+} from "./editor-kit";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
 
 const ExcelHeaderImportDialog = lazy(() =>
@@ -152,7 +160,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 						工作表
 						{sheetNames.length > 0 ? (
 							<Select value={config.sheet} onValueChange={(value) => setConfig({ ...config, sheet: value ?? "" })}>
-								<SelectTrigger id="data-source-sheet" aria-label="工作表" className="w-full">
+								<SelectTrigger id="data-source-sheet" aria-label="工作表" className="w-full min-w-0">
 									<SelectValue>{config.sheet || "请选择工作表"}</SelectValue>
 								</SelectTrigger>
 								<SelectContent alignItemWithTrigger={false} align="start">
@@ -198,75 +206,53 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 				</div>
 			</DetailRow>
 			<section className="grid gap-2">
-				<div className="flex items-center justify-between gap-2">
-					<h3 className="text-sm font-medium">有效列</h3>
-					<div className="flex items-center gap-3">
+				<RuleGrid
+					label="有效列"
+					itemLabel="字段"
+					template="grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,11rem)_5rem_1.5rem]"
+					header={["Excel 表头", "业务键", "必填"]}
+					showIndex
+					rows={fields}
+					create={emptyField}
+					onChange={setFields}
+					extra={
 						<Button variant="outline" size="sm" onClick={() => setHeaderImportOpen(true)}>
 							<Upload className="size-3.5" />从 Excel 识别
 						</Button>
-						<ActionButton onClick={() => setFields((rows) => [...rows, ruleRow(emptyField())])}>新增字段</ActionButton>
-					</div>
-				</div>
-				<div className="grid gap-y-1 rounded-md border border-border p-2">
-					<div className="grid grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,11rem)_5rem_1.5rem] items-center gap-2 px-1 text-xs font-medium tracking-[0.05em] text-muted-foreground">
-						<span />
-						<span>Excel 表头</span>
-						<span>业务键</span>
-						<span>必填</span>
-						<span />
-					</div>
-					{fields.length === 0 ? (
-						<p className="border-t border-border/60 px-1 pt-2 pb-1 text-xs text-muted-foreground">
-							还没有有效列 —— 从 Excel 识别表头，或手动新增字段。
-						</p>
-					) : null}
-					{fields.map((row, index) => {
-						const field = row.data;
+					}
+					render={(field, set, _id, index) => {
 						const n = index + 1;
-						const set = (next: SourceFieldDraft) =>
-							setFields((rows) => rows.map((item) => (item.id === row.id ? { ...item, data: next } : item)));
-						return (
-							<div
-								key={row.id}
-								className="grid grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,11rem)_5rem_1.5rem] items-center gap-2 border-t border-border/60 px-1 pt-1"
-							>
-								<span className="text-right text-xs text-muted-foreground tabular-nums">{n}</span>
-								<Input
-									aria-label={`字段 ${n} Excel 表头`}
-									placeholder="如 房屋编码"
-									className="h-8"
-									value={field.header}
-									onChange={(event) => {
-										const header = event.target.value;
-										set({ ...field, header, ...(field.keyEdited ? {} : { key: pinyinKey(header) }) });
-									}}
+						return [
+							<Input
+								key="h"
+								aria-label={`字段 ${n} Excel 表头`}
+								placeholder="如 房屋编码"
+								className="h-8"
+								value={field.header}
+								onChange={(event) => {
+									const header = event.target.value;
+									set({ ...field, header, ...(field.keyEdited ? {} : { key: pinyinKey(header) }) });
+								}}
+							/>,
+							<Input
+								key="k"
+								aria-label={`字段 ${n} 业务键`}
+								placeholder="自动生成,可修改"
+								className="h-8 font-mono text-xs"
+								value={field.key}
+								onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
+							/>,
+							<span key="r" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+								<Checkbox
+									aria-label={`字段 ${n} 必填`}
+									checked={field.required ?? false}
+									onCheckedChange={(required) => set({ ...field, required: required === true })}
 								/>
-								<Input
-									aria-label={`字段 ${n} 业务键`}
-									placeholder="自动生成,可修改"
-									className="h-8 font-mono text-xs"
-									value={field.key}
-									onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
-								/>
-								<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-									<Checkbox
-										aria-label={`字段 ${n} 必填`}
-										checked={field.required ?? false}
-										onCheckedChange={(required) => set({ ...field, required: required === true })}
-									/>
-									必填
-								</span>
-								<ActionIconButton
-									label={`移除字段 ${n}`}
-									tone="danger"
-									onClick={() => setFields((rows) => rows.filter((item) => item.id !== row.id))}
-								>
-									<X className="size-3.5" />
-								</ActionIconButton>
-							</div>
-						);
-					})}
-				</div>
+								必填
+							</span>,
+						];
+					}}
+				/>
 				<p className="text-xs text-muted-foreground">
 					业务键是主体档案里的 JSON 字段名，默认按表头转拼音下划线生成；手改过就不再跟随表头。
 				</p>
@@ -299,54 +285,41 @@ function SourceDetails({ record }: { record: DataSource }) {
 					</span>
 				</DetailRow>
 			</div>
-			<section className="space-y-1.5">
-				<div className="flex items-center justify-between gap-2">
-					<span className="text-xs font-medium text-muted-foreground">有效列（按 Excel 列序）</span>
-					<Tag variant="secondary" className="tabular-nums text-xs">
-						{fields.length} 列
-					</Tag>
-				</div>
-				{fields.length === 0 ? (
-					<p className="text-sm text-muted-foreground">(还没有有效列)</p>
-				) : (
-					<div className="overflow-hidden rounded-lg border border-border">
-						{/*
-						 * 表头 `sticky` 钉在滚动区顶部 —— 22 列的时候不钉住,往下滚就不知道
-						 * 第 11 行那两个长串哪个是表头、哪个是键了。背景必须不透明(bg-muted 会被
-						 * 行从底下透出来,所以用实色 `bg-card` + 上浮层级)。
-						 */}
-						<div className="sticky top-0 z-10 grid grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_3.5rem] items-center gap-2 border-b border-border bg-card px-2.5 py-1.5 text-xs font-medium tracking-[0.05em] text-muted-foreground">
-							<span />
-							<span>Excel 表头</span>
-							<span>业务键</span>
-							<span className="text-center">必填</span>
-						</div>
-						{fields.map(({ key, header, required }, index) => (
-							<div
-								key={key}
-								className="grid grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_3.5rem] items-center gap-2 border-b border-border/60 px-2.5 py-1.5 text-sm transition-colors last:border-0 hover:bg-muted/40"
-							>
-								<span className="text-right text-xs text-muted-foreground tabular-nums">{index + 1}</span>
-								<span className="truncate" title={header}>
-									{header}
-								</span>
-								<span className="truncate font-mono text-xs text-muted-foreground" title={key}>
-									{key}
-								</span>
-								<span className="flex justify-center">
-									{required ? (
-										<Tag variant="outline" className="px-1.5 text-xs">
-											必填
-										</Tag>
-									) : (
-										<span className="text-xs text-muted-foreground/60">—</span>
-									)}
-								</span>
-							</div>
-						))}
-					</div>
-				)}
-			</section>
+			<DetailTable
+				title="有效列（按 Excel 列序）"
+				count={fields.length}
+				countLabel="列"
+				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_3.5rem]"
+				header={[
+					"",
+					"Excel 表头",
+					"业务键",
+					<span key="r" className="block text-center">
+						必填
+					</span>,
+				]}
+				rows={fields.map(({ key, header, required }, index) => ({
+					key,
+					cells: [
+						<RowIndex key="i" index={index} />,
+						<span key="h" className="truncate" title={header}>
+							{header}
+						</span>,
+						<span key="k" className="truncate font-mono text-xs text-muted-foreground" title={key}>
+							{key}
+						</span>,
+						<span key="r" className="flex justify-center">
+							{required ? (
+								<Tag variant="outline" className="px-1.5 text-xs">
+									必填
+								</Tag>
+							) : (
+								<span className="text-xs text-muted-foreground/60">—</span>
+							)}
+						</span>,
+					],
+				}))}
+			/>
 		</>
 	);
 }
