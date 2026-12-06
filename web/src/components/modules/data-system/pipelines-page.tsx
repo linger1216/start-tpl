@@ -251,7 +251,7 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 				label="治理步骤"
 				itemLabel="步骤"
 				template="grid-cols-[6.5rem_minmax(0,1fr)_minmax(0,1.5fr)_4.5rem_minmax(0,1fr)_3rem_4.5rem]"
-				header={["操作", "输入字段", "输出字段", "类型", "参数", "必填"]}
+				header={["操作", "输入字段", "输出字段", "类型", "日期格式", "必填"]}
 				rows={steps}
 				create={newStep}
 				onChange={setSteps}
@@ -346,6 +346,9 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 					];
 				}}
 			/>
+			<p className="text-xs text-muted-foreground">
+				「日期格式」只在日期标准化步骤用：填 Excel 里日期的写法（如 DD/MM/YYYY），多个格式用逗号隔开，按先后顺序尝试。
+			</p>
 		</DataEditorDialog>
 	);
 }
@@ -365,7 +368,7 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 				title="治理步骤（按执行顺序）"
 				count={steps.length}
 				template="grid-cols-[2rem_6rem_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,8rem)]"
-				header={["", "操作", "输入", "输出", "参数"]}
+				header={["", "操作", "输入", "输出", "日期格式"]}
 				rows={stepsWithLabels.map(({ step, inputLabel }, index) => {
 					const inPlace = step.op !== "split_contact" && step.output === step.input;
 					const outputs =
