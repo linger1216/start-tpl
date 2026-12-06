@@ -32,9 +32,9 @@ func TestGovernWorkbookUsesExcelRowsAndOriginalHeaders(t *testing.T) {
 		{Key: "登记日期", Header: "登记日期"},
 	}}
 	steps := []Step{
-		{Op: "trim", Input: "房屋编码", Output: "房屋编码"},
-		{Op: "split_contact", Input: "联系人", Outputs: &SplitOutputs{Name: "姓名", Phone: "手机号"}},
-		{Op: "normalize_date", Input: "登记日期", Output: "标准日期", Params: &StepParams{Formats: []string{"DD/MM/YYYY"}}},
+		{OperatorID: "op-trim", Op: "trim", Input: "房屋编码", Output: "房屋编码"},
+		{OperatorID: "op-split", Op: "split_contact", Input: "联系人", Outputs: &SplitOutputs{Name: "姓名", Phone: "手机号"}},
+		{OperatorID: "op-date", Op: "normalize_date", Input: "登记日期", Output: "标准日期", Params: &StepParams{Formats: []string{"DD/MM/YYYY"}}},
 	}
 	output := OutputSchema{Fields: []OutputField{
 		{Key: "房屋编码", Type: "text", Required: true},
@@ -136,8 +136,8 @@ func TestConfigurationReferencesRespectGovernanceOrder(t *testing.T) {
 	source := SourceConfig{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2, Fields: []SourceField{{Key: "日期原文", Header: "登记日期"}}}
 	output := OutputSchema{Fields: []OutputField{{Key: "登记日期", Type: "date"}}}
 	steps := []Step{
-		{Op: "trim", Input: "日期原文", Output: "整理日期"},
-		{Op: "normalize_date", Input: "整理日期", Output: "登记日期"},
+		{OperatorID: "op-trim", Op: "trim", Input: "日期原文", Output: "整理日期"},
+		{OperatorID: "op-date", Op: "normalize_date", Input: "整理日期", Output: "登记日期", Params: &StepParams{Formats: []string{"YYYY-MM-DD"}}},
 	}
 	if err := ValidatePipeline(source, steps, output); err != nil {
 		t.Fatal(err)

@@ -62,6 +62,10 @@ func getImportConfig(ctx context.Context, actor Actor, pipelineID string) (impor
 	if err != nil {
 		return importConfig{}, err
 	}
+	// 导入时同样按算子实时解析 op/params:改算子参数后,下一次导入即生效。
+	if pipeline.Steps, err = resolveSteps(ctx, actor, pipeline.Steps); err != nil {
+		return importConfig{}, err
+	}
 	source, err := GetSource(ctx, actor, pipeline.SourceID)
 	if err != nil {
 		return importConfig{}, err

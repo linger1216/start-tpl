@@ -52,12 +52,29 @@ type StepParams struct {
 	Formats []string `json:"formats"`
 }
 
+// Operator 是可复用的治理规则模板:操作 + 参数一次配好,治理步骤只引用它。
+type Operator struct {
+	Metadata
+	ID      string     `json:"-"`
+	Name    string     `json:"name"`
+	Op      string     `json:"op"`
+	Params  StepParams `json:"params"`
+	Share   int        `json:"share"`
+	Status  int        `json:"-"`
+	CanManage bool     `json:"canManage"`
+}
+
+// Step 是治理步骤:引用一个算子,并绑定本数据源里实际的输入/输出字段。
+//
+// Op 与 Params **以算子为准**:保存与执行时都从 data_operator 重新解析并覆盖,
+// 客户端传来的值与库里存的快照都不作为依据 —— 这样改算子参数,所有引用它的步骤同步生效。
 type Step struct {
-	Op      string        `json:"op"`
-	Input   string        `json:"input"`
-	Output  string        `json:"output,omitempty"`
-	Outputs *SplitOutputs `json:"outputs,omitempty"`
-	Params  *StepParams   `json:"params,omitempty"`
+	OperatorID string        `json:"operatorId"`
+	Input      string        `json:"input"`
+	Output     string        `json:"output,omitempty"`
+	Outputs    *SplitOutputs `json:"outputs,omitempty"`
+	Op         string        `json:"op,omitempty"`
+	Params     *StepParams   `json:"params,omitempty"`
 }
 
 type OutputField struct {

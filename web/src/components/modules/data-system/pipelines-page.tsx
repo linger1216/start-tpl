@@ -11,6 +11,7 @@ import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
 import { accessQueryOptions } from "#/lib/api/auth";
 import {
+	type DataOperator,
 	type DataPipeline,
 	type DataPipelineInput,
 	dataApi,
@@ -37,80 +38,63 @@ import {
 import { PipelineImportDialog } from "./import-dialog";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
 
-const stepNames = { trim: "去首尾空格", normalize_date: "日期标准化", split_contact: "联系人拆分" };
-const typeOptions = [
-	{ value: "trim", label: stepNames.trim },
-	{ value: "normalize_date", label: stepNames.normalize_date },
-	{ value: "split_contact", label: stepNames.split_contact },
-] as const;
-
 type StepDraft = {
-	op: GovernanceStep["op"];
+	operatorId: string;
 	input: string;
+	/** 单输出算子的输出业务键 */
 	output: string;
+	/** 联系人拆分的两个输出业务键 */
 	name: string;
 	phone: string;
-	formats: string;
-	/** 原地修改:输出与输入同一个字段,不改名 */
+	/** 原地修改:输出即输入,不改名 */
 	inPlace: boolean;
-	/** 本步产出的字段类型 */
 	type: ValueType;
-	/** 本步产出的字段是否必填 */
 	required: boolean;
 };
 
 function newStep(): StepDraft {
 	return {
-		op: "trim",
+		operatorId: "",
 		input: "",
 		output: "",
 		name: "",
 		phone: "",
-		formats: "YYYY-MM-DD",
 		inPlace: false,
 		type: "text",
 		required: false,
 	};
 }
 
-function dateFormats(step: Extract<GovernanceStep, { op: "normalize_date" }>) {
-	return step.params?.formats?.length ? step.params.formats : ["YYYY-MM-DD"];
+function isSplit(operator: DataOperator | undefined) {
+	return operator?.op === "split_contact";
 }
 
 function stepDraft(step: GovernanceStep, outputs: GovernanceOutput[]): StepDraft {
-	if (step.op === "split_contact") {
-		const name = step.outputs.name;
-		return {
-			...newStep(),
-			...step,
-			...step.outputs,
-			type: outputs.find((field) => field.key === name)?.type ?? "text",
-			required: outputs.find((field) => field.key === name)?.required ?? false,
-		};
-	}
+	const keys = step.outputs ? [step.outputs.name, step.outputs.phone] : [step.output ?? ""];
+	const first = outputs.find((field) => field.key === keys[0]);
 	const draft: StepDraft = {
 		...newStep(),
-		...step,
-		formats: step.op === "normalize_date" ? dateFormats(step).join("，") : "",
-		type: outputs.find((field) => field.key === step.output)?.type ?? "text",
-		required: outputs.find((field) => field.key === step.output)?.required ?? false,
+		operatorId: step.operatorId,
+		input: step.input,
+		output: step.outputs ? "" : (step.output ?? ""),
+		name: step.outputs?.name ?? "",
+		phone: step.outputs?.phone ?? "",
+		type: first?.type ?? (step.op === "normalize_date" ? "date" : "text"),
+		required: first?.required ?? false,
 	};
-	// 输出与输入同名的,就是「原地修改」——载入时还原这个状态。
-	if (draft.output && draft.output === draft.input) draft.inPlace = true;
+	if (!step.outputs && draft.output && draft.output === draft.input) draft.inPlace = true;
 	return draft;
 }
 
 /** 一步产出的业务键:原地修改时就是输入键,拆分则产出两个。 */
-function stepOutputKeys(step: StepDraft) {
-	if (step.op === "split_contact") return [step.name.trim(), step.phone.trim()];
+function stepOutputKeys(step: StepDraft, operator: DataOperator | undefined) {
+	if (isSplit(operator)) return [step.name.trim(), step.phone.trim()];
 	return [step.inPlace ? step.input.trim() : step.output.trim()];
 }
 
 /**
  * 某一步可用的输入项:**显示名给人看,业务键给程序用**。
- *
- * 源字段的显示名是 Excel 表头;前面步骤的产出沿用它输入的名字
- * (拆分则拆成「…·姓名」「…·手机号」)。重名的显示名补上业务键,免得两个选项看着一样。
+ * 源字段的显示名是 Excel 表头;前面步骤的产出沿用它输入的名字。
  */
 function inputOptions(steps: RuleRow<StepDraft>[], sourceFields: SourceField[], currentId: string) {
 	const labels = new Map<string, string>();
@@ -126,35 +110,27 @@ function inputOptions(steps: RuleRow<StepDraft>[], sourceFields: SourceField[], 
 		if (row.id === currentId) break;
 		const step = row.data;
 		const inputLabel = labels.get(step.input) ?? step.input;
-		if (step.op === "split_contact") {
+		if (step.phone) {
 			add(step.name.trim(), `${inputLabel}·姓名`);
 			add(step.phone.trim(), `${inputLabel}·手机号`);
 		} else if (!step.inPlace) {
-			// 原地修改不产出新键,输入键本来就能选。
 			add(step.output.trim(), inputLabel);
 		}
 	}
 	return { options, labels };
 }
 
-function stepPayload(step: StepDraft): GovernanceStep {
+function stepPayload(step: StepDraft, operator: DataOperator | undefined): GovernanceStep {
+	const operatorId = requiredText(step.operatorId, "步骤算子");
 	const input = requiredText(step.input, "步骤输入字段");
-	if (step.op === "split_contact") {
-		const name = requiredText(step.name, "拆分后的姓名字段");
-		const phone = requiredText(step.phone, "拆分后的手机号字段");
+	if (isSplit(operator)) {
+		const name = requiredText(step.name, "姓名输出字段");
+		const phone = requiredText(step.phone, "手机号输出字段");
 		if (name === phone) throw new Error("姓名和手机号要使用不同的输出字段");
-		return { op: step.op, input, outputs: { name, phone } };
+		return { operatorId, input, outputs: { name, phone } };
 	}
 	const output = step.inPlace ? input : requiredText(step.output, "步骤输出字段");
-	if (step.op === "normalize_date") {
-		const formats = step.formats
-			.split(/[,，]/)
-			.map((format) => format.trim())
-			.filter(Boolean);
-		if (!formats.length) throw new Error("请填写日期输入格式");
-		return { op: step.op, input, output, params: { formats } };
-	}
-	return { op: step.op, input, output };
+	return { operatorId, input, output };
 }
 
 function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipeline, DataPipelineInput>) {
@@ -174,16 +150,23 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 	const [carriedOutputs] = useState<GovernanceOutput[]>(() => {
 		const produced = new Set(
 			(initial?.steps ?? []).flatMap((step) =>
-				step.op === "split_contact" ? [step.outputs.name, step.outputs.phone] : [step.output],
+				step.outputs ? [step.outputs.name, step.outputs.phone] : [step.output ?? ""],
 			),
 		);
 		return (initial?.output.fields ?? []).filter((field) => !produced.has(field.key));
 	});
 	const sourceQuery = useQuery(dataApi.sources.options.queryOptions());
+	const operatorQuery = useQuery(dataApi.operators.options.queryOptions());
 	const sources = sourceQuery.data ?? [];
+	const operators = operatorQuery.data ?? [];
+	const operatorMap = new Map(operators.map((item) => [item.id, item]));
 	const source = sources.find((item) => item.id === basics.sourceId);
 	const sourceOptions = sources
 		.filter((item) => basics.status === 0 || item.status === 1 || item.id === basics.sourceId)
+		.map((item) => ({ value: item.id, label: item.name }));
+	// 算子名通常已包含操作语义(如「日期标准化-月报」),不再拼接操作名,避免下拉被截断。
+	const operatorOptions = operators
+		.filter((item) => basics.status === 0 || item.status === 1)
 		.map((item) => ({ value: item.id, label: item.name }));
 	const sourceFields = source?.config.fields ?? [];
 	const rawKeys = sourceFields.map((field) => field.key);
@@ -193,16 +176,16 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 		if (!basics.sourceId) throw new Error("请选择数据源");
 		const available = new Set(rawKeys);
 		const payloadSteps = steps.map(({ data }) => {
-			const step = stepPayload(data);
+			const step = stepPayload(data, operatorMap.get(data.operatorId));
 			if (!available.has(step.input)) throw new Error(`找不到步骤输入字段「${step.input}」`);
-			for (const key of stepOutputKeys(data)) available.add(key);
+			for (const key of stepOutputKeys(data, operatorMap.get(data.operatorId))) available.add(key);
 			return step;
 		});
 		// 输出字段由治理步骤产出:一步可能产出多个(联系人拆分)。
 		const fields: GovernanceOutput[] = [];
 		const seen = new Set<string>();
 		for (const { data } of steps) {
-			for (const key of stepOutputKeys(data)) {
+			for (const key of stepOutputKeys(data, operatorMap.get(data.operatorId))) {
 				if (!key || seen.has(key)) continue;
 				seen.add(key);
 				fields.push({ key, type: data.type, required: data.required });
@@ -225,7 +208,7 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑数据治理" : "新建数据治理"}
-			description="治理步骤按顺序执行，每一步产出的字段都可被映射规则引用。"
+			description="每一步都引用一个已配置的治理算子，并绑定本数据源里的实际字段。"
 			onSubmit={savePipeline}
 			className="sm:max-w-4xl"
 		>
@@ -250,32 +233,42 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 			<RuleGrid
 				label="治理步骤"
 				itemLabel="步骤"
-				template="grid-cols-[6.5rem_minmax(0,1fr)_minmax(0,1.5fr)_4.5rem_minmax(0,1fr)_3rem_4.5rem]"
-				header={["操作", "输入字段", "输出字段", "类型", "日期格式", "必填"]}
+				template="grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1.5fr)_4.5rem_3rem_4.5rem]"
+				header={["治理算子", "输入字段", "输出字段", "类型", "必填"]}
 				rows={steps}
 				create={newStep}
 				onChange={setSteps}
 				ordered
 				render={(step, set, id) => {
-					const { options } = inputOptions(steps, sourceFields, id);
+					const operator = operatorMap.get(step.operatorId);
+					// 只能引用源字段与**本行之前**步骤的产出 —— 后面步骤的产出此刻还不存在。
+					const { options: inputChoices } = inputOptions(steps, sourceFields, id);
 					return [
 						<RuleSelect
 							key="op"
-							label="治理操作"
-							value={step.op}
-							options={typeOptions}
-							onChange={(op) => {
-								if (op) set({ ...step, op, type: op === "normalize_date" ? "date" : "text" });
+							label="治理算子"
+							value={step.operatorId}
+							options={operatorOptions}
+							emptyLabel="请选择算子"
+							onChange={(operatorId) => {
+								if (!operatorId) return set({ ...step, operatorId: "" });
+								const picked = operatorMap.get(operatorId);
+								set({
+									...step,
+									operatorId,
+									type: picked?.op === "normalize_date" ? "date" : "text",
+								});
 							}}
 						/>,
 						<RuleSelect
 							key="in"
 							label="输入字段"
 							value={step.input}
-							options={options}
+							options={inputChoices}
+							emptyLabel="请选择输入字段"
 							onChange={(input) => set({ ...step, input })}
 						/>,
-						step.op === "split_contact" ? (
+						isSplit(operator) ? (
 							<div key="out" className="grid gap-1">
 								<Input
 									aria-label="姓名输出"
@@ -324,19 +317,6 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 								if (type) set({ ...step, type });
 							}}
 						/>,
-						step.op === "normalize_date" ? (
-							<Input
-								key="fmt"
-								aria-label="日期格式"
-								value={step.formats}
-								placeholder="DD/MM/YYYY，YYYY-MM-DD"
-								onChange={(event) => set({ ...step, formats: event.target.value })}
-							/>
-						) : (
-							<span key="fmt" className="text-xs text-muted-foreground">
-								—
-							</span>
-						),
 						<Switch
 							key="req"
 							aria-label="输出字段必填"
@@ -347,7 +327,7 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 				}}
 			/>
 			<p className="text-xs text-muted-foreground">
-				「日期格式」只在日期标准化步骤用：填 Excel 里日期的写法（如 DD/MM/YYYY），多个格式用逗号隔开，按先后顺序尝试。
+				算子决定「怎么做」（含参数），这里只绑定「对哪一列做、结果叫什么」。修改算子会同步影响所有引用它的步骤。
 			</p>
 		</DataEditorDialog>
 	);
@@ -355,9 +335,10 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 
 function PipelineDetails({ record }: { record: DataPipeline }) {
 	const source = useQuery(dataApi.sources.detail.queryOptions(record.sourceId));
+	const operatorQuery = useQuery(dataApi.operators.options.queryOptions());
+	const operatorMap = new Map((operatorQuery.data ?? []).map((item) => [item.id, item]));
 	const steps = record.steps ?? [];
 	const labels = outputLabels(record, source.data?.config.fields ?? []);
-	const stepsWithLabels = steps.map((step) => ({ step, inputLabel: labels.get(step.input) ?? step.input }));
 	return (
 		<div className="space-y-4">
 			<div>
@@ -367,29 +348,28 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 			<DetailTable
 				title="治理步骤（按执行顺序）"
 				count={steps.length}
-				template="grid-cols-[2rem_6rem_minmax(0,1fr)_minmax(0,1.3fr)_minmax(0,8rem)]"
-				header={["", "操作", "输入", "输出", "日期格式"]}
-				rows={stepsWithLabels.map(({ step, inputLabel }, index) => {
-					const inPlace = step.op !== "split_contact" && step.output === step.input;
-					const outputs =
-						step.op === "split_contact"
-							? [step.outputs.name, step.outputs.phone]
-							: inPlace
-								? [inputLabel]
-								: [step.output];
+				template="grid-cols-[2rem_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.5fr)]"
+				header={["", "治理算子", "输入", "输出"]}
+				rows={steps.map((step, index) => {
+					const operator = operatorMap.get(step.operatorId);
+					const inPlace = !step.outputs && step.output === step.input;
+					const outputs = step.outputs
+						? [step.outputs.name, step.outputs.phone]
+						: inPlace
+							? [labels.get(step.input) ?? step.input]
+							: [step.output ?? ""];
 					return {
-						key: `${index}-${step.op}`,
+						key: `${index}-${step.operatorId}`,
 						cells: [
 							<RowIndex key="i" index={index} />,
-							<span key="op">{stepNames[step.op]}</span>,
+							<span key="op" className="truncate" title={operator?.name ?? step.operatorId}>
+								{operator?.name ?? `已删除的算子（${step.operatorId}）`}
+							</span>,
 							<span key="in" className="truncate" title={step.input}>
-								{inputLabel}
+								{labels.get(step.input) ?? step.input}
 							</span>,
 							<span key="out" className="truncate font-mono text-xs" title={outputs.join("、")}>
 								{outputs.join("、")}
-							</span>,
-							<span key="p" className="truncate text-xs text-muted-foreground">
-								{step.op === "normalize_date" ? dateFormats(step).join("、") : "—"}
 							</span>,
 						],
 					};
@@ -436,7 +416,7 @@ export function DataPipelinesPage() {
 		<>
 			<DataResourcePage
 				title="数据治理"
-				description="将原始列标准化为可用于匹配主体和写入档案的字段。"
+				description="引用治理算子，把原始列标准化为可用于匹配主体和写入档案的字段。"
 				Icon={Workflow}
 				permission="data_pipeline"
 				resource={dataApi.pipelines}

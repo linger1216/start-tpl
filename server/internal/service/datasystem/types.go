@@ -12,6 +12,7 @@ type (
 	SplitOutputs  = datasystem.SplitOutputs
 	StepParams    = datasystem.StepParams
 	Step          = datasystem.Step
+	Operator      = datasystem.Operator
 	OutputField   = datasystem.OutputField
 	OutputSchema  = datasystem.OutputSchema
 	Pipeline      = datasystem.Pipeline

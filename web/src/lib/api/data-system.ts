@@ -25,10 +25,28 @@ export type ValueType = "text" | "date" | "number" | "boolean";
 export type FieldValue = string | number | boolean | null;
 export type GovernanceOutput = { key: string; type: ValueType; required?: boolean; fromRaw?: string };
 
-export type GovernanceStep =
-	| { op: "trim"; input: string; output: string }
-	| { op: "normalize_date"; input: string; output: string; params?: { formats?: string[] | null } | null }
-	| { op: "split_contact"; input: string; outputs: { name: string; phone: string } };
+/**
+ * 治理步骤:引用一个算子,并绑定本数据源里实际的输入/输出字段。
+ * `op` / `params` 由后端按算子实时解析后回填,只读;提交时只需要 operatorId 与字段绑定。
+ */
+export type GovernanceStep = {
+	operatorId: string;
+	input: string;
+	output?: string;
+	outputs?: { name: string; phone: string };
+	op?: OperatorOp;
+	params?: { formats?: string[] | null } | null;
+};
+
+export type OperatorOp = "trim" | "normalize_date" | "split_contact";
+export type DataOperatorInput = {
+	name: string;
+	op: OperatorOp;
+	params: { formats?: string[] | null };
+	share: Status;
+	status: Status;
+};
+export type DataOperator = DataOperatorInput & ResourceRow;
 
 export type DataPipelineInput = {
 	name: string;
@@ -170,6 +188,7 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 
 export const dataApi = {
 	sources: dataResource<DataSource, DataSourceInput>("/data-sources"),
+	operators: dataResource<DataOperator, DataOperatorInput>("/data-operators"),
 	pipelines: dataResource<DataPipeline, DataPipelineInput>("/data-pipelines"),
 	mappings: dataResource<DataMapping, DataMappingInput>("/data-mappings"),
 	subjects: dataResource<DataSubject, DataSubjectInput>("/data-subjects"),

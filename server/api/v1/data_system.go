@@ -62,6 +62,53 @@ type RemoveDataSourcesReq struct {
 }
 type RemoveDataSourcesRes = RemovedRes
 
+type DataOperator struct {
+	CommonDto
+	datasystem.Operator
+}
+
+type DataOperatorInput struct {
+	Name   string                `json:"name" p:"名称" v:"required|max-length:128"`
+	Op     string                `json:"op" p:"操作" v:"required|in:trim,normalize_date,split_contact"`
+	Params datasystem.StepParams `json:"params" p:"参数"`
+	Share  int                   `json:"share" p:"共享" v:"in:0,1"`
+	Status *int                  `json:"status" p:"状态" v:"in:0,1"`
+}
+
+type ListDataOperatorsReq struct {
+	g.Meta `path:"/data-operators" method:"get" tags:"DataSystem" summary:"治理算子列表"`
+	DataPageReq
+}
+type ListDataOperatorsRes struct {
+	Rows  []DataOperator `json:"rows"`
+	Total int            `json:"total"`
+}
+
+type GetDataOperatorReq struct {
+	g.Meta `path:"/data-operators/{id}" method:"get" tags:"DataSystem" summary:"治理算子详情"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
+}
+type GetDataOperatorRes = DataOperator
+
+type CreateDataOperatorReq struct {
+	g.Meta `path:"/data-operators" method:"post" tags:"DataSystem" summary:"新建治理算子"`
+	DataOperatorInput
+}
+type CreateDataOperatorRes = DataOperator
+
+type UpdateDataOperatorReq struct {
+	g.Meta `path:"/data-operators/{id}" method:"put" tags:"DataSystem" summary:"编辑治理算子"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
+	DataOperatorInput
+}
+type UpdateDataOperatorRes = DataOperator
+
+type RemoveDataOperatorsReq struct {
+	g.Meta `path:"/data-operators" method:"delete" tags:"DataSystem" summary:"删除治理算子"`
+	Ids    string `json:"ids" in:"query" p:"ID 列表" v:"required|max-length:3699"`
+}
+type RemoveDataOperatorsRes = RemovedRes
+
 type DataPipeline struct {
 	CommonDto
 	datasystem.Pipeline

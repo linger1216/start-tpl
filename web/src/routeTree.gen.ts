@@ -18,6 +18,7 @@ import { Route as mainGlobalEyeRouteImport } from './routes/(main)/global-eye'
 import { Route as mainNoticesRouteImport } from './routes/(main)/notices'
 import { Route as mainDataSystemIndexRouteImport } from './routes/(main)/data-system/index'
 import { Route as mainDataSystemMappingsRouteImport } from './routes/(main)/data-system/mappings'
+import { Route as mainDataSystemOperatorsRouteImport } from './routes/(main)/data-system/operators'
 import { Route as mainDataSystemPipelinesRouteImport } from './routes/(main)/data-system/pipelines'
 import { Route as mainDataSystemSourcesRouteImport } from './routes/(main)/data-system/sources'
 import { Route as mainDataSystemSubjectsRouteImport } from './routes/(main)/data-system/subjects'
@@ -82,6 +83,11 @@ const mainDataSystemIndexRoute = mainDataSystemIndexRouteImport.update({
 const mainDataSystemMappingsRoute = mainDataSystemMappingsRouteImport.update({
   id: '/data-system/mappings',
   path: '/data-system/mappings',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainDataSystemOperatorsRoute = mainDataSystemOperatorsRouteImport.update({
+  id: '/data-system/operators',
+  path: '/data-system/operators',
   getParentRoute: () => mainRouteRoute,
 } as any)
 const mainDataSystemPipelinesRoute = mainDataSystemPipelinesRouteImport.update({
@@ -200,6 +206,7 @@ export interface FileRoutesByFullPath {
   '/notices': typeof mainNoticesRoute
   '/': typeof mainIndexRoute
   '/data-system/mappings': typeof mainDataSystemMappingsRoute
+  '/data-system/operators': typeof mainDataSystemOperatorsRoute
   '/data-system/pipelines': typeof mainDataSystemPipelinesRoute
   '/data-system/sources': typeof mainDataSystemSourcesRoute
   '/data-system/subjects': typeof mainDataSystemSubjectsRoute
@@ -231,6 +238,7 @@ export interface FileRoutesByTo {
   '/notices': typeof mainNoticesRoute
   '/': typeof mainIndexRoute
   '/data-system/mappings': typeof mainDataSystemMappingsRoute
+  '/data-system/operators': typeof mainDataSystemOperatorsRoute
   '/data-system/pipelines': typeof mainDataSystemPipelinesRoute
   '/data-system/sources': typeof mainDataSystemSourcesRoute
   '/data-system/subjects': typeof mainDataSystemSubjectsRoute
@@ -264,6 +272,7 @@ export interface FileRoutesById {
   '/(main)/notices': typeof mainNoticesRoute
   '/(main)/': typeof mainIndexRoute
   '/(main)/data-system/mappings': typeof mainDataSystemMappingsRoute
+  '/(main)/data-system/operators': typeof mainDataSystemOperatorsRoute
   '/(main)/data-system/pipelines': typeof mainDataSystemPipelinesRoute
   '/(main)/data-system/sources': typeof mainDataSystemSourcesRoute
   '/(main)/data-system/subjects': typeof mainDataSystemSubjectsRoute
@@ -297,6 +306,7 @@ export interface FileRouteTypes {
     | '/notices'
     | '/'
     | '/data-system/mappings'
+    | '/data-system/operators'
     | '/data-system/pipelines'
     | '/data-system/sources'
     | '/data-system/subjects'
@@ -328,6 +338,7 @@ export interface FileRouteTypes {
     | '/notices'
     | '/'
     | '/data-system/mappings'
+    | '/data-system/operators'
     | '/data-system/pipelines'
     | '/data-system/sources'
     | '/data-system/subjects'
@@ -360,6 +371,7 @@ export interface FileRouteTypes {
     | '/(main)/notices'
     | '/(main)/'
     | '/(main)/data-system/mappings'
+    | '/(main)/data-system/operators'
     | '/(main)/data-system/pipelines'
     | '/(main)/data-system/sources'
     | '/(main)/data-system/subjects'
@@ -454,6 +466,13 @@ declare module '@tanstack/react-router' {
       path: '/data-system/mappings'
       fullPath: '/data-system/mappings'
       preLoaderRoute: typeof mainDataSystemMappingsRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/data-system/operators': {
+      id: '/(main)/data-system/operators'
+      path: '/data-system/operators'
+      fullPath: '/data-system/operators'
+      preLoaderRoute: typeof mainDataSystemOperatorsRouteImport
       parentRoute: typeof mainRouteRoute
     }
     '/(main)/data-system/pipelines': {
@@ -611,6 +630,7 @@ interface mainRouteRouteChildren {
   mainNoticesRoute: typeof mainNoticesRoute
   mainIndexRoute: typeof mainIndexRoute
   mainDataSystemMappingsRoute: typeof mainDataSystemMappingsRoute
+  mainDataSystemOperatorsRoute: typeof mainDataSystemOperatorsRoute
   mainDataSystemPipelinesRoute: typeof mainDataSystemPipelinesRoute
   mainDataSystemSourcesRoute: typeof mainDataSystemSourcesRoute
   mainDataSystemSubjectsRoute: typeof mainDataSystemSubjectsRoute
@@ -640,6 +660,7 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainNoticesRoute: mainNoticesRoute,
   mainIndexRoute: mainIndexRoute,
   mainDataSystemMappingsRoute: mainDataSystemMappingsRoute,
+  mainDataSystemOperatorsRoute: mainDataSystemOperatorsRoute,
   mainDataSystemPipelinesRoute: mainDataSystemPipelinesRoute,
   mainDataSystemSourcesRoute: mainDataSystemSourcesRoute,
   mainDataSystemSubjectsRoute: mainDataSystemSubjectsRoute,

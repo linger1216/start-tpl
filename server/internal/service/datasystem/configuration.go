@@ -93,11 +93,17 @@ func SavePipeline(ctx context.Context, actor Actor, item Pipeline) (Pipeline, er
 	if item.Status == 1 && source.Status != 1 {
 		return Pipeline{}, gerror.NewCode(consts.CodeConflict, "请先启用数据源")
 	}
-	if err = ValidatePipeline(source.Config, item.Steps, item.Output); err != nil {
-		return Pipeline{}, configError(err)
-	}
 	if item.Steps == nil {
 		item.Steps = []Step{}
+	}
+	// 以算子为准回填 op/params:客户端不传、或传了旧值,都以库里的算子为准。
+	resolved, err := resolveSteps(ctx, actor, item.Steps)
+	if err != nil {
+		return Pipeline{}, err
+	}
+	item.Steps = resolved
+	if err = ValidatePipeline(source.Config, item.Steps, item.Output); err != nil {
+		return Pipeline{}, configError(err)
 	}
 	steps, err := json.Marshal(item.Steps)
 	if err != nil {

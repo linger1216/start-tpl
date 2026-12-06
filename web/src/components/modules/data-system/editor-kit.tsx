@@ -245,10 +245,10 @@ export function outputLabels(pipeline: DataPipeline | undefined, sourceFields: S
 	for (const field of sourceFields) labels.set(field.key, field.header);
 	for (const step of pipeline?.steps ?? []) {
 		const inputLabel = labels.get(step.input) ?? step.input;
-		if (step.op === "split_contact") {
+		if (step.outputs) {
 			labels.set(step.outputs.name, `${inputLabel}·姓名`);
 			labels.set(step.outputs.phone, `${inputLabel}·手机号`);
-		} else {
+		} else if (step.output) {
 			labels.set(step.output, inputLabel);
 		}
 	}

@@ -45,6 +45,9 @@ func ValidatePipeline(config SourceConfig, steps []Step, output OutputSchema) er
 		if !available[step.Input] {
 			return fmt.Errorf("第 %d 个治理步骤的输入「%s」不可用", index+1, step.Input)
 		}
+		if step.OperatorID == "" {
+			return fmt.Errorf("第 %d 个治理步骤没有选择算子", index+1)
+		}
 		if err := validateGovernanceStep(step); err != nil {
 			return fmt.Errorf("第 %d 个治理步骤：%w", index+1, err)
 		}
@@ -87,7 +90,11 @@ func validateGovernanceStep(step Step) error {
 		if !validRuleKey(step.Output) {
 			return fmt.Errorf("请填写输出业务键，首尾不能有空格")
 		}
-		if step.Op == "normalize_date" && step.Params != nil {
+		if step.Op == "normalize_date" {
+			// 算子已校验过参数形态;这里兜底防止有人绕过算子直接写入步骤。
+			if step.Params == nil || len(step.Params.Formats) == 0 {
+				return fmt.Errorf("日期标准化缺少日期格式")
+			}
 			for _, format := range step.Params.Formats {
 				if _, exists := dateLayouts[format]; !exists {
 					return fmt.Errorf("不支持日期格式「%s」", format)
