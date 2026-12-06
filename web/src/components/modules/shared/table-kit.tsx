@@ -316,7 +316,16 @@ export function TableLoadingShell({
 							<Skeleton className="h-3 w-24" />
 							<Skeleton className="h-7 w-32" />
 						</div>
-						<SkeletonTable />
+						{/*
+						 * 骨架行是真正的 `<tr>`/`<td>`,**必须**待在 `<table><tbody>` 里 ——
+						 * 直接放进上面的 `<div>` 会被浏览器的 HTML 解析器搬走,
+						 * React 19 SSR 时报「<tr> 不能是 <div> 的子元素」并触发 hydration 错误。
+						 */}
+						<Table>
+							<TableBody>
+								<SkeletonTable />
+							</TableBody>
+						</Table>
 					</div>
 				) : (
 					children
