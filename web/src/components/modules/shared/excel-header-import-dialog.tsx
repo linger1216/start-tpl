@@ -16,6 +16,16 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#
 
 type SheetPreview = { name: string; rows: string[][] };
 
+/** 从 Excel 读到的表头信息:工作表名 + 表头所在行(1 起) + 列名。 */
+export type ExcelHeaderResult = {
+	/** 工作表名 */
+	sheet: string;
+	/** 表头行号(1 起,与「表头行」配置同一口径) */
+	headerRow: number;
+	/** 列名,按列序;空列保留空串,让调用方自己决定跳不跳 */
+	headers: string[];
+};
+
 function rowsOf(sheet: XLSX.WorkSheet): string[][] {
 	return XLSX.utils
 		.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", raw: false, blankrows: true, range: 0 })
@@ -23,17 +33,30 @@ function rowsOf(sheet: XLSX.WorkSheet): string[][] {
 		.map((row) => row.map((cell) => (cell == null ? "" : String(cell).trim())));
 }
 
-/** 新建填报模板时,选择工作表和表头行,只读取列名、不导入数据行。 */
-export function TaskReportHeaderImportDialog({
+/**
+ * 从 Excel 里挑工作表 + 表头行,只读列名、不读数据行。
+ *
+ * 填报模板与数据源共用这一个对话框(同形不双写):两边要的只是
+ * 「哪张表、哪一行是表头、列名叫什么」,读法完全一样。
+ */
+export function ExcelHeaderImportDialog({
 	open,
 	onOpenChange,
+	title = "从 Excel 识别表头",
+	description = "选择工作表和表头行（扫描前 200 行），按列名生成字段；不会导入表格中的数据行。",
 	remaining,
+	actionLabel = (count) => `识别 ${count} 个表头`,
 	onImport,
 }: {
 	open: boolean;
 	onOpenChange: (open: boolean) => void;
-	remaining: number;
-	onImport: (headers: string[]) => void;
+	title?: string;
+	description?: string;
+	/** 可再添加的字段数上限;不传表示不限 */
+	remaining?: number;
+	/** 确认按钮文案;两处消费方说法不同(「识别表头」/「创建字段」) */
+	actionLabel?: (count: number) => string;
+	onImport: (result: ExcelHeaderResult) => void;
 }) {
 	const fileRef = useRef<HTMLInputElement | null>(null);
 	const [sheets, setSheets] = useState<SheetPreview[]>([]);
@@ -64,8 +87,8 @@ export function TaskReportHeaderImportDialog({
 			const next = workbook.SheetNames.flatMap((name) => {
 				const sheet = workbook.Sheets[name];
 				if (!sheet) return [];
-				const rows = rowsOf(sheet);
-				return rows.some((row) => row.some((cell) => cell.trim())) ? [{ name, rows }] : [];
+				const sheetRows = rowsOf(sheet);
+				return sheetRows.some((row) => row.some((cell) => cell.trim())) ? [{ name, rows: sheetRows }] : [];
 			});
 			if (next.length === 0) {
 				setSheets([]);
@@ -92,9 +115,11 @@ export function TaskReportHeaderImportDialog({
 	}
 
 	function importFields() {
-		onImport(headers);
+		onImport({ sheet: sheetName, headerRow: headerIndex + 1, headers });
 		onOpenChange(false);
 	}
+
+	const overLimit = remaining !== undefined && fieldCount > remaining;
 
 	return (
 		<Dialog
@@ -106,10 +131,8 @@ export function TaskReportHeaderImportDialog({
 		>
 			<DialogContent className={`${DIALOG_FIT} sm:max-w-xl`}>
 				<DialogHeader>
-					<DialogTitle>从 Excel 创建字段</DialogTitle>
-					<DialogDescription>
-						选择工作表和表头行（扫描前 200 行），按列名追加文本字段；不会导入表格中的数据行。
-					</DialogDescription>
+					<DialogTitle>{title}</DialogTitle>
+					<DialogDescription>{description}</DialogDescription>
 				</DialogHeader>
 				<DialogBody className="grid min-h-0 content-start gap-3 py-1">
 					<div className="flex flex-wrap items-center gap-2">
@@ -215,9 +238,9 @@ export function TaskReportHeaderImportDialog({
 							</div>
 						</div>
 					) : null}
-					{fieldCount > remaining ? (
+					{remaining !== undefined && overLimit ? (
 						<p role="alert" className="text-xs text-destructive">
-							当前模板还可添加 {remaining} 个字段，请选择表头较少的行。
+							当前还可添加 {remaining} 个字段，请选择表头较少的行。
 						</p>
 					) : null}
 				</DialogBody>
@@ -225,8 +248,8 @@ export function TaskReportHeaderImportDialog({
 					<Button variant="ghost" onClick={() => onOpenChange(false)}>
 						取消
 					</Button>
-					<Button disabled={fieldCount === 0 || fieldCount > remaining} onClick={importFields}>
-						创建 {fieldCount} 个字段
+					<Button disabled={fieldCount === 0 || overLimit} onClick={importFields}>
+						{actionLabel(fieldCount)}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

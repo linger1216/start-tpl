@@ -31,9 +31,9 @@ import {
 import { reportTemplatePayloadOf } from "#/lib/task/report-template-payload";
 import { cn } from "#/lib/utils";
 
-const TaskReportHeaderImportDialog = lazy(() =>
-	import("#/components/modules/task-close/task-report-header-import-dialog").then((module) => ({
-		default: module.TaskReportHeaderImportDialog,
+const ExcelHeaderImportDialog = lazy(() =>
+	import("#/components/modules/shared/excel-header-import-dialog").then((module) => ({
+		default: module.ExcelHeaderImportDialog,
 	})),
 );
 
@@ -590,11 +590,14 @@ export function TaskReportTemplateForm({
 			)}
 			{!templateId ? (
 				<Suspense fallback={null}>
-					<TaskReportHeaderImportDialog
+					<ExcelHeaderImportDialog
 						open={headerImportOpen}
 						onOpenChange={setHeaderImportOpen}
+						title="从 Excel 创建字段"
+						description="选择工作表和表头行（扫描前 200 行），按列名追加文本字段；不会导入表格中的数据行。"
 						remaining={Math.max(0, 100 - fields.length)}
-						onImport={importFieldsFromHeaders}
+						actionLabel={(count) => `创建 ${count} 个字段`}
+						onImport={(result) => importFieldsFromHeaders(result.headers)}
 					/>
 				</Suspense>
 			) : null}

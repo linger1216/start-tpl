@@ -58,6 +58,7 @@ export function DataEditorDialog({
 	onCancel,
 	onSubmit,
 	children,
+	aside,
 }: {
 	title: string;
 	description?: string;
@@ -66,50 +67,61 @@ export function DataEditorDialog({
 	onCancel: () => void;
 	onSubmit: () => void;
 	children: ReactNode;
+	/** 叠在弹窗之上的次级弹窗(例如「从 Excel 识别」);走兄弟节点,不套在表单里。 */
+	aside?: ReactNode;
 }) {
 	const [validationError, setValidationError] = useState<string | null>(null);
 	return (
-		<Dialog open onOpenChange={(open) => !open && !pending && onCancel()}>
-			<DialogContent className={`${DIALOG_FIT} sm:max-w-3xl`}>
-				<DialogHeader className="shrink-0">
-					<DialogTitle>{title}</DialogTitle>
-					{description ? <DialogDescription>{description}</DialogDescription> : null}
-				</DialogHeader>
-				<form
-					className="contents"
-					onSubmit={(event) => {
-						event.preventDefault();
-						if (pending) return;
-						setValidationError(null);
-						try {
-							onSubmit();
-						} catch (caught) {
-							setValidationError(caught instanceof Error ? caught.message : "请检查表单");
-						}
-					}}
-				>
-					<DialogBody className="space-y-3 pr-1">
-						{children}
-						{validationError || error ? (
-							<div role="alert">
-								<Alert variant="danger">{validationError || error}</Alert>
-							</div>
-						) : null}
-					</DialogBody>
-					<DialogFooter>
-						<Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>
-							取消
-						</Button>
-						<Button type="submit" disabled={pending}>
-							{pending ? "保存中…" : "保存"}
-						</Button>
-					</DialogFooter>
-				</form>
-			</DialogContent>
-		</Dialog>
+		<>
+			<Dialog open onOpenChange={(open) => !open && !pending && onCancel()}>
+				<DialogContent className={`${DIALOG_FIT} sm:max-w-3xl`}>
+					<DialogHeader className="shrink-0">
+						<DialogTitle>{title}</DialogTitle>
+						{description ? <DialogDescription>{description}</DialogDescription> : null}
+					</DialogHeader>
+					<form
+						className="contents"
+						onSubmit={(event) => {
+							event.preventDefault();
+							if (pending) return;
+							setValidationError(null);
+							try {
+								onSubmit();
+							} catch (caught) {
+								setValidationError(caught instanceof Error ? caught.message : "请检查表单");
+							}
+						}}
+					>
+						<DialogBody className="space-y-3 pr-1">
+							{children}
+							{validationError || error ? (
+								<div role="alert">
+									<Alert variant="danger">{validationError || error}</Alert>
+								</div>
+							) : null}
+						</DialogBody>
+						<DialogFooter>
+							<Button type="button" variant="ghost" disabled={pending} onClick={onCancel}>
+								取消
+							</Button>
+							<Button type="submit" disabled={pending}>
+								{pending ? "保存中…" : "保存"}
+							</Button>
+						</DialogFooter>
+					</form>
+				</DialogContent>
+			</Dialog>
+			{aside}
+		</>
 	);
 }
 
+/**
+ * 配置件的公共头一行:**名称 + 启用 + 共享** 挤在一行里。
+ *
+ * 这三件事总是一起填,拆成三行只把弹窗拉长、不增加信息量;
+ * 同行后弹窗能少占一屏,下面的规则区(步骤 / 有效列)才是真正需要纵向空间的地方。
+ */
 export function ConfigBasics({
 	name,
 	onName,
@@ -126,19 +138,31 @@ export function ConfigBasics({
 	onShared?: (value: 0 | 1) => void;
 }) {
 	return (
-		<div>
-			<DetailRow label="名称" htmlFor="data-config-name">
-				<Input id="data-config-name" value={name} maxLength={128} onChange={(event) => onName(event.target.value)} />
-			</DetailRow>
-			<DetailRow label="启用">
-				<Switch aria-label="启用" checked={status === 1} onCheckedChange={(on) => onStatus(on ? 1 : 0)} />
-			</DetailRow>
-			{onShared ? (
-				<DetailRow label="共享" hint="允许已有权限的用户复用此配置。">
-					<Switch aria-label="共享" checked={shared === 1} onCheckedChange={(on) => onShared(on ? 1 : 0)} />
-				</DetailRow>
-			) : null}
-		</div>
+		<DetailRow
+			label="名称"
+			htmlFor="data-config-name"
+			hint={onShared ? "共享后，已有权限的用户可复用此配置。" : undefined}
+		>
+			<div className="flex flex-wrap items-center gap-4">
+				<Input
+					id="data-config-name"
+					className="min-w-0 flex-1"
+					value={name}
+					maxLength={128}
+					onChange={(event) => onName(event.target.value)}
+				/>
+				<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+					<Switch aria-label="启用" checked={status === 1} onCheckedChange={(on) => onStatus(on ? 1 : 0)} />
+					启用
+				</span>
+				{onShared ? (
+					<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+						<Switch aria-label="共享" checked={shared === 1} onCheckedChange={(on) => onShared(on ? 1 : 0)} />
+						共享
+					</span>
+				) : null}
+			</div>
+		</DetailRow>
 	);
 }
 

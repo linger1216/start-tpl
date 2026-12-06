@@ -1,13 +1,27 @@
-import { Database } from "lucide-react";
-import { useState } from "react";
+import { Database, Upload, X } from "lucide-react";
+import { lazy, Suspense, useState } from "react";
+import { toast } from "sonner";
+import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
+import { Button } from "#/components/ui/button";
+import { Checkbox } from "#/components/ui/checkbox";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
-import { Switch } from "#/components/ui/switch";
+import { Label } from "#/components/ui/label";
 import { type DataSource, type DataSourceInput, dataApi, type SourceField } from "#/lib/api/data-system";
-import { ConfigBasics, DataEditorDialog, RuleRows, requiredText, ruleRow, uniqueText } from "./editor-kit";
+import { pinyinKey } from "#/lib/pinyin-key";
+import { ConfigBasics, DataEditorDialog, type RuleRow, requiredText, ruleRow, uniqueText } from "./editor-kit";
 import { type DataEditorProps, DataResourcePage, DataStatus } from "./resource-page";
 
-const emptyField = (): SourceField => ({ key: "", header: "", required: false });
+const ExcelHeaderImportDialog = lazy(() =>
+	import("#/components/modules/shared/excel-header-import-dialog").then((module) => ({
+		default: module.ExcelHeaderImportDialog,
+	})),
+);
+
+/** 编辑中的有效列:比后端的 SourceField 多一个「业务键是否被手改过」,决定要不要继续自动生成。 */
+type SourceFieldDraft = SourceField & { keyEdited: boolean };
+
+const emptyField = (): SourceFieldDraft => ({ key: "", header: "", required: false, keyEdited: false });
 
 function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource, DataSourceInput>) {
 	const [config, setConfig] = useState(() => ({
@@ -18,7 +32,10 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		headerRow: initial?.config.headerRow ?? 1,
 		dataStartRow: initial?.config.dataStartRow ?? 2,
 	}));
-	const [fields, setFields] = useState(() => (initial?.config.fields ?? [emptyField()]).map(ruleRow));
+	const [fields, setFields] = useState<RuleRow<SourceFieldDraft>[]>(() =>
+		(initial?.config.fields ?? []).map((field) => ruleRow({ ...field, keyEdited: Boolean(field.key) })),
+	);
+	const [headerImportOpen, setHeaderImportOpen] = useState(false);
 
 	function saveSource() {
 		const name = requiredText(config.name, "名称");
@@ -31,7 +48,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		const sourceFields = fields.map(({ data }) => ({
 			key: requiredText(data.key, "业务键"),
 			header: requiredText(data.header, "Excel 表头"),
-			required: data.required,
+			required: data.required ?? false,
 		}));
 		uniqueText(
 			sourceFields.map(({ key }) => key),
@@ -50,12 +67,56 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		});
 	}
 
+	/** Excel 识别出的表头 → 有效列;与识别结果同名的手工列被替换,其余手工列保留。 */
+	function applyHeaders(result: { sheet: string; headerRow: number; headers: string[] }) {
+		const headers = result.headers.map((header) => header.trim()).filter(Boolean);
+		if (!headers.length) {
+			toast.error("没有识别到可用表头。");
+			return;
+		}
+		const used = new Set<string>();
+		const detected = headers.map((header) => {
+			const base = pinyinKey(header) || "field";
+			let key = base;
+			let suffix = 2;
+			while (used.has(key)) key = `${base}_${suffix++}`;
+			used.add(key);
+			return { key, header, required: false, keyEdited: false };
+		});
+		const detectedHeaders = new Set(headers);
+		const kept = fields.filter((row) => !detectedHeaders.has(row.data.header.trim()));
+		for (const row of kept) used.add(row.data.key);
+		setFields([...detected.map(ruleRow), ...kept]);
+		setConfig((current) => ({
+			...current,
+			sheet: current.sheet || result.sheet,
+			headerRow: result.headerRow,
+			dataStartRow: Math.max(current.dataStartRow, result.headerRow + 1),
+		}));
+		toast.success(
+			kept.length > 0
+				? `已按 Excel 表头重建 ${detected.length} 个有效列，保留 ${kept.length} 个手工列。`
+				: `已按 Excel 表头生成 ${detected.length} 个有效列。`,
+		);
+	}
+
 	return (
 		<DataEditorDialog
 			{...dialog}
-			title={initial ? "编辑数据源" : "新建数据源"}
-			description="按 Excel 表头配置要读取的列。业务键供治理规则引用，可以使用中文。"
+			title={initial ? "编辑数据源-Excel" : "新建数据源-Excel"}
+			description="按 Excel 表头配置要读取的列。业务键是档案的 JSON 字段名，默认由表头转拼音生成。"
 			onSubmit={saveSource}
+			aside={
+				<Suspense fallback={null}>
+					<ExcelHeaderImportDialog
+						open={headerImportOpen}
+						onOpenChange={setHeaderImportOpen}
+						title="从 Excel 识别有效列"
+						description="选择工作表和表头行（扫描前 200 行），按列名生成有效列并自动配上业务键；不会导入数据行。"
+						onImport={applyHeaders}
+					/>
+				</Suspense>
+			}
 		>
 			<ConfigBasics
 				name={config.name}
@@ -65,69 +126,116 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 				shared={config.share}
 				onShared={(share) => setConfig({ ...config, share })}
 			/>
-			<DetailRow label="工作表" htmlFor="data-source-sheet">
-				<Input
-					id="data-source-sheet"
-					value={config.sheet}
-					placeholder="如 房屋"
-					maxLength={31}
-					onChange={(event) => setConfig({ ...config, sheet: event.target.value })}
-				/>
+			<DetailRow label="读取位置" hint="工作表是 Excel 里的页签名；表头行是列名所在行，数据从下一行开始读。">
+				<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem]">
+					<Label htmlFor="data-source-sheet" className="grid gap-1 text-xs font-normal text-muted-foreground">
+						工作表
+						<Input
+							id="data-source-sheet"
+							value={config.sheet}
+							placeholder="如 房屋"
+							maxLength={31}
+							onChange={(event) => setConfig({ ...config, sheet: event.target.value })}
+						/>
+					</Label>
+					<Label htmlFor="data-source-header-row" className="grid gap-1 text-xs font-normal text-muted-foreground">
+						表头行
+						<Input
+							id="data-source-header-row"
+							type="number"
+							min={1}
+							max={10000}
+							value={config.headerRow || ""}
+							onChange={(event) => setConfig({ ...config, headerRow: Number(event.target.value) })}
+						/>
+					</Label>
+					<Label htmlFor="data-source-data-row" className="grid gap-1 text-xs font-normal text-muted-foreground">
+						数据起始行
+						<Input
+							id="data-source-data-row"
+							type="number"
+							min={2}
+							max={10000}
+							value={config.dataStartRow || ""}
+							onChange={(event) => setConfig({ ...config, dataStartRow: Number(event.target.value) })}
+						/>
+					</Label>
+				</div>
 			</DetailRow>
-			<DetailRow label="表头行" htmlFor="data-source-header-row">
-				<Input
-					id="data-source-header-row"
-					type="number"
-					min={1}
-					max={10000}
-					value={config.headerRow || ""}
-					onChange={(event) => setConfig({ ...config, headerRow: Number(event.target.value) })}
-				/>
-			</DetailRow>
-			<DetailRow label="数据起始行" htmlFor="data-source-data-row">
-				<Input
-					id="data-source-data-row"
-					type="number"
-					min={2}
-					max={10000}
-					value={config.dataStartRow || ""}
-					onChange={(event) => setConfig({ ...config, dataStartRow: Number(event.target.value) })}
-				/>
-			</DetailRow>
-			<RuleRows
-				label="有效列"
-				itemLabel="字段"
-				rows={fields}
-				create={emptyField}
-				onChange={setFields}
-				render={(field, set, id) => (
-					<>
-						<DetailRow label="Excel 表头" htmlFor={`${id}-header`}>
-							<Input
-								id={`${id}-header`}
-								value={field.header}
-								placeholder="如 现门牌"
-								onChange={(event) => set({ ...field, header: event.target.value })}
-							/>
-						</DetailRow>
-						<DetailRow label="业务键" htmlFor={`${id}-key`}>
-							<Input
-								id={`${id}-key`}
-								value={field.key}
-								placeholder="如 门牌号原文"
-								onChange={(event) => set({ ...field, key: event.target.value })}
-							/>
-						</DetailRow>
-						<DetailRow label="必填">
-							<Switch
-								aria-label="字段必填"
-								checked={field.required ?? false}
-								onCheckedChange={(required) => set({ ...field, required })}
-							/>
-						</DetailRow>
-					</>
-				)}
-			/>
+			<section className="grid gap-2">
+				<div className="flex items-center justify-between gap-2">
+					<h3 className="text-sm font-medium">有效列</h3>
+					<div className="flex items-center gap-3">
+						<Button variant="outline" size="sm" onClick={() => setHeaderImportOpen(true)}>
+							<Upload className="size-3.5" />从 Excel 识别
+						</Button>
+						<ActionButton onClick={() => setFields((rows) => [...rows, ruleRow(emptyField())])}>新增字段</ActionButton>
+					</div>
+				</div>
+				<div className="grid gap-y-1 rounded-md border border-border p-2">
+					<div className="grid grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,11rem)_5rem_1.5rem] items-center gap-2 px-1 text-xs font-medium tracking-[0.05em] text-muted-foreground">
+						<span />
+						<span>Excel 表头</span>
+						<span>业务键</span>
+						<span>必填</span>
+						<span />
+					</div>
+					{fields.length === 0 ? (
+						<p className="border-t border-border/60 px-1 pt-2 pb-1 text-xs text-muted-foreground">
+							还没有有效列 —— 从 Excel 识别表头，或手动新增字段。
+						</p>
+					) : null}
+					{fields.map((row, index) => {
+						const field = row.data;
+						const n = index + 1;
+						const set = (next: SourceFieldDraft) =>
+							setFields((rows) => rows.map((item) => (item.id === row.id ? { ...item, data: next } : item)));
+						return (
+							<div
+								key={row.id}
+								className="grid grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,11rem)_5rem_1.5rem] items-center gap-2 border-t border-border/60 px-1 pt-1"
+							>
+								<span className="text-right text-xs text-muted-foreground tabular-nums">{n}</span>
+								<Input
+									aria-label={`字段 ${n} Excel 表头`}
+									placeholder="如 房屋编码"
+									className="h-8"
+									value={field.header}
+									onChange={(event) => {
+										const header = event.target.value;
+										set({ ...field, header, ...(field.keyEdited ? {} : { key: pinyinKey(header) }) });
+									}}
+								/>
+								<Input
+									aria-label={`字段 ${n} 业务键`}
+									placeholder="自动生成,可修改"
+									className="h-8 font-mono text-xs"
+									value={field.key}
+									onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
+								/>
+								<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+									<Checkbox
+										aria-label={`字段 ${n} 必填`}
+										checked={field.required ?? false}
+										onCheckedChange={(required) => set({ ...field, required: required === true })}
+									/>
+									必填
+								</span>
+								<ActionIconButton
+									label={`移除字段 ${n}`}
+									tone="danger"
+									onClick={() => setFields((rows) => rows.filter((item) => item.id !== row.id))}
+								>
+									<X className="size-3.5" />
+								</ActionIconButton>
+							</div>
+						);
+					})}
+				</div>
+				<p className="text-xs text-muted-foreground">
+					业务键是主体档案里的 JSON 字段名，默认按表头转拼音下划线生成；手改过就不再跟随表头。
+				</p>
+			</section>
 		</DataEditorDialog>
 	);
 }
