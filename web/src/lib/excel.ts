@@ -102,12 +102,15 @@ export function writeTemplate<Key extends string>({
 	columns,
 	fileName,
 	sheetName = "模板",
+	headerRow = 1,
 }: {
 	columns: readonly ExcelColumn<Key>[];
 	fileName: string;
 	sheetName?: string;
+	/** 表头所在行;大于 1 时前面留空行(数据源的「表头行」配置可能不是第 1 行) */
+	headerRow?: number;
 }): void {
-	buildAndSave({ columns, rows: [], fileName, sheetName, withDate: false });
+	buildAndSave({ columns, rows: [], fileName, sheetName, withDate: false, headerRow });
 }
 
 function buildAndSave<Key extends string>({
@@ -116,14 +119,18 @@ function buildAndSave<Key extends string>({
 	fileName,
 	sheetName,
 	withDate,
+	headerRow,
 }: {
 	columns: readonly ExcelColumn<Key>[];
 	rows: readonly object[];
 	fileName: string;
 	sheetName: string;
 	withDate: boolean;
+	headerRow?: number;
 }): void {
+	const blanks = Array.from({ length: Math.max((headerRow ?? 1) - 1, 0) }, () => []);
 	const sheet = XLSX.utils.aoa_to_sheet([
+		...blanks,
 		columns.map((column) => column.label),
 		...rows.map((row) => {
 			const record = row as Record<string, unknown>;

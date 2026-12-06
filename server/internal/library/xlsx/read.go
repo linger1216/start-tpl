@@ -14,7 +14,12 @@ type SheetRow struct {
 // ReadSheet provides Excel row numbers, displayed text and raw cell contents.
 // Raw values let numeric consumers bypass filters that round or decorate output.
 func ReadSheet(buffer []byte, sheetName string, visit func(row int, cells SheetRow)) error {
-	book, err := openWorkbookWithOptions(buffer, excelize.Options{ShortDatePattern: "yyyy-mm-dd", LongDatePattern: "yyyy-mm-dd"})
+	return ReadSheetLimit(buffer, sheetName, DefaultLimit, visit)
+}
+
+// ReadSheetLimit 同 ReadSheet,但按调用方给的大小限制解析(原始数据导入用 ImportLimit)。
+func ReadSheetLimit(buffer []byte, sheetName string, limit Limit, visit func(row int, cells SheetRow)) error {
+	book, err := openWorkbookWithOptions(buffer, excelize.Options{ShortDatePattern: "yyyy-mm-dd", LongDatePattern: "yyyy-mm-dd"}, limit)
 	if err != nil {
 		return err
 	}

@@ -12,7 +12,6 @@ import (
 type DataRawRecord struct {
 	Id        string      `json:"id"        orm:"id"         description:""`              //
 	SourceId  string      `json:"sourceId"  orm:"source_id"  description:""`              //
-	SourceRow int         `json:"sourceRow" orm:"source_row" description:"导入时在源文件里的行号"`   // 导入时在源文件里的行号
 	CellsJson string      `json:"cellsJson" orm:"cells_json" description:"业务键 → 原始单元格文本"` // 业务键 → 原始单元格文本
 	CreatedAt *gtime.Time `json:"createdAt" orm:"created_at" description:""`              //
 	UpdatedAt *gtime.Time `json:"updatedAt" orm:"updated_at" description:""`              //

@@ -14,7 +14,6 @@ type DataRawRecord struct {
 	g.Meta    `orm:"table:data_raw_record, do:true"`
 	Id        any         //
 	SourceId  any         //
-	SourceRow any         // 导入时在源文件里的行号
 	CellsJson any         // 业务键 → 原始单元格文本
 	CreatedAt *gtime.Time //
 	UpdatedAt *gtime.Time //

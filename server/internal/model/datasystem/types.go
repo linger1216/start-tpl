@@ -65,13 +65,13 @@ type Operator struct {
 }
 
 // RawRecord 是一条原始数据记录:cells 的键是数据源业务键,值是该单元格的原始文本。
+// 没有行号:原始数据不定义业务字段,顺序由写入时间决定。
 type RawRecord struct {
 	Metadata
-	ID        string            `json:"-"`
-	SourceID  string            `json:"sourceId"`
-	SourceRow int               `json:"sourceRow"`
-	Cells     map[string]string `json:"cells"`
-	Status    int               `json:"-"`
+	ID       string            `json:"-"`
+	SourceID string            `json:"sourceId"`
+	Cells    map[string]string `json:"cells"`
+	Status   int               `json:"-"`
 }
 
 // RawImportResult 是 Excel 导入原始数据的统计。

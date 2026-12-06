@@ -37,21 +37,28 @@ type workbookUpload struct {
 }
 
 func decodeWorkbook(name, content string) (workbookUpload, error) {
+	return decodeWorkbookLimit(name, content, xlsx.DefaultLimit)
+}
+
+// decodeWorkbookLimit 与 decodeWorkbook 相同,但按调用方给的限制校验大小
+// (原始数据导入放宽到 50 MB,治理导入仍是 5 MB)。
+func decodeWorkbookLimit(name, content string, limit xlsx.Limit) (workbookUpload, error) {
 	name = strings.TrimSpace(name)
 	if name == "" || !strings.EqualFold(path.Ext(name), ".xlsx") ||
 		strings.ContainsAny(name, "/\\") || strings.IndexFunc(name, unicode.IsControl) >= 0 {
 		return workbookUpload{}, configError(errors.New("请选择 .xlsx 文件"))
 	}
 	encoding := base64.StdEncoding
-	if len(content) > encoding.EncodedLen(xlsx.MaxFileBytes) {
-		return workbookUpload{}, configError(errors.New("Excel 文件不能超过 5 MB"))
+	tooLarge := configError(fmt.Errorf("Excel 文件不能超过 %d MB", limit.FileBytes/(1024*1024)))
+	if int64(len(content)) > int64(encoding.EncodedLen(int(limit.FileBytes))) {
+		return workbookUpload{}, tooLarge
 	}
 	data, err := encoding.DecodeString(content)
 	if err != nil || len(data) == 0 {
 		return workbookUpload{}, configError(errors.New("Excel 文件内容无效"))
 	}
-	if len(data) > xlsx.MaxFileBytes {
-		return workbookUpload{}, configError(errors.New("Excel 文件不能超过 5 MB"))
+	if int64(len(data)) > limit.FileBytes {
+		return workbookUpload{}, tooLarge
 	}
 	hash := sha256.Sum256(data)
 	return workbookUpload{name: name, data: data, hash: hex.EncodeToString(hash[:])}, nil

@@ -258,6 +258,27 @@ func TestMergeLimits(t *testing.T) {
 	}
 }
 
+func TestImportLimitAllowsBiggerFiles(t *testing.T) {
+	// 4 个条目 × 6 MB 的不可压缩内容(压缩后约 24 MB):默认限制(5 MB 文件 / 20 MB 解压)必拒,
+	// 导入限制(50 MB / 200 MB)放行 —— 原始数据导入放宽的就是这一档。
+	big := unsafeZipWithNoise(t, 4, 6*1024*1024)
+	if int64(len(big)) <= MaxFileBytes {
+		t.Fatalf("样本压缩后应超过默认上限,实际 %d 字节", len(big))
+	}
+	if err := inspectArchive(big, DefaultLimit); err == nil {
+		t.Fatal("默认限制应拒绝该文件")
+	}
+	if err := inspectArchive(big, ImportLimit); err != nil {
+		t.Fatalf("导入限制应接受该文件: %v", err)
+	}
+	// 解压总量仍受保护:超过 ImportUnpackedBytes 一律拒绝。
+	// 炸弹用可压缩内容:压缩后很小(过得了文件大小这一关),解压后超 200 MB。
+	bomb := unsafeZipWithEntries(t, 1, ImportUnpackedBytes+1024)
+	if err := inspectArchive(bomb, ImportLimit); err == nil || !strings.Contains(err.Error(), "200 MB") {
+		t.Fatalf("导入限制下的解压炸弹仍应被拒绝: %v", err)
+	}
+}
+
 func TestRejectsUnsafeWorkbooks(t *testing.T) {
 	formulaBook := excelize.NewFile()
 	if err := formulaBook.SetSheetName("Sheet1", "Sheet1"); err != nil {
@@ -482,6 +503,35 @@ func unsafeZip(t *testing.T, name string) []byte {
 	writer := zip.NewWriter(&buffer)
 	if _, err := writer.Create(name); err != nil {
 		t.Fatalf("创建条目: %v", err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("关闭 zip: %v", err)
+	}
+	return buffer.Bytes()
+}
+
+// unsafeZipWithNoise 写不可压缩的伪随机条目,用于构造"压缩后本身就很大"的样本。
+// 全 'a' 的条目会被 zip 压到几十 KB,验证不出文件大小上限。
+func unsafeZipWithNoise(t *testing.T, count, size int) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	seed := uint32(2463534242)
+	for index := 0; index < count; index++ {
+		entry, err := writer.Create("n" + strings.Repeat("0", index%10) + ".xml")
+		if err != nil {
+			t.Fatalf("创建条目: %v", err)
+		}
+		chunk := make([]byte, size)
+		for i := range chunk {
+			seed ^= seed << 13
+			seed ^= seed >> 17
+			seed ^= seed << 5
+			chunk[i] = byte(seed)
+		}
+		if _, err = entry.Write(chunk); err != nil {
+			t.Fatalf("写条目: %v", err)
+		}
 	}
 	if err := writer.Close(); err != nil {
 		t.Fatalf("关闭 zip: %v", err)

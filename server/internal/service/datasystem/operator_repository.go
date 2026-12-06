@@ -27,8 +27,8 @@ func visibleOperators(ctx context.Context, actor Actor) *gdb.Model {
 
 func decodeOperator(row entity.DataOperator, actor Actor) (Operator, error) {
 	result := Operator{
-		Metadata:  configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
-		ID:        row.Id, Name: row.Name, Op: row.Op, Share: row.Share, Status: row.Status,
+		Metadata: configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
+		ID:       row.Id, Name: row.Name, Op: row.Op, Share: row.Share, Status: row.Status,
 		CanManage: actor.Admin || actor.ID == row.CreatedBy,
 	}
 	if row.ParamsJson != "" {

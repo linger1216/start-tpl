@@ -269,10 +269,9 @@ type DataRawRecord struct {
 }
 
 type DataRawRecordInput struct {
-	SourceId  string            `json:"sourceId" p:"数据源 ID" v:"required|max-length:36"`
-	SourceRow int               `json:"sourceRow" p:"源文件行号" v:"min:1|max:10000"`
-	Cells     map[string]string `json:"cells" p:"单元格"`
-	Status    *int              `json:"status" p:"状态" v:"in:0,1"`
+	SourceId string            `json:"sourceId" p:"数据源 ID" v:"required|max-length:36"`
+	Cells    map[string]string `json:"cells" p:"单元格"`
+	Status   *int              `json:"status" p:"状态" v:"in:0,1"`
 }
 
 type ListDataRawRecordsReq struct {
@@ -314,7 +313,9 @@ type ImportDataRawRecordsReq struct {
 	g.Meta   `path:"/data-raw-records/imports" method:"post" tags:"DataSystem" summary:"导入原始数据"`
 	SourceId string `json:"sourceId" p:"数据源 ID" v:"required|max-length:36"`
 	Replace  bool   `json:"replace" p:"是否覆盖"`
-	DataWorkbookInput
+	// 原始数据导入放宽到 50 MB:69905068 是它的 base64 长度上限。
+	FileName   string `json:"fileName" p:"文件名称" v:"required|max-length:255"`
+	FileBase64 string `json:"fileBase64" p:"文件内容" v:"required|max-length:69905068"`
 }
 type ImportDataRawRecordsRes = datasystem.RawImportResult
 

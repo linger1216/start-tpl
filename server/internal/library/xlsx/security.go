@@ -31,14 +31,38 @@ const (
 	MaxColumns = 100
 	// MaxChildFiles 是一次合并允许的子工作簿数量。
 	MaxChildFiles = 1000
+	// ImportFileBytes 是数据管理「原始数据」导入的单文件上限。
+	//
+	// 只有这一条链路放宽到 50 MB:它导入的是台账整表,列多行多;
+	// 任务填报的工作簿仍受 MaxFileBytes 约束,不因为这里放宽而扩大攻击面。
+	ImportFileBytes = 50 * 1024 * 1024
+	// ImportUnpackedBytes 是原始数据导入的单文件解压上限。
+	// 必须与 ImportFileBytes 同步放宽,否则 50 MB 的文件会卡在解压体积校验上。
+	ImportUnpackedBytes = 200 * 1024 * 1024
 )
+
+// Limit 是一次工作簿解析的大小约束。
+//
+// 默认取 DefaultLimit(任务填报那一套 5 MB / 20 MB / 150 条目);
+// 数据管理导入用 ImportLimit。压缩炸弹仍受 UnpackedBytes 与 Entries 保护。
+type Limit struct {
+	FileBytes     int64
+	UnpackedBytes int64
+	Entries       int
+}
+
+// DefaultLimit 是常规工作簿的限制。
+var DefaultLimit = Limit{FileBytes: MaxFileBytes, UnpackedBytes: MaxUnpackedBytes, Entries: MaxEntries}
+
+// ImportLimit 是数据管理「原始数据」导入的限制。
+var ImportLimit = Limit{FileBytes: ImportFileBytes, UnpackedBytes: ImportUnpackedBytes, Entries: MaxEntries}
 
 var formulaPattern = regexp.MustCompile(`(?i)<(?:[a-z]+:)?f(?:\s|/?>)`)
 
 // inspectArchive 先逐项解压并累计实际字节,防止伪造尺寸的压缩炸弹。
-func inspectArchive(buffer []byte) error {
-	if len(buffer) > MaxFileBytes {
-		return errors.New("文件大小无效，最大 5 MB")
+func inspectArchive(buffer []byte, limit Limit) error {
+	if int64(len(buffer)) > limit.FileBytes {
+		return fmt.Errorf("文件大小无效，最大 %d MB", limit.FileBytes/(1024*1024))
 	}
 	if len(buffer) < 4 {
 		return errors.New("文件不是有效的 XLSX")
@@ -47,7 +71,7 @@ func inspectArchive(buffer []byte) error {
 	if err != nil {
 		return errors.New("文件不是有效的 XLSX")
 	}
-	if len(reader.File) > MaxEntries {
+	if len(reader.File) > limit.Entries {
 		return errors.New("文件包含不允许的内容或超过限制")
 	}
 	var total int64
@@ -62,13 +86,13 @@ func inspectArchive(buffer []byte) error {
 		if entry.FileInfo().IsDir() {
 			continue
 		}
-		content, readErr := readZipEntry(entry, int64(MaxUnpackedBytes)-total+1)
+		content, readErr := readZipEntry(entry, limit.UnpackedBytes-total+1)
 		if readErr != nil {
 			return errors.New("无法读取 XLSX 内容")
 		}
 		total += int64(len(content))
-		if total > MaxUnpackedBytes {
-			return errors.New("文件解压后超过 20 MB")
+		if total > limit.UnpackedBytes {
+			return fmt.Errorf("文件解压后超过 %d MB", limit.UnpackedBytes/(1024*1024))
 		}
 		if strings.HasSuffix(name, ".xml") || strings.HasSuffix(name, ".rels") {
 			xml := string(content)
@@ -100,15 +124,15 @@ func readZipEntry(entry *zip.File, limit int64) ([]byte, error) {
 
 // openWorkbook 校验压缩包后解析工作簿。
 func openWorkbook(buffer []byte) (*excelize.File, error) {
-	return openWorkbookWithOptions(buffer, excelize.Options{RawCellValue: true})
+	return openWorkbookWithOptions(buffer, excelize.Options{RawCellValue: true}, DefaultLimit)
 }
 
-func openWorkbookWithOptions(buffer []byte, options excelize.Options) (*excelize.File, error) {
-	if err := inspectArchive(buffer); err != nil {
+func openWorkbookWithOptions(buffer []byte, options excelize.Options, limit Limit) (*excelize.File, error) {
+	if err := inspectArchive(buffer, limit); err != nil {
 		return nil, err
 	}
-	options.UnzipSizeLimit = MaxUnpackedBytes
-	options.UnzipXMLSizeLimit = MaxUnpackedBytes
+	options.UnzipSizeLimit = limit.UnpackedBytes
+	options.UnzipXMLSizeLimit = limit.UnpackedBytes
 	book, err := excelize.OpenReader(bytes.NewReader(buffer), options)
 	if err != nil {
 		return nil, errors.New("无法解析 XLSX 文件")

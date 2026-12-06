@@ -222,7 +222,7 @@ func saveDataRawRecord(ctx context.Context, action, id string, input v1.DataRawR
 	}
 	item, err := service.SaveRawRecord(ctx, actor, service.RawRecord{
 		ID: id, Status: inputStatus(input.Status),
-		SourceID: input.SourceId, SourceRow: input.SourceRow, Cells: input.Cells,
+		SourceID: input.SourceId, Cells: input.Cells,
 	})
 	if err != nil {
 		return nil, err

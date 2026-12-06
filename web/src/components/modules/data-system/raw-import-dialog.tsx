@@ -1,5 +1,5 @@
 import { useMutation } from "@tanstack/react-query";
-import { FileSpreadsheet } from "lucide-react";
+import { Download, FileSpreadsheet } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDropzone } from "#/components/modules/shared/file-dropzone";
@@ -16,6 +16,7 @@ import {
 } from "#/components/ui/dialog";
 import { type DataSource, dataApi } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
+import { writeTemplate } from "#/lib/excel";
 import { cn } from "#/lib/utils";
 
 /**
@@ -36,6 +37,16 @@ export function RawImportDialog({
 	const [file, setFile] = useState<File | null>(null);
 	const [replace, setReplace] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+	/** 下载模板:表头就是数据源的有效列,并落在配置的「表头行」上。 */
+	function downloadTemplate() {
+		writeTemplate({
+			columns: source.config.fields.map((field) => ({ key: field.key, label: field.header, width: 20 })),
+			fileName: `${source.name}-导入模板`,
+			sheetName: source.config.sheet,
+			headerRow: source.config.headerRow,
+		});
+	}
+
 	const upload = useMutation({
 		...dataApi.rawImport.mutationOptions(),
 		onSuccess: (result) => {
@@ -60,6 +71,12 @@ export function RawImportDialog({
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody className="space-y-4 pr-1">
+					<div className="flex items-center justify-between gap-2">
+						<span className="text-xs font-medium text-muted-foreground">Excel 文件</span>
+						<Button type="button" variant="ghost" size="sm" onClick={downloadTemplate}>
+							<Download className="size-3.5" /> 下载模板
+						</Button>
+					</div>
 					<FileDropzone
 						onFile={(picked) => {
 							setError(null);
@@ -68,7 +85,7 @@ export function RawImportDialog({
 						fileName={file?.name ?? null}
 						onClear={() => setFile(null)}
 						accept=".xlsx"
-						maxSizeMb={5}
+						maxSizeMb={50}
 						icon={<FileSpreadsheet className="size-5" />}
 					/>
 					<div className="space-y-2">

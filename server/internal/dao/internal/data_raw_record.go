@@ -23,7 +23,6 @@ type DataRawRecordDao struct {
 type DataRawRecordColumns struct {
 	Id        string //
 	SourceId  string //
-	SourceRow string // 导入时在源文件里的行号
 	CellsJson string // 业务键 → 原始单元格文本
 	CreatedAt string //
 	UpdatedAt string //
@@ -37,7 +36,6 @@ type DataRawRecordColumns struct {
 var dataRawRecordColumns = DataRawRecordColumns{
 	Id:        "id",
 	SourceId:  "source_id",
-	SourceRow: "source_row",
 	CellsJson: "cells_json",
 	CreatedAt: "created_at",
 	UpdatedAt: "updated_at",

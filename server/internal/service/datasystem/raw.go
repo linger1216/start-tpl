@@ -24,7 +24,7 @@ func rawSourceVisible(ctx context.Context, actor Actor, sourceID string) (Source
 func decodeRawRecord(row entity.DataRawRecord) (RawRecord, error) {
 	result := RawRecord{
 		Metadata: configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
-		ID:       row.Id, SourceID: row.SourceId, SourceRow: row.SourceRow, Status: row.Status,
+		ID:       row.Id, SourceID: row.SourceId, Status: row.Status,
 		Cells: map[string]string{},
 	}
 	if row.CellsJson == "" {
@@ -52,8 +52,8 @@ func ListRawRecords(ctx context.Context, actor Actor, sourceID string, filter Li
 	page, size := pageBounds(filter.Page, filter.PageSize)
 	var rows []entity.DataRawRecord
 	if total > 0 {
-		err = model.Fields("id, source_id, source_row, cells_json, status, created_at, updated_at, created_by, updated_by").
-			OrderAsc("source_row").OrderAsc("id").Page(page, size).Scan(&rows)
+		err = model.Fields("id, source_id, cells_json, status, created_at, updated_at, created_by, updated_by").
+			OrderAsc("created_at").OrderAsc("id").Page(page, size).Scan(&rows)
 	}
 	results, err := dataResources(rows, decodeRawRecord)
 	return results, total, err
@@ -88,14 +88,9 @@ func SaveRawRecord(ctx context.Context, actor Actor, item RawRecord) (RawRecord,
 	if err != nil {
 		return RawRecord{}, err
 	}
-	row := item.SourceRow
-	if row < 1 {
-		row = 1
-	}
-
 	dataWrites.Lock()
 	defer dataWrites.Unlock()
-	data := do.DataRawRecord{SourceId: item.SourceID, SourceRow: row, CellsJson: string(cells), UpdatedBy: actor.ID}
+	data := do.DataRawRecord{SourceId: item.SourceID, CellsJson: string(cells), UpdatedBy: actor.ID}
 	if item.ID == "" {
 		item.ID = ids.New()
 		data.Id, data.CreatedBy = item.ID, actor.ID
@@ -132,7 +127,7 @@ func ImportRawRecords(ctx context.Context, actor Actor, sourceID, fileName, cont
 	if err = ValidateSource(source.Config); err != nil {
 		return RawImportResult{}, configError(err)
 	}
-	upload, err := decodeWorkbook(fileName, content)
+	upload, err := decodeWorkbookLimit(fileName, content, xlsx.ImportLimit)
 	if err != nil {
 		return RawImportResult{}, err
 	}
@@ -164,7 +159,7 @@ func ImportRawRecords(ctx context.Context, actor Actor, sourceID, fileName, cont
 				return err
 			}
 			_, err = dao.DataRawRecord.Ctx(ctx).TX(tx).Data(do.DataRawRecord{
-				Id: ids.New(), SourceId: sourceID, SourceRow: row.row, CellsJson: string(cells),
+				Id: ids.New(), SourceId: sourceID, CellsJson: string(cells),
 				Status: 1, CreatedBy: actor.ID, UpdatedBy: actor.ID,
 			}).Insert()
 			if err != nil {
@@ -180,9 +175,8 @@ func ImportRawRecords(ctx context.Context, actor Actor, sourceID, fileName, cont
 	return result, nil
 }
 
-// rawWorkbookRow 是 Excel 里读到的原始行:行号 + 业务键到原始文本。
+// rawWorkbookRow 是 Excel 里读到的一行原始数据:业务键到原始文本。
 type rawWorkbookRow struct {
-	row   int
 	cells map[string]string
 }
 
@@ -192,7 +186,7 @@ func ReadRawWorkbook(file []byte, config SourceConfig) ([]rawWorkbookRow, []Issu
 	var headersValid bool
 	rows := make([]rawWorkbookRow, 0)
 	var issues []Issue
-	err := xlsx.ReadSheet(file, config.Sheet, func(row int, cells xlsx.SheetRow) {
+	err := xlsx.ReadSheetLimit(file, config.Sheet, xlsx.ImportLimit, func(row int, cells xlsx.SheetRow) {
 		switch {
 		case row == config.HeaderRow:
 			columns, issues = readSourceHeaders(config, cells.Text)
@@ -206,7 +200,7 @@ func ReadRawWorkbook(file []byte, config SourceConfig) ([]rawWorkbookRow, []Issu
 			for key, cell := range raw {
 				cells[key] = cell.text
 			}
-			rows = append(rows, rawWorkbookRow{row: row, cells: cells})
+			rows = append(rows, rawWorkbookRow{cells: cells})
 		}
 	})
 	if err != nil {

@@ -119,25 +119,14 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 		onError: toastApiError,
 	});
 
-	// 导出列:与屏幕上同序(`行号` + 每个有效列),供 ExcelExportButton 用。
-	const excelColumns = [
-		{ key: "row", label: "行号", width: 8 },
-		...source.config.fields.map((field) => ({ key: field.key, label: field.header, width: 20 })),
-	];
+	// 导出列就是数据源的有效列 —— 与屏幕上同序,不额外加"行号"这类派生列。
+	const excelColumns = source.config.fields.map((field) => ({ key: field.key, label: field.header, width: 20 }));
 	const excelRows = (rows: RawRecordRow[]) =>
-		rows.map((row) => ({
-			row: row.sourceRow,
-			...Object.fromEntries(source.config.fields.map((field) => [field.key, row.cells[field.key] ?? ""])),
-		}));
+		rows.map((row) => Object.fromEntries(source.config.fields.map((field) => [field.key, row.cells[field.key] ?? ""])));
 
 	const col = createAppColumnHelper<RawRecordRow>();
 	const { table, persistColumns } = useLedgerTable({
 		columns: [
-			col.display({
-				id: "row",
-				header: "行号",
-				cell: ({ row }) => <span className="text-xs tabular-nums text-muted-foreground">{row.original.sourceRow}</span>,
-			}),
 			...source.config.fields.map((field) =>
 				col.display({
 					id: field.key,
@@ -274,7 +263,7 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 			{viewing ? (
 				<DetailDialog
 					open
-					title={`第 ${viewing.sourceRow} 行`}
+					title="原始数据详情"
 					onOpenChange={(open) => {
 						if (!open) setViewing(null);
 					}}
@@ -294,7 +283,7 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 				onOpenChange={(open) => {
 					if (!open && !remove.isPending) setDeleting(null);
 				}}
-				title={deleting ? `删除第 ${deleting.sourceRow} 行？` : "删除记录"}
+				title="删除这条原始数据？"
 				description="删除后该行不再出现在原始数据里。"
 				isPending={remove.isPending}
 				onConfirm={() => {
@@ -319,9 +308,8 @@ function RawRecordEditor({
 	pending: boolean;
 	error: string | null;
 	onCancel: () => void;
-	onSave: (input: { sourceId: string; sourceRow: number; cells: Record<string, string> }) => void;
+	onSave: (input: { sourceId: string; cells: Record<string, string> }) => void;
 }) {
-	const [sourceRow, setSourceRow] = useState(() => initial?.sourceRow ?? 1);
 	const [cells, setCells] = useState<Record<string, string>>(() => {
 		const draft: Record<string, string> = {};
 		for (const field of source.config.fields) draft[field.key] = initial?.cells[field.key] ?? "";
@@ -329,9 +317,7 @@ function RawRecordEditor({
 	});
 
 	function saveRecord() {
-		const row = Number(sourceRow);
-		if (!Number.isInteger(row) || row < 1) throw new Error("行号必须为正整数");
-		onSave({ sourceId: source.id, sourceRow: row, cells });
+		onSave({ sourceId: source.id, cells });
 	}
 
 	return (
@@ -341,15 +327,6 @@ function RawRecordEditor({
 			description={`按「${source.name}」的有效列逐格填写，全部按原始文本保存。`}
 			onSubmit={saveRecord}
 		>
-			<DetailRow label="行号" htmlFor="data-raw-row" hint="导入时在源文件里的行号；手工新增可自定。">
-				<Input
-					id="data-raw-row"
-					type="number"
-					min={1}
-					value={sourceRow || ""}
-					onChange={(event) => setSourceRow(Number(event.target.value))}
-				/>
-			</DetailRow>
 			<div className="grid gap-2">
 				{source.config.fields.map((field) => (
 					<DetailRow key={field.key} label={field.header}>

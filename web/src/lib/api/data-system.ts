@@ -48,7 +48,7 @@ export type DataOperatorInput = {
 };
 export type DataOperator = DataOperatorInput & ResourceRow;
 
-export type RawRecord = { sourceId: string; sourceRow: number; cells: Record<string, string> };
+export type RawRecord = { sourceId: string; cells: Record<string, string> };
 export type RawRecordRow = RawRecord & ResourceRow;
 export type RawImportResult = { inserted: number; replaced: number; skipped: number };
 
