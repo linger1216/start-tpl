@@ -9,10 +9,11 @@ import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
+import { Tag } from "#/components/ui/tag";
 import { type DataSource, type DataSourceInput, dataApi, type SourceField } from "#/lib/api/data-system";
 import { pinyinKey } from "#/lib/pinyin-key";
 import { ConfigBasics, DataEditorDialog, type RuleRow, requiredText, ruleRow, uniqueText } from "./editor-kit";
-import { type DataEditorProps, DataResourcePage, DataStatus } from "./resource-page";
+import { type DataEditorProps, DataResourcePage } from "./resource-page";
 
 const ExcelHeaderImportDialog = lazy(() =>
 	import("#/components/modules/shared/excel-header-import-dialog").then((module) => ({
@@ -274,23 +275,79 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 	);
 }
 
+/**
+ * 数据源详情(只读)。
+ *
+ * 结构是「**怎么读 → 读哪些列**」:上面一行说清读取位置(工作表 / 表头行 / 数据起始行),
+ * 下面把有效列摊成一张表 —— 业务键与 Excel 表头**并排对照**才对得上「这一列从哪来、写进哪个
+ * JSON 字段」。旧版把每列拆成两行 DetailRow(键一行、表头一行),列一多就分不清谁配谁。
+ */
 function SourceDetails({ record }: { record: DataSource }) {
+	const fields = record.config.fields;
 	return (
-		<div>
-			<DetailRow label="状态">
-				<DataStatus value={record.status} />
-			</DetailRow>
-			<DetailRow label="共享范围">{record.share === 1 ? "已共享" : "私有"}</DetailRow>
-			<DetailRow label="工作表">{record.config.sheet}</DetailRow>
-			<DetailRow label="表头行">{record.config.headerRow}</DetailRow>
-			<DetailRow label="数据起始行">{record.config.dataStartRow}</DetailRow>
-			{record.config.fields.map(({ key, header, required }) => (
-				<DetailRow key={key} label={key}>
-					{header}
-					{required ? "（必填）" : ""}
+		<>
+			<div>
+				<DetailRow label="共享范围">{record.share === 1 ? "已共享" : "私有"}</DetailRow>
+				<DetailRow label="读取位置">
+					<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+						<Tag variant="outline" className="font-mono text-xs">
+							{record.config.sheet}
+						</Tag>
+						<span className="text-xs text-muted-foreground">
+							表头第 {record.config.headerRow} 行 · 数据从第 {record.config.dataStartRow} 行起
+						</span>
+					</span>
 				</DetailRow>
-			))}
-		</div>
+			</div>
+			<section className="space-y-1.5">
+				<div className="flex items-center justify-between gap-2">
+					<span className="text-xs font-medium text-muted-foreground">有效列（按 Excel 列序）</span>
+					<Tag variant="secondary" className="tabular-nums text-xs">
+						{fields.length} 列
+					</Tag>
+				</div>
+				{fields.length === 0 ? (
+					<p className="text-sm text-muted-foreground">(还没有有效列)</p>
+				) : (
+					<div className="overflow-hidden rounded-lg border border-border">
+						{/*
+						 * 表头 `sticky` 钉在滚动区顶部 —— 22 列的时候不钉住,往下滚就不知道
+						 * 第 11 行那两个长串哪个是表头、哪个是键了。背景必须不透明(bg-muted 会被
+						 * 行从底下透出来,所以用实色 `bg-card` + 上浮层级)。
+						 */}
+						<div className="sticky top-0 z-10 grid grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_3.5rem] items-center gap-2 border-b border-border bg-card px-2.5 py-1.5 text-xs font-medium tracking-[0.05em] text-muted-foreground">
+							<span />
+							<span>Excel 表头</span>
+							<span>业务键</span>
+							<span className="text-center">必填</span>
+						</div>
+						{fields.map(({ key, header, required }, index) => (
+							<div
+								key={key}
+								className="grid grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_3.5rem] items-center gap-2 border-b border-border/60 px-2.5 py-1.5 text-sm transition-colors last:border-0 hover:bg-muted/40"
+							>
+								<span className="text-right text-xs text-muted-foreground tabular-nums">{index + 1}</span>
+								<span className="truncate" title={header}>
+									{header}
+								</span>
+								<span className="truncate font-mono text-xs text-muted-foreground" title={key}>
+									{key}
+								</span>
+								<span className="flex justify-center">
+									{required ? (
+										<Tag variant="outline" className="px-1.5 text-xs">
+											必填
+										</Tag>
+									) : (
+										<span className="text-xs text-muted-foreground/60">—</span>
+									)}
+								</span>
+							</div>
+						))}
+					</div>
+				)}
+			</section>
+		</>
 	);
 }
 

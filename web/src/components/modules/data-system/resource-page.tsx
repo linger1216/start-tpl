@@ -243,6 +243,7 @@ export function DataResourcePage<T extends Row, TInput>({
 				<DetailDialog
 					open
 					title={viewing ? getName(viewing) : "编辑记录"}
+					tag={details.data ? <DataStatus value={details.data.status} /> : null}
 					meta={details.data ? { id: details.data.id, updatedAt: details.data.updatedAt } : undefined}
 					onOpenChange={(open) => {
 						if (!open) {

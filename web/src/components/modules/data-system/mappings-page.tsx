@@ -19,7 +19,7 @@ import {
 	ruleRow,
 	uniqueText,
 } from "./editor-kit";
-import { type DataEditorProps, DataResourcePage, DataStatus } from "./resource-page";
+import { type DataEditorProps, DataResourcePage } from "./resource-page";
 
 type FieldPair = { target: string; from: string };
 type StrategyDraft = { key: string; primary: boolean; pairs: RuleRow<FieldPair>[] };
@@ -235,9 +235,6 @@ function MappingDetails({ record }: { record: DataMapping }) {
 		<div>
 			<DetailRow label="治理 Pipeline">{pipeline.data?.name ?? record.pipelineId}</DetailRow>
 			<DetailRow label="目标主体类型">{record.targetSubjectType}</DetailRow>
-			<DetailRow label="状态">
-				<DataStatus value={record.status} />
-			</DetailRow>
 			{record.mapping.matchStrategies.map((strategy) => (
 				<DetailRow key={strategy.key} label={`策略 ${strategy.key}${strategy.primary ? " · 主标识" : ""}`}>
 					{Object.entries(strategy.match).map(([target, from]) => (

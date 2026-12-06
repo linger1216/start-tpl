@@ -32,7 +32,7 @@ import {
 	valueTypes,
 } from "./editor-kit";
 import { FieldProvenance } from "./provenance";
-import { type DataEditorProps, DataResourcePage, DataStatus } from "./resource-page";
+import { type DataEditorProps, DataResourcePage } from "./resource-page";
 
 const SUBJECT_NAME_HISTORY = "subjectName";
 const booleanOptions = [
@@ -302,9 +302,6 @@ function SubjectDetails({ record }: { record: DataSubject }) {
 				</div>
 			</DetailRow>
 			<DetailRow label="主体类型">{record.subjectType}</DetailRow>
-			<DetailRow label="状态">
-				<DataStatus value={record.status} />
-			</DetailRow>
 			{Object.entries(record.attrs ?? {}).map(([key, attr]) => (
 				<DetailRow key={key} label={key}>
 					<div className="flex items-baseline justify-between gap-3">

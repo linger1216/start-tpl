@@ -31,7 +31,7 @@ import {
 	valueTypes,
 } from "./editor-kit";
 import { PipelineImportDialog } from "./import-dialog";
-import { type DataEditorProps, DataResourcePage, DataStatus } from "./resource-page";
+import { type DataEditorProps, DataResourcePage } from "./resource-page";
 
 const stepNames = { trim: "去首尾空格", normalize_date: "日期标准化", split_contact: "联系人拆分" };
 const typeOptions = [
@@ -296,9 +296,6 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 	return (
 		<div>
 			<DetailRow label="数据源">{source.data?.name ?? record.sourceId}</DetailRow>
-			<DetailRow label="状态">
-				<DataStatus value={record.status} />
-			</DetailRow>
 			<DetailRow label="共享范围">{record.share === 1 ? "已共享" : "私有"}</DetailRow>
 			{steps.map((step, index) => {
 				const output = step.op === "split_contact" ? [step.outputs.name, step.outputs.phone].join("、") : step.output;
