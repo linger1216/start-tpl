@@ -145,6 +145,28 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 					queryFn: ({ signal }) => apiRequest<Page<T>>("GET", path, { query, signal }),
 				}),
 		},
+		/** 取全部匹配行(不分页)—— 导出用;分页上限 100 页,足够覆盖手工维护的原始数据。 */
+		all: {
+			queryOptions: (query: Omit<ListQuery, "page" | "pageSize">) =>
+				queryOptions({
+					queryKey: [...queryKey, "all", query],
+					queryFn: async ({ signal }) => {
+						const rows: T[] = [];
+						let total = 0;
+						for (let page = 1; page === 1 || rows.length < total; page += 1) {
+							const result = await apiRequest<Page<T>>("GET", path, {
+								query: { ...query, page, pageSize: 100 },
+								signal,
+							});
+							const next = result.rows ?? [];
+							if (next.length === 0) break;
+							rows.push(...next);
+							total = result.total;
+						}
+						return rows;
+					},
+				}),
+		},
 		options: {
 			queryOptions: () =>
 				queryOptions({

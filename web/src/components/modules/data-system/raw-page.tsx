@@ -1,13 +1,16 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Table2, Upload } from "lucide-react";
+import { Columns3, Plus, Rows3, Table2, Upload } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
+import { ColumnToggle } from "#/components/modules/shared/column-toggle";
 import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
+import { ExcelExportButton } from "#/components/modules/shared/excel-actions";
 import { LedgerCard } from "#/components/modules/shared/ledger-card";
 import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
+import { StatCards } from "#/components/modules/shared/stat-cards";
 import { ActionButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
@@ -116,8 +119,19 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 		onError: toastApiError,
 	});
 
+	// 导出列:与屏幕上同序(`行号` + 每个有效列),供 ExcelExportButton 用。
+	const excelColumns = [
+		{ key: "row", label: "行号", width: 8 },
+		...source.config.fields.map((field) => ({ key: field.key, label: field.header, width: 20 })),
+	];
+	const excelRows = (rows: RawRecordRow[]) =>
+		rows.map((row) => ({
+			row: row.sourceRow,
+			...Object.fromEntries(source.config.fields.map((field) => [field.key, row.cells[field.key] ?? ""])),
+		}));
+
 	const col = createAppColumnHelper<RawRecordRow>();
-	const { table } = useLedgerTable({
+	const { table, persistColumns } = useLedgerTable({
 		columns: [
 			col.display({
 				id: "row",
@@ -164,22 +178,49 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 
 	return (
 		<div className="space-y-3 pt-3">
+			<StatCards
+				items={[
+					{
+						key: "total",
+						label: "原始记录",
+						value: list.isError ? "—" : total,
+						Icon: Rows3,
+						tone: "bg-hue-blue-soft text-hue-blue-fg",
+						unit: "行",
+					},
+					{
+						key: "columns",
+						label: "有效列",
+						value: source.config.fields.length,
+						Icon: Columns3,
+						tone: "bg-hue-teal-soft text-hue-teal-fg",
+						unit: "列",
+					},
+					{
+						key: "page",
+						label: "本页记录",
+						value: list.isError ? "—" : tableRows.length,
+						Icon: Table2,
+						tone: "bg-hue-amber-soft text-hue-amber-fg",
+						unit: "行",
+					},
+				]}
+			/>
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<p className="text-xs text-muted-foreground">
-					{source.config.sheet} · 表头第 {source.config.headerRow} 行 · {source.config.fields.length} 列
+					工作表 {source.config.sheet} · 表头第 {source.config.headerRow} 行 · 数据从第 {source.config.dataStartRow}{" "}
+					行起
 				</p>
-				<div className="flex flex-wrap items-center gap-2">
-					{canImport ? (
-						<Button variant="outline" size="sm" onClick={() => setImporting(true)}>
-							<Upload className="size-3.5" /> 导入 Excel
-						</Button>
-					) : null}
-					{canAdd ? (
-						<Button size="sm" onClick={() => setForm({})}>
-							<Plus className="size-3.5" /> 新增行
-						</Button>
-					) : null}
-				</div>
+				{canImport ? (
+					<Button variant="outline" size="sm" onClick={() => setImporting(true)}>
+						<Upload className="size-3.5" /> 导入 Excel
+					</Button>
+				) : null}
+				{canAdd ? (
+					<Button size="sm" onClick={() => setForm({})}>
+						<Plus className="size-3.5" /> 新增行
+					</Button>
+				) : null}
 			</div>
 			<LedgerToolbar
 				search={keyword}
@@ -188,6 +229,24 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 					setKeyword(next);
 					table.setPageIndex(0);
 				}}
+				actions={
+					<>
+						<ColumnToggle table={table} onPersist={persistColumns} />
+						<ExcelExportButton
+							columns={excelColumns}
+							rows={excelRows(tableRows)}
+							total={total}
+							fileName={`${source.name}-原始数据`}
+							loadRows={async () =>
+								excelRows(
+									await client.fetchQuery(
+										dataApi.rawRecords.all.queryOptions({ sourceId: source.id, keyword: keyword.trim() }),
+									),
+								)
+							}
+						/>
+					</>
+				}
 			/>
 			{list.isError ? <Alert variant="danger">{toApiError(list.error).message}</Alert> : null}
 			<LedgerCard
