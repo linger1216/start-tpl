@@ -1,12 +1,14 @@
 import { Database, Upload, X } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
 import { toast } from "sonner";
+import type { ExcelHeaderResult } from "#/components/modules/shared/excel-header-import-dialog";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { type DataSource, type DataSourceInput, dataApi, type SourceField } from "#/lib/api/data-system";
 import { pinyinKey } from "#/lib/pinyin-key";
 import { ConfigBasics, DataEditorDialog, type RuleRow, requiredText, ruleRow, uniqueText } from "./editor-kit";
@@ -36,6 +38,8 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		(initial?.config.fields ?? []).map((field) => ruleRow({ ...field, keyEdited: Boolean(field.key) })),
 	);
 	const [headerImportOpen, setHeaderImportOpen] = useState(false);
+	/** 从 Excel 识别的��工作簿里有哪些工作表;没识别过就为空,工作表退回手填。 */
+	const [sheetNames, setSheetNames] = useState<string[]>([]);
 
 	function saveSource() {
 		const name = requiredText(config.name, "名称");
@@ -45,18 +49,25 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 			throw new Error("数据起始行要在表头行之后");
 		}
 		if (!fields.length) throw new Error("请添加至少一列有效字段");
-		const sourceFields = fields.map(({ data }) => ({
-			key: requiredText(data.key, "业务键"),
-			header: requiredText(data.header, "Excel 表头"),
-			required: data.required ?? false,
-		}));
-		uniqueText(
-			sourceFields.map(({ key }) => key),
-			"业务键",
-		);
+		// 先按行点出空值(说清是第几个字段的哪一格),再做跨行查重。
+		// 空值的行号必须比查重先报 —— 空串会成片"重复",报出来只会误导。
+		const sourceFields = fields.map(({ data }, index) => {
+			const n = index + 1;
+			if (!data.header.trim()) throw new Error(`第 ${n} 个字段的 Excel 表头不能为空`);
+			if (!data.key.trim()) throw new Error(`第 ${n} 个字段的业务键不能为空`);
+			return {
+				key: data.key.trim(),
+				header: data.header.trim(),
+				required: data.required ?? false,
+			};
+		});
 		uniqueText(
 			sourceFields.map(({ header }) => header),
 			"Excel 表头",
+		);
+		uniqueText(
+			sourceFields.map(({ key }) => key),
+			"业务键",
 		);
 		onSave({
 			name,
@@ -68,12 +79,13 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 	}
 
 	/** Excel 识别出的表头 → 有效列;与识别结果同名的手工列被替换,其余手工列保留。 */
-	function applyHeaders(result: { sheet: string; headerRow: number; headers: string[] }) {
+	function applyHeaders(result: ExcelHeaderResult) {
 		const headers = result.headers.map((header) => header.trim()).filter(Boolean);
 		if (!headers.length) {
 			toast.error("没有识别到可用表头。");
 			return;
 		}
+		setSheetNames(result.sheets);
 		const used = new Set<string>();
 		const detected = headers.map((header) => {
 			const base = pinyinKey(header) || "field";
@@ -89,7 +101,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		setFields([...detected.map(ruleRow), ...kept]);
 		setConfig((current) => ({
 			...current,
-			sheet: current.sheet || result.sheet,
+			sheet: result.sheet,
 			headerRow: result.headerRow,
 			dataStartRow: Math.max(current.dataStartRow, result.headerRow + 1),
 		}));
@@ -126,17 +138,39 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 				shared={config.share}
 				onShared={(share) => setConfig({ ...config, share })}
 			/>
-			<DetailRow label="读取位置" hint="工作表是 Excel 里的页签名；表头行是列名所在行，数据从下一行开始读。">
+			<DetailRow
+				label="读取位置"
+				hint={
+					sheetNames.length > 0
+						? "工作表是 Excel 里的页签名；表头行是列名所在行，数据从下一行开始读。"
+						: "先「从 Excel 识别」可把工作表变成下拉；没识别过就手填页签名。"
+				}
+			>
 				<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem]">
 					<Label htmlFor="data-source-sheet" className="grid gap-1 text-xs font-normal text-muted-foreground">
 						工作表
-						<Input
-							id="data-source-sheet"
-							value={config.sheet}
-							placeholder="如 房屋"
-							maxLength={31}
-							onChange={(event) => setConfig({ ...config, sheet: event.target.value })}
-						/>
+						{sheetNames.length > 0 ? (
+							<Select value={config.sheet} onValueChange={(value) => setConfig({ ...config, sheet: value ?? "" })}>
+								<SelectTrigger id="data-source-sheet" aria-label="工作表" className="w-full">
+									<SelectValue>{config.sheet || "请选择工作表"}</SelectValue>
+								</SelectTrigger>
+								<SelectContent alignItemWithTrigger={false} align="start">
+									{sheetNames.map((name) => (
+										<SelectItem key={name} value={name}>
+											{name}
+										</SelectItem>
+									))}
+								</SelectContent>
+							</Select>
+						) : (
+							<Input
+								id="data-source-sheet"
+								value={config.sheet}
+								placeholder="如 房屋"
+								maxLength={31}
+								onChange={(event) => setConfig({ ...config, sheet: event.target.value })}
+							/>
+						)}
 					</Label>
 					<Label htmlFor="data-source-header-row" className="grid gap-1 text-xs font-normal text-muted-foreground">
 						表头行

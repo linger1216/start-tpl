@@ -20,6 +20,8 @@ type SheetPreview = { name: string; rows: string[][] };
 export type ExcelHeaderResult = {
 	/** 工作表名 */
 	sheet: string;
+	/** 文件里所有非空工作表,供调用方把「工作表」做成下拉 */
+	sheets: string[];
 	/** 表头行号(1 起,与「表头行」配置同一口径) */
 	headerRow: number;
 	/** 列名,按列序;空列保留空串,让调用方自己决定跳不跳 */
@@ -115,7 +117,7 @@ export function ExcelHeaderImportDialog({
 	}
 
 	function importFields() {
-		onImport({ sheet: sheetName, headerRow: headerIndex + 1, headers });
+		onImport({ sheet: sheetName, sheets: sheets.map((sheet) => sheet.name), headerRow: headerIndex + 1, headers });
 		onOpenChange(false);
 	}
 

@@ -1,6 +1,5 @@
 import { type ReactNode, useState } from "react";
 import { ActionButton } from "#/components/ui/action-button";
-import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import {
@@ -46,8 +45,21 @@ export function requiredText(value: string, label: string) {
 	return trimmed;
 }
 
+/**
+ * 校验一组值互不重复;重复时点名**哪些值、在第几个字段**,
+ * 免得用户对着几十行有效列自己找。
+ */
 export function uniqueText(values: string[], label: string) {
-	if (new Set(values).size !== values.length) throw new Error(`${label}不能重复`);
+	const counts = new Map<string, number[]>();
+	values.forEach((value, index) => {
+		const slots = counts.get(value);
+		if (slots) slots.push(index + 1);
+		else counts.set(value, [index + 1]);
+	});
+	const clashes = [...counts].filter(([, slots]) => slots.length > 1);
+	if (clashes.length === 0) return;
+	const detail = clashes.map(([value, slots]) => `「${value}」在第 ${slots.join("、")} 个字段重复`).join("；");
+	throw new Error(`${label}不能重复：${detail}`);
 }
 
 export function DataEditorDialog({
@@ -95,9 +107,9 @@ export function DataEditorDialog({
 						<DialogBody className="space-y-3 pr-1">
 							{children}
 							{validationError || error ? (
-								<div role="alert">
-									<Alert variant="danger">{validationError || error}</Alert>
-								</div>
+								<p role="alert" className="text-sm text-destructive">
+									{validationError || error}
+								</p>
 							) : null}
 						</DialogBody>
 						<DialogFooter>
