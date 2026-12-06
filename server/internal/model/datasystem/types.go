@@ -55,13 +55,37 @@ type StepParams struct {
 // Operator 是可复用的治理规则模板:操作 + 参数一次配好,治理步骤只引用它。
 type Operator struct {
 	Metadata
-	ID      string     `json:"-"`
-	Name    string     `json:"name"`
-	Op      string     `json:"op"`
-	Params  StepParams `json:"params"`
-	Share   int        `json:"share"`
-	Status  int        `json:"-"`
-	CanManage bool     `json:"canManage"`
+	ID        string     `json:"-"`
+	Name      string     `json:"name"`
+	Op        string     `json:"op"`
+	Params    StepParams `json:"params"`
+	Share     int        `json:"share"`
+	Status    int        `json:"-"`
+	CanManage bool       `json:"canManage"`
+}
+
+// RawRecord 是一条原始数据记录:cells 的键是数据源业务键,值是该单元格的原始文本。
+type RawRecord struct {
+	Metadata
+	ID        string            `json:"-"`
+	SourceID  string            `json:"sourceId"`
+	SourceRow int               `json:"sourceRow"`
+	Cells     map[string]string `json:"cells"`
+	Status    int               `json:"-"`
+}
+
+// RawImportResult 是 Excel 导入原始数据的统计。
+type RawImportResult struct {
+	Inserted int `json:"inserted"`
+	Replaced int `json:"replaced"`
+	Skipped  int `json:"skipped"`
+}
+
+// OperatorSample 是算子预览的一行:同一份输入,分别给出各输出的结果。
+type OperatorSample struct {
+	Input   string            `json:"input"`
+	Outputs map[string]string `json:"outputs"`
+	Error   string            `json:"error,omitempty"`
 }
 
 // Step 是治理步骤:引用一个算子,并绑定本数据源里实际的输入/输出字段。

@@ -24,6 +24,7 @@ func New() *Controller { return &Controller{} }
 const (
 	sourcePath   = "/data-system/sources"
 	operatorPath = "/data-system/operators"
+	rawPath      = "/data-system/raw"
 	pipelinePath = "/data-system/pipelines"
 	mappingPath  = "/data-system/mappings"
 	subjectPath  = "/data-system/subjects"
@@ -174,6 +175,90 @@ func (c *Controller) RemoveDataSources(ctx context.Context, req *v1.RemoveDataSo
 	return &v1.RemoveDataSourcesRes{Removed: removed}, nil
 }
 
+func dataRawRecord(item service.RawRecord) v1.DataRawRecord {
+	return v1.DataRawRecord{
+		CommonDto: v1.NewCommon(item.ID, item.Status, item.CreatedBy, item.UpdatedBy, item.CreatedAt, item.Metadata.UpdatedAt),
+		RawRecord: item,
+	}
+}
+
+func (c *Controller) ListDataRawRecords(ctx context.Context, req *v1.ListDataRawRecordsReq) (*v1.ListDataRawRecordsRes, error) {
+	actor, err := dataActor(ctx, "", rawPath)
+	if err != nil {
+		return nil, err
+	}
+	items, total, err := service.ListRawRecords(ctx, actor, req.SourceId, dataListFilter(req.DataPageReq, "", ""))
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListDataRawRecordsRes{Rows: dataItems(items, dataRawRecord), Total: total}, nil
+}
+
+func (c *Controller) GetDataRawRecord(ctx context.Context, req *v1.GetDataRawRecordReq) (*v1.GetDataRawRecordRes, error) {
+	actor, err := dataActor(ctx, "", rawPath)
+	if err != nil {
+		return nil, err
+	}
+	item, err := service.GetRawRecord(ctx, actor, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	result := dataRawRecord(item)
+	return &result, nil
+}
+
+func (c *Controller) CreateDataRawRecord(ctx context.Context, req *v1.CreateDataRawRecordReq) (*v1.CreateDataRawRecordRes, error) {
+	return saveDataRawRecord(ctx, "add", "", req.DataRawRecordInput)
+}
+
+func (c *Controller) UpdateDataRawRecord(ctx context.Context, req *v1.UpdateDataRawRecordReq) (*v1.UpdateDataRawRecordRes, error) {
+	return saveDataRawRecord(ctx, "edit", req.Id, req.DataRawRecordInput)
+}
+
+func saveDataRawRecord(ctx context.Context, action, id string, input v1.DataRawRecordInput) (*v1.DataRawRecord, error) {
+	actor, err := dataActor(ctx, "sys:data_raw:"+action, rawPath)
+	if err != nil {
+		return nil, err
+	}
+	item, err := service.SaveRawRecord(ctx, actor, service.RawRecord{
+		ID: id, Status: inputStatus(input.Status),
+		SourceID: input.SourceId, SourceRow: input.SourceRow, Cells: input.Cells,
+	})
+	if err != nil {
+		return nil, err
+	}
+	result := dataRawRecord(item)
+	return &result, nil
+}
+
+func (c *Controller) RemoveDataRawRecords(ctx context.Context, req *v1.RemoveDataRawRecordsReq) (*v1.RemoveDataRawRecordsRes, error) {
+	actor, err := dataActor(ctx, "sys:data_raw:remove", rawPath)
+	if err != nil {
+		return nil, err
+	}
+	ids, err := dataRemoveIDs(req.Ids)
+	if err != nil {
+		return nil, err
+	}
+	removed, err := service.RemoveRawRecords(ctx, actor, ids)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.RemoveDataRawRecordsRes{Removed: removed}, nil
+}
+
+func (c *Controller) ImportDataRawRecords(ctx context.Context, req *v1.ImportDataRawRecordsReq) (*v1.ImportDataRawRecordsRes, error) {
+	actor, err := dataActor(ctx, "sys:data_raw:import", rawPath, sourcePath)
+	if err != nil {
+		return nil, err
+	}
+	result, err := service.ImportRawRecords(ctx, actor, req.SourceId, req.FileName, req.FileBase64, req.Replace)
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 func dataOperator(item service.Operator) v1.DataOperator {
 	return v1.DataOperator{
 		CommonDto: v1.NewCommon(item.ID, item.Status, item.CreatedBy, item.UpdatedBy, item.CreatedAt, item.Metadata.UpdatedAt),
@@ -228,6 +313,22 @@ func saveDataOperator(ctx context.Context, action, id string, input v1.DataOpera
 	}
 	result := dataOperator(item)
 	return &result, nil
+}
+
+func (c *Controller) PreviewDataOperator(ctx context.Context, req *v1.PreviewDataOperatorReq) (*v1.PreviewDataOperatorRes, error) {
+	actor, err := dataActor(ctx, "", operatorPath, pipelinePath)
+	if err != nil {
+		return nil, err
+	}
+	item, err := service.GetOperator(ctx, actor, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	samples, err := service.PreviewOperator(item, req.Samples)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.PreviewDataOperatorRes{Samples: samples}, nil
 }
 
 func (c *Controller) RemoveDataOperators(ctx context.Context, req *v1.RemoveDataOperatorsReq) (*v1.RemoveDataOperatorsRes, error) {

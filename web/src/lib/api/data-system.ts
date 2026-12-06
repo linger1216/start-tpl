@@ -48,6 +48,10 @@ export type DataOperatorInput = {
 };
 export type DataOperator = DataOperatorInput & ResourceRow;
 
+export type RawRecord = { sourceId: string; sourceRow: number; cells: Record<string, string> };
+export type RawRecordRow = RawRecord & ResourceRow;
+export type RawImportResult = { inserted: number; replaced: number; skipped: number };
+
 export type DataPipelineInput = {
 	name: string;
 	sourceId: string;
@@ -189,6 +193,7 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 export const dataApi = {
 	sources: dataResource<DataSource, DataSourceInput>("/data-sources"),
 	operators: dataResource<DataOperator, DataOperatorInput>("/data-operators"),
+	rawRecords: dataResource<RawRecordRow, RawRecord>("/data-raw-records"),
 	pipelines: dataResource<DataPipeline, DataPipelineInput>("/data-pipelines"),
 	mappings: dataResource<DataMapping, DataMappingInput>("/data-mappings"),
 	subjects: dataResource<DataSubject, DataSubjectInput>("/data-subjects"),
@@ -200,6 +205,26 @@ export const dataApi = {
 					apiRequest<Page<FieldHistoryEntry>>("GET", `/data-subjects/${encodeURIComponent(id)}/field-history`, {
 						query: { fieldKey, page, pageSize },
 						signal,
+					}),
+			}),
+	},
+	operatorPreview: {
+		mutationOptions: (id: string) =>
+			mutationOptions({
+				mutationFn: (samples: string[]) =>
+					apiRequest<{ samples: Array<{ input: string; outputs: Record<string, string>; error?: string }> }>(
+						"POST",
+						`/data-operators/${encodeURIComponent(id)}/previews`,
+						{ body: { samples } },
+					),
+			}),
+	},
+	rawImport: {
+		mutationOptions: () =>
+			mutationOptions({
+				mutationFn: async ({ sourceId, file, replace }: { sourceId: string; file: File; replace: boolean }) =>
+					apiRequest<RawImportResult>("POST", "/data-raw-records/imports", {
+						body: { sourceId, replace, ...(await encodeWorkbook(file)) },
 					}),
 			}),
 	},

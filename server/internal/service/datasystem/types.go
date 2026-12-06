@@ -4,29 +4,32 @@ package datasystem
 import "stacktpl/server/internal/model/datasystem"
 
 type (
-	Actor         = datasystem.Actor
-	Metadata      = datasystem.Metadata
-	SourceField   = datasystem.SourceField
-	SourceConfig  = datasystem.SourceConfig
-	Source        = datasystem.Source
-	SplitOutputs  = datasystem.SplitOutputs
-	StepParams    = datasystem.StepParams
-	Step          = datasystem.Step
-	Operator      = datasystem.Operator
-	OutputField   = datasystem.OutputField
-	OutputSchema  = datasystem.OutputSchema
-	Pipeline      = datasystem.Pipeline
-	MatchStrategy = datasystem.MatchStrategy
-	FieldMap      = datasystem.FieldMap
-	MappingConfig = datasystem.MappingConfig
-	Mapping       = datasystem.Mapping
-	Attribute     = datasystem.Attribute
-	Subject       = datasystem.Subject
-	Origin        = datasystem.Origin
-	Issue         = datasystem.Issue
-	Change        = datasystem.Change
-	Preview       = datasystem.Preview
-	HistoryEvent  = datasystem.HistoryEvent
-	HistoryEntry  = datasystem.HistoryEntry
-	ImportResult  = datasystem.ImportResult
+	Actor           = datasystem.Actor
+	Metadata        = datasystem.Metadata
+	SourceField     = datasystem.SourceField
+	SourceConfig    = datasystem.SourceConfig
+	Source          = datasystem.Source
+	SplitOutputs    = datasystem.SplitOutputs
+	StepParams      = datasystem.StepParams
+	Step            = datasystem.Step
+	Operator        = datasystem.Operator
+	OperatorSample  = datasystem.OperatorSample
+	RawRecord       = datasystem.RawRecord
+	RawImportResult = datasystem.RawImportResult
+	OutputField     = datasystem.OutputField
+	OutputSchema    = datasystem.OutputSchema
+	Pipeline        = datasystem.Pipeline
+	MatchStrategy   = datasystem.MatchStrategy
+	FieldMap        = datasystem.FieldMap
+	MappingConfig   = datasystem.MappingConfig
+	Mapping         = datasystem.Mapping
+	Attribute       = datasystem.Attribute
+	Subject         = datasystem.Subject
+	Origin          = datasystem.Origin
+	Issue           = datasystem.Issue
+	Change          = datasystem.Change
+	Preview         = datasystem.Preview
+	HistoryEvent    = datasystem.HistoryEvent
+	HistoryEntry    = datasystem.HistoryEntry
+	ImportResult    = datasystem.ImportResult
 )

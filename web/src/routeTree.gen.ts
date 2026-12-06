@@ -20,6 +20,7 @@ import { Route as mainDataSystemIndexRouteImport } from './routes/(main)/data-sy
 import { Route as mainDataSystemMappingsRouteImport } from './routes/(main)/data-system/mappings'
 import { Route as mainDataSystemOperatorsRouteImport } from './routes/(main)/data-system/operators'
 import { Route as mainDataSystemPipelinesRouteImport } from './routes/(main)/data-system/pipelines'
+import { Route as mainDataSystemRawRouteImport } from './routes/(main)/data-system/raw'
 import { Route as mainDataSystemSourcesRouteImport } from './routes/(main)/data-system/sources'
 import { Route as mainDataSystemSubjectsRouteImport } from './routes/(main)/data-system/subjects'
 import { Route as mainSettingsIndexRouteImport } from './routes/(main)/settings/index'
@@ -93,6 +94,11 @@ const mainDataSystemOperatorsRoute = mainDataSystemOperatorsRouteImport.update({
 const mainDataSystemPipelinesRoute = mainDataSystemPipelinesRouteImport.update({
   id: '/data-system/pipelines',
   path: '/data-system/pipelines',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainDataSystemRawRoute = mainDataSystemRawRouteImport.update({
+  id: '/data-system/raw',
+  path: '/data-system/raw',
   getParentRoute: () => mainRouteRoute,
 } as any)
 const mainDataSystemSourcesRoute = mainDataSystemSourcesRouteImport.update({
@@ -208,6 +214,7 @@ export interface FileRoutesByFullPath {
   '/data-system/mappings': typeof mainDataSystemMappingsRoute
   '/data-system/operators': typeof mainDataSystemOperatorsRoute
   '/data-system/pipelines': typeof mainDataSystemPipelinesRoute
+  '/data-system/raw': typeof mainDataSystemRawRoute
   '/data-system/sources': typeof mainDataSystemSourcesRoute
   '/data-system/subjects': typeof mainDataSystemSubjectsRoute
   '/settings/data-plugins': typeof mainSettingsDataPluginsRoute
@@ -240,6 +247,7 @@ export interface FileRoutesByTo {
   '/data-system/mappings': typeof mainDataSystemMappingsRoute
   '/data-system/operators': typeof mainDataSystemOperatorsRoute
   '/data-system/pipelines': typeof mainDataSystemPipelinesRoute
+  '/data-system/raw': typeof mainDataSystemRawRoute
   '/data-system/sources': typeof mainDataSystemSourcesRoute
   '/data-system/subjects': typeof mainDataSystemSubjectsRoute
   '/settings/data-plugins': typeof mainSettingsDataPluginsRoute
@@ -274,6 +282,7 @@ export interface FileRoutesById {
   '/(main)/data-system/mappings': typeof mainDataSystemMappingsRoute
   '/(main)/data-system/operators': typeof mainDataSystemOperatorsRoute
   '/(main)/data-system/pipelines': typeof mainDataSystemPipelinesRoute
+  '/(main)/data-system/raw': typeof mainDataSystemRawRoute
   '/(main)/data-system/sources': typeof mainDataSystemSourcesRoute
   '/(main)/data-system/subjects': typeof mainDataSystemSubjectsRoute
   '/(main)/settings/data-plugins': typeof mainSettingsDataPluginsRoute
@@ -308,6 +317,7 @@ export interface FileRouteTypes {
     | '/data-system/mappings'
     | '/data-system/operators'
     | '/data-system/pipelines'
+    | '/data-system/raw'
     | '/data-system/sources'
     | '/data-system/subjects'
     | '/settings/data-plugins'
@@ -340,6 +350,7 @@ export interface FileRouteTypes {
     | '/data-system/mappings'
     | '/data-system/operators'
     | '/data-system/pipelines'
+    | '/data-system/raw'
     | '/data-system/sources'
     | '/data-system/subjects'
     | '/settings/data-plugins'
@@ -373,6 +384,7 @@ export interface FileRouteTypes {
     | '/(main)/data-system/mappings'
     | '/(main)/data-system/operators'
     | '/(main)/data-system/pipelines'
+    | '/(main)/data-system/raw'
     | '/(main)/data-system/sources'
     | '/(main)/data-system/subjects'
     | '/(main)/settings/data-plugins'
@@ -480,6 +492,13 @@ declare module '@tanstack/react-router' {
       path: '/data-system/pipelines'
       fullPath: '/data-system/pipelines'
       preLoaderRoute: typeof mainDataSystemPipelinesRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/data-system/raw': {
+      id: '/(main)/data-system/raw'
+      path: '/data-system/raw'
+      fullPath: '/data-system/raw'
+      preLoaderRoute: typeof mainDataSystemRawRouteImport
       parentRoute: typeof mainRouteRoute
     }
     '/(main)/data-system/sources': {
@@ -632,6 +651,7 @@ interface mainRouteRouteChildren {
   mainDataSystemMappingsRoute: typeof mainDataSystemMappingsRoute
   mainDataSystemOperatorsRoute: typeof mainDataSystemOperatorsRoute
   mainDataSystemPipelinesRoute: typeof mainDataSystemPipelinesRoute
+  mainDataSystemRawRoute: typeof mainDataSystemRawRoute
   mainDataSystemSourcesRoute: typeof mainDataSystemSourcesRoute
   mainDataSystemSubjectsRoute: typeof mainDataSystemSubjectsRoute
   mainSettingsDataPluginsRoute: typeof mainSettingsDataPluginsRoute
@@ -662,6 +682,7 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainDataSystemMappingsRoute: mainDataSystemMappingsRoute,
   mainDataSystemOperatorsRoute: mainDataSystemOperatorsRoute,
   mainDataSystemPipelinesRoute: mainDataSystemPipelinesRoute,
+  mainDataSystemRawRoute: mainDataSystemRawRoute,
   mainDataSystemSourcesRoute: mainDataSystemSourcesRoute,
   mainDataSystemSubjectsRoute: mainDataSystemSubjectsRoute,
   mainSettingsDataPluginsRoute: mainSettingsDataPluginsRoute,

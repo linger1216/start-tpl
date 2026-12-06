@@ -1,0 +1,313 @@
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Plus, Table2, Upload } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { PageFrame } from "#/components/layout/page-frame";
+import { PageHeader } from "#/components/layout/page-header";
+import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
+import { DetailDialog } from "#/components/modules/shared/detail-dialog";
+import { LedgerCard } from "#/components/modules/shared/ledger-card";
+import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
+import { ActionButton } from "#/components/ui/action-button";
+import { Alert } from "#/components/ui/alert";
+import { Button } from "#/components/ui/button";
+import { DetailRow } from "#/components/ui/detail-row";
+import { Input } from "#/components/ui/input";
+import { Spinner } from "#/components/ui/spinner";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
+import { Tag } from "#/components/ui/tag";
+import { useLedgerTable } from "#/hooks/use-ledger-table";
+import { usePageSize } from "#/hooks/use-para-prefs";
+import { useHasPerm } from "#/hooks/use-perms";
+import { type DataSource, dataApi, type RawRecordRow } from "#/lib/api/data-system";
+import { toApiError, toastApiError } from "#/lib/api/error";
+import { createAppColumnHelper } from "#/lib/table";
+import { DataEditorDialog } from "./editor-kit";
+import { RawImportDialog } from "./raw-import-dialog";
+
+/**
+ * 原始数据 —— **一个数据源一个页签**,页签按数据源动态生成。
+ *
+ * 页签内的表格是数据源有效列的直接投影:表头用 Excel 表头名(cells 的键是业务键),
+ * 关键字在整行 cells 里匹配。增删改查与 Excel 导入都挂在当前页签的数据源上。
+ */
+export function DataRawPage() {
+	const sources = useQuery(dataApi.sources.options.queryOptions());
+	const rows = sources.data ?? [];
+	const [activeId, setActiveId] = useState("");
+
+	// 数据源刷新后,若当前页签不在了(被删/改名),退到第一个。
+	const currentId = rows.some((row) => row.id === activeId) ? activeId : (rows[0]?.id ?? "");
+
+	return (
+		<PageFrame>
+			<PageHeader title="原始数据" description="按数据源查看、编辑和导入原始行；每个页签对应一个数据源。" />
+			{sources.isError ? <Alert variant="danger">{toApiError(sources.error).message}</Alert> : null}
+			{sources.isPending ? <Spinner className="size-4" /> : null}
+			{!sources.isPending && rows.length === 0 ? (
+				<p className="text-sm text-muted-foreground">还没有数据源 —— 先到「数据源」里配置一个 Excel 数据源。</p>
+			) : null}
+			{rows.length > 0 ? (
+				<Tabs value={currentId} onValueChange={(value) => setActiveId(String(value))}>
+					<TabsList className="flex-wrap">
+						{rows.map((source) => (
+							<TabsTrigger key={source.id} value={source.id}>
+								{source.name}
+							</TabsTrigger>
+						))}
+					</TabsList>
+					{rows.map((source) => (
+						<TabsContent key={source.id} value={source.id}>
+							<RawTab source={source} active={source.id === currentId} />
+						</TabsContent>
+					))}
+				</Tabs>
+			) : null}
+		</PageFrame>
+	);
+}
+
+function RawTab({ source, active }: { source: DataSource; active: boolean }) {
+	const client = useQueryClient();
+	const canAdd = useHasPerm("sys:data_raw:add");
+	const canEdit = useHasPerm("sys:data_raw:edit");
+	const canRemove = useHasPerm("sys:data_raw:remove");
+	const canImport = useHasPerm("sys:data_raw:import");
+	const defaultPageSize = usePageSize();
+	const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: defaultPageSize });
+	const [keyword, setKeyword] = useState("");
+	const [form, setForm] = useState<{ id?: string } | null>(null);
+	const [viewing, setViewing] = useState<RawRecordRow | null>(null);
+	const [deleting, setDeleting] = useState<RawRecordRow | null>(null);
+	const [importing, setImporting] = useState(false);
+
+	const list = useQuery({
+		...dataApi.rawRecords.list.queryOptions({
+			sourceId: source.id,
+			page: pagination.pageIndex + 1,
+			pageSize: pagination.pageSize,
+			keyword: keyword.trim(),
+		}),
+		enabled: active,
+		placeholderData: keepPreviousData,
+	});
+	const details = useQuery({ ...dataApi.rawRecords.detail.queryOptions(form?.id ?? ""), enabled: Boolean(form?.id) });
+	const tableRows = list.data?.rows ?? [];
+	const total = list.data?.total ?? 0;
+	const invalidate = () => client.invalidateQueries({ queryKey: dataApi.rawRecords.queryKey });
+	const save = useMutation({
+		...dataApi.rawRecords.save.mutationOptions(),
+		onSuccess: async () => {
+			setForm(null);
+			await invalidate();
+			toast.success("已保存");
+		},
+	});
+	const remove = useMutation({
+		...dataApi.rawRecords.remove.mutationOptions(),
+		onSuccess: async () => {
+			setDeleting(null);
+			if (tableRows.length === 1 && pagination.pageIndex > 0) {
+				setPagination((prev) => ({ ...prev, pageIndex: prev.pageIndex - 1 }));
+			}
+			await invalidate();
+			toast.success("已删除");
+		},
+		onError: toastApiError,
+	});
+
+	const col = createAppColumnHelper<RawRecordRow>();
+	const { table } = useLedgerTable({
+		columns: [
+			col.display({
+				id: "row",
+				header: "行号",
+				cell: ({ row }) => <span className="text-xs tabular-nums text-muted-foreground">{row.original.sourceRow}</span>,
+			}),
+			...source.config.fields.map((field) =>
+				col.display({
+					id: field.key,
+					header: field.header,
+					cell: ({ row }) => (
+						<span className="block max-w-56 truncate" title={row.original.cells[field.key] ?? ""}>
+							{row.original.cells[field.key] ?? ""}
+						</span>
+					),
+				}),
+			),
+			col.display({
+				id: "actions",
+				header: "操作",
+				cell: ({ row }) => (
+					<div className="flex items-center gap-3">
+						<ActionButton onClick={() => setViewing(row.original)}>详情</ActionButton>
+						{canEdit ? <ActionButton onClick={() => setForm({ id: row.original.id })}>编辑</ActionButton> : null}
+						{canRemove ? (
+							<ActionButton tone="danger" onClick={() => setDeleting(row.original)}>
+								删除
+							</ActionButton>
+						) : null}
+					</div>
+				),
+			}),
+		],
+		data: tableRows,
+		getRowId: (row) => row.id,
+		prefKey: `data-raw-${source.id}`,
+		manualPagination: true,
+		rowCount: total,
+		state: { pagination },
+		onPaginationChange: setPagination,
+	});
+
+	const editing = form?.id ? (details.data ?? null) : null;
+
+	return (
+		<div className="space-y-3 pt-3">
+			<div className="flex flex-wrap items-center justify-between gap-2">
+				<p className="text-xs text-muted-foreground">
+					{source.config.sheet} · 表头第 {source.config.headerRow} 行 · {source.config.fields.length} 列
+				</p>
+				<div className="flex flex-wrap items-center gap-2">
+					{canImport ? (
+						<Button variant="outline" size="sm" onClick={() => setImporting(true)}>
+							<Upload className="size-3.5" /> 导入 Excel
+						</Button>
+					) : null}
+					{canAdd ? (
+						<Button size="sm" onClick={() => setForm({})}>
+							<Plus className="size-3.5" /> 新增行
+						</Button>
+					) : null}
+				</div>
+			</div>
+			<LedgerToolbar
+				search={keyword}
+				searchPlaceholder="在整行里搜索"
+				onSearchChange={(next) => {
+					setKeyword(next);
+					table.setPageIndex(0);
+				}}
+			/>
+			{list.isError ? <Alert variant="danger">{toApiError(list.error).message}</Alert> : null}
+			<LedgerCard
+				title={source.name}
+				Icon={Table2}
+				count={total}
+				total={total}
+				busy={list.isFetching}
+				showSkeleton={list.isPending}
+				emptyText={list.isError ? "读取失败" : "还没有原始数据 —— 导入 Excel 或新增一行"}
+				table={table}
+			/>
+
+			{form && (!form.id || editing) ? (
+				<RawRecordEditor
+					key={form.id ?? "new"}
+					source={source}
+					initial={editing}
+					pending={save.isPending}
+					error={save.isError ? toApiError(save.error).message : null}
+					onCancel={() => setForm(null)}
+					onSave={(input) => save.mutate({ id: form.id, input })}
+				/>
+			) : null}
+			{viewing ? (
+				<DetailDialog
+					open
+					title={`第 ${viewing.sourceRow} 行`}
+					onOpenChange={(open) => {
+						if (!open) setViewing(null);
+					}}
+					onEdit={canEdit ? () => setForm({ id: viewing.id }) : undefined}
+				>
+					<div>
+						{source.config.fields.map((field) => (
+							<DetailRow key={field.key} label={field.header}>
+								<span className="wrap-break-word">{viewing.cells[field.key] || "—"}</span>
+							</DetailRow>
+						))}
+					</div>
+				</DetailDialog>
+			) : null}
+			<ConfirmDialog
+				open={Boolean(deleting)}
+				onOpenChange={(open) => {
+					if (!open && !remove.isPending) setDeleting(null);
+				}}
+				title={deleting ? `删除第 ${deleting.sourceRow} 行？` : "删除记录"}
+				description="删除后该行不再出现在原始数据里。"
+				isPending={remove.isPending}
+				onConfirm={() => {
+					if (deleting) remove.mutate(deleting.id);
+				}}
+			/>
+			{importing ? (
+				<RawImportDialog source={source} onClose={() => setImporting(false)} onDone={() => void invalidate()} />
+			) : null}
+		</div>
+	);
+}
+
+function RawRecordEditor({
+	source,
+	initial,
+	onSave,
+	...dialog
+}: {
+	source: DataSource;
+	initial: RawRecordRow | null;
+	pending: boolean;
+	error: string | null;
+	onCancel: () => void;
+	onSave: (input: { sourceId: string; sourceRow: number; cells: Record<string, string> }) => void;
+}) {
+	const [sourceRow, setSourceRow] = useState(() => initial?.sourceRow ?? 1);
+	const [cells, setCells] = useState<Record<string, string>>(() => {
+		const draft: Record<string, string> = {};
+		for (const field of source.config.fields) draft[field.key] = initial?.cells[field.key] ?? "";
+		return draft;
+	});
+
+	function saveRecord() {
+		const row = Number(sourceRow);
+		if (!Number.isInteger(row) || row < 1) throw new Error("行号必须为正整数");
+		onSave({ sourceId: source.id, sourceRow: row, cells });
+	}
+
+	return (
+		<DataEditorDialog
+			{...dialog}
+			title={initial ? "编辑原始数据" : "新增原始数据"}
+			description={`按「${source.name}」的有效列逐格填写，全部按原始文本保存。`}
+			onSubmit={saveRecord}
+		>
+			<DetailRow label="行号" htmlFor="data-raw-row" hint="导入时在源文件里的行号；手工新增可自定。">
+				<Input
+					id="data-raw-row"
+					type="number"
+					min={1}
+					value={sourceRow || ""}
+					onChange={(event) => setSourceRow(Number(event.target.value))}
+				/>
+			</DetailRow>
+			<div className="grid gap-2">
+				{source.config.fields.map((field) => (
+					<DetailRow key={field.key} label={field.header}>
+						<div className="flex items-center gap-2">
+							<Input
+								aria-label={field.header}
+								className="min-w-0 flex-1"
+								value={cells[field.key] ?? ""}
+								onChange={(event) => setCells((prev) => ({ ...prev, [field.key]: event.target.value }))}
+							/>
+							<Tag variant="outline" className="shrink-0 font-mono text-[11px]">
+								{field.key}
+							</Tag>
+						</div>
+					</DetailRow>
+				))}
+			</div>
+		</DataEditorDialog>
+	);
+}

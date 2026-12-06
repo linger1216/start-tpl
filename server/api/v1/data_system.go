@@ -103,6 +103,15 @@ type UpdateDataOperatorReq struct {
 }
 type UpdateDataOperatorRes = DataOperator
 
+type PreviewDataOperatorReq struct {
+	g.Meta  `path:"/data-operators/{id}/previews" method:"post" tags:"DataSystem" summary:"预览治理算子效果"`
+	Id      string   `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
+	Samples []string `json:"samples" p:"样例输入" v:"max-length:20"`
+}
+type PreviewDataOperatorRes struct {
+	Samples []datasystem.OperatorSample `json:"samples"`
+}
+
 type RemoveDataOperatorsReq struct {
 	g.Meta `path:"/data-operators" method:"delete" tags:"DataSystem" summary:"删除治理算子"`
 	Ids    string `json:"ids" in:"query" p:"ID 列表" v:"required|max-length:3699"`
@@ -253,6 +262,61 @@ type RemoveDataSubjectsReq struct {
 	Ids    string `json:"ids" in:"query" p:"ID 列表" v:"required|max-length:3699"`
 }
 type RemoveDataSubjectsRes = RemovedRes
+
+type DataRawRecord struct {
+	CommonDto
+	datasystem.RawRecord
+}
+
+type DataRawRecordInput struct {
+	SourceId  string            `json:"sourceId" p:"数据源 ID" v:"required|max-length:36"`
+	SourceRow int               `json:"sourceRow" p:"源文件行号" v:"min:1|max:10000"`
+	Cells     map[string]string `json:"cells" p:"单元格"`
+	Status    *int              `json:"status" p:"状态" v:"in:0,1"`
+}
+
+type ListDataRawRecordsReq struct {
+	g.Meta `path:"/data-raw-records" method:"get" tags:"DataSystem" summary:"原始数据列表"`
+	DataPageReq
+	SourceId string `json:"sourceId" p:"数据源 ID" v:"required|max-length:36"`
+}
+type ListDataRawRecordsRes struct {
+	Rows  []DataRawRecord `json:"rows"`
+	Total int             `json:"total"`
+}
+
+type GetDataRawRecordReq struct {
+	g.Meta `path:"/data-raw-records/{id}" method:"get" tags:"DataSystem" summary:"原始数据详情"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
+}
+type GetDataRawRecordRes = DataRawRecord
+
+type CreateDataRawRecordReq struct {
+	g.Meta `path:"/data-raw-records" method:"post" tags:"DataSystem" summary:"新建原始数据"`
+	DataRawRecordInput
+}
+type CreateDataRawRecordRes = DataRawRecord
+
+type UpdateDataRawRecordReq struct {
+	g.Meta `path:"/data-raw-records/{id}" method:"put" tags:"DataSystem" summary:"编辑原始数据"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
+	DataRawRecordInput
+}
+type UpdateDataRawRecordRes = DataRawRecord
+
+type RemoveDataRawRecordsReq struct {
+	g.Meta `path:"/data-raw-records" method:"delete" tags:"DataSystem" summary:"删除原始数据"`
+	Ids    string `json:"ids" in:"query" p:"ID 列表" v:"required|max-length:3699"`
+}
+type RemoveDataRawRecordsRes = RemovedRes
+
+type ImportDataRawRecordsReq struct {
+	g.Meta   `path:"/data-raw-records/imports" method:"post" tags:"DataSystem" summary:"导入原始数据"`
+	SourceId string `json:"sourceId" p:"数据源 ID" v:"required|max-length:36"`
+	Replace  bool   `json:"replace" p:"是否覆盖"`
+	DataWorkbookInput
+}
+type ImportDataRawRecordsRes = datasystem.RawImportResult
 
 type DataWorkbookInput struct {
 	FileName   string `json:"fileName" p:"文件名称" v:"required|max-length:255"`
