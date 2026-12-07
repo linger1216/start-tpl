@@ -43,25 +43,24 @@ type Source struct {
 	CanManage  bool         `json:"canManage"`
 }
 
-type SplitOutputs struct {
-	Name  string `json:"name"`
-	Phone string `json:"phone"`
+// OperatorSlot 是算子上的一个输入/输出槽:Key 给程序用,Label 给人看。
+type OperatorSlot struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
 }
 
-type StepParams struct {
-	Formats []string `json:"formats"`
-}
-
-// Operator 是可复用的治理规则模板:操作 + 参数一次配好,治理步骤只引用它。
-type Operator struct {
-	Metadata
-	ID        string     `json:"-"`
-	Name      string     `json:"name"`
-	Op        string     `json:"op"`
-	Params    StepParams `json:"params"`
-	Share     int        `json:"share"`
-	Status    int        `json:"-"`
-	CanManage bool       `json:"canManage"`
+// OperatorDef 是写在 Go 代码里的算子定义。新增算子只需在注册表里加一条,不用改 API 或数据库。
+//
+// Params 只是给人看的参数说明(如「日期格式:DD/MM/YYYY」);真正的参数固化成 Run 的闭包。
+type OperatorDef struct {
+	ID      string            `json:"id"`
+	Name    string            `json:"name"`
+	Summary string            `json:"summary"`
+	Params  string            `json:"params,omitempty"`
+	Inputs  []OperatorSlot    `json:"inputs"`
+	Outputs []OperatorSlot    `json:"outputs"`
+	Samples []map[string]string `json:"samples,omitempty"`
+	Run     func(inputs map[string]string) (map[string]string, error) `json:"-"`
 }
 
 // RawRecord 是一条原始数据记录:cells 的键是数据源业务键,值是该单元格的原始文本。
@@ -81,24 +80,21 @@ type RawImportResult struct {
 	Skipped  int `json:"skipped"`
 }
 
-// OperatorSample 是算子预览的一行:同一份输入,分别给出各输出的结果。
+// OperatorSample 是算子预览的一行:同一组输入槽值,给出各输出槽的结果。
 type OperatorSample struct {
-	Input   string            `json:"input"`
+	Inputs  map[string]string `json:"inputs"`
 	Outputs map[string]string `json:"outputs"`
 	Error   string            `json:"error,omitempty"`
 }
 
-// Step 是治理步骤:引用一个算子,并绑定本数据源里实际的输入/输出字段。
+// Step 是治理步骤:引用一个代码注册的算子,并绑定本数据源里实际的输入/输出字段。
 //
-// Op 与 Params **以算子为准**:保存与执行时都从 data_operator 重新解析并覆盖,
-// 客户端传来的值与库里存的快照都不作为依据 —— 这样改算子参数,所有引用它的步骤同步生效。
+// Inputs / Outputs 的键是算子槽位 Key,值是本数据源里的业务键。算子自身的参数
+// 固化在注册表条目的 Run 闭包里,步骤不再重复保存 op/params。
 type Step struct {
-	OperatorID string        `json:"operatorId"`
-	Input      string        `json:"input"`
-	Output     string        `json:"output,omitempty"`
-	Outputs    *SplitOutputs `json:"outputs,omitempty"`
-	Op         string        `json:"op,omitempty"`
-	Params     *StepParams   `json:"params,omitempty"`
+	OperatorID string            `json:"operatorId"`
+	Inputs     map[string]string `json:"inputs"`
+	Outputs    map[string]string `json:"outputs"`
 }
 
 type OutputField struct {

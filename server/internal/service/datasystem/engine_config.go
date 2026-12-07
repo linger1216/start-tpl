@@ -42,22 +42,37 @@ func ValidatePipeline(config SourceConfig, steps []Step, output OutputSchema) er
 	}
 	produced := make(map[string]bool)
 	for index, step := range steps {
-		if !available[step.Input] {
-			return fmt.Errorf("第 %d 个治理步骤的输入「%s」不可用", index+1, step.Input)
-		}
 		if step.OperatorID == "" {
 			return fmt.Errorf("第 %d 个治理步骤没有选择算子", index+1)
 		}
-		if err := validateGovernanceStep(step); err != nil {
+		operator, exists := FindOperator(step.OperatorID)
+		if !exists {
+			return fmt.Errorf("第 %d 个治理步骤引用了未知的治理算子「%s」", index+1, step.OperatorID)
+		}
+		if err := validateGovernanceStep(step, operator); err != nil {
 			return fmt.Errorf("第 %d 个治理步骤：%w", index+1, err)
 		}
-		if step.Op == "split_contact" {
-			available[step.Outputs.Name], available[step.Outputs.Phone] = true, true
-			produced[step.Outputs.Name], produced[step.Outputs.Phone] = true, true
-			continue
+		for _, slot := range operator.Inputs {
+			key, bound := step.Inputs[slot.Key]
+			if !bound || !validRuleKey(key) {
+				return fmt.Errorf("第 %d 个治理步骤缺少输入「%s」", index+1, slot.Label)
+			}
+			if !available[key] {
+				return fmt.Errorf("第 %d 个治理步骤的输入「%s」不可用", index+1, key)
+			}
 		}
-		available[step.Output] = true
-		produced[step.Output] = true
+		for _, slot := range operator.Outputs {
+			key, bound := step.Outputs[slot.Key]
+			if !bound || !validRuleKey(key) {
+				return fmt.Errorf("第 %d 个治理步骤缺少输出「%s」", index+1, slot.Label)
+			}
+			// 允许「原地修改」:输出键就是本步的某个输入键;否则不能与已有字段重名。
+			if available[key] && !stepUsesInput(step, key) {
+				return fmt.Errorf("第 %d 个治理步骤的输出「%s」与已有字段重名", index+1, key)
+			}
+			available[key] = true
+			produced[key] = true
+		}
 	}
 	if len(output.Fields) == 0 {
 		return fmt.Errorf("请声明至少一个治理输出字段")
@@ -84,31 +99,25 @@ func ValidatePipeline(config SourceConfig, steps []Step, output OutputSchema) er
 	return nil
 }
 
-func validateGovernanceStep(step Step) error {
-	switch step.Op {
-	case "trim", "normalize_date":
-		if !validRuleKey(step.Output) {
-			return fmt.Errorf("请填写输出业务键，首尾不能有空格")
+func validateGovernanceStep(step Step, operator OperatorDef) error {
+	seen := make(map[string]bool, len(operator.Outputs))
+	for _, slot := range operator.Outputs {
+		key := step.Outputs[slot.Key]
+		if seen[key] {
+			return fmt.Errorf("输出「%s」重复", key)
 		}
-		if step.Op == "normalize_date" {
-			// 算子已校验过参数形态;这里兜底防止有人绕过算子直接写入步骤。
-			if step.Params == nil || len(step.Params.Formats) == 0 {
-				return fmt.Errorf("日期标准化缺少日期格式")
-			}
-			for _, format := range step.Params.Formats {
-				if _, exists := dateLayouts[format]; !exists {
-					return fmt.Errorf("不支持日期格式「%s」", format)
-				}
-			}
-		}
-	case "split_contact":
-		if step.Outputs == nil || !validRuleKey(step.Outputs.Name) || !validRuleKey(step.Outputs.Phone) || step.Outputs.Name == step.Outputs.Phone {
-			return fmt.Errorf("姓名和手机号需要两个不同的输出业务键")
-		}
-	default:
-		return fmt.Errorf("未知治理操作「%s」", step.Op)
+		seen[key] = true
 	}
 	return nil
+}
+
+func stepUsesInput(step Step, key string) bool {
+	for _, bound := range step.Inputs {
+		if bound == key {
+			return true
+		}
+	}
+	return false
 }
 
 func ValidateMapping(output OutputSchema, mapping MappingConfig) error {

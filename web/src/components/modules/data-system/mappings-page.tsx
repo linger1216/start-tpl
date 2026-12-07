@@ -8,7 +8,13 @@ import { Input } from "#/components/ui/input";
 import { SearchSelect } from "#/components/ui/search-select";
 import { Switch } from "#/components/ui/switch";
 import { Tag } from "#/components/ui/tag";
-import { type DataMapping, type DataMappingInput, dataApi, type FieldMapping } from "#/lib/api/data-system";
+import {
+	type DataMapping,
+	type DataMappingInput,
+	dataApi,
+	type FieldMapping,
+	operatorsApi,
+} from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { DetailTable, RowIndex } from "./detail-kit";
 import {
@@ -63,6 +69,8 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 			: [ruleRow(emptyWrite())],
 	);
 	const pipelineQuery = useQuery(dataApi.pipelines.options.queryOptions());
+	const operatorQuery = useQuery(operatorsApi.list.all.queryOptions());
+	const operatorMap = new Map((operatorQuery.data ?? []).map((item) => [item.id, item]));
 	const pipelines = pipelineQuery.data ?? [];
 	const pipelineOptions = pipelines
 		.filter((pipeline) => basics.status === 0 || pipeline.status === 1 || pipeline.id === basics.pipelineId)
@@ -73,7 +81,7 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 		...dataApi.sources.detail.queryOptions(pipeline?.sourceId ?? ""),
 		enabled: Boolean(pipeline?.sourceId),
 	});
-	const outputLabels = outputLabelMap(pipeline, sourceQuery.data?.config.fields ?? []);
+	const outputLabels = outputLabelMap(pipeline, sourceQuery.data?.config.fields ?? [], operatorMap);
 	const outputOptions = (pipeline?.output.fields ?? []).map((field) => ({
 		value: field.key,
 		label: outputLabels.get(field.key) ?? field.key,
@@ -289,12 +297,14 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 
 function MappingDetails({ record }: { record: DataMapping }) {
 	const pipeline = useQuery(dataApi.pipelines.detail.queryOptions(record.pipelineId));
+	const operatorQuery = useQuery(operatorsApi.list.all.queryOptions());
+	const operatorMap = new Map((operatorQuery.data ?? []).map((item) => [item.id, item]));
 	const source = useQuery({
 		...dataApi.sources.detail.queryOptions(pipeline.data?.sourceId ?? ""),
 		enabled: Boolean(pipeline.data?.sourceId),
 	});
 	// 详情也显示可读的表头名,业务键留在 title 里。
-	const labels = outputLabelMap(pipeline.data, source.data?.config.fields ?? []);
+	const labels = outputLabelMap(pipeline.data, source.data?.config.fields ?? [], operatorMap);
 	const label = (key: string) => labels.get(key) ?? key;
 	const strategies = record.mapping.matchStrategies;
 	// 多个策略的条件摊平成一张表 —— 一行一个匹配条件,策略名带上,比「策略一栏、条件下再一栏」更好对。

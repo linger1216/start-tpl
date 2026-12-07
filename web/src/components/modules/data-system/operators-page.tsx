@@ -1,262 +1,369 @@
-import { useMutation } from "@tanstack/react-query";
-import { Play, SlidersHorizontal, X } from "lucide-react";
+import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
+import { Play, SlidersHorizontal, Waypoints, X } from "lucide-react";
 import { useState } from "react";
+import { PageFrame } from "#/components/layout/page-frame";
+import { PageHeader } from "#/components/layout/page-header";
+import { DetailDialog } from "#/components/modules/shared/detail-dialog";
+import { LedgerCard } from "#/components/modules/shared/ledger-card";
+import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
+import { StatCards } from "#/components/modules/shared/stat-cards";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
+import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Tag } from "#/components/ui/tag";
-import type { DataOperator, DataOperatorInput, OperatorOp } from "#/lib/api/data-system";
-import { dataApi } from "#/lib/api/data-system";
+import { useLedgerTable } from "#/hooks/use-ledger-table";
+import { usePageSize } from "#/hooks/use-para-prefs";
+import { type OperatorDef, type OperatorSample, operatorsApi } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { newId } from "#/lib/ids";
-import { ConfigBasics, DataEditorDialog, RuleSelect, requiredText } from "./editor-kit";
-import { type DataEditorProps, DataResourcePage } from "./resource-page";
+import { createAppColumnHelper } from "#/lib/table";
+import { DetailTable, RowIndex } from "./detail-kit";
 
-export const opLabels: Record<OperatorOp, string> = {
-	trim: "去首尾空格",
-	normalize_date: "日期标准化",
-	split_contact: "联系人拆分",
-};
-const opOptions = (Object.entries(opLabels) as Array<[OperatorOp, string]>).map(([value, label]) => ({ value, label }));
+const col = createAppColumnHelper<OperatorDef>();
 
-export const DATE_FORMATS = [
-	"YYYY-MM-DD",
-	"YYYY/MM/DD",
-	"YYYY-M-D",
-	"YYYY/M/D",
-	"DD/MM/YYYY",
-	"D/M/YYYY",
-	"MM/DD/YYYY",
-	"M/D/YYYY",
-	"DD-MM-YYYY",
-	"MM-DD-YYYY",
-	"M/D/YY",
-	"M-D-YY",
-] as const;
+/**
+ * 数据算子 —— **只读目录**。
+ *
+ * 算子写在 Go 代码里(service/datasystem/operator_registry.go),新增算子只需加一条注册项并重新编译;
+ * 这里只展示槽位与参数,并提供效果预览,没有增删改、共享与启用。
+ */
+export function DataOperatorsPage() {
+	const defaultPageSize = usePageSize();
+	const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: defaultPageSize });
+	const [keyword, setKeyword] = useState("");
+	const [viewing, setViewing] = useState<OperatorDef | null>(null);
+	const list = useQuery({
+		...operatorsApi.list.queryOptions({
+			page: pagination.pageIndex + 1,
+			pageSize: pagination.pageSize,
+			keyword: keyword.trim(),
+		}),
+		placeholderData: keepPreviousData,
+	});
+	const rows = list.data?.rows ?? [];
+	const total = list.data?.total ?? 0;
 
-type OperatorDraft = {
-	name: string;
-	op: OperatorOp;
-	formats: string;
-	share: 0 | 1;
-	status: 0 | 1;
-};
-
-function operatorDraft(initial: DataOperator | null): OperatorDraft {
-	return {
-		name: initial?.name ?? "",
-		op: initial?.op ?? "trim",
-		formats: initial?.params?.formats?.length ? initial.params.formats.join("，") : "",
-		share: initial?.share ?? 0,
-		status: initial?.status ?? 1,
-	};
-}
-
-function OperatorEditor({ initial, onSave, ...dialog }: DataEditorProps<DataOperator, DataOperatorInput>) {
-	const [draft, setDraft] = useState(() => operatorDraft(initial));
-
-	function saveOperator() {
-		const name = requiredText(draft.name, "名称");
-		const params: DataOperatorInput["params"] = { formats: [] };
-		if (draft.op === "normalize_date") {
-			const formats = draft.formats
-				.split(/[,，]/)
-				.map((format) => format.trim())
-				.filter(Boolean);
-			if (!formats.length) throw new Error("日期标准化需要至少一种日期格式");
-			params.formats = formats;
-		}
-		onSave({ name, op: draft.op, params, share: draft.share, status: draft.status });
-	}
+	const { table } = useLedgerTable({
+		columns: col.columns([
+			col.accessor("name", {
+				header: "算子",
+				size: 220,
+				cell: ({ row }) => (
+					<div className="min-w-0">
+						<span className="block truncate font-medium" title={row.original.name}>
+							{row.original.name}
+						</span>
+						<span className="block truncate font-mono text-[11px] text-muted-foreground" title={row.original.id}>
+							{row.original.id}
+						</span>
+					</div>
+				),
+			}),
+			col.accessor("summary", {
+				header: "说明",
+				size: 320,
+				cell: ({ row }) => (
+					<span className="block max-w-80 truncate text-muted-foreground" title={row.original.summary}>
+						{row.original.summary}
+					</span>
+				),
+			}),
+			col.display({
+				id: "params",
+				header: "参数",
+				size: 180,
+				cell: ({ row }) =>
+					row.original.params ? (
+						<span className="block truncate font-mono text-xs" title={row.original.params}>
+							{row.original.params}
+						</span>
+					) : (
+						<span className="text-muted-foreground/60">—</span>
+					),
+			}),
+			col.display({
+				id: "slots",
+				header: "槽位",
+				size: 200,
+				cell: ({ row }) => <SlotSummary operator={row.original} />,
+			}),
+			col.display({
+				id: "actions",
+				header: "操作",
+				size: 96,
+				cell: ({ row }) => <ActionButton onClick={() => setViewing(row.original)}>详情</ActionButton>,
+			}),
+		]),
+		data: rows,
+		getRowId: (row) => row.id,
+		prefKey: "data-operators",
+		manualPagination: true,
+		rowCount: total,
+		state: { pagination },
+		onPaginationChange: setPagination,
+	});
 
 	return (
-		<DataEditorDialog
-			{...dialog}
-			title={initial ? "编辑治理算子" : "新建治理算子"}
-			description="算子是一次配好、可复用的治理规则。治理步骤引用它，并绑定实际字段。"
-			onSubmit={saveOperator}
-		>
-			<ConfigBasics
-				name={draft.name}
-				onName={(name) => setDraft({ ...draft, name })}
-				status={draft.status}
-				onStatus={(status) => setDraft({ ...draft, status })}
-				shared={draft.share}
-				onShared={(share) => setDraft({ ...draft, share })}
+		<PageFrame>
+			<PageHeader
+				title="数据算子"
+				description="代码内置的治理算子目录：每个算子固定输入/输出槽，新增算子需改代码重新编译。"
 			/>
-			<DetailRow label="操作" hint="算子被治理步骤引用后，改这里会立即对所有引用生效。">
-				<RuleSelect
-					label="治理操作"
-					value={draft.op}
-					options={opOptions}
-					onChange={(op) => {
-						if (op) setDraft({ ...draft, op });
+			<div className="space-y-3">
+				<StatCards
+					items={[
+						{
+							key: "total",
+							label: "内置算子",
+							value: list.isError ? "—" : total,
+							Icon: SlidersHorizontal,
+							tone: "bg-hue-blue-soft text-hue-blue-fg",
+							unit: "个",
+						},
+						{
+							key: "multi",
+							label: "多输出算子",
+							value: list.isError ? "—" : rows.filter((row) => row.outputs.length > 1).length,
+							Icon: Waypoints,
+							tone: "bg-hue-teal-soft text-hue-teal-fg",
+							unit: "个",
+						},
+					]}
+				/>
+				<LedgerToolbar
+					search={keyword}
+					searchPlaceholder="按名称、ID 或说明搜索"
+					onSearchChange={(next) => {
+						setKeyword(next);
+						setPagination((prev) => ({ ...prev, pageIndex: 0 }));
 					}}
 				/>
-			</DetailRow>
-			{draft.op === "normalize_date" ? (
-				<DetailRow label="日期格式" htmlFor="data-operator-formats" hint="按先后顺序尝试，多个格式用逗号隔开。">
-					<Input
-						id="data-operator-formats"
-						value={draft.formats}
-						placeholder="如 DD/MM/YYYY，YYYY-MM-DD"
-						onChange={(event) => setDraft({ ...draft, formats: event.target.value })}
-					/>
-				</DetailRow>
-			) : null}
-			<p className="text-xs text-muted-foreground">
-				输入与输出由使用它的治理步骤决定：多数算子取一列、产出一列；联系人拆分取一列、产出姓名与手机号两列。
-			</p>
-		</DataEditorDialog>
+				{list.isError ? <Alert variant="danger">{toApiError(list.error).message}</Alert> : null}
+				<LedgerCard
+					title="算子目录"
+					Icon={SlidersHorizontal}
+					count={total}
+					total={total}
+					busy={list.isFetching}
+					showSkeleton={list.isPending}
+					emptyText={list.isError ? "读取失败" : "没有匹配的算子"}
+					table={table}
+				/>
+			</div>
+			{viewing ? <OperatorDetails operator={viewing} onClose={() => setViewing(null)} /> : null}
+		</PageFrame>
 	);
 }
 
-function OperatorDetails({ record }: { record: DataOperator }) {
+function SlotSummary({ operator }: { operator: OperatorDef }) {
 	return (
-		<div className="space-y-4">
-			<div>
-				<DetailRow label="操作">
-					<Tag variant="outline">{opLabels[record.op]}</Tag>
-				</DetailRow>
-				<DetailRow label="共享范围">{record.share === 1 ? "已共享" : "私有"}</DetailRow>
-				{record.op === "normalize_date" ? (
-					<DetailRow label="日期格式">
-						<span className="font-mono text-xs">{(record.params.formats ?? []).join("、") || "—"}</span>
-					</DetailRow>
-				) : null}
-			</div>
-			<OperatorPreview operator={record} />
-			<p className="text-xs text-muted-foreground">算子只定义「怎么做」；输入与输出字段在引用它的治理步骤里绑定。</p>
+		<div className="flex min-w-0 items-center gap-1 text-xs">
+			<span className="truncate text-muted-foreground" title={operator.inputs.map((slot) => slot.label).join("、")}>
+				{operator.inputs.map((slot) => slot.label).join("、")}
+			</span>
+			<span className="text-muted-foreground/50">→</span>
+			<span className="truncate" title={operator.outputs.map((slot) => slot.label).join("、")}>
+				{operator.outputs.map((slot) => slot.label).join("、")}
+			</span>
 		</div>
 	);
 }
 
+function OperatorDetails({ operator, onClose }: { operator: OperatorDef; onClose: () => void }) {
+	return (
+		<DetailDialog
+			open
+			title={operator.name}
+			onOpenChange={(open) => {
+				if (!open) onClose();
+			}}
+			tag={
+				<Tag variant="outline" className="font-mono text-[11px]">
+					{operator.id}
+				</Tag>
+			}
+		>
+			<div className="space-y-4">
+				<p className="text-sm text-muted-foreground">{operator.summary}</p>
+				{operator.params ? (
+					<DetailRow label="参数">
+						<span className="font-mono text-xs">{operator.params}</span>
+					</DetailRow>
+				) : null}
+				<DetailTable
+					title="输入 / 输出槽"
+					count={operator.inputs.length + operator.outputs.length}
+					countLabel="槽"
+					template="grid-cols-[2rem_5rem_minmax(0,1fr)_minmax(0,1fr)]"
+					header={["", "方向", "槽标签", "槽键"]}
+					rows={[
+						...operator.inputs.map((slot, index) => ({
+							key: `in-${slot.key}`,
+							cells: [
+								<RowIndex key="i" index={index} />,
+								<Tag key="d" variant="outline" className="w-fit px-1.5 text-xs">
+									输入
+								</Tag>,
+								<span key="l" className="truncate">
+									{slot.label}
+								</span>,
+								<span key="k" className="truncate font-mono text-xs text-muted-foreground">
+									{slot.key}
+								</span>,
+							],
+						})),
+						...operator.outputs.map((slot, index) => ({
+							key: `out-${slot.key}`,
+							cells: [
+								<RowIndex key="i" index={operator.inputs.length + index} />,
+								<Tag key="d" className="w-fit px-1.5 text-xs">
+									输出
+								</Tag>,
+								<span key="l" className="truncate">
+									{slot.label}
+								</span>,
+								<span key="k" className="truncate font-mono text-xs text-muted-foreground">
+									{slot.key}
+								</span>,
+							],
+						})),
+					]}
+				/>
+				<OperatorPreview operator={operator} />
+				<p className="text-xs text-muted-foreground">
+					算子只定义「怎么做」；治理步骤引用它时，再按槽位绑定本数据源的实际字段。
+				</p>
+			</div>
+		</DetailDialog>
+	);
+}
+
+type SampleRow = { id: string; values: Record<string, string> };
+
 /**
- * 算子预览 —— 用几条样例跑一遍算子,直接看输出。
- *
- * 样例可改:默认样例覆盖常见形态(带空格 / 多种日期写法 / 姓名手机号),
- * 用户想试自己的数据就改输入框。预览不落库、不影响任何配置。
+ * 效果预览 —— 每个输入槽一列，样例可改可增删；点运行后按输出槽显示结果或错误。
  */
-function OperatorPreview({ operator }: { operator: DataOperator }) {
-	const [samples, setSamples] = useState(() => defaultSamples(operator.op).map((value) => ({ id: newId(), value })));
-	const preview = useMutation(dataApi.operatorPreview.mutationOptions(operator.id));
-	const rows = preview.data?.samples ?? null;
+function OperatorPreview({ operator }: { operator: OperatorDef }) {
+	const [samples, setSamples] = useState<SampleRow[]>(() =>
+		(operator.samples?.length ? operator.samples : [{}]).map((values) => ({ id: newId(), values })),
+	);
+	const preview = useMutation(operatorsApi.preview.mutationOptions(operator.id));
+	const results: OperatorSample[] | null = preview.data?.samples ?? null;
+
+	function run() {
+		preview.mutate(samples.map((sample) => sample.values));
+	}
+
+	const template = `2rem repeat(${operator.inputs.length}, minmax(0,1fr)) repeat(${operator.outputs.length}, minmax(0,1fr)) 5rem`;
 
 	return (
 		<section className="space-y-2">
 			<div className="flex items-center justify-between gap-2">
 				<h3 className="text-sm font-medium">效果预览</h3>
-				<Button
-					variant="outline"
-					size="sm"
-					disabled={preview.isPending}
-					onClick={() => preview.mutate(samples.map((sample) => sample.value))}
-				>
+				<Button variant="outline" size="sm" disabled={preview.isPending} onClick={run}>
 					<Play className="size-3.5" />
 					{preview.isPending ? "运行中…" : "运行预览"}
 				</Button>
-			</div>
-			<div className="space-y-1.5 rounded-md border border-border p-2">
-				{samples.map((sample, index) => (
-					<div key={sample.id} className="flex items-center gap-2">
-						<span className="w-8 shrink-0 text-right text-xs text-muted-foreground tabular-nums">{index + 1}</span>
-						<Input
-							aria-label={`样例 ${index + 1}`}
-							className="h-8 min-w-0 flex-1 font-mono text-xs"
-							value={sample.value}
-							onChange={(event) =>
-								setSamples((prev) =>
-									prev.map((item) => (item.id === sample.id ? { ...item, value: event.target.value } : item)),
-								)
-							}
-						/>
-						<ActionIconButton
-							label={`移除样例 ${index + 1}`}
-							onClick={() => setSamples((prev) => prev.filter((item) => item.id !== sample.id))}
-						>
-							<X className="size-3.5" />
-						</ActionIconButton>
-					</div>
-				))}
-				<ActionButton onClick={() => setSamples((prev) => [...prev, { id: newId(), value: "" }])}>
-					新增样例
-				</ActionButton>
 			</div>
 			{preview.isError ? (
 				<p role="alert" className="text-sm text-destructive">
 					{toApiError(preview.error).message}
 				</p>
 			) : null}
-			{rows ? (
-				<div className="overflow-hidden rounded-lg border border-border">
-					<div className="grid grid-cols-[2rem_minmax(0,1fr)_minmax(0,1.4fr)] items-center gap-2 border-b border-border bg-card px-2.5 py-1.5 text-xs font-medium tracking-[0.05em] text-muted-foreground">
-						<span />
-						<span>输入</span>
-						<span>输出</span>
-					</div>
-					{rows.map((row, index) => {
-						const outputs = Object.entries(row.outputs).filter(([, value]) => value !== "");
-						return (
-							<div
-								key={row.input}
-								className="grid grid-cols-[2rem_minmax(0,1fr)_minmax(0,1.4fr)] items-start gap-2 border-b border-border/60 px-2.5 py-1.5 text-sm last:border-0"
-							>
-								<span className="text-right text-xs text-muted-foreground tabular-nums">{index + 1}</span>
-								<span className="wrap-break-word font-mono text-xs" title={row.input}>
-									{row.input || "（空）"}
-								</span>
-								{row.error ? (
-									<span className="text-xs text-destructive">{row.error}</span>
-								) : outputs.length ? (
-									<span className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-xs">
-										{outputs.map(([label, value]) => (
-											<span key={label} className="wrap-break-word">
-												<span className="text-muted-foreground">{label}：</span>
-												{value}
-											</span>
-										))}
-									</span>
-								) : (
-									<span className="text-xs text-muted-foreground">（空）</span>
-								)}
-							</div>
-						);
-					})}
+			<div className="overflow-hidden rounded-lg border border-border">
+				<div
+					className="grid items-center gap-2 border-b border-border bg-card px-2.5 py-1.5 text-xs font-medium tracking-[0.05em] text-muted-foreground"
+					style={{ gridTemplateColumns: template }}
+				>
+					<span />
+					{operator.inputs.map((slot) => (
+						<span key={slot.key} className="truncate">
+							输入·{slot.label}
+						</span>
+					))}
+					{operator.outputs.map((slot) => (
+						<span key={slot.key} className="truncate">
+							输出·{slot.label}
+						</span>
+					))}
+					<span />
 				</div>
-			) : (
-				<p className="text-xs text-muted-foreground">点「运行预览」，用上面的样例看这个算子的实际输出。</p>
-			)}
+				{samples.map((sample, index) => {
+					const result = results?.[index];
+					return (
+						<div
+							key={sample.id}
+							className="grid items-center gap-2 border-b border-border/60 px-2.5 py-1.5 last:border-0"
+							style={{ gridTemplateColumns: template }}
+						>
+							<span className="text-right text-xs text-muted-foreground tabular-nums">{index + 1}</span>
+							{operator.inputs.map((slot) => (
+								<Input
+									key={slot.key}
+									aria-label={`样例 ${index + 1} 的${slot.label}`}
+									className="h-8 min-w-0 font-mono text-xs"
+									value={sample.values[slot.key] ?? ""}
+									onChange={(event) =>
+										setSamples((prev) =>
+											prev.map((item) =>
+												item.id === sample.id
+													? { ...item, values: { ...item.values, [slot.key]: event.target.value } }
+													: item,
+											),
+										)
+									}
+								/>
+							))}
+							{operator.outputs.map((slot) => (
+								<span
+									key={slot.key}
+									className={
+										result?.error
+											? "truncate text-xs text-destructive"
+											: "truncate font-mono text-xs text-muted-foreground"
+									}
+									title={result?.error ?? result?.outputs[slot.key] ?? ""}
+								>
+									{result?.error ? "—" : (result?.outputs[slot.key] ?? "")}
+								</span>
+							))}
+							<ActionIconButton
+								label={`移除样例 ${index + 1}`}
+								onClick={() => setSamples((prev) => prev.filter((item) => item.id !== sample.id))}
+							>
+								<X className="size-3.5" />
+							</ActionIconButton>
+						</div>
+					);
+				})}
+				{results?.some((result) => result.error) ? (
+					<div className="grid gap-1 border-t border-border px-2.5 py-2">
+						{results.flatMap((result, index) =>
+							result.error
+								? [
+										<p key={`err-${samples[index]?.id ?? index}`} role="alert" className="text-xs text-destructive">
+											第 {index + 1} 条：{result.error}
+										</p>,
+									]
+								: [],
+						)}
+					</div>
+				) : null}
+				<div className="border-t border-border px-2.5 py-2">
+					<ActionButton
+						onClick={() =>
+							setSamples((prev) => [
+								...prev,
+								{ id: newId(), values: Object.fromEntries(operator.inputs.map((slot) => [slot.key, ""])) },
+							])
+						}
+					>
+						新增样例
+					</ActionButton>
+				</div>
+			</div>
 		</section>
-	);
-}
-
-function defaultSamples(op: OperatorOp) {
-	if (op === "normalize_date") return ["05/12/2026", "2026年1月2日", "不是日期"];
-	if (op === "split_contact") return ["张三（19988232211）", "李四(138 0013 8000)"];
-	return [" 张三 ", "  H-001  "];
-}
-
-export function DataOperatorsPage() {
-	return (
-		<DataResourcePage
-			title="治理算子"
-			description="把治理操作和参数配成可复用的规则，供数据治理的步骤引用。"
-			Icon={SlidersHorizontal}
-			permission="data_operator"
-			resource={dataApi.operators}
-			getName={(row) => row.name}
-			columns={[
-				{ key: "op", label: "操作", render: (row) => opLabels[row.op] },
-				{
-					key: "params",
-					label: "参数",
-					render: (row) => (row.op === "normalize_date" ? (row.params.formats ?? []).join("、") || "—" : "—"),
-				},
-				{ key: "share", label: "共享", render: (row) => (row.share === 1 ? "已共享" : "私有") },
-			]}
-			Editor={OperatorEditor}
-			Details={OperatorDetails}
-		/>
 	);
 }

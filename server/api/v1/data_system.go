@@ -62,21 +62,11 @@ type RemoveDataSourcesReq struct {
 }
 type RemoveDataSourcesRes = RemovedRes
 
-type DataOperator struct {
-	CommonDto
-	datasystem.Operator
-}
-
-type DataOperatorInput struct {
-	Name   string                `json:"name" p:"名称" v:"required|max-length:128"`
-	Op     string                `json:"op" p:"操作" v:"required|in:trim,normalize_date,split_contact"`
-	Params datasystem.StepParams `json:"params" p:"参数"`
-	Share  int                   `json:"share" p:"共享" v:"in:0,1"`
-	Status *int                  `json:"status" p:"状态" v:"in:0,1"`
-}
+// DataOperator 是代码注册的算子目录条目,不是数据库记录:没有状态/共享/管理权。
+type DataOperator = datasystem.OperatorDef
 
 type ListDataOperatorsReq struct {
-	g.Meta `path:"/data-operators" method:"get" tags:"DataSystem" summary:"治理算子列表"`
+	g.Meta `path:"/data-operators" method:"get" tags:"DataSystem" summary:"数据算子列表"`
 	DataPageReq
 }
 type ListDataOperatorsRes struct {
@@ -85,38 +75,19 @@ type ListDataOperatorsRes struct {
 }
 
 type GetDataOperatorReq struct {
-	g.Meta `path:"/data-operators/{id}" method:"get" tags:"DataSystem" summary:"治理算子详情"`
-	Id     string `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
+	g.Meta `path:"/data-operators/{id}" method:"get" tags:"DataSystem" summary:"数据算子详情"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required|max-length:64"`
 }
 type GetDataOperatorRes = DataOperator
 
-type CreateDataOperatorReq struct {
-	g.Meta `path:"/data-operators" method:"post" tags:"DataSystem" summary:"新建治理算子"`
-	DataOperatorInput
-}
-type CreateDataOperatorRes = DataOperator
-
-type UpdateDataOperatorReq struct {
-	g.Meta `path:"/data-operators/{id}" method:"put" tags:"DataSystem" summary:"编辑治理算子"`
-	Id     string `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
-	DataOperatorInput
-}
-type UpdateDataOperatorRes = DataOperator
-
 type PreviewDataOperatorReq struct {
-	g.Meta  `path:"/data-operators/{id}/previews" method:"post" tags:"DataSystem" summary:"预览治理算子效果"`
-	Id      string   `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
-	Samples []string `json:"samples" p:"样例输入" v:"max-length:20"`
+	g.Meta  `path:"/data-operators/{id}/previews" method:"post" tags:"DataSystem" summary:"预览数据算子效果"`
+	Id      string              `json:"id" in:"path" p:"ID" v:"required|max-length:64"`
+	Samples []map[string]string `json:"samples" p:"样例输入" v:"max-length:20"`
 }
 type PreviewDataOperatorRes struct {
 	Samples []datasystem.OperatorSample `json:"samples"`
 }
-
-type RemoveDataOperatorsReq struct {
-	g.Meta `path:"/data-operators" method:"delete" tags:"DataSystem" summary:"删除治理算子"`
-	Ids    string `json:"ids" in:"query" p:"ID 列表" v:"required|max-length:3699"`
-}
-type RemoveDataOperatorsRes = RemovedRes
 
 type DataPipeline struct {
 	CommonDto

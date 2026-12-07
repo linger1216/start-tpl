@@ -9,10 +9,9 @@ type (
 	SourceField     = datasystem.SourceField
 	SourceConfig    = datasystem.SourceConfig
 	Source          = datasystem.Source
-	SplitOutputs    = datasystem.SplitOutputs
-	StepParams      = datasystem.StepParams
+	OperatorSlot    = datasystem.OperatorSlot
+	OperatorDef     = datasystem.OperatorDef
 	Step            = datasystem.Step
-	Operator        = datasystem.Operator
 	OperatorSample  = datasystem.OperatorSample
 	RawRecord       = datasystem.RawRecord
 	RawImportResult = datasystem.RawImportResult

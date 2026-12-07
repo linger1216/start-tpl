@@ -108,17 +108,14 @@ func TestDataSystemExcelWorkflow(t *testing.T) {
 		"config": map[string]any{"sheet": "房屋", "headerRow": 1, "dataStartRow": 2, "fields": fields}}
 	sourceID := create("/data-sources", source)
 
-	// 先建三个治理算子,治理步骤只引用它们。
-	// 算子共享给其他用户后,他们建治理配置才能引用(与数据源一致:复用需授权)。
-	trimOp := create("/data-operators", map[string]any{"name": "去空格-" + suffix, "op": "trim", "share": 1})
-	splitOp := create("/data-operators", map[string]any{"name": "联系人拆分-" + suffix, "op": "split_contact", "share": 1})
-	dateOp := create("/data-operators", map[string]any{"name": "日期标准化-" + suffix, "op": "normalize_date", "share": 1,
-		"params": map[string]any{"formats": []string{"DD/MM/YYYY"}}})
+	// 算子写在代码注册表里,治理步骤直接引用稳定 ID。
+	trimOp, splitOp, dateOp := "trim", "split_contact", "normalize_date_dmy_slash"
 	steps := []map[string]any{
-		{"operatorId": trimOp, "input": "房屋编码", "output": "房屋编码"},
-		{"operatorId": trimOp, "input": "门牌号原文", "output": "标准门牌号"},
-		{"operatorId": splitOp, "input": "负责人", "outputs": map[string]string{"name": "负责人姓名", "phone": "负责人手机号"}},
-		{"operatorId": dateOp, "input": "登记日期", "output": "登记日期"},
+		{"operatorId": trimOp, "inputs": map[string]string{"value": "房屋编码"}, "outputs": map[string]string{"value": "房屋编码"}},
+		{"operatorId": trimOp, "inputs": map[string]string{"value": "门牌号原文"}, "outputs": map[string]string{"value": "标准门牌号"}},
+		{"operatorId": splitOp, "inputs": map[string]string{"value": "负责人"},
+			"outputs": map[string]string{"name": "负责人姓名", "phone": "负责人手机号"}},
+		{"operatorId": dateOp, "inputs": map[string]string{"value": "登记日期"}, "outputs": map[string]string{"value": "登记日期"}},
 	}
 	output := map[string]any{"fields": []map[string]any{
 		{"key": "房屋编码", "type": "text", "required": true}, {"key": "标准门牌号", "type": "text"},
@@ -345,7 +342,6 @@ func deleteDataSystemTestRow(t *testing.T, path, id string) error {
 	model := map[string]func(context.Context) *gdb.Model{
 		"/data-sources": dao.DataSource.Ctx, "/data-pipelines": dao.DataPipeline.Ctx,
 		"/data-mappings": dao.DataMapping.Ctx, "/data-subjects": dao.DataSubject.Ctx,
-		"/data-operators": dao.DataOperator.Ctx,
 	}[path]
 	if model == nil {
 		return fmt.Errorf("未知的测试资源路径 %s", path)

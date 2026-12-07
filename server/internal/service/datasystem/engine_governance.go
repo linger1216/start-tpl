@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/big"
+	"maps"
 	"regexp"
 	"strconv"
 	"strings"
@@ -34,22 +35,6 @@ type sourceColumn struct {
 	index  int
 	key    string
 	header string
-}
-
-var dateLayouts = map[string]string{
-	"YYYY-MM-DD": time.DateOnly,
-	"YYYY/MM/DD": "2006/01/02",
-	"YYYY-M-D":   "2006-1-2",
-	"YYYY/M/D":   "2006/1/2",
-	"DD/MM/YYYY": "02/01/2006",
-	"D/M/YYYY":   "2/1/2006",
-	"MM/DD/YYYY": "01/02/2006",
-	"M/D/YYYY":   "1/2/2006",
-	"DD-MM-YYYY": "02-01-2006",
-	"MM-DD-YYYY": "01-02-2006",
-	"M/D/YY":     "1/2/06",
-	"M-D-YY":     "1-2-06",
-	"YYYY年M月D日":  "2006年1月2日",
 }
 
 var contactPattern = regexp.MustCompile(`^([^()（）]+?)\s*[(（]\s*(\+?[0-9][0-9 -]*)\s*[)）]$`)
@@ -141,12 +126,14 @@ func governSourceRow(row int, raw map[string]sourceCell, inputs []SourceField, s
 		}
 	}
 	staged := make(map[string]sourceCell, len(raw)+len(steps))
-	for key, value := range raw {
-		staged[key] = value
-	}
+	maps.Copy(staged, raw)
 	for _, step := range steps {
-		if err := governStep(staged, step); err != nil {
-			issues = append(issues, sourceIssue("invalid_input", err.Error(), step.Input, row))
+		operator, found := FindOperator(step.OperatorID)
+		if !found {
+			continue // 配置校验已拦截,这里只防御执行期注册表变化
+		}
+		if err := runGovernanceStep(staged, step, operator); err != nil {
+			issues = append(issues, sourceIssue("invalid_input", err.Error(), firstInputKey(step), row))
 		}
 	}
 	for _, field := range fields {
@@ -174,51 +161,59 @@ func governSourceRow(row int, raw map[string]sourceCell, inputs []SourceField, s
 	return result, issues
 }
 
-func governStep(values map[string]sourceCell, step Step) error {
-	input := values[step.Input]
-	value := strings.TrimSpace(input.text)
-	switch step.Op {
-	case "trim":
-		values[step.Output] = sourceCell{text: value, raw: strings.TrimSpace(input.raw), header: input.header}
-	case "normalize_date":
-		delete(values, step.Output)
-		if value == "" {
-			return nil
+// runGovernanceStep 按注册表算子执行一步治理:收集输入槽、调用 Run、把输出写回 staged。
+//
+// 写回前先删除本次所有输出键,保证重复执行不遗留旧值(幂等)。
+func runGovernanceStep(values map[string]sourceCell, step Step, operator OperatorDef) error {
+	slotInputs := make(map[string]string, len(operator.Inputs))
+	headers := make([]string, 0, len(operator.Inputs))
+	inputKeys := make([]string, 0, len(operator.Inputs))
+	for _, slot := range operator.Inputs {
+		input := values[step.Inputs[slot.Key]]
+		slotInputs[slot.Key] = strings.TrimSpace(input.text)
+		inputKeys = append(inputKeys, step.Inputs[slot.Key])
+		if input.header != "" {
+			headers = append(headers, input.header)
 		}
-		normalized, err := normalizeSourceDate(value, step.Params)
-		if err != nil {
-			return fmt.Errorf("字段「%s」%w", step.Input, err)
+	}
+	header := strings.Join(uniqueStrings(headers), " / ")
+
+	for _, slot := range operator.Outputs {
+		delete(values, step.Outputs[slot.Key])
+	}
+	outputs, err := operator.Run(slotInputs)
+	if err != nil {
+		return fmt.Errorf("字段「%s」%w", inputKeys[0], err)
+	}
+	for _, slot := range operator.Outputs {
+		value, ok := outputs[slot.Key]
+		if !ok {
+			continue
 		}
-		values[step.Output] = sourceCell{text: normalized, header: input.header}
-	case "split_contact":
-		delete(values, step.Outputs.Name)
-		delete(values, step.Outputs.Phone)
-		if value == "" {
-			return nil
-		}
-		match := contactPattern.FindStringSubmatch(value)
-		if len(match) != 3 || strings.TrimSpace(match[1]) == "" {
-			return fmt.Errorf("字段「%s」应使用「姓名（手机号）」格式", step.Input)
-		}
-		values[step.Outputs.Name] = sourceCell{text: strings.TrimSpace(match[1]), header: input.header}
-		phone := strings.NewReplacer(" ", "", "-", "").Replace(match[2])
-		values[step.Outputs.Phone] = sourceCell{text: phone, header: input.header}
+		values[step.Outputs[slot.Key]] = sourceCell{text: value, header: header}
 	}
 	return nil
 }
 
-func normalizeSourceDate(value string, params *StepParams) (string, error) {
-	if date, err := time.Parse(time.DateOnly, value); err == nil && date.Year() > 0 {
-		return date.Format(time.DateOnly), nil
+// firstInputKey 取步骤第一个输入槽绑定的业务键,用于把执行错误归因到字段。
+func firstInputKey(step Step) string {
+	if operator, found := FindOperator(step.OperatorID); found && len(operator.Inputs) > 0 {
+		return step.Inputs[operator.Inputs[0].Key]
 	}
-	if params != nil {
-		for _, format := range params.Formats {
-			if date, err := time.Parse(dateLayouts[format], value); err == nil && date.Year() > 0 {
-				return date.Format(time.DateOnly), nil
-			}
+	return ""
+}
+
+func uniqueStrings(values []string) []string {
+	seen := make(map[string]bool, len(values))
+	results := make([]string, 0, len(values))
+	for _, value := range values {
+		if seen[value] {
+			continue
 		}
+		seen[value] = true
+		results = append(results, value)
 	}
-	return "", fmt.Errorf("的日期与配置格式不符")
+	return results
 }
 
 func sourceIssue(code, message, field string, row int) Issue {

@@ -25,28 +25,25 @@ export type ValueType = "text" | "date" | "number" | "boolean";
 export type FieldValue = string | number | boolean | null;
 export type GovernanceOutput = { key: string; type: ValueType; required?: boolean; fromRaw?: string };
 
-/**
- * 治理步骤:引用一个算子,并绑定本数据源里实际的输入/输出字段。
- * `op` / `params` 由后端按算子实时解析后回填,只读;提交时只需要 operatorId 与字段绑定。
- */
-export type GovernanceStep = {
-	operatorId: string;
-	input: string;
-	output?: string;
-	outputs?: { name: string; phone: string };
-	op?: OperatorOp;
-	params?: { formats?: string[] | null } | null;
+export type OperatorSlot = { key: string; label: string };
+
+/** 数据算子:后端 Go 代码注册的只读目录条目,不在数据库里。 */
+export type OperatorDef = {
+	id: string;
+	name: string;
+	summary: string;
+	params?: string;
+	inputs: OperatorSlot[];
+	outputs: OperatorSlot[];
+	samples?: Array<Record<string, string>>;
 };
 
-export type OperatorOp = "trim" | "normalize_date" | "split_contact";
-export type DataOperatorInput = {
-	name: string;
-	op: OperatorOp;
-	params: { formats?: string[] | null };
-	share: Status;
-	status: Status;
+/** 治理步骤:引用一个算子,按槽位绑定本数据源的输入/输出业务键。 */
+export type GovernanceStep = {
+	operatorId: string;
+	inputs: Record<string, string>;
+	outputs: Record<string, string>;
 };
-export type DataOperator = DataOperatorInput & ResourceRow;
 
 export type RawRecord = { sourceId: string; cells: Record<string, string> };
 export type RawRecordRow = RawRecord & ResourceRow;
@@ -214,7 +211,6 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 
 export const dataApi = {
 	sources: dataResource<DataSource, DataSourceInput>("/data-sources"),
-	operators: dataResource<DataOperator, DataOperatorInput>("/data-operators"),
 	rawRecords: dataResource<RawRecordRow, RawRecord>("/data-raw-records"),
 	pipelines: dataResource<DataPipeline, DataPipelineInput>("/data-pipelines"),
 	mappings: dataResource<DataMapping, DataMappingInput>("/data-mappings"),
@@ -228,17 +224,6 @@ export const dataApi = {
 						query: { fieldKey, page, pageSize },
 						signal,
 					}),
-			}),
-	},
-	operatorPreview: {
-		mutationOptions: (id: string) =>
-			mutationOptions({
-				mutationFn: (samples: string[]) =>
-					apiRequest<{ samples: Array<{ input: string; outputs: Record<string, string>; error?: string }> }>(
-						"POST",
-						`/data-operators/${encodeURIComponent(id)}/previews`,
-						{ body: { samples } },
-					),
 			}),
 	},
 	rawImport: {
@@ -271,3 +256,60 @@ export const dataApi = {
 };
 
 export type DataResource<TRow extends ResourceRow, TInput> = ReturnType<typeof dataResource<TRow, TInput>>;
+
+export type OperatorSample = { inputs: Record<string, string>; outputs: Record<string, string>; error?: string };
+
+/**
+ * 数据算子目录:只读,来自后端 Go 注册表。
+ * 没有增删改/共享/状态,所以不走通用 dataResource。
+ */
+export const operatorsApi = {
+	queryKey: ["data-system", "/data-operators"],
+	list: {
+		queryOptions: (query: { page: number; pageSize: number; keyword?: string }) =>
+			queryOptions({
+				queryKey: ["data-system", "/data-operators", "list", query],
+				queryFn: ({ signal }) => apiRequest<Page<OperatorDef>>("GET", "/data-operators", { query, signal }),
+			}),
+		/** 取全部算子,治理编辑器用它建 ID → 算子映射。 */
+		all: {
+			queryOptions: () =>
+				queryOptions({
+					queryKey: ["data-system", "/data-operators", "all"],
+					queryFn: async ({ signal }) => {
+						const rows: OperatorDef[] = [];
+						let total = 0;
+						for (let page = 1; page === 1 || rows.length < total; page += 1) {
+							const result = await apiRequest<Page<OperatorDef>>("GET", "/data-operators", {
+								query: { page, pageSize: 100 },
+								signal,
+							});
+							const next = result.rows ?? [];
+							if (next.length === 0) break;
+							rows.push(...next);
+							total = result.total;
+						}
+						return rows;
+					},
+				}),
+		},
+	},
+	detail: {
+		queryOptions: (id: string) =>
+			queryOptions({
+				queryKey: ["data-system", "/data-operators", "detail", id],
+				queryFn: ({ signal }) =>
+					apiRequest<OperatorDef>("GET", `/data-operators/${encodeURIComponent(id)}`, { signal }),
+				enabled: Boolean(id),
+			}),
+	},
+	preview: {
+		mutationOptions: (id: string) =>
+			mutationOptions({
+				mutationFn: (samples: Array<Record<string, string>>) =>
+					apiRequest<{ samples: OperatorSample[] }>("POST", `/data-operators/${encodeURIComponent(id)}/previews`, {
+						body: { samples },
+					}),
+			}),
+	},
+};

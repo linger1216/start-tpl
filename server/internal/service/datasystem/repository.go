@@ -34,6 +34,9 @@ func pageBounds(page, size int) (int, int) {
 	return max(1, min(page, 1_000_000)), min(size, 100)
 }
 
+// PageBounds 把请求页码收敛到服务端分页范围,供内存分页的资源(如算子目录)共用。
+func PageBounds(page, size int) (int, int) { return pageBounds(page, size) }
+
 func listDataRows[E any](model *gdb.Model, nameColumn string, filter ListFilter, fields ...any) ([]E, int, error) {
 	if term := strings.TrimSpace(filter.Keyword); term != "" {
 		model = model.WhereLike(nameColumn, "%"+term+"%")

@@ -16,7 +16,7 @@ import {
 import { Input } from "#/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Switch } from "#/components/ui/switch";
-import type { DataPipeline, FieldValue, SourceField, ValueType } from "#/lib/api/data-system";
+import type { DataPipeline, FieldValue, OperatorDef, SourceField, ValueType } from "#/lib/api/data-system";
 import { newId } from "#/lib/ids";
 import { cn } from "#/lib/utils";
 import { RowIndex } from "./detail-kit";
@@ -237,19 +237,31 @@ export const valueTypeOptions = Object.entries(valueTypes).map(([value, label]) 
 /**
  * 治理产出的业务键 → 显示名。
  *
- * 产出沿用它**输入**的名字(源字段的 Excel 表头);联系人拆分则拆成「…·姓名」「…·手机号」。
- * 显示名只给人看,程序里用的始终是业务键。
+ * 产出沿用它**输入**的名字(源字段的 Excel 表头);多输出槽算子按「输入名·槽标签」命名,
+ * 如联系人拆分得到「…·姓名」「…·手机号」。显示名只给人看,程序里用的始终是业务键。
  */
-export function outputLabels(pipeline: DataPipeline | undefined, sourceFields: SourceField[]) {
+export function outputLabels(
+	pipeline: DataPipeline | undefined,
+	sourceFields: SourceField[],
+	operatorMap: Map<string, OperatorDef>,
+) {
 	const labels = new Map<string, string>();
 	for (const field of sourceFields) labels.set(field.key, field.header);
 	for (const step of pipeline?.steps ?? []) {
-		const inputLabel = labels.get(step.input) ?? step.input;
-		if (step.outputs) {
-			labels.set(step.outputs.name, `${inputLabel}·姓名`);
-			labels.set(step.outputs.phone, `${inputLabel}·手机号`);
-		} else if (step.output) {
-			labels.set(step.output, inputLabel);
+		const operator = operatorMap.get(step.operatorId);
+		if (!operator) {
+			for (const key of Object.values(step.outputs ?? {})) labels.set(key, labels.get(key) ?? key);
+			continue;
+		}
+		const inputLabel = operator.inputs
+			.map((slot) => labels.get(step.inputs[slot.key]) ?? step.inputs[slot.key])
+			.filter(Boolean)
+			.join("·");
+		const single = operator.outputs.length === 1;
+		for (const slot of operator.outputs) {
+			const key = step.outputs[slot.key];
+			if (!key) continue;
+			labels.set(key, single ? inputLabel || key : `${inputLabel}·${slot.label}`);
 		}
 	}
 	return labels;

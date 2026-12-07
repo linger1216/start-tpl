@@ -259,92 +259,43 @@ func (c *Controller) ImportDataRawRecords(ctx context.Context, req *v1.ImportDat
 	return &result, nil
 }
 
-func dataOperator(item service.Operator) v1.DataOperator {
-	return v1.DataOperator{
-		CommonDto: v1.NewCommon(item.ID, item.Status, item.CreatedBy, item.UpdatedBy, item.CreatedAt, item.Metadata.UpdatedAt),
-		Operator:  item,
-	}
-}
-
 func (c *Controller) ListDataOperators(ctx context.Context, req *v1.ListDataOperatorsReq) (*v1.ListDataOperatorsRes, error) {
-	actor, err := dataActor(ctx, "", operatorPath, pipelinePath)
+	_, err := dataActor(ctx, "", operatorPath, pipelinePath)
 	if err != nil {
 		return nil, err
 	}
-	items, total, err := service.ListOperators(ctx, actor, dataListFilter(req.DataPageReq, "", ""))
-	if err != nil {
-		return nil, err
+	items := service.ListOperators(req.Keyword)
+	page, size := service.PageBounds(req.Page, req.PageSize)
+	total := len(items)
+	start := (page - 1) * size
+	if start > total {
+		start = total
 	}
-	return &v1.ListDataOperatorsRes{Rows: dataItems(items, dataOperator), Total: total}, nil
+	end := min(start+size, total)
+	return &v1.ListDataOperatorsRes{Rows: items[start:end], Total: total}, nil
 }
 
 func (c *Controller) GetDataOperator(ctx context.Context, req *v1.GetDataOperatorReq) (*v1.GetDataOperatorRes, error) {
-	actor, err := dataActor(ctx, "", operatorPath, pipelinePath)
-	if err != nil {
+	if _, err := dataActor(ctx, "", operatorPath, pipelinePath); err != nil {
 		return nil, err
 	}
-	item, err := service.GetOperator(ctx, actor, req.Id)
-	if err != nil {
-		return nil, err
+	item, found := service.FindOperator(req.Id)
+	if !found {
+		return nil, gerror.NewCode(consts.CodeNotFound, "数据算子不存在")
 	}
-	result := dataOperator(item)
-	return &result, nil
-}
-
-func (c *Controller) CreateDataOperator(ctx context.Context, req *v1.CreateDataOperatorReq) (*v1.CreateDataOperatorRes, error) {
-	return saveDataOperator(ctx, "add", "", req.DataOperatorInput)
-}
-
-func (c *Controller) UpdateDataOperator(ctx context.Context, req *v1.UpdateDataOperatorReq) (*v1.UpdateDataOperatorRes, error) {
-	return saveDataOperator(ctx, "edit", req.Id, req.DataOperatorInput)
-}
-
-func saveDataOperator(ctx context.Context, action, id string, input v1.DataOperatorInput) (*v1.DataOperator, error) {
-	actor, err := dataActor(ctx, "sys:data_operator:"+action, operatorPath)
-	if err != nil {
-		return nil, err
-	}
-	item, err := service.SaveOperator(ctx, actor, service.Operator{
-		ID: id, Status: inputStatus(input.Status),
-		Name: input.Name, Op: input.Op, Params: input.Params, Share: input.Share,
-	})
-	if err != nil {
-		return nil, err
-	}
-	result := dataOperator(item)
+	result := v1.DataOperator(item)
 	return &result, nil
 }
 
 func (c *Controller) PreviewDataOperator(ctx context.Context, req *v1.PreviewDataOperatorReq) (*v1.PreviewDataOperatorRes, error) {
-	actor, err := dataActor(ctx, "", operatorPath, pipelinePath)
-	if err != nil {
+	if _, err := dataActor(ctx, "", operatorPath, pipelinePath); err != nil {
 		return nil, err
 	}
-	item, err := service.GetOperator(ctx, actor, req.Id)
-	if err != nil {
-		return nil, err
-	}
-	samples, err := service.PreviewOperator(item, req.Samples)
+	samples, err := service.PreviewOperator(req.Id, req.Samples)
 	if err != nil {
 		return nil, err
 	}
 	return &v1.PreviewDataOperatorRes{Samples: samples}, nil
-}
-
-func (c *Controller) RemoveDataOperators(ctx context.Context, req *v1.RemoveDataOperatorsReq) (*v1.RemoveDataOperatorsRes, error) {
-	actor, err := dataActor(ctx, "sys:data_operator:remove", operatorPath)
-	if err != nil {
-		return nil, err
-	}
-	ids, err := dataRemoveIDs(req.Ids)
-	if err != nil {
-		return nil, err
-	}
-	removed, err := service.RemoveOperators(ctx, actor, ids)
-	if err != nil {
-		return nil, err
-	}
-	return &v1.RemoveDataOperatorsRes{Removed: removed}, nil
 }
 
 func dataPipeline(item service.Pipeline) v1.DataPipeline {
