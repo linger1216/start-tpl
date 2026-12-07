@@ -123,9 +123,6 @@ func applyManualSubject(previous, input Subject, history subjectHistory, now, ac
 		if attr.Value == nil {
 			attr.Value = old.Value
 		} else if old.Value == nil || !EqualValue(old.Value, attr.Value) {
-			if exists && !old.Editable {
-				return gerror.NewCodef(consts.CodeForbidden, "字段「%s」当前不可手工编辑", key)
-			}
 			history.appendValue(key, attr.Value, now, actorID, Origin{Kind: "manual"})
 		}
 		previous.Attrs[key] = attr

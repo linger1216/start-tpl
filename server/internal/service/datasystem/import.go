@@ -276,8 +276,10 @@ func commitImportChanges(ctx context.Context, tx gdb.TX, actor Actor, output Out
 		groups[change.SubjectID] = append(groups[change.SubjectID], change)
 	}
 	outputTypes := make(map[string]string, len(output.Fields))
+	outputLabels := make(map[string]string, len(output.Fields))
 	for _, field := range output.Fields {
 		outputTypes[field.Key] = field.Type
+		outputLabels[field.Key] = field.Label
 	}
 
 	// importSubjects orders rows by ID. Keep the same order when taking write locks.
@@ -302,6 +304,8 @@ func commitImportChanges(ctx context.Context, tx gdb.TX, actor Actor, output Out
 			attr, exists := current.Attrs[change.FieldKey]
 			if !exists {
 				attr.Type = outputTypes[change.Source.OutputField]
+				// 导入新建的档案字段沿用治理输出的中文名;业务键仍用 change.FieldKey。
+				attr.Label = outputLabels[change.Source.OutputField]
 			}
 			if attr.Type == "" {
 				return ImportResult{}, fmt.Errorf("缺少治理输出字段 %q", change.Source.OutputField)
@@ -329,7 +333,7 @@ func sameImportSubject(expected, current Subject) bool {
 	}
 	for key, field := range expected.Attrs {
 		actual, exists := current.Attrs[key]
-		if !exists || field.Type != actual.Type || field.Lookup != actual.Lookup || field.Editable != actual.Editable ||
+		if !exists || field.Type != actual.Type || field.Lookup != actual.Lookup || field.Label != actual.Label ||
 			(field.Value == nil) != (actual.Value == nil) || !EqualValue(field.Value, actual.Value) {
 			return false
 		}

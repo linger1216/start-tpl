@@ -16,6 +16,7 @@ import {
 	operatorsApi,
 } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
+import { pinyinKey } from "#/lib/pinyin-key";
 import { DetailTable, RowIndex } from "./detail-kit";
 import {
 	ConfigBasics,
@@ -34,6 +35,11 @@ import { type DataEditorProps, DataResourcePage } from "./resource-page";
 type FieldPair = { target: string; from: string };
 type StrategyDraft = { key: string; primary: boolean; pairs: RuleRow<FieldPair>[] };
 type WriteDraft = FieldPair & { writeMode: NonNullable<FieldMapping["writeMode"]> };
+
+/** 档案字段的业务键必须能用拼音;手填中文时转成拼音,免得中文混进 attrs 的 key。 */
+function subjectKey(text: string): string {
+	return /[一-龥]/.test(text) ? pinyinKey(text) : text;
+}
 
 const emptyPair = (): FieldPair => ({ target: "", from: "" });
 const emptyStrategy = (): StrategyDraft => ({ key: "", primary: false, pairs: [ruleRow(emptyPair())] });
@@ -244,7 +250,8 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 									key="t"
 									aria-label="主体字段"
 									value={pair.target}
-									onChange={(event) => set({ ...pair, target: event.target.value })}
+									placeholder="拼音业务键,如 fang_wu_bian_ma"
+									onChange={(event) => set({ ...pair, target: subjectKey(event.target.value) })}
 								/>,
 								<RuleSelect
 									key="f"
@@ -261,7 +268,7 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 			<RuleGrid
 				label="写入档案"
 				itemLabel="写入字段"
-				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_7rem_1.5rem]"
+				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem_1.5rem]"
 				header={["主体字段", "治理输出", "写入方式"]}
 				rows={writes}
 				create={emptyWrite}
@@ -271,7 +278,8 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 						key="t"
 						aria-label="主体字段"
 						value={write.target}
-						onChange={(event) => set({ ...write, target: event.target.value })}
+						placeholder="拼音业务键,如 fang_wu_bian_ma"
+						onChange={(event) => set({ ...write, target: subjectKey(event.target.value) })}
 					/>,
 					<RuleSelect
 						key="f"

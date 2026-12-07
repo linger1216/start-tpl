@@ -9,14 +9,9 @@ import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Spinner } from "#/components/ui/spinner";
 import { Switch } from "#/components/ui/switch";
-import {
-	type DataSubject,
-	type DataSubjectInput,
-	dataApi,
-	type FieldValue,
-	type SubjectAttribute,
-} from "#/lib/api/data-system";
+import { type DataSubject, type DataSubjectInput, dataApi, type SubjectAttribute } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
+import { pinyinKey } from "#/lib/pinyin-key";
 import { formatLocalDateTime } from "#/lib/time";
 import { DetailTable, RowIndex } from "./detail-kit";
 import {
@@ -36,64 +31,24 @@ import { FieldProvenance } from "./provenance";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
 
 const SUBJECT_NAME_HISTORY = "subjectName";
-const booleanOptions = [
-	{ value: "true", label: "是" },
-	{ value: "false", label: "否" },
-] as const;
 
 type AttributeDraft = {
+	/** 用户写的中文名;业务键由它自动转拼音,也可以手改。 */
+	label: string;
 	key: string;
+	keyEdited: boolean;
 	type: SubjectAttribute["type"];
 	lookup: boolean;
-	editable: boolean;
-	nextValue: string | null | undefined;
 	original?: SubjectAttribute;
 };
 
 const emptyAttribute = (): AttributeDraft => ({
+	label: "",
 	key: "",
+	keyEdited: false,
 	type: "text",
 	lookup: false,
-	editable: true,
-	nextValue: undefined,
 });
-
-function decimalSignature(value: string) {
-	const match = /^([+-]?)([0-9]*)(?:\.([0-9]*))?(?:e([+-]?[0-9]+))?$/i.exec(value);
-	if (!match) return null;
-	const [, sign, whole = "", fraction = "", exponent = "0"] = match;
-	const digits = (whole + fraction).replace(/^0+/, "");
-	if (!digits) return "0";
-	const significant = digits.replace(/0+$/, "");
-	const scale = Number(exponent) - fraction.length + digits.length - significant.length;
-	return `${sign === "-" ? "-" : ""}${significant}e${scale}`;
-}
-
-function parseAttributeValue(field: AttributeDraft): FieldValue | undefined {
-	const value = field.nextValue;
-	if (value == null) return value;
-	if (field.type === "text") return value;
-	if (value === "") return undefined;
-	if (field.type === "boolean") return value === "true";
-	if (field.type === "number") {
-		const number = Number(value);
-		if (!Number.isFinite(number)) throw new Error(`字段「${field.key}」需要有效数字`);
-		if (
-			(Number.isInteger(number) && !Number.isSafeInteger(number)) ||
-			decimalSignature(value) !== decimalSignature(String(number))
-		) {
-			throw new Error(`字段「${field.key}」超出数字精度，需精确保留时请使用文本字段`);
-		}
-		return number;
-	}
-	return value;
-}
-
-function inputValue(field: AttributeDraft) {
-	if (field.nextValue === null) return "";
-	if (field.nextValue !== undefined) return field.nextValue;
-	return field.original?.value == null ? "" : String(field.original.value);
-}
 
 function SubjectEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSubject, DataSubjectInput>) {
 	const [basics, setBasics] = useState(() => ({
@@ -103,7 +58,7 @@ function SubjectEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSubje
 	}));
 	const [attrs, setAttrs] = useState<RuleRow<AttributeDraft>[]>(() =>
 		Object.entries(initial?.attrs ?? {}).map(([key, value]) =>
-			ruleRow({ ...emptyAttribute(), key, ...value, original: value }),
+			ruleRow({ ...emptyAttribute(), key, keyEdited: true, label: value.label ?? "", ...value, original: value }),
 		),
 	);
 
@@ -111,14 +66,15 @@ function SubjectEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSubje
 		const subjectName = requiredText(basics.subjectName, "名称");
 		const subjectType = requiredText(basics.subjectType, "主体类型");
 		const fields = attrs.map(({ data }) => {
-			const key = requiredText(data.key, "字段名称");
-			if (key === SUBJECT_NAME_HISTORY) throw new Error(`字段名称「${SUBJECT_NAME_HISTORY}」由系统保留`);
-			const value = parseAttributeValue(data);
-			return [key, { type: data.type, lookup: data.lookup, editable: data.editable, value }] as const;
+			const label = data.label.trim();
+			const key = requiredText(data.key.trim() || pinyinKey(label), "业务键");
+			if (key === SUBJECT_NAME_HISTORY) throw new Error(`业务键「${SUBJECT_NAME_HISTORY}」由系统保留`);
+			// 档案值只从导入写入,这里只维护字段定义;不带 value 时服务端保留原值。
+			return [key, { type: data.type, lookup: data.lookup, ...(label ? { label } : {}) }] as const;
 		});
 		uniqueText(
 			fields.map(([key]) => key),
-			"字段名称",
+			"业务键",
 		);
 		onSave({ ...basics, subjectName, subjectType, attrs: Object.fromEntries(fields) });
 	}
@@ -148,78 +104,51 @@ function SubjectEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSubje
 			<RuleGrid
 				label="档案字段"
 				itemLabel="字段"
-				template="grid-cols-[minmax(0,1fr)_6rem_minmax(0,1.4fr)_3.5rem_3.5rem_1.5rem]"
-				header={["字段名称", "字段类型", "字段值", "查找", "可编辑"]}
+				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem_3.5rem_1.5rem]"
+				header={["字段名", "业务键", "字段类型", "查找"]}
 				rows={attrs}
 				create={emptyAttribute}
 				onChange={setAttrs}
 				canRemove={(field) => !field.original}
-				render={(field, set) => {
-					const lockedValue = field.original?.editable === false;
-					const currentText = inputValue(field);
-					const explicitlyCleared = field.nextValue === null;
-					return [
-						<Input
-							key="k"
-							aria-label="字段名称"
-							readOnly={Boolean(field.original)}
-							value={field.key}
-							placeholder="如 房屋编码"
-							onChange={(event) => set({ ...field, key: event.target.value })}
-						/>,
-						<RuleSelect
-							key="t"
-							label="字段类型"
-							value={field.type}
-							options={valueTypeOptions}
-							disabled={field.original?.value !== undefined}
-							onChange={(type) => {
-								if (type) set({ ...field, type, nextValue: undefined });
-							}}
-						/>,
-						<div key="v" className="flex min-w-0 items-center gap-1.5">
-							{lockedValue ? (
-								<span className="truncate">{fieldValueText(field.original?.value)}</span>
-							) : field.type === "boolean" ? (
-								<span className="min-w-0 flex-1">
-									<RuleSelect
-										label="字段值"
-										value={currentText === "true" || currentText === "false" ? currentText : ""}
-										options={booleanOptions}
-										emptyLabel="未填写"
-										onChange={(nextValue) => set({ ...field, nextValue })}
-									/>
-								</span>
-							) : (
-								<Input
-									aria-label="字段值"
-									className="min-w-0 flex-1"
-									value={currentText}
-									type={field.type === "text" ? "text" : field.type}
-									step={field.type === "number" ? "any" : undefined}
-									onChange={(event) => set({ ...field, nextValue: event.target.value })}
-								/>
-							)}
-							{!lockedValue && (currentText !== "" || field.original?.value !== undefined || explicitlyCleared) ? (
-								<ActionButton onClick={() => set({ ...field, nextValue: explicitlyCleared ? undefined : null })}>
-									{explicitlyCleared ? "撤销清空" : "清空"}
-								</ActionButton>
-							) : null}
-						</div>,
-						<Switch
-							key="l"
-							aria-label="参与主体查找"
-							checked={field.lookup}
-							onCheckedChange={(lookup) => set({ ...field, lookup })}
-						/>,
-						<Switch
-							key="e"
-							aria-label="允许手工编辑"
-							checked={field.editable}
-							onCheckedChange={(editable) => set({ ...field, editable })}
-						/>,
-					];
-				}}
+				render={(field, set) => [
+					<Input
+						key="n"
+						aria-label="字段名"
+						value={field.label}
+						placeholder="如 房屋编码"
+						onChange={(event) => {
+							const label = event.target.value;
+							// 没手改过业务键就跟着中文名走;改过之后保持用户的选择。
+							set({ ...field, label, ...(field.keyEdited ? {} : { key: pinyinKey(label) }) });
+						}}
+					/>,
+					<Input
+						key="k"
+						aria-label="业务键"
+						className="font-mono text-xs"
+						value={field.key}
+						readOnly={Boolean(field.original)}
+						title={field.original ? "已有数据映射引用此业务键，不能修改" : undefined}
+						placeholder="自动生成"
+						onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
+					/>,
+					<RuleSelect
+						key="t"
+						label="字段类型"
+						value={field.type}
+						options={valueTypeOptions}
+						disabled={field.original?.value !== undefined}
+						onChange={(type) => {
+							if (type) set({ ...field, type });
+						}}
+					/>,
+					<Switch
+						key="l"
+						aria-label="参与主体查找"
+						checked={field.lookup}
+						onCheckedChange={(lookup) => set({ ...field, lookup })}
+					/>,
+				]}
 			/>
 		</DataEditorDialog>
 	);
@@ -294,13 +223,16 @@ function SubjectDetails({ record }: { record: DataSubject }) {
 			<DetailTable
 				title="档案字段"
 				count={attrs.length}
-				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1.2fr)_3.5rem_2.75rem_2.75rem_3rem]"
-				header={["", "字段名", "当前值", "类型", "查找", "可编辑", "历史"]}
+				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_3.5rem_2.75rem_3rem]"
+				header={["", "字段名", "业务键", "当前值", "类型", "查找", "历史"]}
 				rows={attrs.map(([key, attr], index) => ({
 					key,
 					cells: [
 						<RowIndex key="i" index={index} />,
-						<span key="k" className="truncate font-mono text-xs" title={key}>
+						<span key="n" className="truncate" title={attr.label ?? key}>
+							{attr.label || key}
+						</span>,
+						<span key="k" className="truncate font-mono text-[11px] text-muted-foreground" title={key}>
 							{key}
 						</span>,
 						<span key="v" className="truncate" title={fieldValueText(attr.value)}>
@@ -310,11 +242,8 @@ function SubjectDetails({ record }: { record: DataSubject }) {
 						<span key="l" className="text-xs text-muted-foreground">
 							{attr.lookup ? "是" : "—"}
 						</span>,
-						<span key="e" className="text-xs text-muted-foreground">
-							{attr.editable ? "是" : "—"}
-						</span>,
 						<span key="h">
-							<ActionButton aria-label={`${key}历史`} onClick={() => setFieldKey(key)}>
+							<ActionButton aria-label={`${attr.label || key}历史`} onClick={() => setFieldKey(key)}>
 								历史
 							</ActionButton>
 						</span>,

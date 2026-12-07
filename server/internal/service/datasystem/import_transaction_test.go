@@ -26,7 +26,7 @@ func TestSubjectWritesRollBackTogether(t *testing.T) {
 	ctx := t.Context()
 	actor := Actor{ID: ids.New()}
 	input := Subject{SubjectName: "档案导入事务测试", SubjectType: "tx-" + ids.New(), Status: 1,
-		Attrs: map[string]Attribute{"门牌号": {Type: "text", Editable: true, Value: json.RawMessage(`"12号"`)}}}
+		Attrs: map[string]Attribute{"门牌号": {Type: "text", Label: "门牌号", Value: json.RawMessage(`"12号"`)}}}
 	var subjects []Subject
 	for range 2 {
 		item, err := SaveSubject(ctx, actor, input)

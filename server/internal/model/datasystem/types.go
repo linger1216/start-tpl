@@ -172,10 +172,11 @@ type Mapping struct {
 }
 
 type Attribute struct {
-	Type     string          `json:"type"`
-	Lookup   bool            `json:"lookup"`
-	Editable bool            `json:"editable"`
-	Value    json.RawMessage `json:"value,omitempty"`
+	Type   string `json:"type"`
+	Lookup bool   `json:"lookup"`
+	// Label 是用户写的中文名,map 的 key 仍然是对外的业务键(拼音)。
+	Label string          `json:"label,omitempty"`
+	Value json.RawMessage `json:"value,omitempty"`
 }
 
 type Subject struct {

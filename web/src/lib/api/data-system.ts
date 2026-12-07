@@ -78,7 +78,7 @@ export type DataMappingInput = {
 };
 export type DataMapping = DataMappingInput & ResourceRow;
 
-export type SubjectAttribute = { type: ValueType; lookup: boolean; editable: boolean; value?: FieldValue };
+export type SubjectAttribute = { type: ValueType; lookup: boolean; label?: string; value?: FieldValue };
 export type DataSubjectInput = {
 	subjectName: string;
 	subjectType: string;
