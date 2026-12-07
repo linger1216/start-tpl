@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // 数据算子是写在 Go 代码里的规则:输入槽 + 参数 → 输出槽。
@@ -24,13 +25,28 @@ func buildOperators() []OperatorDef {
 	defs := []OperatorDef{
 		{
 			ID:      "trim",
-			Name:    "去首尾空格",
-			Summary: "去掉文本首尾的空白,用于编码、姓名这类不该带空格的字段。",
+			Name:    "去除空格",
+			Summary: "去掉文本首尾的空白,中间的空格保留;用于编码、姓名这类不该带首尾空格的字段。",
 			Inputs:  []OperatorSlot{{Key: "value", Label: "文本"}},
 			Outputs: []OperatorSlot{{Key: "value", Label: "结果"}},
 			Samples: []map[string]string{{"value": " 张三 "}},
 			Run: func(inputs, _ map[string]string) (map[string]string, error) {
 				return map[string]string{"value": strings.TrimSpace(inputs["value"])}, nil
+			},
+		},
+		{
+			ID:      "clean_text",
+			Name:    "去除脏字符",
+			Summary: "去掉不可见字符、标点符号、常用脏字符和所有空白,只留下文字与数字。",
+			Inputs:  []OperatorSlot{{Key: "value", Label: "文本"}},
+			Outputs: []OperatorSlot{{Key: "value", Label: "结果"}},
+			Samples: []map[string]string{
+				{"value": "张 三　"},
+				{"value": "李四（13800138000）"},
+				{"value": "A-001\t"},
+			},
+			Run: func(inputs, _ map[string]string) (map[string]string, error) {
+				return map[string]string{"value": cleanText(inputs["value"])}, nil
 			},
 		},
 		{
@@ -172,6 +188,18 @@ func splitContact(value, separator string) (string, string) {
 		return "", ""
 	}
 	return strings.TrimSpace(match[1]), strings.NewReplacer(" ", "", "-", "").Replace(match[2])
+}
+
+// cleanText 只保留文字、数字与组合记号(如重音);不可见字符、标点、符号、空白全部去掉。
+func cleanText(value string) string {
+	var b strings.Builder
+	b.Grow(len(value))
+	for _, r := range value {
+		if unicode.IsLetter(r) || unicode.IsNumber(r) || unicode.IsMark(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
 }
 
 // normalizeDate 把日期文本统一成 dateTimeLayout;只给日期时补 00:00:00。

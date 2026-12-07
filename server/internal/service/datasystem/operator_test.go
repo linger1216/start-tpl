@@ -34,14 +34,33 @@ func TestOperatorRegistryHasStableSlots(t *testing.T) {
 }
 
 func TestListOperatorsFiltersKeyword(t *testing.T) {
-	if defs := ListOperators(""); len(defs) != 3 {
-		t.Fatalf("内置算子应为 3 个(去空格/联系人拆分/日期标准化),实际 %d", len(defs))
+	if defs := ListOperators(""); len(defs) != 4 {
+		t.Fatalf("内置算子应为 4 个(去除空格/去除脏字符/联系人拆分/日期标准化),实际 %d", len(defs))
 	}
 	if results := ListOperators("日期标准化"); len(results) != 1 || results[0].ID != "normalize_date" {
 		t.Fatalf("日期标准化只应命中一个算子: %+v", results)
 	}
 	if results := ListOperators("手机号"); len(results) != 1 || results[0].ID != "split_contact" {
 		t.Fatalf("按说明过滤结果不符: %+v", results)
+	}
+	if results := ListOperators("首尾"); len(results) != 1 || results[0].ID != "trim" {
+		t.Fatalf("首尾空格应命中 trim: %+v", results)
+	}
+}
+
+func TestCleanTextOperator(t *testing.T) {
+	cases := map[string]string{
+		"张 三　":            "张三",
+		"李四（13800138000）": "李四13800138000",
+		"A-001\t":         "A001",
+		"a​b\x00!":        "ab",
+		" José Núñez ":    "JoséNúñez",
+	}
+	for input, want := range cases {
+		got := cleanText(input)
+		if got != want {
+			t.Fatalf("cleanText(%q)=%q, want %q", input, got, want)
+		}
 	}
 }
 
