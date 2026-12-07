@@ -109,8 +109,10 @@ type Step struct {
 	Params     map[string]string `json:"params,omitempty"`
 }
 
+// OutputField 是治理输出字段。Label 是用户写的中文名,业务键仍是 Key。
 type OutputField struct {
 	Key      string `json:"key"`
+	Label    string `json:"label,omitempty"`
 	Type     string `json:"type"`
 	FromRaw  string `json:"fromRaw,omitempty"`
 	Required bool   `json:"required,omitempty"`
@@ -118,6 +120,13 @@ type OutputField struct {
 
 type OutputSchema struct {
 	Fields []OutputField `json:"fields"`
+}
+
+// StepPreviewRow 是步骤预览的一行:输入槽值与输出槽值都以槽位 Key 为键。
+type StepPreviewRow struct {
+	Inputs  map[string]string `json:"inputs"`
+	Outputs map[string]string `json:"outputs"`
+	Error   string            `json:"error,omitempty"`
 }
 
 type Pipeline struct {

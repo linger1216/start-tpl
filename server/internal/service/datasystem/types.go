@@ -13,6 +13,7 @@ type (
 	OperatorParam   = datasystem.OperatorParam
 	OperatorDef     = datasystem.OperatorDef
 	Step            = datasystem.Step
+	StepPreviewRow  = datasystem.StepPreviewRow
 	OperatorSample  = datasystem.OperatorSample
 	RawRecord       = datasystem.RawRecord
 	RawImportResult = datasystem.RawImportResult

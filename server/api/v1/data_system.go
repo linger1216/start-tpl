@@ -90,6 +90,27 @@ type PreviewDataOperatorRes struct {
 	Samples []datasystem.OperatorSample `json:"samples"`
 }
 
+type PreviewSourceFieldValuesReq struct {
+	g.Meta   `path:"/data-sources/{id}/field-values" method:"get" tags:"DataSystem" summary:"查看字段样例值"`
+	Id       string `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
+	FieldKey string `json:"fieldKey" in:"query" p:"字段业务键" v:"required|max-length:128"`
+	Limit    int    `json:"limit" in:"query" p:"条数" v:"min:1|max:50"`
+}
+type PreviewSourceFieldValuesRes struct {
+	Values []string `json:"values"`
+}
+
+type PreviewPipelineStepsReq struct {
+	g.Meta `path:"/data-sources/{id}/step-previews" method:"post" tags:"DataSystem" summary:"预览治理步骤效果"`
+	Id     string            `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
+	Steps  []datasystem.Step `json:"steps" p:"治理步骤"`
+	Target int               `json:"target" p:"目标步骤" v:"min:0|max:99"`
+	Limit  int               `json:"limit" p:"条数" v:"min:1|max:50"`
+}
+type PreviewPipelineStepsRes struct {
+	Rows []datasystem.StepPreviewRow `json:"rows"`
+}
+
 type DataPipeline struct {
 	CommonDto
 	datasystem.Pipeline

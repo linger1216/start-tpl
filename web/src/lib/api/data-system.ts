@@ -23,7 +23,7 @@ export type DataSource = DataSourceInput & ResourceRow;
 
 export type ValueType = "text" | "date" | "number" | "boolean";
 export type FieldValue = string | number | boolean | null;
-export type GovernanceOutput = { key: string; type: ValueType; required?: boolean; fromRaw?: string };
+export type GovernanceOutput = { key: string; label?: string; type: ValueType; required?: boolean; fromRaw?: string };
 
 export type OperatorSlot = { key: string; label: string };
 /** 算子参数槽:注册项给默认值,治理步骤可覆盖。 */
@@ -321,6 +321,45 @@ export const operatorsApi = {
 					apiRequest<{ samples: OperatorSample[] }>("POST", `/data-operators/${encodeURIComponent(id)}/previews`, {
 						body: { samples, params },
 					}),
+			}),
+	},
+};
+
+/** 治理步骤走查用的一行:输入/输出都以算子槽位 Key 为键。 */
+export type StepPreviewRow = {
+	inputs: Record<string, string>;
+	outputs: Record<string, string>;
+	error?: string;
+};
+
+/**
+ * 数据源上下文里的预览:字段样例值、治理步骤结果。
+ * 样例数据来自该数据源已导入的原始数据;没导入原始数据时返回空。
+ */
+export const previewApi = {
+	fieldValues: {
+		queryOptions: (sourceId: string, fieldKey: string, limit = 5) =>
+			queryOptions({
+				queryKey: ["data-system", "/data-sources", "field-values", sourceId, fieldKey, limit],
+				queryFn: ({ signal }) =>
+					apiRequest<{ values: string[] }>("GET", `/data-sources/${encodeURIComponent(sourceId)}/field-values`, {
+						query: { fieldKey, limit },
+						signal,
+					}),
+				enabled: Boolean(sourceId && fieldKey),
+			}),
+	},
+	steps: {
+		mutationOptions: (sourceId: string) =>
+			mutationOptions({
+				mutationFn: async ({ steps, target, limit = 5 }: { steps: GovernanceStep[]; target: number; limit?: number }) =>
+					apiRequest<{ rows: StepPreviewRow[] }>(
+						"POST",
+						`/data-sources/${encodeURIComponent(sourceId)}/step-previews`,
+						{
+							body: { steps, target, limit },
+						},
+					),
 			}),
 	},
 };

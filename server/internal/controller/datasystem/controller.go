@@ -298,6 +298,30 @@ func (c *Controller) PreviewDataOperator(ctx context.Context, req *v1.PreviewDat
 	return &v1.PreviewDataOperatorRes{Samples: samples}, nil
 }
 
+func (c *Controller) PreviewSourceFieldValues(ctx context.Context, req *v1.PreviewSourceFieldValuesReq) (*v1.PreviewSourceFieldValuesRes, error) {
+	actor, err := dataActor(ctx, "", pipelinePath, rawPath)
+	if err != nil {
+		return nil, err
+	}
+	values, err := service.PreviewSourceField(ctx, actor, req.Id, req.FieldKey, req.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.PreviewSourceFieldValuesRes{Values: values}, nil
+}
+
+func (c *Controller) PreviewDataPipelineSteps(ctx context.Context, req *v1.PreviewPipelineStepsReq) (*v1.PreviewPipelineStepsRes, error) {
+	actor, err := dataActor(ctx, "", pipelinePath, rawPath)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := service.PreviewPipelineSteps(ctx, actor, req.Id, req.Steps, req.Target, req.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.PreviewPipelineStepsRes{Rows: rows}, nil
+}
+
 func dataPipeline(item service.Pipeline) v1.DataPipeline {
 	return v1.DataPipeline{
 		CommonDto: v1.NewCommon(item.ID, item.Status, item.CreatedBy, item.UpdatedBy, item.CreatedAt, item.Metadata.UpdatedAt),

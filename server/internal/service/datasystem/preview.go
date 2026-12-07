@@ -1,0 +1,145 @@
+package datasystem
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"github.com/gogf/gf/v2/errors/gerror"
+
+	"stacktpl/server/internal/consts"
+	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/model/entity"
+)
+
+const (
+	previewDefaultLimit = 5
+	previewMaxLimit     = 50
+	// previewScanRows 是找字段样例时最多翻的原始记录数,避免全表扫描。
+	previewScanRows = 200
+)
+
+func previewLimit(limit int) int {
+	if limit <= 0 {
+		return previewDefaultLimit
+	}
+	return min(limit, previewMaxLimit)
+}
+
+// previewCells 读数据源最早的若干条原始记录,还原成治理内部单元格结构。
+func previewCells(ctx context.Context, sourceID string, limit int) ([]map[string]sourceCell, error) {
+	var rows []entity.DataRawRecord
+	if err := dao.DataRawRecord.Ctx(ctx).
+		Where("source_id", sourceID).
+		Fields("id, source_id, cells_json, status, created_at, updated_at, created_by, updated_by").
+		OrderAsc("created_at").OrderAsc("id").Limit(limit).Scan(&rows); err != nil {
+		return nil, err
+	}
+	results := make([]map[string]sourceCell, 0, len(rows))
+	for _, row := range rows {
+		cells := map[string]string{}
+		if row.CellsJson != "" {
+			if err := json.Unmarshal([]byte(row.CellsJson), &cells); err != nil {
+				return nil, err
+			}
+		}
+		staged := make(map[string]sourceCell, len(cells))
+		for key, value := range cells {
+			staged[key] = sourceCell{text: value, raw: value}
+		}
+		results = append(results, staged)
+	}
+	return results, nil
+}
+
+// PreviewSourceField 返回某字段在原始数据里出现的前若干条非空值。
+func PreviewSourceField(ctx context.Context, actor Actor, sourceID, fieldKey string, limit int) ([]string, error) {
+	source, err := GetSource(ctx, actor, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	fieldKey = strings.TrimSpace(fieldKey)
+	if !sourceHasColumn(source.Config, fieldKey) {
+		return nil, gerror.NewCode(consts.CodeBadRequest, "数据源没有字段「"+fieldKey+"」")
+	}
+	limit = previewLimit(limit)
+	cells, err := previewCells(ctx, sourceID, previewScanRows)
+	if err != nil {
+		return nil, err
+	}
+	values := make([]string, 0, limit)
+	seen := make(map[string]bool, limit)
+	for _, row := range cells {
+		value := strings.TrimSpace(row[fieldKey].text)
+		if value == "" || seen[value] {
+			continue
+		}
+		seen[value] = true
+		values = append(values, value)
+		if len(values) >= limit {
+			break
+		}
+	}
+	return values, nil
+}
+
+// PreviewPipelineSteps 用原始数据跑一遍治理步骤链,返回目标步骤的输入与输出。
+// steps 应是 up to 目标步骤的子链;target 为其中要展示的步骤序号。
+func PreviewPipelineSteps(ctx context.Context, actor Actor, sourceID string, steps []Step, target int, limit int) ([]StepPreviewRow, error) {
+	if _, err := GetSource(ctx, actor, sourceID); err != nil {
+		return nil, err
+	}
+	if target < 0 || target >= len(steps) {
+		return nil, gerror.NewCode(consts.CodeBadRequest, "预览的治理步骤不存在")
+	}
+	limit = previewLimit(limit)
+	cells, err := previewCells(ctx, sourceID, limit)
+	if err != nil {
+		return nil, err
+	}
+	step := steps[target]
+	operator, found := FindOperator(step.OperatorID)
+	if !found {
+		return nil, gerror.NewCode(consts.CodeBadRequest, "未知的治理算子「"+step.OperatorID+"」")
+	}
+	rows := make([]StepPreviewRow, 0, len(cells))
+	for _, staged := range cells {
+		item := StepPreviewRow{Inputs: map[string]string{}, Outputs: map[string]string{}}
+		var runErr error
+		for index := 0; index <= target; index++ {
+			current := steps[index]
+			def, ok := FindOperator(current.OperatorID)
+			if !ok {
+				runErr = fmt.Errorf("未知的治理算子「%s」", current.OperatorID)
+				break
+			}
+			if err := runGovernanceStep(staged, current, def); err != nil {
+				runErr = err
+				break
+			}
+		}
+		// 前置步骤执行完再取输入:多步链里本步的输入可能是前一步的产出。
+		for _, slot := range operator.Inputs {
+			item.Inputs[slot.Key] = strings.TrimSpace(staged[step.Inputs[slot.Key]].text)
+		}
+		if runErr != nil {
+			item.Error = trimStepMessage(runErr.Error())
+		} else {
+			for _, slot := range operator.Outputs {
+				item.Outputs[slot.Key] = staged[step.Outputs[slot.Key]].text
+			}
+		}
+		rows = append(rows, item)
+	}
+	return rows, nil
+}
+
+func sourceHasColumn(config SourceConfig, key string) bool {
+	for _, field := range config.Fields {
+		if field.Key == key {
+			return true
+		}
+	}
+	return false
+}

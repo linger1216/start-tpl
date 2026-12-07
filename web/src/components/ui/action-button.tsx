@@ -73,29 +73,25 @@ export function ActionButton({
 export function ActionIconButton({
 	label,
 	tone,
-	disabled,
-	onClick,
 	className,
 	children,
-}: {
+	type = "button",
+	...props
+}: React.ComponentProps<"button"> & {
 	/** 必填:既要给读屏软件(`aria-label`),也要给鼠标悬浮提示(`title`) */
 	label: string;
 	tone?: "default" | "danger";
-	disabled?: boolean;
-	onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void;
-	/** 追加类(如悬停显形的 opacity 切换) */
-	className?: string;
 	/** 图标元素(如 `<Plus className="size-3.5" />`) */
 	children: React.ReactNode;
 }) {
 	return (
 		<button
-			type="button"
+			data-slot="action-icon-button"
+			{...props}
+			// `aria-label` / `title` 放在 spread 之后:即使调用方传了别的,名称仍以 `label` 为准。
 			aria-label={label}
 			title={label}
-			disabled={disabled}
-			onClick={onClick}
-			data-slot="action-icon-button"
+			type={type}
 			className={cn(
 				"enabled:cursor-pointer disabled:cursor-default",
 				"flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors duration-150 ease-brand outline-none",

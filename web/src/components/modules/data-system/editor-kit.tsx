@@ -260,6 +260,11 @@ export function outputLabels(
 	operatorMap: Map<string, OperatorDef>,
 ) {
 	const labels = new Map<string, string>();
+	// 用户写的中文名优先:显式命名过的输出,不再按「输入名·槽标签」自动拼。
+	const explicit = new Map<string, string>();
+	for (const field of pipeline?.output.fields ?? []) {
+		if (field.label) explicit.set(field.key, field.label);
+	}
 	for (const field of sourceFields) labels.set(field.key, field.header);
 	for (const step of pipeline?.steps ?? []) {
 		const operator = operatorMap.get(step.operatorId);
@@ -275,7 +280,7 @@ export function outputLabels(
 		for (const slot of operator.outputs) {
 			const key = step.outputs[slot.key];
 			if (!key) continue;
-			labels.set(key, single ? inputLabel || key : `${inputLabel}·${slot.label}`);
+			labels.set(key, explicit.get(key) ?? (single ? inputLabel || key : `${inputLabel}·${slot.label}`));
 		}
 	}
 	return labels;
@@ -306,6 +311,8 @@ export function RuleGrid<T>({
 	create,
 	onChange,
 	render,
+	rowActions,
+	renderDetail,
 	ordered = false,
 	canRemove,
 	boxed = true,
@@ -322,6 +329,10 @@ export function RuleGrid<T>({
 	onChange: (rows: RuleRow<T>[]) => void;
 	/** 返回该行的单元格(不含序号列与操作列) */
 	render: (value: T, set: (next: T) => void, id: string, index: number) => ReactNode[];
+	/** 操作列里、上移下移/移除之前的行内小动作(如「展开」) */
+	rowActions?: (value: T, set: (next: T) => void, id: string, index: number) => ReactNode;
+	/** 行下方的详情区(如预览面板);返回 `null` 时不占位 */
+	renderDetail?: (value: T, set: (next: T) => void, id: string, index: number) => ReactNode;
 	ordered?: boolean;
 	canRemove?: (value: T) => boolean;
 	/** 套不套边框;嵌在别的框里时传 false,免得框套框 */
@@ -351,46 +362,49 @@ export function RuleGrid<T>({
 						</span>
 					))}
 				</div>
-				{rows.map((row, index) => (
-					<div key={row.id} className={`grid ${template} items-center gap-2 border-t border-border/60 px-1 pt-1`}>
-						{showIndex ? <RowIndex index={index} /> : null}
-						{render(
-							row.data,
-							(data) => onChange(rows.map((item) => (item.id === row.id ? { ...item, data } : item))),
-							row.id,
-							index,
-						)}
-						<span className="flex items-center justify-end gap-1">
-							{ordered ? (
-								<>
-									<ActionIconButton
-										label={`上移${itemLabel} ${index + 1}`}
-										disabled={index === 0}
-										onClick={() => onChange(moveRule(rows, index, -1))}
-									>
-										<ChevronUp className="size-3.5" />
-									</ActionIconButton>
-									<ActionIconButton
-										label={`下移${itemLabel} ${index + 1}`}
-										disabled={index === rows.length - 1}
-										onClick={() => onChange(moveRule(rows, index, 1))}
-									>
-										<ChevronDown className="size-3.5" />
-									</ActionIconButton>
-								</>
-							) : null}
-							{!canRemove || canRemove(row.data) ? (
-								<ActionIconButton
-									label={`移除${itemLabel} ${index + 1}`}
-									tone="danger"
-									onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
-								>
-									<X className="size-3.5" />
-								</ActionIconButton>
-							) : null}
-						</span>
-					</div>
-				))}
+				{rows.map((row, index) => {
+					const set = (data: T) => onChange(rows.map((item) => (item.id === row.id ? { ...item, data } : item)));
+					const detail = renderDetail?.(row.data, set, row.id, index);
+					return (
+						<div key={row.id} className="border-t border-border/60 pt-1">
+							<div className={`grid ${template} items-center gap-2 px-1`}>
+								{showIndex ? <RowIndex index={index} /> : null}
+								{render(row.data, set, row.id, index)}
+								<span className="flex items-center justify-end gap-1">
+									{rowActions?.(row.data, set, row.id, index)}
+									{ordered ? (
+										<>
+											<ActionIconButton
+												label={`上移${itemLabel} ${index + 1}`}
+												disabled={index === 0}
+												onClick={() => onChange(moveRule(rows, index, -1))}
+											>
+												<ChevronUp className="size-3.5" />
+											</ActionIconButton>
+											<ActionIconButton
+												label={`下移${itemLabel} ${index + 1}`}
+												disabled={index === rows.length - 1}
+												onClick={() => onChange(moveRule(rows, index, 1))}
+											>
+												<ChevronDown className="size-3.5" />
+											</ActionIconButton>
+										</>
+									) : null}
+									{!canRemove || canRemove(row.data) ? (
+										<ActionIconButton
+											label={`移除${itemLabel} ${index + 1}`}
+											tone="danger"
+											onClick={() => onChange(rows.filter((item) => item.id !== row.id))}
+										>
+											<X className="size-3.5" />
+										</ActionIconButton>
+									) : null}
+								</span>
+							</div>
+							{detail ? <div className="px-1 pt-1.5">{detail}</div> : null}
+						</div>
+					);
+				})}
 			</div>
 		</section>
 	);
