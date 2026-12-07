@@ -24,10 +24,9 @@ export type StepDraft = {
 	outputs: Record<string, string>;
 	/** 末算子输出槽 → 用户写的中文名;业务键由中文名转拼音生成 */
 	names: Record<string, string>;
-	/** 原地修改:整条链的终值写回源字段键 */
+	/** 原地修改:整条链的终值写回源字段键。这是用户意图,能否生效看 effectiveInPlace */
 	inPlace: boolean;
 	type: ValueType;
-	required: boolean;
 	open: boolean;
 };
 
@@ -43,9 +42,9 @@ export function newStepDraft(): StepDraft {
 		extraInputs: {},
 		outputs: {},
 		names: {},
-		inPlace: false,
+		// 默认原地修改:不新建列是最常见的诉求;填中文名即退出原地。
+		inPlace: true,
 		type: "text",
-		required: false,
 		open: false,
 	};
 }
@@ -55,16 +54,19 @@ export function newOp(operatorId = ""): StepOp {
 }
 
 /**
- * 把草稿收敛到合法状态:链上全是单进单出且选了源字段,才允许原地修改;
- * 原地修改时每个输出槽都写回源字段键。
+ * 原地修改是用户的意图,只有「链上全是单进单出 + 已选源字段」时才真的生效。
+ * 意图本身保存下来,中途换算子/清源字段再恢复时不会被吃掉。
  */
-export function normalizeDraft(draft: StepDraft, operatorMap: Map<string, OperatorDef>): StepDraft {
+export function inPlaceEnabled(draft: StepDraft, operatorMap: Map<string, OperatorDef>): boolean {
 	const defs = draft.ops.map((op) => operatorMap.get(op.operatorId));
-	const single = defs.length > 0 && defs.every((def) => chainable(def));
-	const inPlace = draft.inPlace && single && Boolean(draft.field);
-	if (!inPlace) return draft.inPlace ? { ...draft, inPlace: false } : draft;
+	return draft.inPlace && Boolean(draft.field) && defs.length > 0 && defs.every((def) => chainable(def));
+}
+
+/** 原地修改生效时,每个输出槽都写回源字段键。 */
+export function normalizeDraft(draft: StepDraft, operatorMap: Map<string, OperatorDef>): StepDraft {
+	if (!inPlaceEnabled(draft, operatorMap)) return draft;
 	const outputs = Object.fromEntries(Object.keys(draft.outputs).map((slot) => [slot, draft.field]));
-	return { ...draft, inPlace, outputs };
+	return { ...draft, outputs };
 }
 
 /** 换算子 / 增删链上某段之后重算槽位:输出与参数按槽 Key 保留同名值。 */
@@ -91,7 +93,9 @@ export function expandDraft(draft: StepDraft, operatorMap: Map<string, OperatorD
 	if (!ops.length || defs.some((def) => !def)) return [];
 	const last = defs[defs.length - 1];
 	// 链上每一步都写同一个键:原地修改就是源字段键,否则是末算子的输出键。
-	const chainKey = draft.inPlace ? draft.field : (draft.outputs[last?.outputs[0]?.key ?? ""] ?? "").trim();
+	const chainKey = inPlaceEnabled(draft, operatorMap)
+		? draft.field
+		: (draft.outputs[last?.outputs[0]?.key ?? ""] ?? "").trim();
 	return ops.map((op, index) => {
 		const def = defs[index];
 		const isLast = index === ops.length - 1;
@@ -104,7 +108,11 @@ export function expandDraft(draft: StepDraft, operatorMap: Map<string, OperatorD
 		}
 		const outputs: Record<string, string> = {};
 		for (const slot of def?.outputs ?? []) {
-			outputs[slot.key] = isLast ? (draft.outputs[slot.key] ?? "") : chainKey;
+			outputs[slot.key] = isLast
+				? inPlaceEnabled(draft, operatorMap)
+					? draft.field
+					: (draft.outputs[slot.key] ?? "")
+				: chainKey;
 		}
 		const params: Record<string, string> = {};
 		for (const [key, value] of Object.entries(op.params)) {
@@ -173,7 +181,6 @@ export function groupSteps(
 			names,
 			inPlace: Boolean(field) && (output === field || inPlace),
 			type: outputs.find((item) => Object.values(outs).includes(item.key))?.type ?? "text",
-			required: outputs.find((item) => Object.values(outs).includes(item.key))?.required ?? false,
 			open: false,
 		};
 	});

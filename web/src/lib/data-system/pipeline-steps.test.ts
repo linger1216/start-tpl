@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GovernanceOutput, GovernanceStep, OperatorDef } from "../api/data-system.ts";
-import { expandDraft, groupSteps, newStepDraft, withOps } from "./pipeline-steps.ts";
+import { expandDraft, groupSteps, inPlaceEnabled, newStepDraft, withOps } from "./pipeline-steps.ts";
 
 function operator(id: string, outputs = 1): OperatorDef {
 	return {
@@ -45,6 +45,7 @@ test("单算子一行展开成一步", () => {
 test("两个算子串成一条链,共享中间键", () => {
 	const base = newStepDraft();
 	base.field = "shen_fen_zheng_hao";
+	base.inPlace = false;
 	base.ops = [
 		{ id: "a", operatorId: "trim", params: {} },
 		{ id: "b", operatorId: "normalize_id_card", params: {} },
@@ -89,14 +90,22 @@ test("原地修改把终值写回源字段键", () => {
 	assert.equal(steps[0].group, undefined);
 });
 
+test("单输出算子默认原地修改,写回源字段键", () => {
+	const draft = { ...newStepDraft(), field: "xing_ming" };
+	draft.ops = [{ id: "a", operatorId: "trim", params: {} }];
+	const normalized = withOps(draft, operatorMap, draft.ops);
+	assert.equal(normalized.inPlace, true);
+	assert.deepEqual(normalized.outputs, { value: "xing_ming" });
+});
+
 test("多输出算子不能串链", () => {
 	const base = newStepDraft();
 	base.field = "xing_ming";
 	base.ops = [{ id: "a", operatorId: "split_contact", params: {} }];
 	const draft = withOps(base, operatorMap, base.ops);
 	const longer = withOps(draft, operatorMap, [...draft.ops, { id: "b", operatorId: "trim", params: {} }]);
-	// 链里有非单进单出算子时,原地修改必须被关掉。
-	assert.equal(longer.inPlace, false);
+	// 链里有非单进单出算子时,原地修改不生效。
+	assert.equal(inPlaceEnabled(longer, operatorMap), false);
 	assert.equal(expandDraft(draft, operatorMap, "g").length, 1);
 });
 

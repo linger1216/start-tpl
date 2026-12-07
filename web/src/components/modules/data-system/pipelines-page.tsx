@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, Eye, EyeOff, Plus, Replace, Workflow, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, GripVertical, Plus, Replace, Workflow, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
@@ -8,8 +8,6 @@ import { Input } from "#/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
 import { SearchSelect } from "#/components/ui/search-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
-import { Switch } from "#/components/ui/switch";
-import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
 import { accessQueryOptions } from "#/lib/api/auth";
 import {
@@ -28,6 +26,7 @@ import {
 	chainable,
 	expandDraft,
 	groupSteps,
+	inPlaceEnabled,
 	newOp,
 	newStepDraft,
 	normalizeDraft,
@@ -356,13 +355,15 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 		const fields: GovernanceOutput[] = [];
 		const seen = new Set<string>();
 		for (const { data } of steps) {
-			const last = operatorMap.get(data.ops[data.ops.length - 1]?.operatorId ?? "");
+			// 原地修改生效时,输出的业务键就是源字段键,得按规范化的草稿取。
+			const draft = normalizeDraft(data, operatorMap);
+			const last = operatorMap.get(draft.ops[draft.ops.length - 1]?.operatorId ?? "");
 			for (const slot of last?.outputs ?? []) {
-				const key = data.outputs[slot.key]?.trim();
+				const key = draft.outputs[slot.key]?.trim();
 				if (!key || seen.has(key)) continue;
 				seen.add(key);
-				const label = data.names[slot.key]?.trim();
-				fields.push({ key, type: data.type, required: data.required, ...(label && !data.inPlace ? { label } : {}) });
+				const label = draft.names[slot.key]?.trim();
+				fields.push({ key, type: draft.type, ...(label && !inPlaceEnabled(draft, operatorMap) ? { label } : {}) });
 			}
 		}
 		for (const field of carriedOutputs) {
@@ -384,7 +385,7 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑数据治理" : "新建数据治理"}
-			description="一行治理一个源字段:先选源字段，再按顺序选算子。输出字段的中文名会自动转成拼音业务键。"
+			description="一行治理一个源字段:先选源字段，再按顺序选算子（可拖拽把手调次序）。默认原地修改，改成新字段时填中文名，会自动转成拼音业务键。"
 			onSubmit={savePipeline}
 			className="sm:max-w-4xl"
 		>
@@ -458,7 +459,7 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 	);
 }
 
-/** 一行治理步骤的卡片:源字段 + 有序算子链 + 输出,按钮都在这一行的头部。 */
+/** 一行治理步骤的卡片:头部源字段,中间算子链,底部输出。 */
 function StepCard({
 	index,
 	total,
@@ -494,20 +495,28 @@ function StepCard({
 	const allChainable = defs.length > 0 && defs.every((def) => chainable(def));
 	const lastDef = defs[defs.length - 1];
 	const fieldLabel = inputChoices.labels.get(draft.field) ?? draft.field;
-	const keyLine = draft.inPlace
-		? `原地修改 ${draft.field}`
-		: draft.outputs[lastDef?.outputs[0]?.key ?? ""]?.trim() || "业务键自动生成";
+	const inPlace = inPlaceEnabled(draft, operatorMap);
+	const [dragPos, setDragPos] = useState<number | null>(null);
+	const [overPos, setOverPos] = useState<number | null>(null);
 
 	function changeOperator(position: number, operatorId: string) {
 		const ops = draft.ops.map((op, cursor) => (cursor === position ? { ...op, operatorId } : op));
 		set(withOps(draft, operatorMap, ops));
 	}
 
+	function moveOperator(from: number, to: number) {
+		if (from === to) return;
+		const ops = [...draft.ops];
+		const [item] = ops.splice(from, 1);
+		ops.splice(to, 0, item);
+		set(withOps(draft, operatorMap, ops));
+	}
+
 	return (
 		<div className="rounded-md border border-border bg-card p-2.5">
-			<div className="flex flex-wrap items-center gap-2">
-				<span className="w-4 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{index + 1}</span>
-				<div className="flex w-40 min-w-0 items-center gap-1">
+			<div className="flex items-center gap-1.5">
+				<span className="w-3.5 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{index + 1}</span>
+				<div className="flex w-44 min-w-0 items-center gap-0.5">
 					<RuleSelect
 						label={`步骤 ${index + 1} 的源字段`}
 						value={draft.field}
@@ -519,16 +528,10 @@ function StepCard({
 						<FieldValuePopover sourceId={sourceId} fieldKey={draft.field} label={fieldLabel} />
 					) : null}
 				</div>
-				<div className="ml-auto flex items-center gap-1">
-					<ActionIconButton
-						label={draft.inPlace ? "取消原地修改" : "原地修改:结果写回源字段"}
-						disabled={!allChainable || !draft.field}
-						onClick={() => set(normalizeDraft({ ...draft, inPlace: !draft.inPlace }, operatorMap))}
-					>
-						<Replace className={cn("size-3.5", draft.inPlace && "text-primary")} />
-					</ActionIconButton>
+				<div className="ml-auto flex items-center gap-0.5">
 					<ActionIconButton
 						label={draft.open ? `收起步骤 ${index + 1} 的预览` : `预览步骤 ${index + 1} 的效果`}
+						disabled={!draft.field}
 						onClick={() => set({ ...draft, open: !draft.open })}
 					>
 						{draft.open ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
@@ -545,161 +548,199 @@ function StepCard({
 				</div>
 			</div>
 
-			<div className="mt-2 grid gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-				<div className="min-w-0 space-y-1.5">
-					<span className="text-[11px] font-medium tracking-[0.05em] text-muted-foreground">
-						数据算子（按顺序执行）
-					</span>
-					{draft.ops.map((op, position) => {
-						const def = operatorMap.get(op.operatorId);
-						return (
-							<div key={op.id} className="space-y-1">
-								<div className="flex items-center gap-1.5">
-									<span className="w-4 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">
-										{position + 1}
-									</span>
-									<div className="min-w-0 flex-1">
-										<SearchSelect
-											label={`步骤 ${index + 1} 的算子 ${position + 1}`}
-											value={op.operatorId || undefined}
-											options={
-												position > 0 && !chainable(def)
-													? operatorOptions.filter((option) => chainable(operatorMap.get(option.value)))
-													: operatorOptions
-											}
-											placeholder="请选择算子"
-											onValueChange={(operatorId) => changeOperator(position, operatorId)}
-										/>
-									</div>
-									<ActionIconButton
-										label="移除这个算子"
-										disabled={draft.ops.length === 1}
-										tone="danger"
-										onClick={() =>
-											set(
-												withOps(
-													draft,
-													operatorMap,
-													draft.ops.filter((item) => item.id !== op.id),
-												),
-											)
-										}
-									>
-										<X className="size-3" />
-									</ActionIconButton>
-								</div>
-								{(def?.params ?? []).map((param) => (
-									<div key={param.key} className="flex items-center gap-1.5 pl-5">
-										<span
-											className="w-14 shrink-0 truncate text-right text-[11px] text-muted-foreground"
-											title={param.hint || param.label}
-										>
-											{param.label}
-										</span>
-										<Input
-											aria-label={`步骤 ${index + 1} 的算子 ${position + 1} 参数·${param.label}`}
-											className="h-7 min-w-0 flex-1 font-mono text-xs"
-											placeholder={`默认 ${paramDisplay(param.default)}`}
-											title={param.hint}
-											value={op.params[param.key] ?? ""}
-											onChange={(event) =>
-												set({
-													...draft,
-													ops: draft.ops.map((item) =>
-														item.id === op.id
-															? { ...item, params: { ...item.params, [param.key]: event.target.value } }
-															: item,
-													),
-												})
-											}
-										/>
-									</div>
-								))}
-							</div>
-						);
-					})}
-					<div className="flex items-center gap-1.5 pl-5">
-						<ActionIconButton
-							label="在这一行追加算子"
-							disabled={!allChainable}
-							onClick={() => set(withOps(draft, operatorMap, [...draft.ops, newOp()]))}
-						>
-							<Plus className="size-3.5" />
-						</ActionIconButton>
-						<span className="text-[11px] text-muted-foreground">
-							{allChainable ? "继续串联算子" : "多输入或多输出的算子只能单独一行"}
-						</span>
-					</div>
-				</div>
-
-				<div className="min-w-0 space-y-1.5">
-					<span className="text-[11px] font-medium tracking-[0.05em] text-muted-foreground">
-						输出{lastDef ? `（${lastDef.name}）` : ""}
-					</span>
-					{lastDef ? (
-						lastDef.outputs.map((slot) => {
-							const key = draft.outputs[slot.key] ?? "";
-							const name = draft.inPlace ? "" : (draft.names[slot.key] ?? "");
-							return (
-								<div key={slot.key} className="space-y-0.5">
-									<div className="flex min-w-0 items-center gap-1.5">
-										{lastDef.outputs.length > 1 ? (
-											<span className="w-10 shrink-0 text-right text-[11px] text-muted-foreground">{slot.label}</span>
-										) : null}
-										<Input
-											aria-label={`步骤 ${index + 1} 输出·${slot.label}的中文名`}
-											className="h-8 min-w-0 flex-1 text-xs"
-											disabled={draft.inPlace}
-											placeholder={draft.inPlace ? `${fieldLabel}（原地修改）` : "中文名"}
-											title={draft.inPlace ? fieldLabel : undefined}
-											value={name}
-											onChange={(event) => {
-												const label = event.target.value;
-												const generated = pinyinKey(label);
-												const outputs = generated ? { ...draft.outputs, [slot.key]: generated } : draft.outputs;
-												set({
-													...draft,
-													inPlace: false,
-													names: { ...draft.names, [slot.key]: label },
-													outputs,
-												});
-											}}
-										/>
-									</div>
-									<span
-										className="block truncate pl-0.5 font-mono text-[11px] text-muted-foreground"
-										title={draft.inPlace ? keyLine : key}
-									>
-										{draft.inPlace ? keyLine : key || "业务键自动生成"}
-									</span>
-								</div>
-							);
-						})
-					) : (
-						<span className="text-xs text-muted-foreground">先选算子</span>
-					)}
-					<div className="flex items-center gap-1.5 pt-0.5">
-						<div className="w-28 min-w-0">
-							<RuleSelect
-								label={`步骤 ${index + 1} 的输出类型`}
-								value={draft.type}
-								options={valueTypeOptions}
-								onChange={(type) => {
-									if (type) set({ ...draft, type });
+			<div className="mt-1.5 space-y-0.5 pl-[1.125rem]">
+				{draft.ops.map((op, position) => {
+					const def = operatorMap.get(op.operatorId);
+					return (
+						<div key={op.id}>
+							{/* biome-ignore lint/a11y/noStaticElementInteractions: 行只承载拖放(HTML5 DnD),可操作的是把手与各输入框 */}
+							<div
+								onDragOver={(event) => {
+									event.preventDefault();
+									setOverPos(position);
 								}}
-							/>
+								onDrop={(event) => {
+									event.preventDefault();
+									if (dragPos !== null) moveOperator(dragPos, position);
+									setDragPos(null);
+									setOverPos(null);
+								}}
+								className={cn(
+									"flex items-center gap-1 rounded-sm px-0.5",
+									dragPos === position && "opacity-45",
+									overPos === position &&
+										dragPos !== null &&
+										dragPos !== position &&
+										"bg-primary/10 ring-1 ring-primary/40",
+								)}
+							>
+								{/* biome-ignore lint/a11y/noStaticElementInteractions: 把手只承载 HTML5 拖放,没有点击语义 */}
+								<span
+									draggable
+									onDragStart={() => setDragPos(position)}
+									onDragEnd={() => {
+										setDragPos(null);
+										setOverPos(null);
+									}}
+									title="拖拽改变执行次序"
+									className={cn(
+										"flex size-3.5 shrink-0 items-center justify-center",
+										draft.ops.length > 1 ? "cursor-grab active:cursor-grabbing" : "cursor-default opacity-30",
+									)}
+								>
+									<GripVertical aria-hidden="true" className="size-3.5 text-muted-foreground/50" />
+								</span>
+								<span className="w-3 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">
+									{position + 1}
+								</span>
+								<div className="min-w-0 flex-1">
+									<SearchSelect
+										label={`步骤 ${index + 1} 的算子 ${position + 1}`}
+										value={op.operatorId || undefined}
+										options={
+											position > 0 && !chainable(def)
+												? operatorOptions.filter((option) => chainable(operatorMap.get(option.value)))
+												: operatorOptions
+										}
+										placeholder="请选择算子"
+										onValueChange={(operatorId) => changeOperator(position, operatorId)}
+									/>
+								</div>
+								<ActionIconButton
+									label="移除这个算子"
+									disabled={draft.ops.length === 1}
+									tone="danger"
+									onClick={() =>
+										set(
+											withOps(
+												draft,
+												operatorMap,
+												draft.ops.filter((item) => item.id !== op.id),
+											),
+										)
+									}
+								>
+									<X className="size-3" />
+								</ActionIconButton>
+							</div>
+							{(def?.params ?? []).map((param) => (
+								<div key={param.key} className="flex items-center gap-1 pl-9">
+									<span
+										className="w-14 shrink-0 truncate text-right text-[11px] text-muted-foreground"
+										title={param.hint || param.label}
+									>
+										{param.label}
+									</span>
+									<Input
+										aria-label={`步骤 ${index + 1} 的算子 ${position + 1} 参数·${param.label}`}
+										className="h-7 min-w-0 flex-1 font-mono text-xs"
+										placeholder={`默认 ${paramDisplay(param.default)}`}
+										title={param.hint}
+										value={op.params[param.key] ?? ""}
+										onChange={(event) =>
+											set({
+												...draft,
+												ops: draft.ops.map((item) =>
+													item.id === op.id
+														? { ...item, params: { ...item.params, [param.key]: event.target.value } }
+														: item,
+												),
+											})
+										}
+									/>
+								</div>
+							))}
 						</div>
-						<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-							<Switch
-								aria-label={`步骤 ${index + 1} 的输出必填`}
-								checked={draft.required}
-								onCheckedChange={(required) => set({ ...draft, required })}
-							/>
-							必填
-						</span>
-					</div>
+					);
+				})}
+				<div className="flex items-center gap-1 pl-4">
+					<ActionIconButton
+						label="在这一行追加算子"
+						disabled={!allChainable}
+						onClick={() => set(withOps(draft, operatorMap, [...draft.ops, newOp()]))}
+					>
+						<Plus className="size-3.5" />
+					</ActionIconButton>
+					{allChainable ? null : (
+						<span className="text-[11px] text-muted-foreground">多输入或多输出的算子只能单独一行</span>
+					)}
 				</div>
 			</div>
+
+			{lastDef ? (
+				<div className="mt-1.5 flex flex-wrap items-center gap-2 border-t border-border/60 pl-[1.125rem] pt-1.5">
+					{/* 原地修改做成整块的开关:开着时整段输出收敛成一句话,名字与键都不用填。 */}
+					<button
+						type="button"
+						aria-pressed={inPlace}
+						aria-label={`步骤 ${index + 1} 原地修改`}
+						title={inPlace ? "取消原地修改,改为产出新字段" : "原地修改:结果写回源字段"}
+						disabled={!allChainable || !draft.field}
+						onClick={() => {
+							// 关掉原地修改时,输出业务键得让位给用户填的中文名,否则会留着源字段键。
+							if (inPlace) {
+								const outputs = Object.fromEntries(Object.keys(draft.outputs).map((slot) => [slot, ""]));
+								set({ ...draft, inPlace: false, outputs });
+								return;
+							}
+							set(normalizeDraft({ ...draft, inPlace: true }, operatorMap));
+						}}
+						className={cn(
+							"inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors duration-150 ease-brand outline-none",
+							"focus-visible:ring-[2px] focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-40",
+							inPlace
+								? "border-primary bg-primary font-medium text-primary-foreground"
+								: "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
+						)}
+					>
+						<Replace className="size-3.5" />
+						原地修改
+					</button>
+
+					{inPlace ? (
+						<span className="min-w-0 truncate text-[11px] text-muted-foreground">
+							结果写回 <span className="text-foreground">{fieldLabel}</span>
+							<span className="ml-1 font-mono">{draft.field}</span>
+						</span>
+					) : (
+						lastDef.outputs.map((slot) => {
+							const key = draft.outputs[slot.key] ?? "";
+							return (
+								<span key={slot.key} className="flex min-w-0 items-center gap-1">
+									{lastDef.outputs.length > 1 ? (
+										<span className="shrink-0 text-[11px] text-muted-foreground">{slot.label}</span>
+									) : null}
+									<Input
+										aria-label={`步骤 ${index + 1} 输出·${slot.label}的中文名`}
+										className="h-7 w-40 min-w-0 text-xs"
+										placeholder="中文名"
+										value={draft.names[slot.key] ?? ""}
+										onChange={(event) => {
+											const label = event.target.value;
+											const generated = pinyinKey(label);
+											const outputs = generated ? { ...draft.outputs, [slot.key]: generated } : draft.outputs;
+											set({ ...draft, names: { ...draft.names, [slot.key]: label }, outputs });
+										}}
+									/>
+									<span className="truncate font-mono text-[11px] text-muted-foreground" title={key}>
+										{key || "业务键自动生成"}
+									</span>
+								</span>
+							);
+						})
+					)}
+					<div className="w-24 shrink-0">
+						<RuleSelect
+							label={`步骤 ${index + 1} 的输出类型`}
+							value={draft.type}
+							options={valueTypeOptions}
+							onChange={(type) => {
+								if (type) set({ ...draft, type });
+							}}
+						/>
+					</div>
+				</div>
+			) : null}
 
 			{draft.open && expandedCount(draft) > 0 ? (
 				<div className="mt-2">
@@ -779,8 +820,8 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 			<DetailTable
 				title="治理输出"
 				count={record.output.fields.length}
-				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1.2fr)_4rem_3.5rem_minmax(0,8rem)]"
-				header={["", "字段名", "业务键", "类型", "必填", "取值来源"]}
+				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1.2fr)_4rem_minmax(0,8rem)]"
+				header={["", "字段名", "业务键", "类型", "取值来源"]}
 				rows={record.output.fields.map((field, index) => ({
 					key: field.key,
 					cells: [
@@ -792,15 +833,6 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 							{field.key}
 						</span>,
 						<span key="t">{valueTypes[field.type]}</span>,
-						<span key="r" className="flex justify-center">
-							{field.required ? (
-								<Tag variant="outline" className="px-1.5 text-xs">
-									必填
-								</Tag>
-							) : (
-								<span className="text-xs text-muted-foreground/60">—</span>
-							)}
-						</span>,
 						<span key="s" className="truncate text-xs text-muted-foreground">
 							{field.fromRaw ? `直接读取 ${field.fromRaw}` : "治理值"}
 						</span>,
