@@ -46,6 +46,7 @@ import {
 	MessageSquare,
 	Palette,
 	RefreshCw,
+	Route,
 	ScrollText,
 	Settings,
 	ShieldAlert,
@@ -90,6 +91,7 @@ export const NAV_ICON_MAP = {
 	// 框架能力
 	cable: Cable,
 	"refresh-cw": RefreshCw,
+	route: Route,
 	database: Database,
 	"key-round": KeyRound,
 	"shield-alert": ShieldAlert,
@@ -176,6 +178,7 @@ export const NAV_NODES: NavNode[] = [
 		children: [
 			{ name: "数据源", path: "/data-system/sources", icon: "database" },
 			{ name: "原始数据", path: "/data-system/raw", icon: "table" },
+			{ name: "数据流程", path: "/data-system/flow", icon: "route" },
 			{ name: "数据算子", path: "/data-system/operators", icon: "sliders-horizontal" },
 			{ name: "数据治理", path: "/data-system/pipelines", icon: "workflow" },
 			{ name: "数据映射", path: "/data-system/mappings", icon: "git-merge" },

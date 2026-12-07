@@ -324,9 +324,10 @@ function SourceDetails({ record }: { record: DataSource }) {
 	);
 }
 
-export function DataSourcesPage() {
+export function DataSourcesPage({ openId }: { openId?: string }) {
 	return (
 		<DataResourcePage
+			openId={openId}
 			title="数据源"
 			description="配置 Excel 工作表、表头和要读取的有效列。"
 			Icon={Database}

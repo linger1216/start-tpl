@@ -17,6 +17,7 @@ import { Route as mainIndexRouteImport } from './routes/(main)/index'
 import { Route as mainGlobalEyeRouteImport } from './routes/(main)/global-eye'
 import { Route as mainNoticesRouteImport } from './routes/(main)/notices'
 import { Route as mainDataSystemIndexRouteImport } from './routes/(main)/data-system/index'
+import { Route as mainDataSystemFlowRouteImport } from './routes/(main)/data-system/flow'
 import { Route as mainDataSystemMappingsRouteImport } from './routes/(main)/data-system/mappings'
 import { Route as mainDataSystemOperatorsRouteImport } from './routes/(main)/data-system/operators'
 import { Route as mainDataSystemPipelinesRouteImport } from './routes/(main)/data-system/pipelines'
@@ -79,6 +80,11 @@ const mainNoticesRoute = mainNoticesRouteImport.update({
 const mainDataSystemIndexRoute = mainDataSystemIndexRouteImport.update({
   id: '/data-system/',
   path: '/data-system/',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainDataSystemFlowRoute = mainDataSystemFlowRouteImport.update({
+  id: '/data-system/flow',
+  path: '/data-system/flow',
   getParentRoute: () => mainRouteRoute,
 } as any)
 const mainDataSystemMappingsRoute = mainDataSystemMappingsRouteImport.update({
@@ -211,6 +217,7 @@ export interface FileRoutesByFullPath {
   '/global-eye': typeof mainGlobalEyeRoute
   '/notices': typeof mainNoticesRoute
   '/': typeof mainIndexRoute
+  '/data-system/flow': typeof mainDataSystemFlowRoute
   '/data-system/mappings': typeof mainDataSystemMappingsRoute
   '/data-system/operators': typeof mainDataSystemOperatorsRoute
   '/data-system/pipelines': typeof mainDataSystemPipelinesRoute
@@ -244,6 +251,7 @@ export interface FileRoutesByTo {
   '/global-eye': typeof mainGlobalEyeRoute
   '/notices': typeof mainNoticesRoute
   '/': typeof mainIndexRoute
+  '/data-system/flow': typeof mainDataSystemFlowRoute
   '/data-system/mappings': typeof mainDataSystemMappingsRoute
   '/data-system/operators': typeof mainDataSystemOperatorsRoute
   '/data-system/pipelines': typeof mainDataSystemPipelinesRoute
@@ -279,6 +287,7 @@ export interface FileRoutesById {
   '/(main)/global-eye': typeof mainGlobalEyeRoute
   '/(main)/notices': typeof mainNoticesRoute
   '/(main)/': typeof mainIndexRoute
+  '/(main)/data-system/flow': typeof mainDataSystemFlowRoute
   '/(main)/data-system/mappings': typeof mainDataSystemMappingsRoute
   '/(main)/data-system/operators': typeof mainDataSystemOperatorsRoute
   '/(main)/data-system/pipelines': typeof mainDataSystemPipelinesRoute
@@ -314,6 +323,7 @@ export interface FileRouteTypes {
     | '/global-eye'
     | '/notices'
     | '/'
+    | '/data-system/flow'
     | '/data-system/mappings'
     | '/data-system/operators'
     | '/data-system/pipelines'
@@ -347,6 +357,7 @@ export interface FileRouteTypes {
     | '/global-eye'
     | '/notices'
     | '/'
+    | '/data-system/flow'
     | '/data-system/mappings'
     | '/data-system/operators'
     | '/data-system/pipelines'
@@ -381,6 +392,7 @@ export interface FileRouteTypes {
     | '/(main)/global-eye'
     | '/(main)/notices'
     | '/(main)/'
+    | '/(main)/data-system/flow'
     | '/(main)/data-system/mappings'
     | '/(main)/data-system/operators'
     | '/(main)/data-system/pipelines'
@@ -471,6 +483,13 @@ declare module '@tanstack/react-router' {
       path: '/data-system'
       fullPath: '/data-system/'
       preLoaderRoute: typeof mainDataSystemIndexRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/data-system/flow': {
+      id: '/(main)/data-system/flow'
+      path: '/data-system/flow'
+      fullPath: '/data-system/flow'
+      preLoaderRoute: typeof mainDataSystemFlowRouteImport
       parentRoute: typeof mainRouteRoute
     }
     '/(main)/data-system/mappings': {
@@ -648,6 +667,7 @@ interface mainRouteRouteChildren {
   mainGlobalEyeRoute: typeof mainGlobalEyeRoute
   mainNoticesRoute: typeof mainNoticesRoute
   mainIndexRoute: typeof mainIndexRoute
+  mainDataSystemFlowRoute: typeof mainDataSystemFlowRoute
   mainDataSystemMappingsRoute: typeof mainDataSystemMappingsRoute
   mainDataSystemOperatorsRoute: typeof mainDataSystemOperatorsRoute
   mainDataSystemPipelinesRoute: typeof mainDataSystemPipelinesRoute
@@ -679,6 +699,7 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainGlobalEyeRoute: mainGlobalEyeRoute,
   mainNoticesRoute: mainNoticesRoute,
   mainIndexRoute: mainIndexRoute,
+  mainDataSystemFlowRoute: mainDataSystemFlowRoute,
   mainDataSystemMappingsRoute: mainDataSystemMappingsRoute,
   mainDataSystemOperatorsRoute: mainDataSystemOperatorsRoute,
   mainDataSystemPipelinesRoute: mainDataSystemPipelinesRoute,

@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { CheckCircle2, CirclePause, type LucideIcon, Plus } from "lucide-react";
 import { type ComponentType, type ReactNode, useDeferredValue, useState } from "react";
 import { toast } from "sonner";
@@ -47,6 +48,10 @@ type DataPageProps<T extends Row, TInput> = {
 	extraAction?: (row: T) => ReactNode;
 	/** 页头按钮区,渲染在「新建」之前;用于页面级动作(如导入/导出配置)。 */
 	headerActions?: ReactNode;
+	/** 从 URL 的 `?open=` 传进来的记录 id;打开它的详情,关闭时清掉该参数。 */
+	openId?: string;
+	/** 清单的初始筛选(如 `?subjectType=person`),与工具条里的输入框同步。 */
+	initialSubjectType?: string;
 };
 
 export function DataResourcePage<T extends Row, TInput>({
@@ -62,15 +67,18 @@ export function DataResourcePage<T extends Row, TInput>({
 	subjectTypeFilter,
 	extraAction,
 	headerActions,
+	openId,
+	initialSubjectType,
 }: DataPageProps<T, TInput>) {
 	const client = useQueryClient();
+	const navigate = useNavigate();
 	const canAdd = useHasPerm(`sys:${permission}:add`);
 	const canEdit = useHasPerm(`sys:${permission}:edit`);
 	const canRemove = useHasPerm(`sys:${permission}:remove`);
 	const defaultPageSize = usePageSize();
 	const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: defaultPageSize });
 	const [keyword, setKeyword] = useState("");
-	const [subjectType, setSubjectType] = useState("");
+	const [subjectType, setSubjectType] = useState(initialSubjectType ?? "");
 	const [form, setForm] = useState<{ id?: string } | null>(null);
 	const [viewing, setViewing] = useState<T | null>(null);
 	const [deleting, setDeleting] = useState<T | null>(null);
@@ -83,7 +91,8 @@ export function DataResourcePage<T extends Row, TInput>({
 		}),
 		placeholderData: keepPreviousData,
 	});
-	const details = useQuery(resource.detail.queryOptions(form?.id ?? viewing?.id ?? ""));
+	// `?open=` 的记录和点「详情」打开的走同一条详情查询:谁在前面用谁。
+	const details = useQuery(resource.detail.queryOptions(form?.id ?? viewing?.id ?? openId ?? ""));
 	const rows = list.data?.rows ?? [];
 	const total = list.data?.total ?? 0;
 	const invalidate = () => client.invalidateQueries({ queryKey: resource.queryKey });
@@ -243,22 +252,21 @@ export function DataResourcePage<T extends Row, TInput>({
 					onSave={(input) => save.mutate({ id: form.id, input })}
 				/>
 			) : null}
-			{viewing || (form?.id && !editing) ? (
+			{viewing || openId || (form?.id && !editing) ? (
 				<DetailDialog
 					open
-					title={viewing ? getName(viewing) : "编辑记录"}
+					title={viewing ? getName(viewing) : details.data ? getName(details.data) : "详情"}
 					tag={details.data ? <DataStatus value={details.data.status} /> : null}
 					meta={details.data ? { id: details.data.id, updatedAt: details.data.updatedAt } : undefined}
 					onOpenChange={(open) => {
-						if (!open) {
-							setViewing(null);
-							setForm(null);
-						}
+						if (open) return;
+						setViewing(null);
+						setForm(null);
+						// 详情是从 `?open=` 打开的,关闭时把参数清掉,免得刷新后又弹出来。
+						if (openId) void navigate({ to: ".", search: {}, replace: true });
 					}}
 					onEdit={
-						viewing && details.data && canEdit && details.data.canManage !== false
-							? () => openEditor(viewing.id)
-							: undefined
+						details.data && canEdit && details.data.canManage !== false ? () => openEditor(details.data?.id) : undefined
 					}
 				>
 					{details.data ? (

@@ -887,7 +887,7 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 	);
 }
 
-export function DataPipelinesPage() {
+export function DataPipelinesPage({ openId }: { openId?: string }) {
 	const [importing, setImporting] = useState<DataPipeline | null>(null);
 	const [backup, setBackup] = useState<"export" | "import" | null>(null);
 	const canImport = useHasPerm("sys:data_pipeline:import");
@@ -897,6 +897,7 @@ export function DataPipelinesPage() {
 	return (
 		<>
 			<DataResourcePage
+				openId={openId}
 				title="数据治理"
 				description="引用数据算子，把原始列标准化为可用于匹配主体和写入档案的字段。"
 				Icon={Workflow}

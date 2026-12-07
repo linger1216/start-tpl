@@ -374,9 +374,10 @@ function MappingDetails({ record }: { record: DataMapping }) {
 	);
 }
 
-export function DataMappingsPage() {
+export function DataMappingsPage({ openId }: { openId?: string }) {
 	return (
 		<DataResourcePage
+			openId={openId}
 			title="数据映射"
 			description="定义如何查找已有主体，以及用哪些治理字段更新档案。"
 			Icon={ListChecks}

@@ -167,10 +167,12 @@ function FieldHistoryDialog({
 	const pageSize = 20;
 	const history = useQuery(dataApi.fieldHistory.queryOptions(record.id, fieldKey, page, pageSize));
 	const rows = history.data?.rows ?? [];
+	// 标题用字段的中文名,业务键只在没有中文名时兜底。
+	const fieldName = fieldKey === SUBJECT_NAME_HISTORY ? "主体名称" : record.attrs[fieldKey]?.label || fieldKey;
 	return (
 		<DetailDialog
 			open
-			title={`字段历史 · ${fieldKey === SUBJECT_NAME_HISTORY ? "主体名称" : fieldKey}`}
+			title={`字段历史 · ${fieldName}`}
 			description={record.subjectName}
 			onOpenChange={(open) => {
 				if (!open) onClose();
@@ -257,9 +259,11 @@ function SubjectDetails({ record }: { record: DataSubject }) {
 	);
 }
 
-export function DataSubjectsPage() {
+export function DataSubjectsPage({ openId, subjectType }: { openId?: string; subjectType?: string }) {
 	return (
 		<DataResourcePage
+			openId={openId}
+			initialSubjectType={subjectType}
 			title="主体档案"
 			description="手工建立主体，维护档案字段和查找标识，查看每个字段的变更来源。"
 			Icon={Library}

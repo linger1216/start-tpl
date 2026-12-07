@@ -34,10 +34,10 @@ import { RawImportDialog } from "./raw-import-dialog";
  * 页签内的表格是数据源有效列的直接投影:表头用 Excel 表头名(cells 的键是业务键),
  * 关键字在整行 cells 里匹配。增删改查与 Excel 导入都挂在当前页签的数据源上。
  */
-export function DataRawPage() {
+export function DataRawPage({ initialSourceId }: { initialSourceId?: string }) {
 	const sources = useQuery(dataApi.sources.options.queryOptions());
 	const rows = sources.data ?? [];
-	const [activeId, setActiveId] = useState("");
+	const [activeId, setActiveId] = useState(initialSourceId ?? "");
 
 	// 数据源刷新后,若当前页签不在了(被删/改名),退到第一个。
 	const currentId = rows.some((row) => row.id === activeId) ? activeId : (rows[0]?.id ?? "");
