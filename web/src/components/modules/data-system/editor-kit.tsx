@@ -23,7 +23,7 @@ import { RowIndex } from "./detail-kit";
 
 export const valueTypes: Record<ValueType, string> = {
 	text: "文本",
-	date: "日期",
+	date: "日期时间",
 	number: "数字",
 	boolean: "布尔",
 };

@@ -4,8 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"math/big"
 	"maps"
+	"math/big"
 	"regexp"
 	"strconv"
 	"strings"
@@ -227,7 +227,14 @@ func validValueType(valueType string) bool {
 func ParseValue(valueType, value string) (json.RawMessage, error) {
 	var result json.RawMessage
 	switch valueType {
-	case "text", "date":
+	case "date":
+		// 日期统一存成 YYYY-MM-DD HH:MM:SS;只有日期的补 00:00:00。
+		normalized, err := normalizeDate(strings.TrimSpace(value))
+		if err != nil {
+			return nil, err
+		}
+		result, _ = json.Marshal(normalized)
+	case "text":
 		result, _ = json.Marshal(value)
 	case "number":
 		result = json.RawMessage(strings.TrimSpace(value))
@@ -261,8 +268,8 @@ func validateAssignedValue(valueType string, raw json.RawMessage) error {
 			return fmt.Errorf("值必须为文本")
 		}
 		if valueType == "date" {
-			if date, err := time.Parse(time.DateOnly, text); err != nil || date.Year() < 1 {
-				return fmt.Errorf("日期必须为 YYYY-MM-DD")
+			if date, err := time.Parse(dateTimeLayout, text); err != nil || date.Year() < 1 {
+				return fmt.Errorf("日期必须为 YYYY-MM-DD HH:MM:SS")
 			}
 		}
 	case "number":

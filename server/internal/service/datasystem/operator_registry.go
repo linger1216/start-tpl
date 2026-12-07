@@ -9,30 +9,13 @@ import (
 
 // 数据算子是写在 Go 代码里的规则:输入槽 → 输出槽。
 // 新增算子只需在 buildOperators 里加一条,不用改 API、校验或前端分支。
-// 每个算子自带的参数(如日期格式)直接固化在 Run 闭包里。
+// 每个算子自带的参数直接固化在 Run 闭包里。
 
-type dateFormat struct {
-	format string // 给人看的格式,如 DD/MM/YYYY
-	layout string // Go 的时间布局
-	slug   string // 进 ID 的 URL-safe 后缀
-}
+// dateTimeLayout 是「日期」类型与日期标准化算子共用的唯一格式。
+const dateTimeLayout = "2006-01-02 15:04:05"
 
-// dateFormats 是日期标准化算子支持的格式,加格式只需加一行。
-var dateFormats = []dateFormat{
-	{"YYYY-MM-DD", time.DateOnly, "ymd"},
-	{"YYYY/MM/DD", "2006/01/02", "ymd_slash"},
-	{"YYYY-M-D", "2006-1-2", "ymd_short"},
-	{"YYYY/M/D", "2006/1/2", "ymd_short_slash"},
-	{"DD/MM/YYYY", "02/01/2006", "dmy_slash"},
-	{"D/M/YYYY", "2/1/2006", "dmy_short_slash"},
-	{"MM/DD/YYYY", "01/02/2006", "mdy_slash"},
-	{"M/D/YYYY", "1/2/2006", "mdy_short_slash"},
-	{"DD-MM-YYYY", "02-01-2006", "dmy_dash"},
-	{"MM-DD-YYYY", "01-02-2006", "mdy_dash"},
-	{"M/D/YY", "1/2/06", "mdy_short"},
-	{"M-D-YY", "1-2-06", "mdy_short_dash"},
-	{"YYYY年M月D日", "2006年1月2日", "ymd_cn"},
-}
+// dateInputLayouts 是日期标准化允许的输入写法;输出一律是 dateTimeLayout。
+var dateInputLayouts = []string{dateTimeLayout, "2006-01-02 15:04", time.DateOnly, time.RFC3339}
 
 // operatorList 是全部内置算子,按 ID 排序后只读使用。
 var operatorList = buildOperators()
@@ -76,36 +59,34 @@ func buildOperators() []OperatorDef {
 				}, nil
 			},
 		},
-	}
-	for _, item := range dateFormats {
-		defs = append(defs, dateOperator(item))
+		{
+			ID:      "normalize_date",
+			Name:    "日期标准化",
+			Summary: "把日期统一成 YYYY-MM-DD HH:MM:SS;只有日期没有时间的按 00:00:00 补齐。",
+			Params:  "日期格式：YYYY-MM-DD HH:MM:SS",
+			Type:    "date",
+			Inputs:  []OperatorSlot{{Key: "value", Label: "日期"}},
+			Outputs: []OperatorSlot{{Key: "value", Label: "日期"}},
+			Samples: []map[string]string{
+				{"value": "2026-12-05 13:04:05"},
+				{"value": "2026-12-05"},
+				{"value": "不是日期"},
+			},
+			Run: func(inputs map[string]string) (map[string]string, error) {
+				value := strings.TrimSpace(inputs["value"])
+				if value == "" {
+					return map[string]string{}, nil
+				}
+				normalized, err := normalizeDate(value)
+				if err != nil {
+					return nil, err
+				}
+				return map[string]string{"value": normalized}, nil
+			},
+		},
 	}
 	sort.Slice(defs, func(i, j int) bool { return defs[i].ID < defs[j].ID })
 	return defs
-}
-
-func dateOperator(item dateFormat) OperatorDef {
-	sample := time.Date(2026, 12, 5, 0, 0, 0, 0, time.UTC).Format(item.layout)
-	return OperatorDef{
-		ID:      "normalize_date_" + item.slug,
-		Name:    "日期标准化（" + item.format + "）",
-		Summary: "按指定格式解析日期,统一转换成 YYYY-MM-DD。",
-		Params:  "日期格式：" + item.format,
-		Inputs:  []OperatorSlot{{Key: "value", Label: "日期"}},
-		Outputs: []OperatorSlot{{Key: "value", Label: "日期"}},
-		Samples: []map[string]string{{"value": sample}, {"value": "2026-12-05"}, {"value": "不是日期"}},
-		Run: func(inputs map[string]string) (map[string]string, error) {
-			value := strings.TrimSpace(inputs["value"])
-			if value == "" {
-				return map[string]string{}, nil
-			}
-			normalized, err := normalizeDate(value, item.layout)
-			if err != nil {
-				return nil, err
-			}
-			return map[string]string{"value": normalized}, nil
-		},
-	}
 }
 
 // ListOperators 返回匹配关键字的算子目录,按 ID 排序。
@@ -131,22 +112,13 @@ func FindOperator(id string) (OperatorDef, bool) {
 	return OperatorDef{}, false
 }
 
-// normalizeDate 先按 ISO 直接解析,再按算子固定的布局解析。
-func normalizeDate(value, layout string) (string, error) {
-	if date, err := time.Parse(time.DateOnly, value); err == nil && date.Year() > 0 {
-		return date.Format(time.DateOnly), nil
-	}
-	if date, err := time.Parse(layout, value); err == nil && date.Year() > 0 {
-		return date.Format(time.DateOnly), nil
-	}
-	return "", fmt.Errorf("日期与配置格式 %s 不符", layoutName(layout))
-}
-
-func layoutName(layout string) string {
-	for _, item := range dateFormats {
-		if item.layout == layout {
-			return item.format
+// normalizeDate 把日期文本统一成 dateTimeLayout;只给日期时补 00:00:00。
+func normalizeDate(value string) (string, error) {
+	for _, layout := range dateInputLayouts {
+		date, err := time.ParseInLocation(layout, value, time.Local)
+		if err == nil && date.Year() > 0 {
+			return date.Format(dateTimeLayout), nil
 		}
 	}
-	return layout
+	return "", fmt.Errorf("日期与格式 YYYY-MM-DD HH:MM:SS 不符")
 }

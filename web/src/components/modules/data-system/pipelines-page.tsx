@@ -82,7 +82,8 @@ function rebind(step: StepDraft, operator: OperatorDef | undefined): StepDraft {
 	for (const slot of operator.inputs) inputs[slot.key] = step.inputs[slot.key] ?? "";
 	const outputs: Record<string, string> = {};
 	for (const slot of operator.outputs) outputs[slot.key] = step.outputs[slot.key] ?? "";
-	return { ...step, operatorId: operator.id, inputs, outputs };
+	// 算子的 Type 是输出值的类型建议(如日期标准化 → date),换算子时默认采用。
+	return { ...step, operatorId: operator.id, inputs, outputs, type: operator.type ?? step.type };
 }
 
 /** 一步产出的业务键 = 各输出槽绑定的键。 */
@@ -235,7 +236,7 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 			<RuleGrid
 				label="治理步骤"
 				itemLabel="步骤"
-				template="grid-cols-[minmax(0,1.4fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_4.5rem_3rem_4.5rem]"
+				template="grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,2fr)_4.5rem_3rem_4.5rem]"
 				header={["数据算子", "输入", "输出", "类型", "必填"]}
 				rows={steps}
 				create={newStep}

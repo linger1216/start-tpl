@@ -109,7 +109,7 @@ func TestDataSystemExcelWorkflow(t *testing.T) {
 	sourceID := create("/data-sources", source)
 
 	// 算子写在代码注册表里,治理步骤直接引用稳定 ID。
-	trimOp, splitOp, dateOp := "trim", "split_contact", "normalize_date_dmy_slash"
+	trimOp, splitOp, dateOp := "trim", "split_contact", "normalize_date"
 	steps := []map[string]any{
 		{"operatorId": trimOp, "inputs": map[string]string{"value": "房屋编码"}, "outputs": map[string]string{"value": "房屋编码"}},
 		{"operatorId": trimOp, "inputs": map[string]string{"value": "门牌号原文"}, "outputs": map[string]string{"value": "标准门牌号"}},
@@ -199,7 +199,7 @@ func TestDataSystemExcelWorkflow(t *testing.T) {
 		t.Fatalf("unexpected writes: %#v", committed)
 	}
 	person := request(admin, http.MethodGet, "/data-subjects/"+personID, nil, http.StatusOK)
-	if got := person["attrs"].(map[string]any)["最后登记日期"].(map[string]any)["value"]; got != "2026-12-05" {
+	if got := person["attrs"].(map[string]any)["最后登记日期"].(map[string]any)["value"]; got != "2026-12-05 00:00:00" {
 		t.Fatalf("governed date: %v", got)
 	}
 	result = request(admin, http.MethodGet, history+"&pageSize=1", nil, http.StatusOK)
@@ -324,7 +324,7 @@ func dataSystemWorkbook(t *testing.T) string {
 	}
 	for cell, values := range map[string][]any{
 		"A1": {"房屋编码", "现门牌", "负责人", "登记日期", "导出时间"},
-		"A2": {" H001 ", " 12号A ", "张三（019988232211）", "05/12/2026", "忽略"},
+		"A2": {" H001 ", " 12号A ", "张三（019988232211）", "2026-12-05", "忽略"},
 	} {
 		if err := book.SetSheetRow("房屋", cell, &values); err != nil {
 			t.Fatal(err)

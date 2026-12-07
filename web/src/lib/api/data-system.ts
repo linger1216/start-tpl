@@ -33,6 +33,8 @@ export type OperatorDef = {
 	name: string;
 	summary: string;
 	params?: string;
+	/** 输出值的类型建议;治理步骤选中算子时默认采用。 */
+	type?: ValueType;
 	inputs: OperatorSlot[];
 	outputs: OperatorSlot[];
 	samples?: Array<Record<string, string>>;

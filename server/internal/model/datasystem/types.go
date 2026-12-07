@@ -53,13 +53,15 @@ type OperatorSlot struct {
 //
 // Params 只是给人看的参数说明(如「日期格式:DD/MM/YYYY」);真正的参数固化成 Run 的闭包。
 type OperatorDef struct {
-	ID      string            `json:"id"`
-	Name    string            `json:"name"`
-	Summary string            `json:"summary"`
-	Params  string            `json:"params,omitempty"`
-	Inputs  []OperatorSlot    `json:"inputs"`
-	Outputs []OperatorSlot    `json:"outputs"`
-	Samples []map[string]string `json:"samples,omitempty"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Summary string `json:"summary"`
+	Params  string `json:"params,omitempty"`
+	// Type 是输出值的类型建议(text/date/number/boolean),治理步骤默认采用它。
+	Type    string                                                    `json:"type,omitempty"`
+	Inputs  []OperatorSlot                                            `json:"inputs"`
+	Outputs []OperatorSlot                                            `json:"outputs"`
+	Samples []map[string]string                                       `json:"samples,omitempty"`
 	Run     func(inputs map[string]string) (map[string]string, error) `json:"-"`
 }
 

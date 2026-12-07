@@ -14,8 +14,11 @@ func TestOperatorRegistryHasStableSlots(t *testing.T) {
 	if !found || len(split.Outputs) != 2 {
 		t.Fatalf("split_contact 应有两个输出槽: %+v", split)
 	}
-	if _, found := FindOperator("normalize_date_dmy_slash"); !found {
-		t.Fatal("日期标准化（DD/MM/YYYY）应按 slug 注册")
+	if _, found := FindOperator("normalize_date"); !found {
+		t.Fatal("日期标准化应按稳定 ID 注册")
+	}
+	if _, found := FindOperator("normalize_date_dmy_slash"); found {
+		t.Fatal("日期标准化只保留一个,不应再有按格式拆分的算子")
 	}
 	if _, found := FindOperator("nope"); found {
 		t.Fatal("未知 ID 不应被找到")
@@ -31,8 +34,11 @@ func TestOperatorRegistryHasStableSlots(t *testing.T) {
 }
 
 func TestListOperatorsFiltersKeyword(t *testing.T) {
-	if len(ListOperators("日期标准化")) < 13 {
-		t.Fatal("关键字应命中全部日期条目")
+	if defs := ListOperators(""); len(defs) != 3 {
+		t.Fatalf("内置算子应为 3 个(去空格/联系人拆分/日期标准化),实际 %d", len(defs))
+	}
+	if results := ListOperators("日期标准化"); len(results) != 1 || results[0].ID != "normalize_date" {
+		t.Fatalf("日期标准化只应命中一个算子: %+v", results)
 	}
 	if results := ListOperators("手机号"); len(results) != 1 || results[0].ID != "split_contact" {
 		t.Fatalf("按说明过滤结果不符: %+v", results)

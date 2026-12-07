@@ -15,11 +15,15 @@ func TestPreviewOperatorRunsSamples(t *testing.T) {
 	if err != nil || bad[0].Error == "" || bad[0].Error == "字段" {
 		t.Fatalf("split 失败应带错误(去掉字段前缀): %+v err=%v", bad, err)
 	}
-	date, err := PreviewOperator("normalize_date_dmy_slash", []map[string]string{{"value": "05/12/2026"}})
-	if err != nil || date[0].Outputs["value"] != "2026-12-05" {
+	date, err := PreviewOperator("normalize_date", []map[string]string{{"value": "2026-12-05"}})
+	if err != nil || date[0].Outputs["value"] != "2026-12-05 00:00:00" {
 		t.Fatalf("date preview: %+v err=%v", date, err)
 	}
-	dateBad, err := PreviewOperator("normalize_date_dmy_slash", []map[string]string{{"value": "不是日期"}})
+	dateTime, err := PreviewOperator("normalize_date", []map[string]string{{"value": "2026-12-05 13:04:05"}})
+	if err != nil || dateTime[0].Outputs["value"] != "2026-12-05 13:04:05" {
+		t.Fatalf("datetime preview: %+v err=%v", dateTime, err)
+	}
+	dateBad, err := PreviewOperator("normalize_date", []map[string]string{{"value": "不是日期"}})
 	if err != nil || dateBad[0].Error == "" {
 		t.Fatalf("日期不符格式应报错: %+v err=%v", dateBad, err)
 	}

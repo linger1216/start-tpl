@@ -16,7 +16,7 @@ func TestGovernWorkbookUsesExcelRowsAndOriginalHeaders(t *testing.T) {
 	}
 	for cell, value := range map[string]string{
 		"A2": "房屋编号", "B2": "负责人", "C2": "登记日期", "D2": "导出时间",
-		"D3": "忽略", "A4": " 0001 ", "B4": " 张三（0012345） ", "C4": "05/12/2026",
+		"D3": "忽略", "A4": " 0001 ", "B4": " 张三（0012345） ", "C4": "2026-12-05",
 	} {
 		if err := book.SetCellStr("房屋", cell, value); err != nil {
 			t.Fatal(err)
@@ -35,7 +35,7 @@ func TestGovernWorkbookUsesExcelRowsAndOriginalHeaders(t *testing.T) {
 		{OperatorID: "trim", Inputs: map[string]string{"value": "房屋编码"}, Outputs: map[string]string{"value": "房屋编码"}},
 		{OperatorID: "split_contact", Inputs: map[string]string{"value": "联系人"},
 			Outputs: map[string]string{"name": "姓名", "phone": "手机号"}},
-		{OperatorID: "normalize_date_dmy_slash", Inputs: map[string]string{"value": "登记日期"},
+		{OperatorID: "normalize_date", Inputs: map[string]string{"value": "登记日期"},
 			Outputs: map[string]string{"value": "标准日期"}},
 	}
 	output := OutputSchema{Fields: []OutputField{
@@ -52,7 +52,7 @@ func TestGovernWorkbookUsesExcelRowsAndOriginalHeaders(t *testing.T) {
 		"房屋编码": {"\"0001\"", "房屋编号"},
 		"姓名":   {"\"张三\"", "负责人"},
 		"手机号":  {"\"0012345\"", "负责人"},
-		"标准日期": {"\"2026-12-05\"", "登记日期"},
+		"标准日期": {"\"2026-12-05 00:00:00\"", "登记日期"},
 	} {
 		got := rows[0].Values[key]
 		if string(got.Value) != expected.value || len(got.InputHeaders) != 1 || got.InputHeaders[0] != expected.header {
@@ -103,7 +103,7 @@ func TestGovernWorkbookKeepsNativeExcelDateAndNumericValues(t *testing.T) {
 	if err != nil || len(issues) != 0 || len(rows) != 1 {
 		t.Fatalf("rows=%+v issues=%+v err=%v", rows, issues, err)
 	}
-	for key, expected := range map[string]string{"编码": "\"0087\"", "日期": "\"2026-12-05\"", "金额": "1234.9876"} {
+	for key, expected := range map[string]string{"编码": "\"0087\"", "日期": "\"2026-12-05 00:00:00\"", "金额": "1234.9876"} {
 		if value := rows[0].Values[key].Value; string(value) != expected {
 			t.Errorf("%s=%s, want %s", key, value, expected)
 		}
@@ -139,7 +139,7 @@ func TestConfigurationReferencesRespectGovernanceOrder(t *testing.T) {
 	output := OutputSchema{Fields: []OutputField{{Key: "登记日期", Type: "date"}}}
 	steps := []Step{
 		{OperatorID: "trim", Inputs: map[string]string{"value": "日期原文"}, Outputs: map[string]string{"value": "整理日期"}},
-		{OperatorID: "normalize_date_ymd", Inputs: map[string]string{"value": "整理日期"}, Outputs: map[string]string{"value": "登记日期"}},
+		{OperatorID: "normalize_date", Inputs: map[string]string{"value": "整理日期"}, Outputs: map[string]string{"value": "登记日期"}},
 	}
 	if err := ValidatePipeline(source, steps, output); err != nil {
 		t.Fatal(err)

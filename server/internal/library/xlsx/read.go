@@ -19,7 +19,11 @@ func ReadSheet(buffer []byte, sheetName string, visit func(row int, cells SheetR
 
 // ReadSheetLimit 同 ReadSheet,但按调用方给的大小限制解析(原始数据导入用 ImportLimit)。
 func ReadSheetLimit(buffer []byte, sheetName string, limit Limit, visit func(row int, cells SheetRow)) error {
-	book, err := openWorkbookWithOptions(buffer, excelize.Options{ShortDatePattern: "yyyy-mm-dd", LongDatePattern: "yyyy-mm-dd"}, limit)
+	book, err := openWorkbookWithOptions(
+		buffer,
+		excelize.Options{ShortDatePattern: "yyyy-mm-dd", LongDatePattern: "yyyy-mm-dd", LongTimePattern: "hh:mm:ss"},
+		limit,
+	)
 	if err != nil {
 		return err
 	}
