@@ -3,6 +3,8 @@ server:
   openapiPath: "/api.json"
   swaggerPath: "/swagger"
   dumpRouterMap: false
+  # Excel 原始数据上限 50MB，base64 后约 70MB；默认 8MB 会直接拒收。
+  clientMaxBodySize: "72m"
 
 logger:
   level: "info"
