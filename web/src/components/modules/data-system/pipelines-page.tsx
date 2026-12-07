@@ -1,8 +1,21 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, Eye, EyeOff, GripVertical, Plus, Replace, Workflow, X } from "lucide-react";
+import {
+	ChevronDown,
+	ChevronUp,
+	Download,
+	Eye,
+	EyeOff,
+	GripVertical,
+	Plus,
+	Replace,
+	Upload,
+	Workflow,
+	X,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
+import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
@@ -20,6 +33,7 @@ import {
 	operatorsApi,
 	previewApi,
 	type SourceField,
+	type ValueType,
 } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import {
@@ -36,6 +50,7 @@ import {
 import { newId } from "#/lib/ids";
 import { pinyinKey } from "#/lib/pinyin-key";
 import { cn } from "#/lib/utils";
+import { BackupExportDialog, BackupImportDialog } from "./backup-dialog";
 import { DetailTable, RowIndex } from "./detail-kit";
 import {
 	ConfigBasics,
@@ -459,6 +474,40 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 	);
 }
 
+/** 类型选择:四个固定值,铺成小胶囊比下拉省事,一眼能扫到当前选的是哪个。 */
+function TypePills({
+	value,
+	onChange,
+	label,
+}: {
+	value: ValueType;
+	onChange: (value: ValueType) => void;
+	label: string;
+}) {
+	return (
+		<fieldset className="flex items-center gap-1">
+			<legend className="sr-only">{label}</legend>
+			{valueTypeOptions.map((option) => (
+				<button
+					key={option.value}
+					type="button"
+					aria-pressed={value === option.value}
+					onClick={() => onChange(option.value)}
+					className={cn(
+						"h-6 rounded-full border px-2 text-[11px] transition-colors duration-150 ease-brand outline-none",
+						"focus-visible:ring-[2px] focus-visible:ring-ring/40",
+						value === option.value
+							? "border-primary bg-primary font-medium text-primary-foreground"
+							: "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
+					)}
+				>
+					{option.label}
+				</button>
+			))}
+		</fieldset>
+	);
+}
+
 /** 一行治理步骤的卡片:头部源字段,中间算子链,底部输出。 */
 function StepCard({
 	index,
@@ -729,16 +778,11 @@ function StepCard({
 							);
 						})
 					)}
-					<div className="w-24 shrink-0">
-						<RuleSelect
-							label={`步骤 ${index + 1} 的输出类型`}
-							value={draft.type}
-							options={valueTypeOptions}
-							onChange={(type) => {
-								if (type) set({ ...draft, type });
-							}}
-						/>
-					</div>
+					<TypePills
+						value={draft.type}
+						label={`步骤 ${index + 1} 的输出类型`}
+						onChange={(type) => set({ ...draft, type })}
+					/>
 				</div>
 			) : null}
 
@@ -845,7 +889,9 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 
 export function DataPipelinesPage() {
 	const [importing, setImporting] = useState<DataPipeline | null>(null);
+	const [backup, setBackup] = useState<"export" | "import" | null>(null);
 	const canImport = useHasPerm("sys:data_pipeline:import");
+	const canAdd = useHasPerm("sys:data_pipeline:add");
 	const mappingAccess = useQuery({ ...accessQueryOptions("/data-system/mappings"), enabled: canImport });
 	const subjectAccess = useQuery({ ...accessQueryOptions("/data-system/subjects"), enabled: canImport });
 	return (
@@ -856,6 +902,18 @@ export function DataPipelinesPage() {
 				Icon={Workflow}
 				permission="data_pipeline"
 				resource={dataApi.pipelines}
+				headerActions={
+					<>
+						<Button size="sm" variant="outline" onClick={() => setBackup("export")}>
+							<Download className="size-3.5" /> 导出配置
+						</Button>
+						{canAdd ? (
+							<Button size="sm" variant="outline" onClick={() => setBackup("import")}>
+								<Upload className="size-3.5" /> 导入配置
+							</Button>
+						) : null}
+					</>
+				}
 				getName={(row) => row.name}
 				columns={[
 					{ key: "steps", label: "治理步骤", render: (row) => row.steps?.length ?? 0 },
@@ -871,6 +929,8 @@ export function DataPipelinesPage() {
 				}
 			/>
 			{importing ? <PipelineImportDialog pipeline={importing} onClose={() => setImporting(null)} /> : null}
+			{backup === "export" ? <BackupExportDialog open onClose={() => setBackup(null)} /> : null}
+			{backup === "import" ? <BackupImportDialog open onClose={() => setBackup(null)} /> : null}
 		</>
 	);
 }

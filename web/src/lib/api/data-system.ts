@@ -138,6 +138,24 @@ type ListQuery = {
 };
 type Page<T> = { rows: T[]; total: number };
 
+/** 按页取全量;导出与恢复前的名称解析都用它。 */
+async function fetchAllRows<T>(
+	path: string,
+	query: Omit<ListQuery, "page" | "pageSize">,
+	signal?: AbortSignal,
+): Promise<T[]> {
+	const rows: T[] = [];
+	let total = 0;
+	for (let page = 1; page === 1 || rows.length < total; page += 1) {
+		const result = await apiRequest<Page<T>>("GET", path, { query: { ...query, page, pageSize: 100 }, signal });
+		const next = result.rows ?? [];
+		if (next.length === 0) break;
+		rows.push(...next);
+		total = result.total;
+	}
+	return rows;
+}
+
 function dataResource<T extends ResourceRow, TInput>(path: string) {
 	const queryKey = ["data-system", path];
 	return {
@@ -154,21 +172,7 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 			queryOptions: (query: Omit<ListQuery, "page" | "pageSize">) =>
 				queryOptions({
 					queryKey: [...queryKey, "all", query],
-					queryFn: async ({ signal }) => {
-						const rows: T[] = [];
-						let total = 0;
-						for (let page = 1; page === 1 || rows.length < total; page += 1) {
-							const result = await apiRequest<Page<T>>("GET", path, {
-								query: { ...query, page, pageSize: 100 },
-								signal,
-							});
-							const next = result.rows ?? [];
-							if (next.length === 0) break;
-							rows.push(...next);
-							total = result.total;
-						}
-						return rows;
-					},
+					queryFn: ({ signal }) => fetchAllRows<T>(path, query, signal),
 				}),
 		},
 		options: {

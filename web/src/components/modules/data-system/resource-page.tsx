@@ -45,6 +45,8 @@ type DataPageProps<T extends Row, TInput> = {
 	Details: ComponentType<{ record: T }>;
 	subjectTypeFilter?: boolean;
 	extraAction?: (row: T) => ReactNode;
+	/** 页头按钮区,渲染在「新建」之前;用于页面级动作(如导入/导出配置)。 */
+	headerActions?: ReactNode;
 };
 
 export function DataResourcePage<T extends Row, TInput>({
@@ -59,6 +61,7 @@ export function DataResourcePage<T extends Row, TInput>({
 	Details,
 	subjectTypeFilter,
 	extraAction,
+	headerActions,
 }: DataPageProps<T, TInput>) {
 	const client = useQueryClient();
 	const canAdd = useHasPerm(`sys:${permission}:add`);
@@ -161,6 +164,7 @@ export function DataResourcePage<T extends Row, TInput>({
 				description={description}
 				actions={
 					<div className="flex flex-wrap items-center gap-2">
+						{headerActions}
 						<RefreshButton busy={list.isFetching} onClick={() => void list.refetch()} />
 						{canAdd ? (
 							<Button size="sm" onClick={() => openEditor()}>
