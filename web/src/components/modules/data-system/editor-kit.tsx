@@ -30,6 +30,20 @@ export const valueTypes: Record<ValueType, string> = {
 
 export type RuleRow<T> = { id: string; data: T };
 
+/** 参数字面量里看不见的值要写明:空格默认值直接显示成空白会被当成没填。 */
+export function paramDisplay(value: string | undefined) {
+	switch (value) {
+		case undefined:
+		case "":
+			return "空";
+		case " ":
+			return "空格";
+		case "\t":
+			return "制表符";
+	}
+	return value;
+}
+
 export function ruleRow<T>(data: T): RuleRow<T> {
 	return { id: newId(), data };
 }

@@ -27,6 +27,7 @@ import {
 	ConfigBasics,
 	DataEditorDialog,
 	outputLabels,
+	paramDisplay,
 	RuleGrid,
 	type RuleRow,
 	RuleSelect,
@@ -311,7 +312,7 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 									<Input
 										aria-label={`参数·${param.label}`}
 										className="h-8 min-w-0 flex-1 font-mono text-xs"
-										placeholder={`默认 ${param.default || "空"}`}
+										placeholder={`默认 ${paramDisplay(param.default)}`}
 										title={param.hint}
 										value={step.params[param.key] ?? ""}
 										onChange={(event) => set({ ...step, params: { ...step.params, [param.key]: event.target.value } })}
@@ -430,7 +431,7 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 								{operator?.params?.length ? (
 									<span className="block truncate font-mono text-[11px] text-muted-foreground">
 										{operator.params
-											.map((param) => `${param.label}=${step.params?.[param.key] || param.default || "空"}`)
+											.map((param) => `${param.label}=${paramDisplay(step.params?.[param.key] || param.default)}`)
 											.join("、")}
 									</span>
 								) : null}

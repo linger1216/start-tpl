@@ -34,17 +34,67 @@ func TestOperatorRegistryHasStableSlots(t *testing.T) {
 }
 
 func TestListOperatorsFiltersKeyword(t *testing.T) {
-	if defs := ListOperators(""); len(defs) != 4 {
-		t.Fatalf("内置算子应为 4 个(去除空格/去除脏字符/联系人拆分/日期标准化),实际 %d", len(defs))
+	defs := ListOperators("")
+	for _, id := range []string{"trim", "clean_text", "split_contact", "normalize_date",
+		"normalize_street", "normalize_gender", "normalize_mobile"} {
+		if _, found := FindOperator(id); !found {
+			t.Fatalf("内置算子 %s 应存在,实际目录: %+v", id, defs)
+		}
 	}
 	if results := ListOperators("日期标准化"); len(results) != 1 || results[0].ID != "normalize_date" {
 		t.Fatalf("日期标准化只应命中一个算子: %+v", results)
 	}
-	if results := ListOperators("手机号"); len(results) != 1 || results[0].ID != "split_contact" {
-		t.Fatalf("按说明过滤结果不符: %+v", results)
+	if results := ListOperators("手机号"); len(results) != 2 {
+		t.Fatalf("按说明过滤「手机号」应命中联系人拆分与手机号规范: %+v", results)
 	}
-	if results := ListOperators("首尾"); len(results) != 1 || results[0].ID != "trim" {
-		t.Fatalf("首尾空格应命中 trim: %+v", results)
+	if results := ListOperators("去除空格"); len(results) != 1 || results[0].ID != "trim" {
+		t.Fatalf("「去除空格」应只命中 trim: %+v", results)
+	}
+}
+
+func TestStreetAndGenderOperators(t *testing.T) {
+	streets := map[string]string{
+		"浦锦":      "浦锦街道",
+		"浦锦街道":    "浦锦街道",
+		"江川路街道办":  "江川路街道",
+		"江川":      "江川路街道",
+		"莘庄":      "莘庄镇",
+		"莘庄工业区":   "莘庄工业区",
+		"莘庄工业":    "莘庄工业区",
+		"七宝":      "七宝镇",
+		"七宝镇":     "七宝镇",
+		"古美":      "古美路街道",
+		"新虹":      "新虹街道",
+		" 吴泾 ":    "吴泾镇",
+		"浦东新区陆家嘴": "浦东新区陆家嘴",
+		"":        "",
+	}
+	for input, want := range streets {
+		if got := normalizeStreet(input); got != want {
+			t.Fatalf("normalizeStreet(%q)=%q, want %q", input, got, want)
+		}
+	}
+	genders := map[string]string{
+		"man": "男", "Male": "男", "男性": "男", "M": "男", "1": "男",
+		"female": "女", "woman": "女", "女性": "女", "F": "女", "0": "女",
+		"不详": "未知", "x": "未知", "": "",
+	}
+	for input, want := range genders {
+		if got := normalizeGender(input); got != want {
+			t.Fatalf("normalizeGender(%q)=%q, want %q", input, got, want)
+		}
+	}
+	if got, err := normalizeMobile("+86 138-0013-8000"); err != nil || got != "13800138000" {
+		t.Fatalf("手机号应按 11 位规范化: %q %v", got, err)
+	}
+	if _, err := normalizeMobile("12345"); err == nil {
+		t.Fatal("位数不对的手机号应报错")
+	}
+	if got := extractDigits("编号：Ａ-２０２４-001"); got != "2024001" {
+		t.Fatalf("提取数字应处理全角: %q", got)
+	}
+	if got := normalizeWidth("ＡＢ１２　张"); got != "AB12 张" {
+		t.Fatalf("全半角统一结果不符: %q", got)
 	}
 }
 

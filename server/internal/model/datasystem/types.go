@@ -66,11 +66,11 @@ type OperatorDef struct {
 	Name    string `json:"name"`
 	Summary string `json:"summary"`
 	// Type 是输出值的类型建议(text/date/number/boolean),治理步骤默认采用它。
-	Type    string                                                    `json:"type,omitempty"`
-	Params  []OperatorParam                                           `json:"params,omitempty"`
-	Inputs  []OperatorSlot                                            `json:"inputs"`
-	Outputs []OperatorSlot                                            `json:"outputs"`
-	Samples []map[string]string                                       `json:"samples,omitempty"`
+	Type    string                                                            `json:"type,omitempty"`
+	Params  []OperatorParam                                                   `json:"params,omitempty"`
+	Inputs  []OperatorSlot                                                    `json:"inputs"`
+	Outputs []OperatorSlot                                                    `json:"outputs"`
+	Samples []map[string]string                                               `json:"samples,omitempty"`
 	Run     func(inputs, params map[string]string) (map[string]string, error) `json:"-"`
 }
 

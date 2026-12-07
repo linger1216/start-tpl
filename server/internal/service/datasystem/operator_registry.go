@@ -102,6 +102,8 @@ func buildOperators() []OperatorDef {
 			},
 		},
 	}
+	// 文本类算子单独放在 operator_text.go,保持本文件只放通用算子。
+	defs = append(defs, textOperators()...)
 	sort.Slice(defs, func(i, j int) bool { return defs[i].ID < defs[j].ID })
 	return defs
 }
@@ -166,9 +168,22 @@ func ValidateOperatorParams(operator OperatorDef, overrides map[string]string) e
 func paramSummary(operator OperatorDef) string {
 	parts := make([]string, 0, len(operator.Params))
 	for _, param := range operator.Params {
-		parts = append(parts, param.Label+"="+param.Default)
+		parts = append(parts, param.Label+"："+paramDisplay(param.Default))
 	}
 	return strings.Join(parts, "、")
+}
+
+// paramDisplay 给参数默认值一个可读形式:空格这种看不见的值要写明。
+func paramDisplay(value string) string {
+	switch value {
+	case "":
+		return "空"
+	case " ":
+		return "空格"
+	case "\t":
+		return "制表符"
+	}
+	return value
 }
 
 // splitContact 按分隔符切出姓名与手机号。

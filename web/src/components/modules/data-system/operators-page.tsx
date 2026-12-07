@@ -19,6 +19,7 @@ import { toApiError } from "#/lib/api/error";
 import { newId } from "#/lib/ids";
 import { createAppColumnHelper } from "#/lib/table";
 import { DetailTable, RowIndex } from "./detail-kit";
+import { paramDisplay } from "./editor-kit";
 
 const col = createAppColumnHelper<OperatorDef>();
 
@@ -152,7 +153,7 @@ export function DataOperatorsPage() {
 function ParamSummary({ operator }: { operator: OperatorDef }) {
 	const params = operator.params ?? [];
 	if (params.length === 0) return <span className="text-muted-foreground/60">—</span>;
-	const text = params.map((param) => `${param.label}=${param.default ?? "空"}`).join("、");
+	const text = params.map((param) => `${param.label}：${paramDisplay(param.default)}`).join("、");
 	return (
 		<span className="block truncate font-mono text-xs" title={text}>
 			{text}
@@ -194,7 +195,7 @@ function OperatorDetails({ operator, onClose }: { operator: OperatorDef; onClose
 					<DetailRow label="参数">
 						<span className="font-mono text-xs">
 							{(operator.params ?? [])
-								.map((param) => `${param.label}：${param.default ? `「${param.default}」` : "无默认值"}`)
+								.map((param) => `${param.label}：${param.default ? `「${paramDisplay(param.default)}」` : "无默认值"}`)
 								.join("；")}
 						</span>
 					</DetailRow>
@@ -293,7 +294,7 @@ function OperatorPreview({ operator }: { operator: OperatorDef }) {
 								aria-label={param.label}
 								className="h-8 min-w-0 font-mono text-xs"
 								value={params[param.key] ?? ""}
-								placeholder={param.default || "空"}
+								placeholder={paramDisplay(param.default)}
 								onChange={(event) => setParams((prev) => ({ ...prev, [param.key]: event.target.value }))}
 							/>
 						</div>
