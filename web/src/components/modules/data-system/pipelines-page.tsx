@@ -1,6 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { Eye, EyeOff, Workflow } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronUp, Eye, EyeOff, Plus, Replace, Workflow, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { DetailRow } from "#/components/ui/detail-row";
@@ -22,9 +22,19 @@ import {
 	operatorsApi,
 	previewApi,
 	type SourceField,
-	type ValueType,
 } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
+import {
+	chainable,
+	expandDraft,
+	groupSteps,
+	newOp,
+	newStepDraft,
+	normalizeDraft,
+	type StepDraft,
+	withOps,
+} from "#/lib/data-system/pipeline-steps";
+import { newId } from "#/lib/ids";
 import { pinyinKey } from "#/lib/pinyin-key";
 import { cn } from "#/lib/utils";
 import { DetailTable, RowIndex } from "./detail-kit";
@@ -33,7 +43,6 @@ import {
 	DataEditorDialog,
 	outputLabels,
 	paramDisplay,
-	RuleGrid,
 	type RuleRow,
 	RuleSelect,
 	requiredText,
@@ -45,157 +54,47 @@ import {
 import { PipelineImportDialog } from "./import-dialog";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
 
-type StepDraft = {
-	/** 源字段业务键,也就是第一个输入槽的绑定 */
-	field: string;
-	operatorId: string;
-	/** 算子输入槽 Key → 本数据源业务键 */
-	inputs: Record<string, string>;
-	/** 算子输出槽 Key → 本数据源业务键 */
-	outputs: Record<string, string>;
-	/** 算子输出槽 Key → 用户写的中文名;业务键由中文名转拼音生成 */
-	labels: Record<string, string>;
-	/** 算子参数槽 Key → 覆盖值;留空用算子默认值 */
-	params: Record<string, string>;
-	type: ValueType;
-	required: boolean;
-	/** 行下方的效果预览是否展开 */
-	open: boolean;
-};
-
-function newStep(): StepDraft {
-	return {
-		field: "",
-		operatorId: "",
-		inputs: {},
-		outputs: {},
-		labels: {},
-		params: {},
-		type: "text",
-		required: false,
-		open: false,
-	};
-}
-
-/** 只绑定一个输入、一个输出的算子,可以直接「原地修改」(输出键 = 输入键)。 */
-function isSingle(operator: OperatorDef | undefined) {
-	return operator?.inputs.length === 1 && operator.outputs.length === 1;
-}
-
-function inPlace(step: StepDraft, operator: OperatorDef | undefined) {
-	if (!isSingle(operator) || !operator) return false;
-	const output = step.outputs[operator.outputs[0].key];
-	return Boolean(step.field) && output === step.field;
-}
-
-function stepDraft(step: GovernanceStep, outputs: GovernanceOutput[]): StepDraft {
-	const first = outputs.find((field) => Object.values(step.outputs ?? {}).includes(field.key));
-	return {
-		field: Object.values(step.inputs ?? {})[0] ?? "",
-		operatorId: step.operatorId,
-		inputs: { ...step.inputs },
-		outputs: { ...step.outputs },
-		labels: Object.fromEntries(
-			Object.entries(step.outputs ?? {}).map(([slot, key]) => [
-				slot,
-				outputs.find((field) => field.key === key)?.label ?? "",
-			]),
-		),
-		params: { ...step.params },
-		type: first?.type ?? "text",
-		required: first?.required ?? false,
-		open: false,
-	};
-}
-
-/** 切换算子时按新算子的槽位重置绑定:x 槽沿用同名槽的值,第一个输入槽沿用源字段。 */
-function rebind(step: StepDraft, operator: OperatorDef | undefined): StepDraft {
-	if (!operator) return { ...step, operatorId: "", inputs: {}, outputs: {}, labels: {}, params: {} };
-	const inputs: Record<string, string> = {};
-	operator.inputs.forEach((slot, index) => {
-		inputs[slot.key] = step.inputs[slot.key] || (index === 0 ? step.field : "");
-	});
-	const outputs: Record<string, string> = {};
-	const labels: Record<string, string> = {};
-	for (const slot of operator.outputs) {
-		outputs[slot.key] = step.outputs[slot.key] ?? "";
-		labels[slot.key] = step.labels[slot.key] ?? "";
-	}
-	const params: Record<string, string> = {};
-	for (const param of operator.params ?? []) params[param.key] = step.params[param.key] ?? "";
-	// 算子的 Type 是输出值的类型建议(如日期标准化 → date),换算子时默认采用。
-	return {
-		...step,
-		operatorId: operator.id,
-		field: inputs[operator.inputs[0]?.key] ?? step.field,
-		inputs,
-		outputs,
-		labels,
-		params,
-		type: operator.type ?? step.type,
-	};
-}
-
-/** 一步产出的业务键 = 各输出槽绑定的键。 */
-function stepOutputKeys(step: StepDraft, operator: OperatorDef | undefined) {
-	if (!operator) return [];
-	return operator.outputs.map((slot) => step.outputs[slot.key]?.trim() ?? "").filter(Boolean);
-}
-
-/**
- * 某一步可用的输入项:**显示名给人看,业务键给程序用**。
- * 源字段的显示名是 Excel 表头;前面步骤的产出用「输入名·槽标签」命名。
- */
+/** 一行里可以引用的输入:源字段表头 + 前面各行产出的中文名。 */
 function inputOptions(
-	steps: RuleRow<StepDraft>[],
+	rows: RuleRow<StepDraft>[],
 	sourceFields: SourceField[],
 	operatorMap: Map<string, OperatorDef>,
-	currentId: string,
+	currentIndex: number,
 ) {
-	const labels = new Map<string, string>();
+	const seen = new Map<string, string>();
 	const options: Array<{ value: string; label: string }> = [];
 	const add = (value: string, label: string) => {
-		// 同一下拉里一个业务键只能出现一次;「原地修改」会让产出键与源字段同名。
-		if (!value || labels.has(value)) return;
-		const shown = options.some((option) => option.label === label) ? `${label}（${value}）` : label;
+		if (!value || seen.has(value)) return;
+		const shown = [...seen.values()].includes(label) ? `${label}（${value}）` : label;
 		options.push({ value, label: shown });
-		labels.set(value, shown);
+		seen.set(value, shown);
 	};
 	for (const field of sourceFields) add(field.key, field.header);
-	for (const row of steps) {
-		if (row.id === currentId) break;
-		const operator = operatorMap.get(row.data.operatorId);
-		if (!operator) continue;
-		const inputLabels = operator.inputs.map(
-			(slot) => labels.get(row.data.inputs[slot.key]) ?? row.data.inputs[slot.key],
-		);
-		const inputLabel = inputLabels[0] || "";
-		const single = operator.outputs.length === 1;
-		for (const slot of operator.outputs) {
+	for (const row of rows.slice(0, currentIndex)) {
+		const last = operatorMap.get(row.data.ops[row.data.ops.length - 1]?.operatorId ?? "");
+		for (const slot of last?.outputs ?? []) {
 			const key = row.data.outputs[slot.key]?.trim();
 			if (!key) continue;
-			add(key, row.data.labels[slot.key] || (single ? inputLabel || key : `${inputLabel}·${slot.label}`));
+			add(key, row.data.names[slot.key]?.trim() || key);
 		}
 	}
-	return { options, labels };
+	return { options, labels: seen };
 }
 
-function stepPayload(step: StepDraft, operator: OperatorDef | undefined): GovernanceStep {
-	const operatorId = requiredText(step.operatorId, "步骤算子");
-	if (!operator) throw new Error(`找不到步骤算子「${operatorId}」`);
-	const inputs: Record<string, string> = {};
-	operator.inputs.forEach((slot, index) => {
-		inputs[slot.key] = requiredText((index === 0 ? step.field : step.inputs[slot.key]) ?? "", `${slot.label}输入字段`);
-	});
-	const outputs: Record<string, string> = {};
-	for (const slot of operator.outputs)
-		outputs[slot.key] = requiredText(step.outputs[slot.key] ?? "", `${slot.label}输出字段`);
-	const params: Record<string, string> = {};
-	for (const param of operator.params ?? []) {
-		const value = (step.params[param.key] ?? "").trim();
-		if (value) params[param.key] = value;
+/** 这一行会展开成几条扁平步骤(只算已选算子的段)。 */
+function expandedCount(draft: StepDraft) {
+	return draft.ops.filter((op) => op.operatorId).length;
+}
+
+/** 把每一行草稿展开成扁平步骤;返回的 starts 记录每行首步的下标。 */
+function chainOf(rows: RuleRow<StepDraft>[], operatorMap: Map<string, OperatorDef>) {
+	const steps: GovernanceStep[] = [];
+	const starts: number[] = [];
+	for (const row of rows) {
+		starts.push(steps.length);
+		steps.push(...expandDraft(normalizeDraft(row.data, operatorMap), operatorMap, row.id));
 	}
-	return { operatorId, inputs, outputs, ...(Object.keys(params).length ? { params } : {}) };
+	return { steps, starts };
 }
 
 /** 字段值小眼睛:气泡里列出该字段在原始数据里的前几条值。 */
@@ -246,20 +145,26 @@ function FieldValueList({ sourceId, fieldKey, label }: { sourceId: string; field
 }
 
 /**
- * 治理步骤效果预览:用该数据源已导入的原始数据跑一遍到本步为止的步骤链。
- * 改字段、算子或参数会自动重算(防抖 400ms)。
+ * 一行治理步骤的效果预览:用该数据源已导入的原始数据跑到这一行结束。
+ * 输入列显示这一行进入链之前的原值,输出列显示终值;改配置会自动重算(防抖 400ms)。
  */
 function StepPreviewPanel({
 	sourceId,
+	first,
 	target,
 	steps,
 	sourceFields,
+	outputNames,
 	operatorMap,
 }: {
 	sourceId: string;
+	first: number;
 	target: number;
-	steps: RuleRow<StepDraft>[];
+	/** 到本行为止的扁平步骤 */
+	steps: GovernanceStep[];
 	sourceFields: SourceField[];
+	/** 末算子输出槽 → 用户写的中文名 */
+	outputNames: Record<string, string>;
 	operatorMap: Map<string, OperatorDef>;
 }) {
 	const [limit, setLimit] = useState(5);
@@ -267,44 +172,30 @@ function StepPreviewPanel({
 	const chain = useMemo(() => {
 		try {
 			const payload: GovernanceStep[] = [];
-			for (let index = 0; index <= target; index += 1) {
-				payload.push(stepPayload(steps[index].data, operatorMap.get(steps[index].data.operatorId)));
-			}
+			for (let index = 0; index <= target; index += 1) payload.push(steps[index]);
 			return { json: JSON.stringify(payload), error: "" };
 		} catch (error) {
 			return { json: "", error: error instanceof Error ? error.message : String(error) };
 		}
-	}, [steps, target, operatorMap]);
-	// 依赖只能放序列化后的链:父组件每次渲染都会新建数组与 Map,直接依赖会不停重跑。
+	}, [steps, target]);
+	// 依赖只放序列化后的链:父组件每次渲染都会新建数组,直接依赖会不停重跑。
 	const { mutate } = preview;
 	useEffect(() => {
 		if (!sourceId || !chain.json) return;
-		const timer = setTimeout(() => mutate({ steps: JSON.parse(chain.json), target, limit }), 400);
+		const timer = setTimeout(() => mutate({ steps: JSON.parse(chain.json), target, first, limit }), 400);
 		return () => clearTimeout(timer);
-	}, [sourceId, chain.json, target, limit, mutate]);
+	}, [sourceId, chain.json, target, first, limit, mutate]);
 
-	const operator = operatorMap.get(steps[target]?.data.operatorId ?? "");
-	const step = steps[target]?.data;
-	const inputSlots = operator?.inputs ?? [];
-	const outputSlots = operator?.outputs ?? [];
-	// 表头用「这一步实际绑定的字段」的名字,比算子槽位的泛称(输入·文本)有意义。
-	/** 前面步骤产出的业务键 → 用户写的中文名,供输入列显示。 */
-	const producedLabels = new Map<string, string>();
-	for (const row of steps.slice(0, target + 1)) {
-		const def = operatorMap.get(row.data.operatorId);
-		for (const slot of def?.outputs ?? []) {
-			const key = row.data.outputs[slot.key]?.trim();
-			const label = row.data.labels[slot.key]?.trim();
-			if (key && label) producedLabels.set(key, label);
-		}
-	}
+	const originDef = operatorMap.get(steps[first]?.operatorId ?? "");
+	const targetDef = operatorMap.get(steps[target]?.operatorId ?? "");
+	const originSlots = originDef?.inputs ?? [];
+	const outputSlots = targetDef?.outputs ?? [];
 	const headerName = (slot: { key: string; label: string }, kind: "in" | "out") => {
-		const bound = kind === "in" ? step?.inputs[slot.key] : step?.outputs[slot.key];
-		if (!bound) return slot.label;
-		if (kind === "out") return step?.labels[slot.key]?.trim() || bound;
-		return sourceFields.find((field) => field.key === bound)?.header || producedLabels.get(bound) || bound;
+		if (kind === "out") return outputNames[slot.key]?.trim() || slot.label;
+		const bound = steps[first]?.inputs[slot.key];
+		return sourceFields.find((field) => field.key === bound)?.header || bound || slot.label;
 	};
-	const template = `1.75rem repeat(${inputSlots.length}, minmax(0,1fr)) repeat(${outputSlots.length}, minmax(0,1fr))`;
+	const template = `1.75rem repeat(${originSlots.length}, minmax(0,1fr)) repeat(${outputSlots.length}, minmax(0,1fr))`;
 	const rows = preview.data?.rows ?? [];
 
 	return (
@@ -329,7 +220,7 @@ function StepPreviewPanel({
 			</div>
 			<div className="px-2.5 py-2">
 				{chain.error ? (
-					<p className="text-xs text-destructive">补齐这一步的字段与输出后可预览：{chain.error}</p>
+					<p className="text-xs text-destructive">补齐这一行的字段与输出后可预览：{chain.error}</p>
 				) : !sourceId ? (
 					<p className="text-xs text-muted-foreground">先选择数据源，预览会用它的原始数据计算。</p>
 				) : preview.isError ? (
@@ -345,13 +236,13 @@ function StepPreviewPanel({
 							style={{ gridTemplateColumns: template }}
 						>
 							<span />
-							{inputSlots.map((slot) => (
-								<span key={slot.key} className="truncate" title="输入值">
+							{originSlots.map((slot) => (
+								<span key={slot.key} className="truncate" title="进入本行前的原值">
 									{headerName(slot, "in")}
 								</span>
 							))}
 							{outputSlots.map((slot) => (
-								<span key={slot.key} className="truncate" title="输出值">
+								<span key={slot.key} className="truncate" title="治理后的值">
 									{headerName(slot, "out")}
 								</span>
 							))}
@@ -364,9 +255,13 @@ function StepPreviewPanel({
 								style={{ gridTemplateColumns: template }}
 							>
 								<span className="text-right tabular-nums text-muted-foreground">{index + 1}</span>
-								{inputSlots.map((slot) => (
-									<span key={slot.key} className="min-w-0 truncate text-muted-foreground" title={row.inputs[slot.key]}>
-										{row.inputs[slot.key] || "(空)"}
+								{originSlots.map((slot) => (
+									<span
+										key={slot.key}
+										className="min-w-0 truncate text-muted-foreground"
+										title={row.origin?.[slot.key] ?? row.inputs[slot.key]}
+									>
+										{row.origin?.[slot.key] ?? row.inputs[slot.key] ?? ""}
 									</span>
 								))}
 								{outputSlots.map((slot) => (
@@ -381,7 +276,7 @@ function StepPreviewPanel({
 								{row.error ? (
 									<span
 										className="text-destructive"
-										style={{ gridColumn: `span ${1 + inputSlots.length + outputSlots.length}` }}
+										style={{ gridColumn: `span ${1 + originSlots.length + outputSlots.length}` }}
 									>
 										{row.error}
 									</span>
@@ -397,16 +292,25 @@ function StepPreviewPanel({
 
 function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipeline, DataPipelineInput>) {
 	const operatorQuery = useQuery(operatorsApi.list.all.queryOptions());
-	const operatorMap = new Map((operatorQuery.data ?? []).map((item) => [item.id, item]));
+	const operators = operatorQuery.data ?? [];
+	const operatorMap = useMemo(() => new Map(operators.map((item) => [item.id, item])), [operators]);
 	const [basics, setBasics] = useState(() => ({
 		name: initial?.name ?? "",
-		share: initial?.share ?? 0,
+		share: initial?.share ?? 1,
 		status: initial?.status ?? 1,
 		sourceId: initial?.sourceId ?? "",
 	}));
-	const [steps, setSteps] = useState(() =>
-		(initial?.steps ?? []).map((step) => ruleRow(stepDraft(step, initial?.output.fields ?? []))),
-	);
+	const [steps, setSteps] = useState<RuleRow<StepDraft>[]>(() => (initial ? [] : [ruleRow(newStepDraft())]));
+	// 编辑态要等算子目录到齐才能把扁平步骤还原成「源字段 + 算子链」。
+	const seeded = useRef(false);
+	useEffect(() => {
+		if (seeded.current || !operatorQuery.data) return;
+		seeded.current = true;
+		if (initial) {
+			const drafts = groupSteps(initial.steps ?? [], operatorMap, initial.output.fields ?? []);
+			setSteps((drafts.length ? drafts : [newStepDraft()]).map(ruleRow));
+		}
+	}, [operatorQuery.data, operatorMap, initial]);
 	/**
 	 * 旧配置里「直接取原始列」的输出不是任何一步的产出,编辑时原样带回去,
 	 * 否则一保存就被步骤产出的字段覆盖掉了。
@@ -421,7 +325,7 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 	const sourceOptions = sources
 		.filter((item) => basics.status === 0 || item.status === 1 || item.id === basics.sourceId)
 		.map((item) => ({ value: item.id, label: item.name }));
-	const operatorOptions = (operatorQuery.data ?? []).map((item) => ({ value: item.id, label: item.name }));
+	const operatorOptions = operators.map((item) => ({ value: item.id, label: item.name }));
 	const sourceFields = source?.config.fields ?? [];
 	const rawKeys = new Set(sourceFields.map((field) => field.key));
 
@@ -429,28 +333,36 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 		const name = requiredText(basics.name, "名称");
 		if (!basics.sourceId) throw new Error("请选择数据源");
 		const available = new Set(rawKeys);
-		const payloadSteps = steps.map(({ data }, index) => {
-			const operator = operatorMap.get(data.operatorId);
-			const step = stepPayload(data, operator);
-			for (const key of Object.values(step.inputs)) {
-				// 上游步骤改过产出名时,这里是最常见的失效点,错误里带上步骤序号更好找。
-				if (!available.has(key)) throw new Error(`第 ${index + 1} 步找不到输入字段「${key}」,请重新选一次源字段`);
+		const payloadSteps: GovernanceStep[] = [];
+		steps.forEach(({ data }, index) => {
+			const expanded = expandDraft(normalizeDraft(data, operatorMap), operatorMap, newId());
+			if (!expanded.length) throw new Error(`第 ${index + 1} 步还没有选择算子`);
+			for (const step of expanded) {
+				for (const slot of Object.keys(step.inputs)) {
+					const key = step.inputs[slot].trim();
+					if (!key) throw new Error(`第 ${index + 1} 步请补齐算子的输入字段`);
+					// 上游步骤改过产出名时,这里是最常见的失效点,错误里带上步骤序号更好找。
+					if (!available.has(key)) throw new Error(`第 ${index + 1} 步找不到输入字段「${key}」,请重新选一次源字段`);
+					step.inputs[slot] = key;
+				}
+				const keys = Object.values(step.outputs);
+				if (keys.some((key) => !key.trim())) throw new Error(`第 ${index + 1} 步请填写输出中文名`);
+				for (const key of keys) available.add(key);
+				payloadSteps.push(step);
 			}
-			for (const key of stepOutputKeys(data, operator)) available.add(key);
-			return step;
 		});
-		// 输出字段由治理步骤产出:一步可能产出多个。
+		if (!steps.length) throw new Error("请至少添加一个治理步骤");
+		// 输出字段由每行末算子的槽位产出。
 		const fields: GovernanceOutput[] = [];
 		const seen = new Set<string>();
 		for (const { data } of steps) {
-			const operator = operatorMap.get(data.operatorId);
-			if (!operator) continue;
-			for (const slot of operator.outputs) {
+			const last = operatorMap.get(data.ops[data.ops.length - 1]?.operatorId ?? "");
+			for (const slot of last?.outputs ?? []) {
 				const key = data.outputs[slot.key]?.trim();
 				if (!key || seen.has(key)) continue;
 				seen.add(key);
-				const label = data.labels[slot.key]?.trim();
-				fields.push({ key, type: data.type, required: data.required, ...(label ? { label } : {}) });
+				const label = data.names[slot.key]?.trim();
+				fields.push({ key, type: data.type, required: data.required, ...(label && !data.inPlace ? { label } : {}) });
 			}
 		}
 		for (const field of carriedOutputs) {
@@ -466,11 +378,13 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 		onSave({ ...basics, name, steps: payloadSteps, output: { fields } });
 	}
 
+	const chain = useMemo(() => chainOf(steps, operatorMap), [steps, operatorMap]);
+
 	return (
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑数据治理" : "新建数据治理"}
-			description="先选源字段，再选数据算子；每一步下方可预览前几条治理前后的值，输出字段的中文名会自动转成拼音业务键。"
+			description="一行治理一个源字段:先选源字段，再按顺序选算子。输出字段的中文名会自动转成拼音业务键。"
 			onSubmit={savePipeline}
 			className="sm:max-w-4xl"
 		>
@@ -488,192 +402,319 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 					value={basics.sourceId || undefined}
 					options={sourceOptions}
 					loading={sourceQuery.isPending}
-					onValueChange={(sourceId) => setBasics({ ...basics, sourceId })}
+					onValueChange={(sourceId) =>
+						setBasics((previous) => {
+							const picked = sources.find((item) => item.id === sourceId)?.name ?? "";
+							// 用户没写过名称时,用「数据源名-治理」兜底,省得每次手打。
+							const autoName = !initial && !previous.name.trim() && picked ? `${picked}-治理` : previous.name;
+							return { ...previous, sourceId, name: autoName };
+						})
+					}
 				/>
 				{sourceQuery.isError ? <Alert variant="danger">{toApiError(sourceQuery.error).message}</Alert> : null}
 			</DetailRow>
-			<RuleGrid
-				label="治理步骤"
-				itemLabel="步骤"
-				template="grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.6fr)_5rem_2.5rem_6.5rem]"
-				header={["源字段", "数据算子", "输出", "类型", "必填"]}
-				rows={steps}
-				create={newStep}
-				onChange={setSteps}
-				ordered
-				rowActions={(step, set, _id, index) => (
-					<ActionIconButton
-						label={step.open ? `收起步骤 ${index + 1} 的预览` : `预览步骤 ${index + 1} 的效果`}
-						onClick={() => set({ ...step, open: !step.open })}
-					>
-						{step.open ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
-					</ActionIconButton>
-				)}
-				renderDetail={(step, _set, _id, index) =>
-					step.open ? (
-						<StepPreviewPanel
-							sourceId={basics.sourceId}
-							target={index}
-							steps={steps}
-							sourceFields={sourceFields}
+
+			<section className="space-y-2">
+				<div className="flex items-center justify-between gap-2">
+					<h3 className="text-sm font-medium">治理步骤</h3>
+					<ActionButton onClick={() => setSteps([...steps, ruleRow(newStepDraft())])}>新增步骤</ActionButton>
+				</div>
+				{operatorQuery.isPending && initial && steps.length === 0 ? (
+					<p className="text-xs text-muted-foreground">读取算子目录…</p>
+				) : null}
+				<div className="space-y-2">
+					{steps.map((row, index) => (
+						<StepCard
+							key={row.id}
+							index={index}
+							total={steps.length}
+							draft={row.data}
 							operatorMap={operatorMap}
-						/>
-					) : null
-				}
-				render={(step, set, id) => {
-					const operator = operatorMap.get(step.operatorId);
-					// 只能引用源字段与**本行之前**步骤的产出 —— 后面步骤的产出此刻还不存在。
-					const { options: inputChoices, labels: choiceLabels } = inputOptions(steps, sourceFields, operatorMap, id);
-					const firstSlot = operator?.inputs[0];
-					const extraSlots = operator?.inputs.slice(1) ?? [];
-					const single = isSingle(operator);
-					const place = inPlace(step, operator);
-					const fieldLabel = choiceLabels.get(step.field) ?? step.field;
-					return [
-						<div key="field" className="grid min-w-0 gap-1">
-							<div className="flex min-w-0 items-center gap-1">
-								<div className="min-w-0 flex-1">
-									<RuleSelect
-										label="源字段"
-										value={step.field}
-										options={inputChoices}
-										emptyLabel="请选择源字段"
-										onChange={(field) => {
-											const inputs = { ...step.inputs };
-											if (firstSlot) inputs[firstSlot.key] = field;
-											set({ ...step, field, inputs });
-										}}
-									/>
-								</div>
-								{basics.sourceId && rawKeys.has(step.field) ? (
-									<FieldValuePopover sourceId={basics.sourceId} fieldKey={step.field} label={fieldLabel} />
-								) : null}
-							</div>
-							{extraSlots.map((slot) => (
-								<div key={slot.key} className="flex min-w-0 items-center gap-1">
-									<span
-										className="w-10 shrink-0 truncate text-right text-[11px] text-muted-foreground"
-										title={slot.label}
-									>
-										{slot.label}
-									</span>
-									<div className="min-w-0 flex-1">
-										<RuleSelect
-											label={`输入·${slot.label}`}
-											value={step.inputs[slot.key] ?? ""}
-											options={inputChoices}
-											emptyLabel={slot.label}
-											onChange={(value) => set({ ...step, inputs: { ...step.inputs, [slot.key]: value } })}
-										/>
-									</div>
-								</div>
-							))}
-						</div>,
-						<div key="op" className="grid min-w-0 gap-1">
-							<RuleSelect
-								label="数据算子"
-								value={step.operatorId}
-								options={operatorOptions}
-								emptyLabel="请选择算子"
-								onChange={(operatorId) => set(rebind(step, operatorMap.get(operatorId)))}
-							/>
-							{(operator?.params ?? []).map((param) => (
-								<div key={param.key} className="flex min-w-0 items-center gap-1.5">
-									<span
-										className="w-14 shrink-0 truncate text-right text-[11px] text-muted-foreground"
-										title={param.hint || param.label}
-									>
-										{param.label}
-									</span>
-									<Input
-										aria-label={`参数·${param.label}`}
-										className="h-8 min-w-0 flex-1 font-mono text-xs"
-										placeholder={`默认 ${paramDisplay(param.default)}`}
-										title={param.hint}
-										value={step.params[param.key] ?? ""}
-										onChange={(event) => set({ ...step, params: { ...step.params, [param.key]: event.target.value } })}
-									/>
-								</div>
-							))}
-						</div>,
-						<div key="out" className="grid min-w-0 gap-1">
-							{operator ? (
-								operator.outputs.map((slot) => {
-									const key = step.outputs[slot.key] ?? "";
-									const slotPlace = place && single && slot.key === operator.outputs[0].key;
-									const name = slotPlace ? "" : (step.labels[slot.key] ?? "");
-									return (
-										<div key={slot.key} className="grid min-w-0 gap-0.5">
-											<div className="flex min-w-0 items-center gap-1">
-												<Input
-													aria-label={`输出·${slot.label}的中文名`}
-													className="h-8 min-w-0 flex-1 text-xs"
-													placeholder={slotPlace ? fieldLabel : "中文名"}
-													readOnly={slotPlace}
-													title={name || slotPlace ? fieldLabel : undefined}
-													value={name}
-													onChange={(event) => {
-														const label = event.target.value;
-														const generated = pinyinKey(label);
-														set({
-															...step,
-															labels: { ...step.labels, [slot.key]: label },
-															outputs: generated ? { ...step.outputs, [slot.key]: generated } : step.outputs,
-														});
-													}}
-												/>
-												{single && slot.key === operator.outputs[0].key ? (
-													slotPlace ? (
-														<ActionButton
-															onClick={() => set({ ...step, outputs: { ...step.outputs, [slot.key]: "" } })}
-															className="shrink-0"
-														>
-															取消原地
-														</ActionButton>
-													) : (
-														<ActionButton
-															onClick={() => set({ ...step, outputs: { ...step.outputs, [slot.key]: step.field } })}
-															className="shrink-0"
-															disabled={!step.field}
-														>
-															原地修改
-														</ActionButton>
-													)
-												) : null}
-											</div>
-											<span className="truncate font-mono text-[11px] text-muted-foreground" title={key}>
-												{slotPlace ? `原地修改 ${key}` : key || "业务键自动生成"}
-											</span>
-										</div>
-									);
-								})
-							) : (
-								<span className="truncate text-xs text-muted-foreground">先选源字段与算子</span>
-							)}
-						</div>,
-						<RuleSelect
-							key="type"
-							label="输出类型"
-							value={step.type}
-							options={valueTypeOptions}
-							onChange={(type) => {
-								if (type) set({ ...step, type });
+							operatorOptions={operatorOptions}
+							inputChoices={inputOptions(steps, sourceFields, operatorMap, index)}
+							sourceId={basics.sourceId}
+							rawKeys={rawKeys}
+							chainSteps={chain.steps}
+							first={chain.starts[index] ?? 0}
+							sourceFields={sourceFields}
+							set={(next) => setSteps(steps.map((item) => (item.id === row.id ? { ...item, data: next } : item)))}
+							onMove={(direction) => {
+								const destination = index + direction;
+								if (destination < 0 || destination >= steps.length) return;
+								const next = [...steps];
+								[next[index], next[destination]] = [next[destination], next[index]];
+								setSteps(next);
 							}}
-						/>,
-						<Switch
-							key="req"
-							aria-label="输出字段必填"
-							checked={step.required}
-							onCheckedChange={(required) => set({ ...step, required })}
-						/>,
-					];
-				}}
-			/>
+							onRemove={() => setSteps(steps.filter((item) => item.id !== row.id))}
+						/>
+					))}
+				</div>
+			</section>
 			<p className="text-xs text-muted-foreground">
-				算子决定「怎么做」，参数留空就用算子默认值；这里按槽位绑定「对哪一列做、结果叫什么」。新增算子只需在 Go
+				每一行以源字段为起点，可以按顺序串联多个单进单出的算子；参数留空就用算子默认值。新增算子只需在 Go
 				注册表里加一条。
 			</p>
 		</DataEditorDialog>
+	);
+}
+
+/** 一行治理步骤的卡片:源字段 + 有序算子链 + 输出,按钮都在这一行的头部。 */
+function StepCard({
+	index,
+	total,
+	draft,
+	operatorMap,
+	operatorOptions,
+	inputChoices,
+	sourceId,
+	rawKeys,
+	chainSteps,
+	first,
+	sourceFields,
+	set,
+	onMove,
+	onRemove,
+}: {
+	index: number;
+	total: number;
+	draft: StepDraft;
+	operatorMap: Map<string, OperatorDef>;
+	operatorOptions: Array<{ value: string; label: string }>;
+	inputChoices: { options: Array<{ value: string; label: string }>; labels: Map<string, string> };
+	sourceId: string;
+	rawKeys: Set<string>;
+	chainSteps: GovernanceStep[];
+	first: number;
+	sourceFields: SourceField[];
+	set: (next: StepDraft) => void;
+	onMove: (direction: -1 | 1) => void;
+	onRemove: () => void;
+}) {
+	const defs = draft.ops.map((op) => operatorMap.get(op.operatorId));
+	const allChainable = defs.length > 0 && defs.every((def) => chainable(def));
+	const lastDef = defs[defs.length - 1];
+	const fieldLabel = inputChoices.labels.get(draft.field) ?? draft.field;
+	const keyLine = draft.inPlace
+		? `原地修改 ${draft.field}`
+		: draft.outputs[lastDef?.outputs[0]?.key ?? ""]?.trim() || "业务键自动生成";
+
+	function changeOperator(position: number, operatorId: string) {
+		const ops = draft.ops.map((op, cursor) => (cursor === position ? { ...op, operatorId } : op));
+		set(withOps(draft, operatorMap, ops));
+	}
+
+	return (
+		<div className="rounded-md border border-border bg-card p-2.5">
+			<div className="flex flex-wrap items-center gap-2">
+				<span className="w-4 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{index + 1}</span>
+				<div className="flex w-40 min-w-0 items-center gap-1">
+					<RuleSelect
+						label={`步骤 ${index + 1} 的源字段`}
+						value={draft.field}
+						options={inputChoices.options}
+						emptyLabel="请选择源字段"
+						onChange={(field) => set(normalizeDraft({ ...draft, field }, operatorMap))}
+					/>
+					{sourceId && rawKeys.has(draft.field) ? (
+						<FieldValuePopover sourceId={sourceId} fieldKey={draft.field} label={fieldLabel} />
+					) : null}
+				</div>
+				<div className="ml-auto flex items-center gap-1">
+					<ActionIconButton
+						label={draft.inPlace ? "取消原地修改" : "原地修改:结果写回源字段"}
+						disabled={!allChainable || !draft.field}
+						onClick={() => set(normalizeDraft({ ...draft, inPlace: !draft.inPlace }, operatorMap))}
+					>
+						<Replace className={cn("size-3.5", draft.inPlace && "text-primary")} />
+					</ActionIconButton>
+					<ActionIconButton
+						label={draft.open ? `收起步骤 ${index + 1} 的预览` : `预览步骤 ${index + 1} 的效果`}
+						onClick={() => set({ ...draft, open: !draft.open })}
+					>
+						{draft.open ? <EyeOff className="size-3.5" /> : <Eye className="size-3.5" />}
+					</ActionIconButton>
+					<ActionIconButton label="上移这一步" disabled={index === 0} onClick={() => onMove(-1)}>
+						<ChevronUp className="size-3.5" />
+					</ActionIconButton>
+					<ActionIconButton label="下移这一步" disabled={index === total - 1} onClick={() => onMove(1)}>
+						<ChevronDown className="size-3.5" />
+					</ActionIconButton>
+					<ActionIconButton label="移除这一步" tone="danger" onClick={onRemove}>
+						<X className="size-3.5" />
+					</ActionIconButton>
+				</div>
+			</div>
+
+			<div className="mt-2 grid gap-x-3 gap-y-2 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+				<div className="min-w-0 space-y-1.5">
+					<span className="text-[11px] font-medium tracking-[0.05em] text-muted-foreground">
+						数据算子（按顺序执行）
+					</span>
+					{draft.ops.map((op, position) => {
+						const def = operatorMap.get(op.operatorId);
+						return (
+							<div key={op.id} className="space-y-1">
+								<div className="flex items-center gap-1.5">
+									<span className="w-4 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">
+										{position + 1}
+									</span>
+									<div className="min-w-0 flex-1">
+										<SearchSelect
+											label={`步骤 ${index + 1} 的算子 ${position + 1}`}
+											value={op.operatorId || undefined}
+											options={
+												position > 0 && !chainable(def)
+													? operatorOptions.filter((option) => chainable(operatorMap.get(option.value)))
+													: operatorOptions
+											}
+											placeholder="请选择算子"
+											onValueChange={(operatorId) => changeOperator(position, operatorId)}
+										/>
+									</div>
+									<ActionIconButton
+										label="移除这个算子"
+										disabled={draft.ops.length === 1}
+										tone="danger"
+										onClick={() =>
+											set(
+												withOps(
+													draft,
+													operatorMap,
+													draft.ops.filter((item) => item.id !== op.id),
+												),
+											)
+										}
+									>
+										<X className="size-3" />
+									</ActionIconButton>
+								</div>
+								{(def?.params ?? []).map((param) => (
+									<div key={param.key} className="flex items-center gap-1.5 pl-5">
+										<span
+											className="w-14 shrink-0 truncate text-right text-[11px] text-muted-foreground"
+											title={param.hint || param.label}
+										>
+											{param.label}
+										</span>
+										<Input
+											aria-label={`步骤 ${index + 1} 的算子 ${position + 1} 参数·${param.label}`}
+											className="h-7 min-w-0 flex-1 font-mono text-xs"
+											placeholder={`默认 ${paramDisplay(param.default)}`}
+											title={param.hint}
+											value={op.params[param.key] ?? ""}
+											onChange={(event) =>
+												set({
+													...draft,
+													ops: draft.ops.map((item) =>
+														item.id === op.id
+															? { ...item, params: { ...item.params, [param.key]: event.target.value } }
+															: item,
+													),
+												})
+											}
+										/>
+									</div>
+								))}
+							</div>
+						);
+					})}
+					<div className="flex items-center gap-1.5 pl-5">
+						<ActionIconButton
+							label="在这一行追加算子"
+							disabled={!allChainable}
+							onClick={() => set(withOps(draft, operatorMap, [...draft.ops, newOp()]))}
+						>
+							<Plus className="size-3.5" />
+						</ActionIconButton>
+						<span className="text-[11px] text-muted-foreground">
+							{allChainable ? "继续串联算子" : "多输入或多输出的算子只能单独一行"}
+						</span>
+					</div>
+				</div>
+
+				<div className="min-w-0 space-y-1.5">
+					<span className="text-[11px] font-medium tracking-[0.05em] text-muted-foreground">
+						输出{lastDef ? `（${lastDef.name}）` : ""}
+					</span>
+					{lastDef ? (
+						lastDef.outputs.map((slot) => {
+							const key = draft.outputs[slot.key] ?? "";
+							const name = draft.inPlace ? "" : (draft.names[slot.key] ?? "");
+							return (
+								<div key={slot.key} className="space-y-0.5">
+									<div className="flex min-w-0 items-center gap-1.5">
+										{lastDef.outputs.length > 1 ? (
+											<span className="w-10 shrink-0 text-right text-[11px] text-muted-foreground">{slot.label}</span>
+										) : null}
+										<Input
+											aria-label={`步骤 ${index + 1} 输出·${slot.label}的中文名`}
+											className="h-8 min-w-0 flex-1 text-xs"
+											disabled={draft.inPlace}
+											placeholder={draft.inPlace ? `${fieldLabel}（原地修改）` : "中文名"}
+											title={draft.inPlace ? fieldLabel : undefined}
+											value={name}
+											onChange={(event) => {
+												const label = event.target.value;
+												const generated = pinyinKey(label);
+												const outputs = generated ? { ...draft.outputs, [slot.key]: generated } : draft.outputs;
+												set({
+													...draft,
+													inPlace: false,
+													names: { ...draft.names, [slot.key]: label },
+													outputs,
+												});
+											}}
+										/>
+									</div>
+									<span
+										className="block truncate pl-0.5 font-mono text-[11px] text-muted-foreground"
+										title={draft.inPlace ? keyLine : key}
+									>
+										{draft.inPlace ? keyLine : key || "业务键自动生成"}
+									</span>
+								</div>
+							);
+						})
+					) : (
+						<span className="text-xs text-muted-foreground">先选算子</span>
+					)}
+					<div className="flex items-center gap-1.5 pt-0.5">
+						<div className="w-28 min-w-0">
+							<RuleSelect
+								label={`步骤 ${index + 1} 的输出类型`}
+								value={draft.type}
+								options={valueTypeOptions}
+								onChange={(type) => {
+									if (type) set({ ...draft, type });
+								}}
+							/>
+						</div>
+						<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+							<Switch
+								aria-label={`步骤 ${index + 1} 的输出必填`}
+								checked={draft.required}
+								onCheckedChange={(required) => set({ ...draft, required })}
+							/>
+							必填
+						</span>
+					</div>
+				</div>
+			</div>
+
+			{draft.open && expandedCount(draft) > 0 ? (
+				<div className="mt-2">
+					<StepPreviewPanel
+						sourceId={sourceId}
+						first={first}
+						target={first + expandedCount(draft) - 1}
+						steps={chainSteps}
+						sourceFields={sourceFields}
+						outputNames={draft.names}
+						operatorMap={operatorMap}
+					/>
+				</div>
+			) : null}
+		</div>
 	);
 }
 
@@ -702,12 +743,14 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 					const outputs = operator
 						? operator.outputs.map((slot) => step.outputs[slot.key]).filter(Boolean)
 						: Object.values(step.outputs ?? {});
+					const continued = index > 0 && Boolean(step.group) && steps[index - 1].group === step.group;
 					return {
 						key: `${index}-${step.operatorId}`,
 						cells: [
 							<RowIndex key="i" index={index} />,
 							<div key="op" className="min-w-0">
 								<span className="block truncate" title={operator?.name ?? step.operatorId}>
+									{continued ? <span className="mr-1 text-muted-foreground">↳</span> : null}
 									{operator?.name ?? `已移除的算子（${step.operatorId}）`}
 								</span>
 								{operator?.params?.length ? (

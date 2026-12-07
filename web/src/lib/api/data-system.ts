@@ -48,6 +48,8 @@ export type GovernanceStep = {
 	inputs: Record<string, string>;
 	outputs: Record<string, string>;
 	params?: Record<string, string>;
+	/** 编辑器里同一行的算子链共用这个标记;执行与校验都不看它。 */
+	group?: string;
 };
 
 export type RawRecord = { sourceId: string; cells: Record<string, string> };
@@ -329,6 +331,8 @@ export const operatorsApi = {
 export type StepPreviewRow = {
 	inputs: Record<string, string>;
 	outputs: Record<string, string>;
+	/** 进入本行算子链之前的原值(多算子串联时 inputs 已被中间步骤覆盖)。 */
+	origin?: Record<string, string>;
 	error?: string;
 };
 
@@ -352,12 +356,22 @@ export const previewApi = {
 	steps: {
 		mutationOptions: (sourceId: string) =>
 			mutationOptions({
-				mutationFn: async ({ steps, target, limit = 5 }: { steps: GovernanceStep[]; target: number; limit?: number }) =>
+				mutationFn: async ({
+					steps,
+					target,
+					first,
+					limit = 5,
+				}: {
+					steps: GovernanceStep[];
+					target: number;
+					first?: number;
+					limit?: number;
+				}) =>
 					apiRequest<{ rows: StepPreviewRow[] }>(
 						"POST",
 						`/data-sources/${encodeURIComponent(sourceId)}/step-previews`,
 						{
-							body: { steps, target, limit },
+							body: { steps, target, first, limit },
 						},
 					),
 			}),

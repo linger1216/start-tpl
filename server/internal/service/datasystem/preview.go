@@ -85,13 +85,16 @@ func PreviewSourceField(ctx context.Context, actor Actor, sourceID, fieldKey str
 }
 
 // PreviewPipelineSteps 用原始数据跑一遍治理步骤链,返回目标步骤的输入与输出。
-// steps 应是 up to 目标步骤的子链;target 为其中要展示的步骤序号。
-func PreviewPipelineSteps(ctx context.Context, actor Actor, sourceID string, steps []Step, target int, limit int) ([]StepPreviewRow, error) {
+// steps 应是 up to 目标步骤的子链;target 为其中要展示的步骤序号,first 是同一行算子链的首步序号。
+func PreviewPipelineSteps(ctx context.Context, actor Actor, sourceID string, steps []Step, target, first, limit int) ([]StepPreviewRow, error) {
 	if _, err := GetSource(ctx, actor, sourceID); err != nil {
 		return nil, err
 	}
 	if target < 0 || target >= len(steps) {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "预览的治理步骤不存在")
+	}
+	if first < 0 || first > target {
+		first = target
 	}
 	limit = previewLimit(limit)
 	cells, err := previewCells(ctx, sourceID, limit)
@@ -103,12 +106,18 @@ func PreviewPipelineSteps(ctx context.Context, actor Actor, sourceID string, ste
 	if !found {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "未知的治理算子「"+step.OperatorID+"」")
 	}
+	originStep := steps[first]
+	originOperator, originFound := FindOperator(originStep.OperatorID)
 	rows := make([]StepPreviewRow, 0, len(cells))
 	for _, staged := range cells {
 		item := StepPreviewRow{Inputs: map[string]string{}, Outputs: map[string]string{}}
 		var runErr error
 		for index := 0; index <= target; index++ {
 			current := steps[index]
+			// 链首步执行前采原值:再往后输入就被前一步的产出覆盖了。
+			if index == first {
+				item.Origin = collectInputs(staged, current, originOperator, originFound)
+			}
 			def, ok := FindOperator(current.OperatorID)
 			if !ok {
 				runErr = fmt.Errorf("未知的治理算子「%s」", current.OperatorID)
@@ -120,9 +129,7 @@ func PreviewPipelineSteps(ctx context.Context, actor Actor, sourceID string, ste
 			}
 		}
 		// 前置步骤执行完再取输入:多步链里本步的输入可能是前一步的产出。
-		for _, slot := range operator.Inputs {
-			item.Inputs[slot.Key] = strings.TrimSpace(staged[step.Inputs[slot.Key]].text)
-		}
+		item.Inputs = collectInputs(staged, step, operator, true)
 		if runErr != nil {
 			item.Error = trimStepMessage(runErr.Error())
 		} else {
@@ -133,6 +140,18 @@ func PreviewPipelineSteps(ctx context.Context, actor Actor, sourceID string, ste
 		rows = append(rows, item)
 	}
 	return rows, nil
+}
+
+// collectInputs 按算子的输入槽读出当前值;算子缺失时退回步骤里绑定的键(仍可看到原始键名)。
+func collectInputs(staged map[string]sourceCell, step Step, operator OperatorDef, found bool) map[string]string {
+	if !found {
+		return nil
+	}
+	values := make(map[string]string, len(operator.Inputs))
+	for _, slot := range operator.Inputs {
+		values[slot.Key] = strings.TrimSpace(staged[step.Inputs[slot.Key]].text)
+	}
+	return values
 }
 
 func sourceHasColumn(config SourceConfig, key string) bool {

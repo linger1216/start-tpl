@@ -107,6 +107,8 @@ type Step struct {
 	Inputs     map[string]string `json:"inputs"`
 	Outputs    map[string]string `json:"outputs"`
 	Params     map[string]string `json:"params,omitempty"`
+	// Group 标记同一行里的算子链;执行与校验都不看它,只用于编辑器把多步还原成一行。
+	Group string `json:"group,omitempty"`
 }
 
 // OutputField 是治理输出字段。Label 是用户写的中文名,业务键仍是 Key。
@@ -123,9 +125,11 @@ type OutputSchema struct {
 }
 
 // StepPreviewRow 是步骤预览的一行:输入槽值与输出槽值都以槽位 Key 为键。
+// Origin 是这一行进入算子链之前的原值(链首步的输入),用于展示「治理前后」。
 type StepPreviewRow struct {
 	Inputs  map[string]string `json:"inputs"`
 	Outputs map[string]string `json:"outputs"`
+	Origin  map[string]string `json:"origin,omitempty"`
 	Error   string            `json:"error,omitempty"`
 }
 

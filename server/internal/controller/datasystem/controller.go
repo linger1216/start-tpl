@@ -315,7 +315,7 @@ func (c *Controller) PreviewDataPipelineSteps(ctx context.Context, req *v1.Previ
 	if err != nil {
 		return nil, err
 	}
-	rows, err := service.PreviewPipelineSteps(ctx, actor, req.Id, req.Steps, req.Target, req.Limit)
+	rows, err := service.PreviewPipelineSteps(ctx, actor, req.Id, req.Steps, req.Target, req.First, req.Limit)
 	if err != nil {
 		return nil, err
 	}

@@ -14,7 +14,12 @@ import (
 var (
 	mobilePattern = regexp.MustCompile(`^1[3-9][0-9]{9}$`)
 	idDigits      = regexp.MustCompile(`[0-9]+`)
+	idCardPattern = regexp.MustCompile(`^[0-9]{17}[0-9X]$`)
 )
+
+// 身份证号第 18 位校验位:加权求和后取模 11,再查这张表。
+var idCardWeights = []int{7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2}
+var idCardCheckCodes = []byte{'1', '0', 'X', '9', '8', '7', '6', '5', '4', '3', '2'}
 
 // textOperators 返回文本类算子,由 buildOperators 并入注册表。
 func textOperators() []OperatorDef {
@@ -79,6 +84,26 @@ func textOperators() []OperatorDef {
 					return nil, err
 				}
 				return map[string]string{"value": phone}, nil
+			},
+		},
+		{
+			ID:      "normalize_id_card",
+			Name:    "身份证号规范",
+			Summary: "去掉空格与横线、小写 x 转大写,校验 18 位与校验位;15 位旧号会补全成 18 位。",
+			Inputs:  []OperatorSlot{{Key: "value", Label: "身份证号"}},
+			Outputs: []OperatorSlot{{Key: "value", Label: "身份证号"}},
+			Samples: []map[string]string{
+				{"value": "11010519491231002X"},
+				{"value": "110105 19491231 002x"},
+				{"value": "110105491231002"},
+				{"value": "110105194912310021"},
+			},
+			Run: func(inputs, _ map[string]string) (map[string]string, error) {
+				card, err := normalizeIDCard(inputs["value"])
+				if err != nil {
+					return nil, err
+				}
+				return map[string]string{"value": card}, nil
 			},
 		},
 		{
@@ -261,6 +286,39 @@ func normalizeMobile(value string) (string, error) {
 // extractDigits 只保留数字,全角先转半角。
 func extractDigits(value string) string {
 	return strings.Join(idDigits.FindAllString(normalizeWidth(value), -1), "")
+}
+
+// normalizeIDCard 清洗并校验身份证号:15 位旧号补全成 18 位,18 位校验校验位。
+func normalizeIDCard(value string) (string, error) {
+	text := strings.TrimSpace(normalizeWidth(value))
+	text = strings.NewReplacer(" ", "", "\t", "", "-", "", "x", "X").Replace(text)
+	if text == "" {
+		return "", nil
+	}
+	if len(text) == 15 && idDigits.FindString(text) == text {
+		// 15 位旧号无校验位,第 7 位起是生日,补上「19」开头即为 17 位。
+		text = text[:6] + "19" + text[6:]
+		text += string(idCardCheckCodes[idCardWeightSum(text)])
+	}
+	if len(text) != 18 {
+		return "", fmt.Errorf("身份证号应为 18 位（15 位旧号会自动补全）")
+	}
+	if !idCardPattern.MatchString(text) {
+		return "", fmt.Errorf("身份证号不正确（需 18 位且校验位正确）")
+	}
+	if sum := idCardWeightSum(text); text[17] != idCardCheckCodes[sum] {
+		return "", fmt.Errorf("身份证号不正确（需 18 位且校验位正确）")
+	}
+	return text, nil
+}
+
+// idCardWeightSum 对前 17 位加权求和后取模 11,结果是校验位在 idCardCheckCodes 里的下标。
+func idCardWeightSum(text string) int {
+	sum := 0
+	for index, weight := range idCardWeights {
+		sum += int(text[index]-'0') * weight
+	}
+	return sum % len(idCardCheckCodes)
 }
 
 // normalizeWidth 把全角 ASCII(！~)与全角空格转成半角,其余字符不动。

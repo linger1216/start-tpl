@@ -177,3 +177,29 @@ func TestValidatePipelineChecksSlots(t *testing.T) {
 		t.Fatalf("带自定义分隔符的联系人拆分应通过: %v", err)
 	}
 }
+
+func TestNormalizeIDCard(t *testing.T) {
+	cases := map[string]string{
+		"11010519491231002X":   "11010519491231002X",
+		"110105 19491231 002x": "11010519491231002X",
+		"110105-19491231-002X": "11010519491231002X",
+		"１１０１０５１９４９１２３１００２Ｘ": "11010519491231002X",
+	}
+	for input, want := range cases {
+		got, err := normalizeIDCard(input)
+		if err != nil || got != want {
+			t.Fatalf("normalizeIDCard(%q) = %q, %v; 期望 %q", input, got, err, want)
+		}
+	}
+	if got, err := normalizeIDCard("  "); err != nil || got != "" {
+		t.Fatalf("空值应原样返回空: %q, %v", got, err)
+	}
+	for _, bad := range []string{"110105194912310021", "12345", "11010519491231002"} {
+		if _, err := normalizeIDCard(bad); err == nil {
+			t.Fatalf("非法身份证号 %q 应报错", bad)
+		}
+	}
+	if operator, found := FindOperator("normalize_id_card"); !found || operator.Type != "" {
+		t.Fatalf("身份证算子应注册且不改变输出类型: %+v", operator)
+	}
+}

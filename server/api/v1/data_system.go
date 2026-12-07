@@ -105,7 +105,9 @@ type PreviewPipelineStepsReq struct {
 	Id     string            `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
 	Steps  []datasystem.Step `json:"steps" p:"治理步骤"`
 	Target int               `json:"target" p:"目标步骤" v:"min:0|max:99"`
-	Limit  int               `json:"limit" p:"条数" v:"min:1|max:50"`
+	// First 是目标步骤所在算子链的首步序号,用来取这一行进入链之前的原值。
+	First int `json:"first" p:"链首步骤" v:"min:0|max:99"`
+	Limit int `json:"limit" p:"条数" v:"min:1|max:50"`
 }
 type PreviewPipelineStepsRes struct {
 	Rows []datasystem.StepPreviewRow `json:"rows"`
