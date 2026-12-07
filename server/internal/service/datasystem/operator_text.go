@@ -3,6 +3,7 @@ package datasystem
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 )
@@ -21,14 +22,25 @@ func textOperators() []OperatorDef {
 		{
 			ID:      "normalize_street",
 			Name:    "街镇规范",
-			Summary: "把闵行区 14 个街镇的各种写法统一成标准全称,例如「浦锦」→「浦锦街道」、「江川路」→「江川路街道」。",
+			Summary: "把闵行区 14 个街镇的各种写法统一成标准全称:4 个街道、9 个镇,以及开发区管委会。",
 			Inputs:  []OperatorSlot{{Key: "value", Label: "街镇"}},
 			Outputs: []OperatorSlot{{Key: "value", Label: "标准街镇"}},
+			// 样例覆盖全部 14 个街镇,预览一屏能看全,别漏。
 			Samples: []map[string]string{
+				{"value": "江川路"},
+				{"value": "古美路"},
+				{"value": "新虹"},
 				{"value": "浦锦"},
-				{"value": "江川路街道办"},
+				{"value": "莘庄"},
+				{"value": "七宝"},
+				{"value": "颛桥"},
+				{"value": "华漕"},
+				{"value": "虹桥"},
+				{"value": "梅陇"},
+				{"value": "吴泾"},
+				{"value": "马桥"},
+				{"value": "浦江"},
 				{"value": "莘庄工业区"},
-				{"value": "七宝镇"},
 			},
 			Run: func(inputs, _ map[string]string) (map[string]string, error) {
 				return map[string]string{"value": normalizeStreet(inputs["value"])}, nil
@@ -143,6 +155,7 @@ func textOperators() []OperatorDef {
 }
 
 // minhangStreets 是闵行区 14 个街镇的标准全称与常见简称。
+// 4 个街道 + 9 个镇 + 莘庄工业区(管理机构叫开发区管委会,不是镇或街道)。
 // 每个标准名本身也作为别名,规范化时按「去掉街道/镇/工业区后缀」后的核心词匹配。
 var minhangStreets = []struct {
 	Name    string
@@ -161,10 +174,17 @@ var minhangStreets = []struct {
 	{"吴泾镇", []string{"吴泾"}},
 	{"马桥镇", []string{"马桥"}},
 	{"浦江镇", []string{"浦江"}},
-	{"莘庄工业区", []string{"莘工", "莘庄工业区"}},
+	// 莘庄工业区是开发区,管理机构统称「开发区管委会」。
+	{"开发区管委会", []string{
+		"莘庄工业区", "莘庄工业", "莘工", "莘庄工业区管委会",
+		"工业区管委会", "开发区",
+	}},
 }
 
 var streetSuffixes = []string{"街道办事处", "街道办", "街道", "镇", "工业区"}
+
+// 常见的行政区前缀,比对前先剥掉,「上海市闵行区浦锦街道」也能认出来。
+var streetPrefixes = []string{"上海市", "上海", "闵行区", "闵行"}
 
 // normalizeStreet 把街镇写法统一成闵行区标准全称;认不出来的原样返回,不打断导入。
 func normalizeStreet(value string) string {
@@ -172,25 +192,33 @@ func normalizeStreet(value string) string {
 	if text == "" {
 		return ""
 	}
-	// 「工业区」必须先判:莘庄工业区去掉后缀会撞上莘庄镇。
-	if strings.HasPrefix(text, "莘庄工业") {
-		return "莘庄工业区"
+	for _, prefix := range streetPrefixes {
+		text = strings.TrimPrefix(text, prefix)
+	}
+	// 先按原样精确匹配:这样「莘庄工业区」不会被去掉「工业区」后缀误当成莘庄镇。
+	if name, ok := matchStreet(text); ok {
+		return name
 	}
 	core := text
 	for _, suffix := range streetSuffixes {
 		core = strings.TrimSuffix(core, suffix)
 	}
-	for _, street := range minhangStreets {
-		if street.Name == text || street.Name == core {
-			return street.Name
-		}
-		for _, alias := range street.Aliases {
-			if alias == text || alias == core {
-				return street.Name
-			}
-		}
+	if name, ok := matchStreet(core); ok {
+		return name
 	}
 	return text
+}
+
+func matchStreet(text string) (string, bool) {
+	for _, street := range minhangStreets {
+		if street.Name == text {
+			return street.Name, true
+		}
+		if slices.Contains(street.Aliases, text) {
+			return street.Name, true
+		}
+	}
+	return "", false
 }
 
 // normalizeGender 把各种性别写法统一成 男/女/未知;空值保持为空。

@@ -54,24 +54,52 @@ func TestListOperatorsFiltersKeyword(t *testing.T) {
 
 func TestStreetAndGenderOperators(t *testing.T) {
 	streets := map[string]string{
-		"浦锦":      "浦锦街道",
-		"浦锦街道":    "浦锦街道",
-		"江川路街道办":  "江川路街道",
-		"江川":      "江川路街道",
-		"莘庄":      "莘庄镇",
-		"莘庄工业区":   "莘庄工业区",
-		"莘庄工业":    "莘庄工业区",
-		"七宝":      "七宝镇",
-		"七宝镇":     "七宝镇",
-		"古美":      "古美路街道",
-		"新虹":      "新虹街道",
-		" 吴泾 ":    "吴泾镇",
-		"浦东新区陆家嘴": "浦东新区陆家嘴",
-		"":        "",
+		"浦锦":         "浦锦街道",
+		"浦锦街道":       "浦锦街道",
+		"江川路街道办":     "江川路街道",
+		"江川":         "江川路街道",
+		"莘庄":         "莘庄镇",
+		"莘庄镇":        "莘庄镇",
+		"莘庄工业区":      "开发区管委会",
+		"莘庄工业":       "开发区管委会",
+		"工业区管委会":     "开发区管委会",
+		"开发区":        "开发区管委会",
+		"上海市闵行区开发区":  "开发区管委会",
+		"上海市闵行区浦锦街道": "浦锦街道",
+		"七宝":         "七宝镇",
+		"七宝镇":        "七宝镇",
+		"古美":         "古美路街道",
+		"新虹":         "新虹街道",
+		"颛桥":         "颛桥镇",
+		"华漕":         "华漕镇",
+		"虹桥":         "虹桥镇",
+		"梅陇":         "梅陇镇",
+		"吴泾":         "吴泾镇",
+		"马桥":         "马桥镇",
+		"浦江":         "浦江镇",
+		" 吴泾 ":       "吴泾镇",
+		"浦东新区陆家嘴":    "浦东新区陆家嘴",
+		"":           "",
 	}
 	for input, want := range streets {
 		if got := normalizeStreet(input); got != want {
 			t.Fatalf("normalizeStreet(%q)=%q, want %q", input, got, want)
+		}
+	}
+	// 14 个街镇的样例必须在预览里全部出现,一个都不能少。
+	streetOp, _ := FindOperator("normalize_street")
+	if len(streetOp.Samples) != 14 {
+		t.Fatalf("街镇规范应有 14 条预览样例,实际 %d", len(streetOp.Samples))
+	}
+	wantNames := []string{"江川路街道", "古美路街道", "新虹街道", "浦锦街道",
+		"莘庄镇", "七宝镇", "颛桥镇", "华漕镇", "虹桥镇", "梅陇镇", "吴泾镇", "马桥镇", "浦江镇", "开发区管委会"}
+	seen := map[string]bool{}
+	for _, sample := range streetOp.Samples {
+		seen[normalizeStreet(sample["value"])] = true
+	}
+	for _, name := range wantNames {
+		if !seen[name] {
+			t.Fatalf("预览样例缺少街镇 %s,已有 %v", name, seen)
 		}
 	}
 	genders := map[string]string{
