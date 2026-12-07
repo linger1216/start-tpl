@@ -52,6 +52,9 @@ func ValidatePipeline(config SourceConfig, steps []Step, output OutputSchema) er
 		if err := validateGovernanceStep(step, operator); err != nil {
 			return fmt.Errorf("第 %d 个治理步骤：%w", index+1, err)
 		}
+		if err := ValidateOperatorParams(operator, step.Params); err != nil {
+			return fmt.Errorf("第 %d 个治理步骤：%w", index+1, err)
+		}
 		for _, slot := range operator.Inputs {
 			key, bound := step.Inputs[slot.Key]
 			if !bound || !validRuleKey(key) {

@@ -8,11 +8,14 @@ import (
 )
 
 // PreviewOperator 用几条样例输入跑一遍注册表里的算子,让用户直接看到输出效果。
-// 样例按输入槽组织;不传则用算子自带样例。未知 ID 返回 400。
-func PreviewOperator(id string, samples []map[string]string) ([]OperatorSample, error) {
+// 样例按输入槽组织;不传则用算子自带样例。params 覆盖注册项默认参数。
+func PreviewOperator(id string, samples []map[string]string, params map[string]string) ([]OperatorSample, error) {
 	operator, found := FindOperator(id)
 	if !found {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "未知的治理算子「"+id+"」")
+	}
+	if err := ValidateOperatorParams(operator, params); err != nil {
+		return nil, gerror.NewCode(consts.CodeBadRequest, err.Error())
 	}
 	if len(samples) == 0 {
 		samples = operator.Samples
@@ -20,6 +23,7 @@ func PreviewOperator(id string, samples []map[string]string) ([]OperatorSample, 
 	if len(samples) > 20 {
 		samples = samples[:20]
 	}
+	resolved := OperatorParams(operator, params)
 	results := make([]OperatorSample, 0, len(samples))
 	for _, sample := range samples {
 		item := OperatorSample{Inputs: sample, Outputs: map[string]string{}}
@@ -27,7 +31,7 @@ func PreviewOperator(id string, samples []map[string]string) ([]OperatorSample, 
 		for _, slot := range operator.Inputs {
 			slotInputs[slot.Key] = strings.TrimSpace(sample[slot.Key])
 		}
-		outputs, err := operator.Run(slotInputs)
+		outputs, err := operator.Run(slotInputs, resolved)
 		if err != nil {
 			item.Error = trimStepMessage(err.Error())
 		}

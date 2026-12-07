@@ -49,20 +49,29 @@ type OperatorSlot struct {
 	Label string `json:"label"`
 }
 
+// OperatorParam 是算子的一个参数槽:注册项给默认值,治理步骤可按需覆盖。
+type OperatorParam struct {
+	Key      string `json:"key"`
+	Label    string `json:"label"`
+	Default  string `json:"default,omitempty"`
+	Hint     string `json:"hint,omitempty"`
+	Required bool   `json:"required,omitempty"`
+}
+
 // OperatorDef 是写在 Go 代码里的算子定义。新增算子只需在注册表里加一条,不用改 API 或数据库。
 //
-// Params 只是给人看的参数说明(如「日期格式:DD/MM/YYYY」);真正的参数固化成 Run 的闭包。
+// Params 声明算子可接受的参数及其默认值;Run 收到的 params 已合并好默认值。
 type OperatorDef struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Summary string `json:"summary"`
-	Params  string `json:"params,omitempty"`
 	// Type 是输出值的类型建议(text/date/number/boolean),治理步骤默认采用它。
 	Type    string                                                    `json:"type,omitempty"`
+	Params  []OperatorParam                                           `json:"params,omitempty"`
 	Inputs  []OperatorSlot                                            `json:"inputs"`
 	Outputs []OperatorSlot                                            `json:"outputs"`
 	Samples []map[string]string                                       `json:"samples,omitempty"`
-	Run     func(inputs map[string]string) (map[string]string, error) `json:"-"`
+	Run     func(inputs, params map[string]string) (map[string]string, error) `json:"-"`
 }
 
 // RawRecord 是一条原始数据记录:cells 的键是数据源业务键,值是该单元格的原始文本。
@@ -91,12 +100,13 @@ type OperatorSample struct {
 
 // Step 是治理步骤:引用一个代码注册的算子,并绑定本数据源里实际的输入/输出字段。
 //
-// Inputs / Outputs 的键是算子槽位 Key,值是本数据源里的业务键。算子自身的参数
-// 固化在注册表条目的 Run 闭包里,步骤不再重复保存 op/params。
+// Inputs / Outputs 的键是算子槽位 Key,值是本数据源里的业务键。
+// Params 只保存被显式覆盖的参数;未填的参数在运行时取注册项默认值。
 type Step struct {
 	OperatorID string            `json:"operatorId"`
 	Inputs     map[string]string `json:"inputs"`
 	Outputs    map[string]string `json:"outputs"`
+	Params     map[string]string `json:"params,omitempty"`
 }
 
 type OutputField struct {

@@ -7,9 +7,9 @@ import (
 	"time"
 )
 
-// 数据算子是写在 Go 代码里的规则:输入槽 → 输出槽。
+// 数据算子是写在 Go 代码里的规则:输入槽 + 参数 → 输出槽。
 // 新增算子只需在 buildOperators 里加一条,不用改 API、校验或前端分支。
-// 每个算子自带的参数直接固化在 Run 闭包里。
+// 参数在注册项里声明默认值,治理步骤可按需覆盖。
 
 // dateTimeLayout 是「日期」类型与日期标准化算子共用的唯一格式。
 const dateTimeLayout = "2006-01-02 15:04:05"
@@ -29,41 +29,42 @@ func buildOperators() []OperatorDef {
 			Inputs:  []OperatorSlot{{Key: "value", Label: "文本"}},
 			Outputs: []OperatorSlot{{Key: "value", Label: "结果"}},
 			Samples: []map[string]string{{"value": " 张三 "}},
-			Run: func(inputs map[string]string) (map[string]string, error) {
+			Run: func(inputs, _ map[string]string) (map[string]string, error) {
 				return map[string]string{"value": strings.TrimSpace(inputs["value"])}, nil
 			},
 		},
 		{
 			ID:      "split_contact",
 			Name:    "联系人拆分",
-			Summary: "把「姓名（手机号）」拆成姓名和手机号两个字段。",
+			Summary: "按分隔符把「姓名+分隔符+手机号」拆成两个字段;分隔符默认是空格。",
+			Params: []OperatorParam{{
+				Key: "separator", Label: "分隔符", Default: " ",
+				Hint: "姓名与手机号之间的字符,例如空格、（、「,」",
+			}},
 			Inputs:  []OperatorSlot{{Key: "value", Label: "联系人"}},
 			Outputs: []OperatorSlot{{Key: "name", Label: "姓名"}, {Key: "phone", Label: "手机号"}},
 			Samples: []map[string]string{
-				{"value": "张三（19988232211）"},
-				{"value": "李四(138 0013 8000)"},
+				{"value": "张三 19988232211"},
+				{"value": "李四（13800138000）"},
 				{"value": "缺少手机号"},
 			},
-			Run: func(inputs map[string]string) (map[string]string, error) {
+			Run: func(inputs, params map[string]string) (map[string]string, error) {
 				value := strings.TrimSpace(inputs["value"])
 				if value == "" {
 					return map[string]string{}, nil
 				}
-				match := contactPattern.FindStringSubmatch(value)
-				if len(match) != 3 || strings.TrimSpace(match[1]) == "" {
-					return nil, fmt.Errorf("应使用「姓名（手机号）」格式")
+				separator := params["separator"]
+				name, phone := splitContact(value, separator)
+				if phone == "" {
+					return nil, fmt.Errorf("缺少分隔符「%s」后的手机号", separator)
 				}
-				return map[string]string{
-					"name":  strings.TrimSpace(match[1]),
-					"phone": strings.NewReplacer(" ", "", "-", "").Replace(match[2]),
-				}, nil
+				return map[string]string{"name": name, "phone": phone}, nil
 			},
 		},
 		{
 			ID:      "normalize_date",
 			Name:    "日期标准化",
 			Summary: "把日期统一成 YYYY-MM-DD HH:MM:SS;只有日期没有时间的按 00:00:00 补齐。",
-			Params:  "日期格式：YYYY-MM-DD HH:MM:SS",
 			Type:    "date",
 			Inputs:  []OperatorSlot{{Key: "value", Label: "日期"}},
 			Outputs: []OperatorSlot{{Key: "value", Label: "日期"}},
@@ -72,7 +73,7 @@ func buildOperators() []OperatorDef {
 				{"value": "2026-12-05"},
 				{"value": "不是日期"},
 			},
-			Run: func(inputs map[string]string) (map[string]string, error) {
+			Run: func(inputs, _ map[string]string) (map[string]string, error) {
 				value := strings.TrimSpace(inputs["value"])
 				if value == "" {
 					return map[string]string{}, nil
@@ -94,7 +95,8 @@ func ListOperators(keyword string) []OperatorDef {
 	keyword = strings.ToLower(strings.TrimSpace(keyword))
 	results := make([]OperatorDef, 0, len(operatorList))
 	for _, def := range operatorList {
-		if keyword != "" && !strings.Contains(strings.ToLower(def.ID+" "+def.Name+" "+def.Summary+" "+def.Params), keyword) {
+		haystack := strings.Join([]string{def.ID, def.Name, def.Summary, paramSummary(def)}, " ")
+		if keyword != "" && !strings.Contains(strings.ToLower(haystack), keyword) {
 			continue
 		}
 		results = append(results, def)
@@ -110,6 +112,66 @@ func FindOperator(id string) (OperatorDef, bool) {
 		}
 	}
 	return OperatorDef{}, false
+}
+
+// OperatorParams 把步骤参数与注册项默认值合并:步骤给了非空值就覆盖,否则用默认。
+func OperatorParams(operator OperatorDef, overrides map[string]string) map[string]string {
+	params := make(map[string]string, len(operator.Params))
+	for _, param := range operator.Params {
+		params[param.Key] = param.Default
+		if value, ok := overrides[param.Key]; ok && value != "" {
+			params[param.Key] = value
+		}
+	}
+	return params
+}
+
+// ValidateOperatorParams 校验步骤参数:必须是已知参数,必填参数不能为空。
+func ValidateOperatorParams(operator OperatorDef, overrides map[string]string) error {
+	known := make(map[string]OperatorParam, len(operator.Params))
+	for _, param := range operator.Params {
+		known[param.Key] = param
+	}
+	for key := range overrides {
+		if _, ok := known[key]; !ok {
+			return fmt.Errorf("未知的参数「%s」", key)
+		}
+	}
+	for _, param := range operator.Params {
+		if param.Required && strings.TrimSpace(overrides[param.Key]) == "" &&
+			strings.TrimSpace(param.Default) == "" {
+			return fmt.Errorf("参数「%s」不能为空", param.Label)
+		}
+	}
+	return nil
+}
+
+// paramSummary 把参数默认值拼成一行摘要,供列表与搜索使用。
+func paramSummary(operator OperatorDef) string {
+	parts := make([]string, 0, len(operator.Params))
+	for _, param := range operator.Params {
+		parts = append(parts, param.Label+"="+param.Default)
+	}
+	return strings.Join(parts, "、")
+}
+
+// splitContact 按分隔符切出姓名与手机号。
+// 分隔符为空或找不到时,退回「姓名（手机号）」这种括号写法。
+func splitContact(value, separator string) (string, string) {
+	if separator != "" {
+		if name, phone, ok := strings.Cut(value, separator); ok {
+			name = strings.TrimSpace(name)
+			phone = strings.NewReplacer(" ", "", "-", "").Replace(strings.TrimSpace(phone))
+			if name != "" && phone != "" {
+				return name, phone
+			}
+		}
+	}
+	match := contactPattern.FindStringSubmatch(value)
+	if len(match) != 3 {
+		return "", ""
+	}
+	return strings.TrimSpace(match[1]), strings.NewReplacer(" ", "", "-", "").Replace(match[2])
 }
 
 // normalizeDate 把日期文本统一成 dateTimeLayout;只给日期时补 00:00:00。

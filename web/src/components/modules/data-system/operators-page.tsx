@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery } from "@tanstack/react-query";
-import { Play, SlidersHorizontal, Waypoints, X } from "lucide-react";
-import { useState } from "react";
+import { SlidersHorizontal, Waypoints, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
@@ -9,7 +9,6 @@ import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
 import { StatCards } from "#/components/modules/shared/stat-cards";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
-import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Tag } from "#/components/ui/tag";
@@ -74,14 +73,7 @@ export function DataOperatorsPage() {
 				id: "params",
 				header: "参数",
 				size: 180,
-				cell: ({ row }) =>
-					row.original.params ? (
-						<span className="block truncate font-mono text-xs" title={row.original.params}>
-							{row.original.params}
-						</span>
-					) : (
-						<span className="text-muted-foreground/60">—</span>
-					),
+				cell: ({ row }) => <ParamSummary operator={row.original} />,
 			}),
 			col.display({
 				id: "slots",
@@ -157,6 +149,17 @@ export function DataOperatorsPage() {
 	);
 }
 
+function ParamSummary({ operator }: { operator: OperatorDef }) {
+	const params = operator.params ?? [];
+	if (params.length === 0) return <span className="text-muted-foreground/60">—</span>;
+	const text = params.map((param) => `${param.label}=${param.default ?? "空"}`).join("、");
+	return (
+		<span className="block truncate font-mono text-xs" title={text}>
+			{text}
+		</span>
+	);
+}
+
 function SlotSummary({ operator }: { operator: OperatorDef }) {
 	return (
 		<div className="flex min-w-0 items-center gap-1 text-xs">
@@ -187,9 +190,13 @@ function OperatorDetails({ operator, onClose }: { operator: OperatorDef; onClose
 		>
 			<div className="space-y-4">
 				<p className="text-sm text-muted-foreground">{operator.summary}</p>
-				{operator.params ? (
+				{(operator.params ?? []).length > 0 ? (
 					<DetailRow label="参数">
-						<span className="font-mono text-xs">{operator.params}</span>
+						<span className="font-mono text-xs">
+							{(operator.params ?? [])
+								.map((param) => `${param.label}：${param.default ? `「${param.default}」` : "无默认值"}`)
+								.join("；")}
+						</span>
 					</DetailRow>
 				) : null}
 				<DetailTable
@@ -242,31 +249,57 @@ function OperatorDetails({ operator, onClose }: { operator: OperatorDef; onClose
 
 type SampleRow = { id: string; values: Record<string, string> };
 
+/** 算子参数的默认值(全部声明参数的默认值,作为预览初始状态)。 */
+function defaultParams(operator: OperatorDef) {
+	return Object.fromEntries((operator.params ?? []).map((param) => [param.key, param.default ?? ""]));
+}
+
 /**
- * 效果预览 —— 每个输入槽一列，样例可改可增删；点运行后按输出槽显示结果或错误。
+ * 效果预览 —— 自动运行:打开详情、改样例或改参数都会自动重跑(防抖 400ms),无需点按钮。
  */
 function OperatorPreview({ operator }: { operator: OperatorDef }) {
 	const [samples, setSamples] = useState<SampleRow[]>(() =>
 		(operator.samples?.length ? operator.samples : [{}]).map((values) => ({ id: newId(), values })),
 	);
+	const [params, setParams] = useState<Record<string, string>>(() => defaultParams(operator));
 	const preview = useMutation(operatorsApi.preview.mutationOptions(operator.id));
 	const results: OperatorSample[] | null = preview.data?.samples ?? null;
+	const { mutate } = preview;
+	const sampleValues = useMemo(() => samples.map((sample) => sample.values), [samples]);
 
-	function run() {
-		preview.mutate(samples.map((sample) => sample.values));
-	}
+	useEffect(() => {
+		const timer = setTimeout(() => mutate({ samples: sampleValues, params }), 400);
+		return () => clearTimeout(timer);
+	}, [sampleValues, params, mutate]);
 
+	const hasParams = (operator.params ?? []).length > 0;
 	const template = `2rem repeat(${operator.inputs.length}, minmax(0,1fr)) repeat(${operator.outputs.length}, minmax(0,1fr)) 5rem`;
 
 	return (
 		<section className="space-y-2">
 			<div className="flex items-center justify-between gap-2">
 				<h3 className="text-sm font-medium">效果预览</h3>
-				<Button variant="outline" size="sm" disabled={preview.isPending} onClick={run}>
-					<Play className="size-3.5" />
-					{preview.isPending ? "运行中…" : "运行预览"}
-				</Button>
+				<span className="text-xs text-muted-foreground">{preview.isPending ? "计算中…" : "自动运行"}</span>
 			</div>
+			{hasParams ? (
+				<div className="grid gap-2 rounded-md border border-border bg-card px-2.5 py-2 sm:grid-cols-2">
+					{(operator.params ?? []).map((param) => (
+						<div key={param.key} className="grid min-w-0 gap-1 text-xs">
+							<span className="text-muted-foreground">
+								{param.label}
+								{param.hint ? <span className="ml-1 text-muted-foreground/60">{param.hint}</span> : null}
+							</span>
+							<Input
+								aria-label={param.label}
+								className="h-8 min-w-0 font-mono text-xs"
+								value={params[param.key] ?? ""}
+								placeholder={param.default || "空"}
+								onChange={(event) => setParams((prev) => ({ ...prev, [param.key]: event.target.value }))}
+							/>
+						</div>
+					))}
+				</div>
+			) : null}
 			{preview.isError ? (
 				<p role="alert" className="text-sm text-destructive">
 					{toApiError(preview.error).message}

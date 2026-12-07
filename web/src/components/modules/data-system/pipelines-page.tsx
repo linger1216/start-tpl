@@ -45,12 +45,14 @@ type StepDraft = {
 	inputs: Record<string, string>;
 	/** 算子输出槽 Key → 本数据源业务键 */
 	outputs: Record<string, string>;
+	/** 算子参数槽 Key → 覆盖值;留空用算子默认值 */
+	params: Record<string, string>;
 	type: ValueType;
 	required: boolean;
 };
 
 function newStep(): StepDraft {
-	return { operatorId: "", inputs: {}, outputs: {}, type: "text", required: false };
+	return { operatorId: "", inputs: {}, outputs: {}, params: {}, type: "text", required: false };
 }
 
 /** 只绑定一个输入、一个输出的算子,可以直接「原地修改」(输出键 = 输入键)。 */
@@ -70,6 +72,7 @@ function stepDraft(step: GovernanceStep, outputs: GovernanceOutput[]): StepDraft
 		operatorId: step.operatorId,
 		inputs: { ...step.inputs },
 		outputs: { ...step.outputs },
+		params: { ...step.params },
 		type: first?.type ?? "text",
 		required: first?.required ?? false,
 	};
@@ -77,13 +80,15 @@ function stepDraft(step: GovernanceStep, outputs: GovernanceOutput[]): StepDraft
 
 /** 切换算子时按新算子的槽位重置绑定:x 槽沿用同名槽的值,其余清空。 */
 function rebind(step: StepDraft, operator: OperatorDef | undefined): StepDraft {
-	if (!operator) return { ...step, operatorId: "", inputs: {}, outputs: {} };
+	if (!operator) return { ...step, operatorId: "", inputs: {}, outputs: {}, params: {} };
 	const inputs: Record<string, string> = {};
 	for (const slot of operator.inputs) inputs[slot.key] = step.inputs[slot.key] ?? "";
 	const outputs: Record<string, string> = {};
 	for (const slot of operator.outputs) outputs[slot.key] = step.outputs[slot.key] ?? "";
+	const params: Record<string, string> = {};
+	for (const param of operator.params ?? []) params[param.key] = step.params[param.key] ?? "";
 	// 算子的 Type 是输出值的类型建议(如日期标准化 → date),换算子时默认采用。
-	return { ...step, operatorId: operator.id, inputs, outputs, type: operator.type ?? step.type };
+	return { ...step, operatorId: operator.id, inputs, outputs, params, type: operator.type ?? step.type };
 }
 
 /** 一步产出的业务键 = 各输出槽绑定的键。 */
@@ -138,7 +143,12 @@ function stepPayload(step: StepDraft, operator: OperatorDef | undefined): Govern
 	const outputs: Record<string, string> = {};
 	for (const slot of operator.outputs)
 		outputs[slot.key] = requiredText(step.outputs[slot.key] ?? "", `${slot.label}输出字段`);
-	return { operatorId, inputs, outputs };
+	const params: Record<string, string> = {};
+	for (const param of operator.params ?? []) {
+		const value = (step.params[param.key] ?? "").trim();
+		if (value) params[param.key] = value;
+	}
+	return { operatorId, inputs, outputs, ...(Object.keys(params).length ? { params } : {}) };
 }
 
 function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipeline, DataPipelineInput>) {
@@ -211,7 +221,7 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑数据治理" : "新建数据治理"}
-			description="每一步引用一个数据算子，并按槽位绑定本数据源的字段；算子的参数由算子自身决定。"
+			description="每一步引用一个数据算子，并按槽位绑定本数据源的字段；算子参数可在这里覆盖，留空就用算子默认值。"
 			onSubmit={savePipeline}
 			className="sm:max-w-4xl"
 		>
@@ -282,14 +292,33 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 					const single = isSingle(operator);
 					const place = inPlace(step, operator);
 					return [
-						<RuleSelect
-							key="op"
-							label="数据算子"
-							value={step.operatorId}
-							options={operatorOptions}
-							emptyLabel="请选择算子"
-							onChange={(operatorId) => set(rebind(step, operatorMap.get(operatorId)))}
-						/>,
+						<div key="op" className="grid min-w-0 gap-1">
+							<RuleSelect
+								label="数据算子"
+								value={step.operatorId}
+								options={operatorOptions}
+								emptyLabel="请选择算子"
+								onChange={(operatorId) => set(rebind(step, operatorMap.get(operatorId)))}
+							/>
+							{(operator.params ?? []).map((param) => (
+								<div key={param.key} className="flex min-w-0 items-center gap-1.5">
+									<span
+										className="w-14 shrink-0 truncate text-right text-[11px] text-muted-foreground"
+										title={param.hint || param.label}
+									>
+										{param.label}
+									</span>
+									<Input
+										aria-label={`参数·${param.label}`}
+										className="h-8 min-w-0 flex-1 font-mono text-xs"
+										placeholder={`默认 ${param.default || "空"}`}
+										title={param.hint}
+										value={step.params[param.key] ?? ""}
+										onChange={(event) => set({ ...step, params: { ...step.params, [param.key]: event.target.value } })}
+									/>
+								</div>
+							))}
+						</div>,
 						<div key="in" className="grid min-w-0 gap-1">
 							{operator.inputs.map((slot) => (
 								<RuleSelect
@@ -358,7 +387,8 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 				}}
 			/>
 			<p className="text-xs text-muted-foreground">
-				算子决定「怎么做」（含参数），这里只按槽位绑定「对哪一列做、结果叫什么」。新增算子只需在 Go 注册表里加一条。
+				算子决定「怎么做」，参数留空就用算子默认值；这里按槽位绑定「对哪一列做、结果叫什么」。新增算子只需在 Go
+				注册表里加一条。
 			</p>
 		</DataEditorDialog>
 	);
@@ -393,9 +423,18 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 						key: `${index}-${step.operatorId}`,
 						cells: [
 							<RowIndex key="i" index={index} />,
-							<span key="op" className="truncate" title={operator?.name ?? step.operatorId}>
-								{operator?.name ?? `已移除的算子（${step.operatorId}）`}
-							</span>,
+							<div key="op" className="min-w-0">
+								<span className="block truncate" title={operator?.name ?? step.operatorId}>
+									{operator?.name ?? `已移除的算子（${step.operatorId}）`}
+								</span>
+								{operator?.params?.length ? (
+									<span className="block truncate font-mono text-[11px] text-muted-foreground">
+										{operator.params
+											.map((param) => `${param.label}=${step.params?.[param.key] || param.default || "空"}`)
+											.join("、")}
+									</span>
+								) : null}
+							</div>,
 							<span key="in" className="truncate" title={inputs.join("、")}>
 								{inputs.map((key) => labels.get(key) ?? key).join("、")}
 							</span>,

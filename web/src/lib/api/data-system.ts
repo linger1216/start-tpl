@@ -26,25 +26,28 @@ export type FieldValue = string | number | boolean | null;
 export type GovernanceOutput = { key: string; type: ValueType; required?: boolean; fromRaw?: string };
 
 export type OperatorSlot = { key: string; label: string };
+/** 算子参数槽:注册项给默认值,治理步骤可覆盖。 */
+export type OperatorParam = { key: string; label: string; default?: string; hint?: string; required?: boolean };
 
 /** 数据算子:后端 Go 代码注册的只读目录条目,不在数据库里。 */
 export type OperatorDef = {
 	id: string;
 	name: string;
 	summary: string;
-	params?: string;
 	/** 输出值的类型建议;治理步骤选中算子时默认采用。 */
 	type?: ValueType;
+	params?: OperatorParam[];
 	inputs: OperatorSlot[];
 	outputs: OperatorSlot[];
 	samples?: Array<Record<string, string>>;
 };
 
-/** 治理步骤:引用一个算子,按槽位绑定本数据源的输入/输出业务键。 */
+/** 治理步骤:引用一个算子,按槽位绑定本数据源的输入/输出业务键;params 只存覆盖值。 */
 export type GovernanceStep = {
 	operatorId: string;
 	inputs: Record<string, string>;
 	outputs: Record<string, string>;
+	params?: Record<string, string>;
 };
 
 export type RawRecord = { sourceId: string; cells: Record<string, string> };
@@ -308,9 +311,15 @@ export const operatorsApi = {
 	preview: {
 		mutationOptions: (id: string) =>
 			mutationOptions({
-				mutationFn: (samples: Array<Record<string, string>>) =>
+				mutationFn: ({
+					samples,
+					params,
+				}: {
+					samples: Array<Record<string, string>>;
+					params?: Record<string, string>;
+				}) =>
 					apiRequest<{ samples: OperatorSample[] }>("POST", `/data-operators/${encodeURIComponent(id)}/previews`, {
-						body: { samples },
+						body: { samples, params },
 					}),
 			}),
 	},

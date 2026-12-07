@@ -10,6 +10,7 @@ type (
 	SourceConfig    = datasystem.SourceConfig
 	Source          = datasystem.Source
 	OperatorSlot    = datasystem.OperatorSlot
+	OperatorParam   = datasystem.OperatorParam
 	OperatorDef     = datasystem.OperatorDef
 	Step            = datasystem.Step
 	OperatorSample  = datasystem.OperatorSample

@@ -68,4 +68,15 @@ func TestValidatePipelineChecksSlots(t *testing.T) {
 	if err := ValidatePipeline(source, []Step{ok}, output); err != nil {
 		t.Fatalf("合法步骤应通过: %v", err)
 	}
+	unknownParam := Step{OperatorID: "trim", Inputs: map[string]string{"value": "a"},
+		Outputs: map[string]string{"value": "a"}, Params: map[string]string{"nope": "x"}}
+	if err := ValidatePipeline(source, []Step{unknownParam}, output); err == nil || !strings.Contains(err.Error(), "未知的参数") {
+		t.Fatalf("未知参数应报错: %v", err)
+	}
+	splitStep := Step{OperatorID: "split_contact", Inputs: map[string]string{"value": "a"},
+		Outputs: map[string]string{"name": "n", "phone": "p"}, Params: map[string]string{"separator": ","}}
+	if err := ValidatePipeline(source, []Step{splitStep},
+		OutputSchema{Fields: []OutputField{{Key: "n", Type: "text"}, {Key: "p", Type: "text"}}}); err != nil {
+		t.Fatalf("带自定义分隔符的联系人拆分应通过: %v", err)
+	}
 }

@@ -291,7 +291,7 @@ func (c *Controller) PreviewDataOperator(ctx context.Context, req *v1.PreviewDat
 	if _, err := dataActor(ctx, "", operatorPath, pipelinePath); err != nil {
 		return nil, err
 	}
-	samples, err := service.PreviewOperator(req.Id, req.Samples)
+	samples, err := service.PreviewOperator(req.Id, req.Samples, req.Params)
 	if err != nil {
 		return nil, err
 	}

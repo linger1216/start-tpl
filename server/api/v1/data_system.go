@@ -84,6 +84,7 @@ type PreviewDataOperatorReq struct {
 	g.Meta  `path:"/data-operators/{id}/previews" method:"post" tags:"DataSystem" summary:"预览数据算子效果"`
 	Id      string              `json:"id" in:"path" p:"ID" v:"required|max-length:64"`
 	Samples []map[string]string `json:"samples" p:"样例输入" v:"max-length:20"`
+	Params  map[string]string   `json:"params" p:"算子参数"`
 }
 type PreviewDataOperatorRes struct {
 	Samples []datasystem.OperatorSample `json:"samples"`

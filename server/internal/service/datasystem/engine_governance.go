@@ -181,7 +181,7 @@ func runGovernanceStep(values map[string]sourceCell, step Step, operator Operato
 	for _, slot := range operator.Outputs {
 		delete(values, step.Outputs[slot.Key])
 	}
-	outputs, err := operator.Run(slotInputs)
+	outputs, err := operator.Run(slotInputs, OperatorParams(operator, step.Params))
 	if err != nil {
 		return fmt.Errorf("字段「%s」%w", inputKeys[0], err)
 	}
