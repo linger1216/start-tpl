@@ -106,7 +106,6 @@ export type SyncRun = ResourceRow & {
 	triggerKind: SyncTriggerKind;
 	runStatus: SyncRunStatus;
 	fetchedRows: number;
-	writtenRows: number;
 	updatedSubjects: number;
 	updatedFields: number;
 	error?: string;

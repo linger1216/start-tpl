@@ -158,7 +158,6 @@ func decodeSyncRun(row entity.DataSourceSyncRun) SyncRun {
 		TriggerKind:     row.TriggerKind,
 		RunStatus:       row.RunStatus,
 		FetchedRows:     row.FetchedRows,
-		WrittenRows:     row.WrittenRows,
 		UpdatedSubjects: row.UpdatedSubjects,
 		UpdatedFields:   row.UpdatedFields,
 		Error:           row.Error,
@@ -260,7 +259,7 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	started := time.Now()
 	row, err := dataRecord[entity.DataSource](dao.DataSource.Ctx(ctx).Where("id", sourceID), "数据源")
 	if err != nil {
-		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, 0, err)
+		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, err)
 	}
 	// 调度没有登录会话,用数据源创建者身份并授予管理员可见性(可信内部调用)。
 	actor := Actor{ID: row.CreatedBy, Admin: true}
@@ -270,11 +269,11 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 
 	source, err := decodeSource(row, actor)
 	if err != nil {
-		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, 0, err)
+		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, err)
 	}
 	// decodeSource 会把口令/密码打码;真去连源必须用原始配置。
 	if err = decodeSourceConfig(row.ConfigJson, &source.Config); err != nil {
-		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, 0, err)
+		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, err)
 	}
 	// 配了时间窗口的源只覆盖窗口内的行,窗口外的历史行原样保留。
 	if win := sourceWindow(source, started); win != nil {
@@ -282,19 +281,18 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	}
 	rows, issues, err := FetchSourceRows(ctx, source)
 	if err != nil {
-		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, 0, err)
+		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, err)
 	}
 	for _, issue := range issues {
 		if issue.Blocking {
-			return finishSync(ctx, runID, sourceID, started, len(rows), 0, 0, 0, errors.New(issue.Message))
+			return finishSync(ctx, runID, sourceID, started, len(rows), 0, 0, errors.New(issue.Message))
 		}
 	}
 	if len(rows) == 0 {
-		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, 0, errors.New("接口没有返回数据"))
+		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, errors.New("接口没有返回数据"))
 	}
 
 	// 全量重灌:先清空该源的原始行再写。重复跑安全,治理侧 same_value 会跳过相同值。
-	written := 0
 	if err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		if _, err := dao.DataRawRecord.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Delete(); err != nil {
 			return err
@@ -310,52 +308,50 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 			}).Insert(); err != nil {
 				return err
 			}
-			written++
 		}
 		return nil
 	}); err != nil {
-		return finishSync(ctx, runID, sourceID, started, len(rows), 0, 0, 0, err)
+		return finishSync(ctx, runID, sourceID, started, len(rows), 0, 0, err)
 	}
 
 	subjects, fields, err := syncGovernedRows(ctx, actor, source, rows)
 	if err != nil {
-		return finishSync(ctx, runID, sourceID, started, len(rows), written, 0, 0, err)
+		return finishSync(ctx, runID, sourceID, started, len(rows), 0, 0, err)
 	}
 	if err = advanceNextSyncFromSource(ctx, source); err != nil {
 		// 推进下次时间失败不该抹掉这次同步的成功结果。
 		_ = err
 	}
-	return finishSync(ctx, runID, sourceID, started, len(rows), written, subjects, fields, nil)
+	return finishSync(ctx, runID, sourceID, started, len(rows), subjects, fields, nil)
 }
 
 // runWindowSync 只取时间窗口内的行,窗口内按唯一列替换,只治理本次取到的行。
 func runWindowSync(ctx context.Context, runID string, source Source, actor Actor, win timeWindow, started time.Time) error {
 	rows, truncated, issues, err := FetchWindowRows(ctx, source, win)
 	if err != nil {
-		return finishSync(ctx, runID, source.ID, started, 0, 0, 0, 0, err)
+		return finishSync(ctx, runID, source.ID, started, 0, 0, 0, err)
 	}
 	for _, issue := range issues {
 		if issue.Blocking {
-			return finishSync(ctx, runID, source.ID, started, len(rows), 0, 0, 0, errors.New(issue.Message))
+			return finishSync(ctx, runID, source.ID, started, len(rows), 0, 0, errors.New(issue.Message))
 		}
 	}
 	// 没取全就不能判「源里删了」,整轮不写。
 	if truncated {
-		return finishSync(ctx, runID, source.ID, started, len(rows), 0, 0, 0, errors.New("窗口内数据超过单次上限,本次未写入;请缩短同步窗口"))
+		return finishSync(ctx, runID, source.ID, started, len(rows), 0, 0, errors.New("窗口内数据超过单次上限,本次未写入;请缩短同步窗口"))
 	}
 	// 窗口内没有数据时保持原样:接口抖动返回空不等于源里全删。
 	if len(rows) == 0 {
 		if err := advanceNextSyncFromSource(ctx, source); err != nil {
 			_ = err
 		}
-		return finishSync(ctx, runID, source.ID, started, 0, 0, 0, 0, nil)
+		return finishSync(ctx, runID, source.ID, started, 0, 0, 0, nil)
 	}
 
-	written := 0
 	if err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		// 删掉窗口内的旧行、按唯一列命中的旧行,以及切窗口之前的全量遗留行。
 		if _, err := dao.DataRawRecord.Ctx(ctx).TX(tx).Where("source_id", source.ID).
-			Where("(source_time >= ? AND source_time < ?) OR source_time IS NULL OR source_key IS NULL", windowTimeText(win.From), windowTimeText(win.To)).
+			Where("(source_time >= ? AND source_time < ?) OR source_time IS NULL OR source_key IS NULL", formatWindowTime(win.From, "datetime"), formatWindowTime(win.To, "datetime")).
 			Unscoped().Delete(); err != nil {
 			return err
 		}
@@ -383,11 +379,10 @@ func runWindowSync(ctx context.Context, runID string, source Source, actor Actor
 			}).Insert(); err != nil {
 				return err
 			}
-			written++
 		}
 		return nil
 	}); err != nil {
-		return finishSync(ctx, runID, source.ID, started, len(rows), 0, 0, 0, err)
+		return finishSync(ctx, runID, source.ID, started, len(rows), 0, 0, err)
 	}
 
 	cells := make([]map[string]string, 0, len(rows))
@@ -396,12 +391,12 @@ func runWindowSync(ctx context.Context, runID string, source Source, actor Actor
 	}
 	subjects, fields, err := syncGovernedRows(ctx, actor, source, cells)
 	if err != nil {
-		return finishSync(ctx, runID, source.ID, started, len(rows), written, 0, 0, err)
+		return finishSync(ctx, runID, source.ID, started, len(rows), 0, 0, err)
 	}
 	if err = advanceNextSyncFromSource(ctx, source); err != nil {
 		_ = err
 	}
-	return finishSync(ctx, runID, source.ID, started, len(rows), written, subjects, fields, nil)
+	return finishSync(ctx, runID, source.ID, started, len(rows), subjects, fields, nil)
 }
 
 // syncGovernedRows 对数据源下每个启用的治理配置跑一遍治理并写档案。
@@ -499,7 +494,7 @@ func advanceNextSyncFromSource(ctx context.Context, source Source) error {
 }
 
 // finishSync 统一回写运行记录与数据源上的最近一次同步状态。
-func finishSync(ctx context.Context, runID, sourceID string, started time.Time, fetched, written, subjects, fields int, runErr error) error {
+func finishSync(ctx context.Context, runID, sourceID string, started time.Time, fetched, subjects, fields int, runErr error) error {
 	now := gtime.Now()
 	status, message := SyncStatusSuccess, ""
 	if runErr != nil {
@@ -507,7 +502,7 @@ func finishSync(ctx context.Context, runID, sourceID string, started time.Time, 
 		message = truncateText(runErr.Error(), 1000)
 	}
 	_, updateErr := dao.DataSourceSyncRun.Ctx(ctx).Where("id", runID).Data(do.DataSourceSyncRun{
-		RunStatus: status, FetchedRows: fetched, WrittenRows: written,
+		RunStatus: status, FetchedRows: fetched,
 		UpdatedSubjects: subjects, UpdatedFields: fields, Error: message,
 		FinishedAt: now, DurationMs: int(time.Since(started).Milliseconds()),
 	}).Update()

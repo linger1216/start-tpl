@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -46,20 +47,26 @@ func sourceWindow(source Source, now time.Time) *timeWindow {
 	return &timeWindow{From: now.Add(-time.Duration(minutes) * time.Minute), To: now}
 }
 
-// FetchWindowRows 只取时间列落在窗口内的行。第二个返回值表示本次取数被行数或页数上限截断 ——
-// 截断时调用方不能删任何行,否则会把没取完的当成「源里已删除」。
-func FetchWindowRows(ctx context.Context, source Source, win timeWindow) ([]windowRow, bool, []Issue, error) {
+// FetchRows 按数据源类型取数;win 非空时只取时间窗口内的行。
+// 第二个返回值表示本次取数被行数或页数上限截断 —— 截断时调用方不能删任何行,
+// 否则会把没取完的当成「源里已删除」。
+func FetchRows(ctx context.Context, source Source, win *timeWindow) ([]windowRow, bool, []Issue, error) {
 	switch source.SourceType {
 	case SourceTypeHTTP:
-		return fetchHTTPWindow(ctx, source, win)
+		return fetchHTTP(ctx, source, win)
 	case SourceTypeDatabase:
-		return fetchDatabaseWindow(ctx, source, win)
+		return fetchDatabase(ctx, source, win)
 	default:
-		return nil, false, nil, configError(fmt.Errorf("Excel 数据源不支持窗口增量"))
+		return nil, false, nil, configError(fmt.Errorf("Excel 数据源请通过导入文件写入原始数据"))
 	}
 }
 
-func fetchHTTPWindow(ctx context.Context, source Source, win timeWindow) ([]windowRow, bool, []Issue, error) {
+// FetchWindowRows 只取时间列落在窗口内的行。
+func FetchWindowRows(ctx context.Context, source Source, win timeWindow) ([]windowRow, bool, []Issue, error) {
+	return FetchRows(ctx, source, &win)
+}
+
+func fetchHTTP(ctx context.Context, source Source, win *timeWindow) ([]windowRow, bool, []Issue, error) {
 	config := source.Config.HTTP
 	if err := validateHTTPSource(config); err != nil {
 		return nil, false, nil, configError(err)
@@ -83,12 +90,13 @@ func fetchHTTPWindow(ctx context.Context, source Source, win timeWindow) ([]wind
 	rows := make([]windowRow, 0)
 	issues := make([]Issue, 0)
 	for page := start; page < start+maxPages; page++ {
-		records, err := requestHTTPPage(ctx, config, page, pageSize, &win)
+		records, err := requestHTTPPage(ctx, config, page, pageSize, win)
 		if err != nil {
 			return nil, false, nil, err
 		}
 		for index, record := range records {
 			if len(rows) >= maxHTTPRows {
+				issues = append(issues, Issue{Code: "row_limit", Message: fmt.Sprintf("单次最多取 %d 行,其余已忽略", maxHTTPRows)})
 				return rows, true, issues, nil
 			}
 			cells, problem := projectRecord(record, source.Config.Fields)
@@ -96,17 +104,21 @@ func fetchHTTPWindow(ctx context.Context, source Source, win timeWindow) ([]wind
 				issues = append(issues, Issue{Code: "invalid_row", Message: problem, Row: index + 1})
 				continue
 			}
-			at, ok := recordWindowTime(record, config)
-			if !ok {
-				issues = append(issues, Issue{Code: "invalid_row", Message: fmt.Sprintf("时间列「%s」无法解析,该行已跳过", config.WindowColumn), Row: index + 1})
-				continue
+			item := windowRow{Cells: cells}
+			if win != nil {
+				at, ok := recordWindowTime(record, config)
+				if !ok {
+					issues = append(issues, Issue{Code: "invalid_row", Message: fmt.Sprintf("时间列「%s」无法解析,该行已跳过", config.WindowColumn), Row: index + 1})
+					continue
+				}
+				key, ok := recordKey(record, config.KeyColumn)
+				if !ok {
+					issues = append(issues, Issue{Code: "invalid_row", Message: fmt.Sprintf("唯一列「%s」为空,该行已跳过", config.KeyColumn), Row: index + 1})
+					continue
+				}
+				item.At, item.Key = at, key
 			}
-			key, ok := recordKey(record, config.KeyColumn)
-			if !ok {
-				issues = append(issues, Issue{Code: "invalid_row", Message: fmt.Sprintf("唯一列「%s」为空,该行已跳过", config.KeyColumn), Row: index + 1})
-				continue
-			}
-			rows = append(rows, windowRow{Key: key, Cells: cells, At: at})
+			rows = append(rows, item)
 		}
 		if start == 0 || len(records) < pageSize {
 			return rows, false, issues, nil
@@ -115,11 +127,12 @@ func fetchHTTPWindow(ctx context.Context, source Source, win timeWindow) ([]wind
 	return rows, true, issues, nil
 }
 
-func fetchDatabaseWindow(ctx context.Context, source Source, win timeWindow) ([]windowRow, bool, []Issue, error) {
+func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windowRow, bool, []Issue, error) {
 	config := source.Config.Database
 	if err := validateDatabaseSource(config); err != nil {
 		return nil, false, nil, configError(err)
 	}
+	// 临时连接:业务库不进全局连接池,用完即弃。
 	db, err := gdb.New(gdb.ConfigNode{
 		Type: "mysql", Host: config.Host, Port: strconv.Itoa(config.Port), Name: config.Name,
 		User: config.User, Pass: config.Password,
@@ -138,32 +151,44 @@ func fetchDatabaseWindow(ctx context.Context, source Source, win timeWindow) ([]
 		columns = append(columns, header)
 		seen[header] = true
 	}
-	for _, column := range []string{windowColumn, keyColumn} {
-		if !seen[column] {
-			columns = append(columns, column)
-			seen[column] = true
+	if win != nil {
+		for _, column := range []string{windowColumn, keyColumn} {
+			if !seen[column] {
+				columns = append(columns, column)
+				seen[column] = true
+			}
 		}
 	}
 	model := db.Model(strings.TrimSpace(config.Table)).Ctx(ctx).Fields(columns...)
 	for _, condition := range config.Conditions {
 		model = applyCondition(model, condition)
 	}
-	// 传字符串而不是 time.Time:驱动按连接时区格式化 time.Time,会和库里的本地时间错位。
-	model = model.WhereGTE(windowColumn, windowTimeText(win.From)).WhereLT(windowColumn, windowTimeText(win.To))
 	order := strings.TrimSpace(config.OrderBy)
-	if order == "" {
-		order = windowColumn + " asc"
+	if win != nil {
+		// 传字符串而不是 time.Time:驱动按连接时区格式化 time.Time,会和库里的本地时间错位。
+		model = model.WhereGTE(windowColumn, formatWindowTime(win.From, "datetime")).
+			WhereLT(windowColumn, formatWindowTime(win.To, "datetime"))
+		if order == "" {
+			order = windowColumn + " asc"
+		}
 	}
 	limit := config.Limit
 	if limit <= 0 {
 		limit = defaultDBLimit
 	}
 	limit = min(limit, maxDBFetchRows)
-	records, err := model.Order(order).Limit(limit).All()
+	if order != "" {
+		model = model.Order(order)
+	}
+	records, err := model.Limit(limit).All()
 	if err != nil {
 		return nil, false, nil, fmt.Errorf("查询数据库失败: %w", err)
 	}
 	rows := make([]windowRow, 0, len(records))
+	issues := make([]Issue, 0)
+	if len(records) >= limit {
+		issues = append(issues, Issue{Code: "row_limit", Message: fmt.Sprintf("单次最多取 %d 行,其余已忽略", maxDBFetchRows)})
+	}
 	for _, record := range records {
 		cells := make(map[string]string, len(source.Config.Fields))
 		for _, field := range source.Config.Fields {
@@ -173,13 +198,17 @@ func fetchDatabaseWindow(ctx context.Context, source Source, win timeWindow) ([]
 			}
 			cells[field.Key] = text
 		}
-		at := record[windowColumn].GTime()
-		if at == nil {
-			continue
+		item := windowRow{Cells: cells}
+		if win != nil {
+			at := record[windowColumn].GTime()
+			if at == nil {
+				continue
+			}
+			item.At, item.Key = at.Time, strings.TrimSpace(record[keyColumn].String())
 		}
-		rows = append(rows, windowRow{Key: strings.TrimSpace(record[keyColumn].String()), Cells: cells, At: at.Time})
+		rows = append(rows, item)
 	}
-	return rows, len(records) >= limit, nil, nil
+	return rows, len(records) >= limit, issues, nil
 }
 
 // requestHTTPPage 发一次取数请求。page 为 0 表示不加分页参数;win 非空时带上窗口起止。
@@ -191,17 +220,17 @@ func requestHTTPPage(ctx context.Context, config *HTTPSource, page, pageSize int
 	target := strings.TrimSpace(config.URL)
 	query := make([]string, 0, 4)
 	if page > 0 {
-		query = append(query, urlEscape(config.PageParam)+"="+strconv.Itoa(page))
+		query = append(query, url.QueryEscape(config.PageParam)+"="+strconv.Itoa(page))
 		if param := strings.TrimSpace(config.PageSizeParam); param != "" {
-			query = append(query, urlEscape(param)+"="+strconv.Itoa(pageSize))
+			query = append(query, url.QueryEscape(param)+"="+strconv.Itoa(pageSize))
 		}
 	}
 	if win != nil {
 		if param := strings.TrimSpace(config.StartTimeParam); param != "" {
-			query = append(query, urlEscape(param)+"="+urlEscape(formatWindowTime(win.From, config.TimeFormat)))
+			query = append(query, url.QueryEscape(param)+"="+url.QueryEscape(formatWindowTime(win.From, config.TimeFormat)))
 		}
 		if param := strings.TrimSpace(config.EndTimeParam); param != "" {
-			query = append(query, urlEscape(param)+"="+urlEscape(formatWindowTime(win.To, config.TimeFormat)))
+			query = append(query, url.QueryEscape(param)+"="+url.QueryEscape(formatWindowTime(win.To, config.TimeFormat)))
 		}
 	}
 	if len(query) > 0 {
@@ -250,10 +279,6 @@ func requestHTTPPage(ctx context.Context, config *HTTPSource, page, pageSize int
 	return locateRows(payload, config.RowsPath)
 }
 
-func urlEscape(text string) string {
-	return strings.NewReplacer(" ", "%20", "&", "%26", "=", "%3D", "#", "%23").Replace(strings.TrimSpace(text))
-}
-
 // formatWindowTime 按配置把时间点转成查询参数里的字符串。
 func formatWindowTime(at time.Time, format string) string {
 	switch format {
@@ -264,11 +289,6 @@ func formatWindowTime(at time.Time, format string) string {
 	default:
 		return at.Format("2006-01-02 15:04:05")
 	}
-}
-
-// windowTimeText 是写进 SQL 的窗口边界格式,GDB 与库里的 DATETIME 同一种写法。
-func windowTimeText(at time.Time) string {
-	return at.Format("2006-01-02 15:04:05")
 }
 
 // recordWindowTime 从一行 JSON 里读出时间列的取值并按配置的格式解析。

@@ -24,9 +24,8 @@ type DataSourceSyncRunColumns struct {
 	Id              string //
 	SourceId        string //
 	TriggerKind     string // hook / schedule / manual
-	RunStatus       string // running / success / failed
+	RunStatus       string // pending / running / success / failed
 	FetchedRows     string // 从外部取到的行数
-	WrittenRows     string // 写入原始数据的行数
 	UpdatedSubjects string // 本次更新的档案数
 	UpdatedFields   string // 本次更新的字段数
 	Error           string //
@@ -48,7 +47,6 @@ var dataSourceSyncRunColumns = DataSourceSyncRunColumns{
 	TriggerKind:     "trigger_kind",
 	RunStatus:       "run_status",
 	FetchedRows:     "fetched_rows",
-	WrittenRows:     "written_rows",
 	UpdatedSubjects: "updated_subjects",
 	UpdatedFields:   "updated_fields",
 	Error:           "error",

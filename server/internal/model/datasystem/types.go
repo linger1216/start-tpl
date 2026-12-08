@@ -133,7 +133,6 @@ type SyncRun struct {
 	TriggerKind     string      `json:"triggerKind"`
 	RunStatus       string      `json:"runStatus"`
 	FetchedRows     int         `json:"fetchedRows"`
-	WrittenRows     int         `json:"writtenRows"`
 	UpdatedSubjects int         `json:"updatedSubjects"`
 	UpdatedFields   int         `json:"updatedFields"`
 	Error           string      `json:"error,omitempty"`

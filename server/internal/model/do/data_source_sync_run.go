@@ -15,9 +15,8 @@ type DataSourceSyncRun struct {
 	Id              any         //
 	SourceId        any         //
 	TriggerKind     any         // hook / schedule / manual
-	RunStatus       any         // running / success / failed
+	RunStatus       any         // pending / running / success / failed
 	FetchedRows     any         // 从外部取到的行数
-	WrittenRows     any         // 写入原始数据的行数
 	UpdatedSubjects any         // 本次更新的档案数
 	UpdatedFields   any         // 本次更新的字段数
 	Error           any         //

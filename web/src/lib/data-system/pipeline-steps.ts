@@ -130,12 +130,6 @@ export function expandDraft(draft: StepDraft, operatorMap: Map<string, OperatorD
 }
 
 /** 这一行会产出的业务键(末算子的输出槽)。 */
-export function draftOutputKeys(draft: StepDraft, operatorMap: Map<string, OperatorDef>): string[] {
-	const last = operatorMap.get(draft.ops[draft.ops.length - 1]?.operatorId ?? "");
-	return (last?.outputs ?? []).map((slot) => draft.outputs[slot.key]?.trim() ?? "").filter(Boolean);
-}
-
-/** 已保存的扁平步骤 → 编辑器草稿行。没有 group 的旧数据一步一行。 */
 export function groupSteps(
 	steps: GovernanceStep[],
 	operatorMap: Map<string, OperatorDef>,

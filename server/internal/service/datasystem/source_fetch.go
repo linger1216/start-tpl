@@ -92,61 +92,15 @@ func validateHeaderMap(headers map[string]string) error {
 // FetchSourceRows 按数据源类型取数,返回「业务键 → 文本」的行。
 // 单行问题只记为 issue,不中断整批。
 func FetchSourceRows(ctx context.Context, source Source) ([]map[string]string, []Issue, error) {
-	switch source.SourceType {
-	case SourceTypeHTTP:
-		return fetchHTTPRows(ctx, source)
-	case SourceTypeDatabase:
-		return fetchDatabaseRows(ctx, source)
-	default:
-		return nil, nil, configError(fmt.Errorf("Excel 数据源请通过导入文件写入原始数据"))
+	rows, _, issues, err := FetchRows(ctx, source, nil)
+	if err != nil {
+		return nil, nil, err
 	}
-}
-
-func fetchHTTPRows(ctx context.Context, source Source) ([]map[string]string, []Issue, error) {
-	config := source.Config.HTTP
-	if err := validateHTTPSource(config); err != nil {
-		return nil, nil, configError(err)
+	cells := make([]map[string]string, 0, len(rows))
+	for _, item := range rows {
+		cells = append(cells, item.Cells)
 	}
-	pageSize := config.PageSize
-	if pageSize <= 0 {
-		pageSize = defaultHTTPPageSize
-	}
-	maxPages := 1
-	start := 0
-	if strings.TrimSpace(config.PageParam) != "" {
-		maxPages = config.MaxPages
-		if maxPages <= 0 {
-			maxPages = defaultHTTPMaxPages
-		}
-		start = config.PageStart
-		if start < 1 {
-			start = 1
-		}
-	}
-	rows := make([]map[string]string, 0)
-	issues := make([]Issue, 0)
-	for page := start; page < start+maxPages; page++ {
-		records, err := requestHTTPPage(ctx, config, page, pageSize, nil)
-		if err != nil {
-			return nil, nil, err
-		}
-		for index, record := range records {
-			if len(rows) >= maxHTTPRows {
-				issues = append(issues, Issue{Code: "row_limit", Message: fmt.Sprintf("单次最多取 %d 行,其余已忽略", maxHTTPRows)})
-				return rows, issues, nil
-			}
-			row, problem := projectRecord(record, source.Config.Fields)
-			if problem != "" {
-				issues = append(issues, Issue{Code: "invalid_row", Message: problem, Row: index + 1})
-				continue
-			}
-			rows = append(rows, row)
-		}
-		if start == 0 || len(records) < pageSize {
-			break
-		}
-	}
-	return rows, issues, nil
+	return cells, issues, nil
 }
 
 // locateRows 按点路径把响应里的数据段取出来;路径为空时响应本身应是数组。
@@ -228,55 +182,6 @@ func valueText(value any) string {
 		}
 		return string(encoded)
 	}
-}
-
-func fetchDatabaseRows(ctx context.Context, source Source) ([]map[string]string, []Issue, error) {
-	config := source.Config.Database
-	if err := validateDatabaseSource(config); err != nil {
-		return nil, nil, configError(err)
-	}
-	// 临时连接:业务库不进全局连接池,用完即弃。
-	db, err := gdb.New(gdb.ConfigNode{
-		Type: "mysql", Host: config.Host, Port: strconv.Itoa(config.Port), Name: config.Name,
-		User: config.User, Pass: config.Password,
-	})
-	if err != nil {
-		return nil, nil, fmt.Errorf("连接数据库失败: %w", err)
-	}
-	defer db.Close(ctx)
-
-	columns := make([]any, 0, len(source.Config.Fields))
-	for _, field := range source.Config.Fields {
-		columns = append(columns, strings.TrimSpace(field.Header))
-	}
-	model := db.Model(strings.TrimSpace(config.Table)).Ctx(ctx).Fields(columns...)
-	for _, condition := range config.Conditions {
-		model = applyCondition(model, condition)
-	}
-	if strings.TrimSpace(config.OrderBy) != "" {
-		model = model.Order(strings.TrimSpace(config.OrderBy))
-	}
-	limit := config.Limit
-	if limit <= 0 {
-		limit = defaultDBLimit
-	}
-	records, err := model.Limit(min(limit, maxDBFetchRows)).All()
-	if err != nil {
-		return nil, nil, fmt.Errorf("查询数据库失败: %w", err)
-	}
-	rows := make([]map[string]string, 0, len(records))
-	for _, record := range records {
-		row := make(map[string]string, len(source.Config.Fields))
-		for _, field := range source.Config.Fields {
-			text := strings.TrimSpace(record[strings.TrimSpace(field.Header)].String())
-			if text == "" {
-				continue
-			}
-			row[field.Key] = text
-		}
-		rows = append(rows, row)
-	}
-	return rows, nil, nil
 }
 
 func applyCondition(model *gdb.Model, condition DatabaseCondition) *gdb.Model {
