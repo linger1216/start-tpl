@@ -21,40 +21,34 @@ type DataSourceDao struct {
 
 // DataSourceColumns defines and stores column names for the table data_source.
 type DataSourceColumns struct {
-	Id             string //
-	Name           string //
-	SourceType     string // excel / http / database
-	ConfigJson     string // Excel 工作表、表头和有效输入字段
-	Share          string // 授权范围内是否共享配置
-	CreatedAt      string //
-	UpdatedAt      string //
-	DeletedAt      string //
-	CreatedBy      string //
-	UpdatedBy      string //
-	Status         string //
-	NextSyncAt     string // 下次同步时间,空表示不参与定时
-	LastSyncedAt   string // 最近一次同步完成时间
-	LastSyncStatus string // 最近一次同步结果: success / failed
-	LastSyncError  string // 最近一次同步失败原因
+	Id         string //
+	Name       string //
+	SourceType string // excel / http / database
+	ConfigJson string // Excel 工作表、表头和有效输入字段
+	Share      string // 授权范围内是否共享配置
+	CreatedAt  string //
+	UpdatedAt  string //
+	DeletedAt  string //
+	CreatedBy  string //
+	UpdatedBy  string //
+	Status     string //
+	NextSyncAt string // 下次同步时间,空表示不参与定时
 }
 
 // dataSourceColumns holds the columns for the table data_source.
 var dataSourceColumns = DataSourceColumns{
-	Id:             "id",
-	Name:           "name",
-	SourceType:     "source_type",
-	ConfigJson:     "config_json",
-	Share:          "share",
-	CreatedAt:      "created_at",
-	UpdatedAt:      "updated_at",
-	DeletedAt:      "deleted_at",
-	CreatedBy:      "created_by",
-	UpdatedBy:      "updated_by",
-	Status:         "status",
-	NextSyncAt:     "next_sync_at",
-	LastSyncedAt:   "last_synced_at",
-	LastSyncStatus: "last_sync_status",
-	LastSyncError:  "last_sync_error",
+	Id:         "id",
+	Name:       "name",
+	SourceType: "source_type",
+	ConfigJson: "config_json",
+	Share:      "share",
+	CreatedAt:  "created_at",
+	UpdatedAt:  "updated_at",
+	DeletedAt:  "deleted_at",
+	CreatedBy:  "created_by",
+	UpdatedBy:  "updated_by",
+	Status:     "status",
+	NextSyncAt: "next_sync_at",
 }
 
 // NewDataSourceDao creates and returns a new DAO object for table data access.

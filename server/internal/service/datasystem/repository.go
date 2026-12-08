@@ -2,7 +2,9 @@ package datasystem
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -112,8 +114,7 @@ func decodeSource(row entity.DataSource, actor Actor) (Source, error) {
 		Metadata: configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
 		ID:       row.Id, Name: row.Name, SourceType: row.SourceType, Status: row.Status,
 		Share: row.Share, CanManage: actor.Admin || actor.ID == row.CreatedBy,
-		NextSyncAt: row.NextSyncAt, LastSyncedAt: row.LastSyncedAt,
-		LastSyncStatus: row.LastSyncStatus, LastSyncError: row.LastSyncError,
+		NextSyncAt: row.NextSyncAt,
 	}
 	if err := json.Unmarshal([]byte(row.ConfigJson), &result.Config); err != nil {
 		return result, err
@@ -174,7 +175,51 @@ func ListSources(ctx context.Context, actor Actor, filter ListFilter) ([]Source,
 		return nil, 0, err
 	}
 	results, err := dataResources(rows, func(row entity.DataSource) (Source, error) { return decodeSource(row, actor) })
-	return results, total, err
+	if err != nil {
+		return nil, 0, err
+	}
+	if err = attachLastSync(ctx, results); err != nil {
+		return nil, 0, err
+	}
+	return results, total, nil
+}
+
+// attachLastSync 用最近一次同步记录补上只读的同步状态。一页几十个源,按
+// (source_id, created_at) 索引逐个取最新一条,比整表聚合简单。
+func attachLastSync(ctx context.Context, sources []Source) error {
+	for index := range sources {
+		at, status, message, found, err := lastSync(ctx, sources[index].ID)
+		if err != nil {
+			return err
+		}
+		if !found {
+			continue
+		}
+		sources[index].LastSyncedAt = at
+		sources[index].LastSyncStatus = status
+		sources[index].LastSyncError = message
+	}
+	return nil
+}
+
+func lastSync(ctx context.Context, sourceID string) (*gtime.Time, string, string, bool, error) {
+	var run entity.DataSourceSyncRun
+	err := dao.DataSourceSyncRun.Ctx(ctx).Where("source_id", sourceID).
+		OrderDesc("created_at").OrderDesc("id").Limit(1).Scan(&run)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, "", "", false, nil
+	}
+	if err != nil {
+		return nil, "", "", false, err
+	}
+	if run.Id == "" {
+		return nil, "", "", false, nil
+	}
+	at := run.FinishedAt
+	if at == nil {
+		at = run.StartedAt
+	}
+	return at, run.RunStatus, run.Error, true, nil
 }
 
 func ListPipelines(ctx context.Context, actor Actor, filter ListFilter) ([]Pipeline, int, error) {
@@ -225,7 +270,20 @@ func GetSource(ctx context.Context, actor Actor, id string) (Source, error) {
 	if err != nil {
 		return Source{}, err
 	}
-	return decodeSource(row, actor)
+	source, err := decodeSource(row, actor)
+	if err != nil {
+		return source, err
+	}
+	at, status, message, found, err := lastSync(ctx, id)
+	if err != nil {
+		return source, err
+	}
+	if found {
+		source.LastSyncedAt = at
+		source.LastSyncStatus = status
+		source.LastSyncError = message
+	}
+	return source, nil
 }
 
 func GetPipeline(ctx context.Context, actor Actor, id string) (Pipeline, error) {
