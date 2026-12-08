@@ -36,11 +36,6 @@ type FieldPair = { target: string; from: string };
 type StrategyDraft = { key: string; primary: boolean; pairs: RuleRow<FieldPair>[] };
 type WriteDraft = FieldPair & { writeMode: NonNullable<FieldMapping["writeMode"]> };
 
-/** 档案字段的业务键必须能用拼音;手填中文时转成拼音,免得中文混进 attrs 的 key。 */
-function subjectKey(text: string): string {
-	return /[一-龥]/.test(text) ? pinyinKey(text) : text;
-}
-
 const emptyPair = (): FieldPair => ({ target: "", from: "" });
 const emptyStrategy = (): StrategyDraft => ({ key: "", primary: false, pairs: [ruleRow(emptyPair())] });
 const emptyWrite = (): WriteDraft => ({ ...emptyPair(), writeMode: "update" });
@@ -251,7 +246,7 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 									aria-label="主体字段"
 									value={pair.target}
 									placeholder="拼音业务键,如 fang_wu_bian_ma"
-									onChange={(event) => set({ ...pair, target: subjectKey(event.target.value) })}
+									onChange={(event) => set({ ...pair, target: pinyinKey(event.target.value) })}
 								/>,
 								<RuleSelect
 									key="f"
@@ -279,7 +274,7 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 						aria-label="主体字段"
 						value={write.target}
 						placeholder="拼音业务键,如 fang_wu_bian_ma"
-						onChange={(event) => set({ ...write, target: subjectKey(event.target.value) })}
+						onChange={(event) => set({ ...write, target: pinyinKey(event.target.value) })}
 					/>,
 					<RuleSelect
 						key="f"
