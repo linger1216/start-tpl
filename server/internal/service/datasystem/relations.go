@@ -200,12 +200,36 @@ func relatedSubjects(subject Subject, others []Subject) []RelatedSubject {
 		}
 		related = append(related, RelatedSubject{
 			ID: other.ID, SubjectName: other.SubjectName, SubjectType: other.SubjectType, Links: links,
+			Fields: subjectFields(other),
 		})
 		if len(related) == relatedSubjectLimit {
 			break
 		}
 	}
 	return related
+}
+
+// subjectFields 取出对方档案里有值的字段,按中文名排序 —— 图上要看的是数据本身。
+func subjectFields(subject Subject) []RelatedField {
+	fields := make([]RelatedField, 0, len(subject.Attrs))
+	for key, attr := range subject.Attrs {
+		text := attributeText(attr.Value)
+		if text == "" {
+			continue
+		}
+		label := attr.Label
+		if label == "" {
+			label = key
+		}
+		fields = append(fields, RelatedField{Key: key, Label: label, Value: text})
+	}
+	sort.Slice(fields, func(a, b int) bool {
+		if fields[a].Label != fields[b].Label {
+			return fields[a].Label < fields[b].Label
+		}
+		return fields[a].Key < fields[b].Key
+	})
+	return fields
 }
 
 // matchField 先认业务键相同,再退到中文名相同 —— 同名优先,免得「房屋编码」和「房号」互相误认。

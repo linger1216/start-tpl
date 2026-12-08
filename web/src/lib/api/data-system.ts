@@ -112,11 +112,15 @@ export type SubjectLink = {
 	value: string;
 };
 
+/** 关联档案自己有值的字段 —— 关联图上要看的是数据,不是关系。 */
+export type RelatedField = { key: string; label: string; value: string };
+
 export type RelatedSubject = {
 	id: string;
 	subjectName: string;
 	subjectType: string;
 	links: SubjectLink[];
+	fields: RelatedField[];
 };
 
 export type SubjectRelations = { origins: SubjectOrigin[]; related: RelatedSubject[] };

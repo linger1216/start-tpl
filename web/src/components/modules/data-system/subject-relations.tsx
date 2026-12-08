@@ -18,9 +18,11 @@ const nodeClass =
 	"flex min-w-0 flex-col gap-0.5 rounded-lg border border-border bg-background px-2 py-1.5 text-left outline-none transition-colors duration-150 ease-brand hover:border-primary focus-visible:ring-[2px] focus-visible:ring-ring/40";
 
 /**
- * 档案关联 —— 「这份档案是怎么被造出来的」与「它和谁有关」。
+ * 档案关系视图,拆成两半:
+ * - `RelatedData`:数据关联视角 —— 关联档案自己带着什么数据,只看值不看配置。
+ * - `SubjectStructure`:关系构成视角 —— 谁构建了它(来源),它和谁相关(关系树)。
  *
- * 档案自己不产生数据,所以两段都必须是图:来源是数据源 → 治理 → 映射 → 本档案的输送带,
+ * 档案自己不产生数据,所以构成视角必须是图:来源是数据源 → 治理 → 映射 → 本档案的输送带,
  * 关联是本档案向其他档案发散的树。点任一节点都跳到那份记录的详情,不用先回清单去找。
  */
 export function SubjectRelationsView({ id, name, type }: { id: string; name: string; type: string }) {
@@ -34,6 +36,89 @@ export function SubjectRelationsView({ id, name, type }: { id: string; name: str
 			<RelationTree current={{ id, name, type }} related={data.related} />
 		</div>
 	);
+}
+
+/**
+ * 数据关联视角:关联档案各自的数据。按主体类型分组,字段按「名 值」平铺 ——
+ * 这里不出现业务键、字段类型这些配置,看的是数据本身。
+ */
+export function RelatedDataView({ id }: { id: string }) {
+	const relations = useQuery(dataApi.subjectRelations.queryOptions(id));
+	if (relations.isPending) return <Spinner className="size-4" />;
+	if (relations.isError) return <p className="text-sm text-destructive">{toApiError(relations.error).message}</p>;
+	const data = relations.data as SubjectRelations;
+	if (data.related.length === 0) {
+		return (
+			<section className="rounded-lg border border-dashed border-border-strong px-3 py-2 text-sm text-muted-foreground">
+				暂无关联档案 —— 两份档案有同名字段且取值相同时,这里会自动连起来。
+			</section>
+		);
+	}
+	const groups = groupByType(data.related);
+	return (
+		<section className="space-y-2">
+			<div className="flex items-center justify-between gap-2">
+				<span className="text-xs font-medium text-muted-foreground">关联档案的数据</span>
+				<Tag variant="secondary" className="tabular-nums text-xs">
+					{data.related.length} 份
+				</Tag>
+			</div>
+			{groups.map(([type, items]) => (
+				<div key={type} className="overflow-hidden rounded-lg border border-border">
+					<div className="flex items-center gap-2 border-b border-border bg-muted/40 px-2.5 py-1">
+						<FolderOpen className="size-3.5 shrink-0 text-hue-emerald-fg" aria-hidden="true" />
+						<span className="text-xs font-medium">{type}</span>
+						<span className="text-[11px] text-muted-foreground tabular-nums">{items.length} 份</span>
+					</div>
+					<ul className="divide-y divide-border/60">
+						{items.map((item) => (
+							<li key={item.id} className="px-2.5 py-1.5">
+								<Link
+									to="/data-system/subjects"
+									search={{ open: item.id }}
+									className="text-xs font-medium hover:text-primary hover:underline"
+								>
+									{item.subjectName}
+								</Link>
+								<span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+									{item.fields.map((field) => {
+										const linked = item.links.some((link) => link.targetFieldKey === field.key);
+										return (
+											<span key={field.key} className="inline-flex min-w-0 items-baseline gap-1 text-[11px]">
+												<span className="shrink-0 text-muted-foreground">{field.label}</span>
+												<span
+													className={cn("max-w-48 truncate", linked ? "font-medium text-primary" : "text-foreground")}
+													title={field.value}
+												>
+													{field.value}
+												</span>
+											</span>
+										);
+									})}
+								</span>
+							</li>
+						))}
+					</ul>
+				</div>
+			))}
+			<p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+				<Table2 className="size-3 shrink-0" aria-hidden="true" />
+				高亮的值是和这份档案相同的取值。
+			</p>
+		</section>
+	);
+}
+
+/** 按主体类型分组,类型少时读起来像目录;组内保持接口顺序。 */
+function groupByType(related: RelatedSubject[]): Array<[string, RelatedSubject[]]> {
+	const groups = new Map<string, RelatedSubject[]>();
+	for (const item of related) {
+		const type = item.subjectType || "未分类";
+		const bucket = groups.get(type);
+		if (bucket) bucket.push(item);
+		else groups.set(type, [item]);
+	}
+	return Array.from(groups.entries());
 }
 
 function OriginsGraph({ origins, currentName }: { origins: SubjectOrigin[]; currentName: string }) {

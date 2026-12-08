@@ -29,6 +29,7 @@ type (
 	SubjectOrigin    = datasystem.SubjectOrigin
 	SubjectLink      = datasystem.SubjectLink
 	RelatedSubject   = datasystem.RelatedSubject
+	RelatedField     = datasystem.RelatedField
 	SubjectRelations = datasystem.SubjectRelations
 	Origin           = datasystem.Origin
 	Issue            = datasystem.Issue

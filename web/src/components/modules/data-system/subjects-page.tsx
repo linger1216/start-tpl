@@ -9,6 +9,7 @@ import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Spinner } from "#/components/ui/spinner";
 import { Switch } from "#/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { type DataSubject, type DataSubjectInput, dataApi, type SubjectAttribute } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { pinyinKey } from "#/lib/pinyin-key";
@@ -25,11 +26,10 @@ import {
 	ruleRow,
 	uniqueText,
 	valueTypeOptions,
-	valueTypes,
 } from "./editor-kit";
 import { FieldProvenance } from "./provenance";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
-import { SubjectRelationsView } from "./subject-relations";
+import { RelatedDataView, SubjectRelationsView } from "./subject-relations";
 
 const SUBJECT_NAME_HISTORY = "subjectName";
 
@@ -248,41 +248,45 @@ function SubjectDetails({ record }: { record: DataSubject }) {
 				</DetailRow>
 				<DetailRow label="主体类型">{record.subjectType}</DetailRow>
 			</div>
-			<DetailTable
-				title="档案字段"
-				count={attrs.length}
-				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_3.5rem_2.75rem_3rem]"
-				header={["", "字段名", "业务键", "当前值", "类型", "查找", "历史"]}
-				rows={attrs.map(([key, attr], index) => ({
-					key,
-					cells: [
-						<RowIndex key="i" index={index} />,
-						<span key="n" className="truncate" title={attr.label ?? key}>
-							{attr.label || key}
-						</span>,
-						<span key="k" className="truncate font-mono text-[11px] text-muted-foreground" title={key}>
-							{key}
-						</span>,
-						<span key="v" className="truncate" title={fieldValueText(attr.value)}>
-							{fieldValueText(attr.value)}
-						</span>,
-						<span key="t">{valueTypes[attr.type]}</span>,
-						<span key="l" className="text-xs text-muted-foreground">
-							{attr.lookup ? "是" : "—"}
-						</span>,
-						<span key="h">
-							<ActionButton aria-label={`${attr.label || key}历史`} onClick={() => setFieldKey(key)}>
-								历史
-							</ActionButton>
-						</span>,
-					],
-				}))}
-			/>
+			{/* 业务键、字段类型、查找这些是配置,在编辑器里维护;详情看的是数据本身和它的来路。 */}
+			<Tabs variant="card" defaultValue="data">
+				<TabsList>
+					<TabsTrigger value="data">数据关联</TabsTrigger>
+					<TabsTrigger value="structure">关系构成</TabsTrigger>
+				</TabsList>
+				<TabsContent value="data" className="space-y-4">
+					<DetailTable
+						title="档案字段"
+						count={attrs.length}
+						template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,2fr)_3rem]"
+						header={["", "字段名", "当前值", "历史"]}
+						rows={attrs.map(([key, attr], index) => ({
+							key,
+							cells: [
+								<RowIndex key="i" index={index} />,
+								<span key="n" className="truncate" title={attr.label ?? key}>
+									{attr.label || key}
+								</span>,
+								<span key="v" className="truncate" title={fieldValueText(attr.value)}>
+									{fieldValueText(attr.value)}
+								</span>,
+								<span key="h">
+									<ActionButton aria-label={`${attr.label || key}历史`} onClick={() => setFieldKey(key)}>
+										历史
+									</ActionButton>
+								</span>,
+							],
+						}))}
+					/>
+					<RelatedDataView id={record.id} />
+				</TabsContent>
+				<TabsContent value="structure">
+					<SubjectRelationsView id={record.id} name={record.subjectName} type={record.subjectType} />
+				</TabsContent>
+			</Tabs>
 			{fieldKey ? (
 				<FieldHistoryDialog key={fieldKey} record={record} fieldKey={fieldKey} onClose={() => setFieldKey(null)} />
 			) : null}
-			{/* 档案自己不产生数据:来源与关联能看出它到底在不在流动。 */}
-			<SubjectRelationsView id={record.id} name={record.subjectName} type={record.subjectType} />
 		</div>
 	);
 }

@@ -279,6 +279,15 @@ type RelatedSubject struct {
 	SubjectName string        `json:"subjectName"`
 	SubjectType string        `json:"subjectType"`
 	Links       []SubjectLink `json:"links"`
+	// Fields 是对方档案自己的字段值 —— 关联图上要看到的是数据,不是关系本身。
+	Fields []RelatedField `json:"fields"`
+}
+
+// RelatedField 是关联档案的一个有值字段。
+type RelatedField struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Value string `json:"value"`
 }
 
 // SubjectRelations 是一份档案的全部关联:谁构建了它(Origins)、它和谁相关(Related)。
