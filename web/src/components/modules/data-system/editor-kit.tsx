@@ -265,7 +265,7 @@ export function outputLabels(
 	for (const field of pipeline?.output.fields ?? []) {
 		if (field.label) explicit.set(field.key, field.label);
 	}
-	for (const field of sourceFields) labels.set(field.key, field.header);
+	for (const field of sourceFields) labels.set(field.key, field.label);
 	for (const step of pipeline?.steps ?? []) {
 		const operator = operatorMap.get(step.operatorId);
 		if (!operator) {

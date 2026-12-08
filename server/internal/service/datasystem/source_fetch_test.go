@@ -11,7 +11,7 @@ import (
 )
 
 func TestValidateSourceByType(t *testing.T) {
-	fields := []SourceField{{Key: "xing_ming", Header: "姓名"}}
+	fields := []SourceField{{Key: "xing_ming", Label: "姓名"}}
 	cases := []struct {
 		name       string
 		sourceType string
@@ -65,7 +65,7 @@ func TestFetchHTTPRows(t *testing.T) {
 		SourceType: SourceTypeHTTP,
 		Config: SourceConfig{
 			HTTP:   &HTTPSource{URL: server.URL, Method: "GET", Token: "secret", RowsPath: "data.rows"},
-			Fields: []SourceField{{Key: "xing_ming", Header: "name"}, {Key: "shou_ji", Header: "phone"}},
+			Fields: []SourceField{{Key: "xing_ming", Label: "name"}, {Key: "shou_ji", Label: "phone"}},
 		},
 	}
 	items, _, issues, err := FetchRows(t.Context(), source, nil)
@@ -94,7 +94,7 @@ func TestFetchHTTPRowsRejectsNonArray(t *testing.T) {
 	}))
 	defer server.Close()
 	source := Source{SourceType: SourceTypeHTTP, Config: SourceConfig{
-		HTTP: &HTTPSource{URL: server.URL, Method: "GET"}, Fields: []SourceField{{Key: "a", Header: "a"}},
+		HTTP: &HTTPSource{URL: server.URL, Method: "GET"}, Fields: []SourceField{{Key: "a", Label: "a"}},
 	}}
 	if _, _, _, err := FetchRows(t.Context(), source, nil); err == nil || !strings.Contains(err.Error(), "应为数组") {
 		t.Fatalf("期望数组校验失败,得到 %v", err)
@@ -107,7 +107,7 @@ func TestFetchHTTPRowsRejectsBadToken(t *testing.T) {
 	}))
 	defer server.Close()
 	source := Source{SourceType: SourceTypeHTTP, Config: SourceConfig{
-		HTTP: &HTTPSource{URL: server.URL, Token: "wrong"}, Fields: []SourceField{{Key: "a", Header: "a"}},
+		HTTP: &HTTPSource{URL: server.URL, Token: "wrong"}, Fields: []SourceField{{Key: "a", Label: "a"}},
 	}}
 	if _, _, _, err := FetchRows(t.Context(), source, nil); err == nil || !strings.Contains(err.Error(), "HTTP 401") {
 		t.Fatalf("期望状态码报错,得到 %v", err)
@@ -172,7 +172,7 @@ func TestHTTPWindowPagination(t *testing.T) {
 			StartTimeParam: "start", EndTimeParam: "end", TimeFormat: "datetime",
 			WindowColumn: "ts", KeyColumn: "id", WindowMinutes: 60,
 		},
-		Fields: []SourceField{{Key: "xing_ming", Header: "name"}},
+		Fields: []SourceField{{Key: "xing_ming", Label: "name"}},
 	}}
 	win := timeWindow{From: time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local), To: time.Date(2026, 12, 1, 12, 0, 0, 0, time.Local)}
 	rows, truncated, issues, err := FetchRows(context.Background(), source, &win)
@@ -206,7 +206,7 @@ func TestParseWindowTime(t *testing.T) {
 }
 
 func TestValidateWindowConfig(t *testing.T) {
-	base := SourceConfig{Fields: []SourceField{{Key: "xing_ming", Header: "name"}}}
+	base := SourceConfig{Fields: []SourceField{{Key: "xing_ming", Label: "name"}}}
 	httpConfig := func(config HTTPSource) error {
 		config.URL = "http://example.com"
 		item := base

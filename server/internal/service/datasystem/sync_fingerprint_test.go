@@ -33,7 +33,7 @@ func TestSourceConfigLegacyFlatJSON(t *testing.T) {
 }
 
 func TestValidateSourceRejectsMismatchedBlock(t *testing.T) {
-	fields := []SourceField{{Key: "a", Header: "A"}}
+	fields := []SourceField{{Key: "a", Label: "A"}}
 	config := SourceConfig{
 		Fields: fields,
 		Excel:  &ExcelSource{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2},

@@ -10,7 +10,7 @@ type ResourceRow = {
 	updatedAt?: string;
 };
 
-export type SourceField = { key: string; header: string; required?: boolean };
+export type SourceField = { key: string; label: string };
 
 /** 数据源对接方式:Excel 上传、接口拉取、数据库表读取。 */
 export type SourceType = "excel" | "http" | "database";
@@ -115,7 +115,7 @@ export type SyncRun = ResourceRow & {
 
 export type ValueType = "text" | "date" | "number" | "boolean";
 export type FieldValue = string | number | boolean | null;
-export type GovernanceOutput = { key: string; label?: string; type: ValueType; required?: boolean; fromRaw?: string };
+export type GovernanceOutput = { key: string; label?: string; type: ValueType; fromRaw?: string };
 
 export type OperatorSlot = { key: string; label: string };
 /** 算子参数槽:注册项给默认值,治理步骤可覆盖。 */

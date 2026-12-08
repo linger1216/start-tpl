@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import type { ExcelHeaderResult } from "#/components/modules/shared/excel-header-import-dialog";
 import { ActionButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
-import { Checkbox } from "#/components/ui/checkbox";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
@@ -47,7 +46,7 @@ const ExcelHeaderImportDialog = lazy(() =>
 /** 编辑中的有效列:比后端的 SourceField 多一个「业务键是否被手改过」,决定要不要继续自动生成。 */
 type SourceFieldDraft = SourceField & { keyEdited: boolean };
 
-const emptyField = (): SourceFieldDraft => ({ key: "", header: "", required: false, keyEdited: false });
+const emptyField = (): SourceFieldDraft => ({ key: "", label: "", keyEdited: false });
 
 const SOURCE_TYPES: Array<{ value: SourceType; label: string; hint: string; Icon: typeof Database }> = [
 	{ value: "excel", label: "Excel 工作表", hint: "手工上传工作簿导入", Icon: FileSpreadsheet },
@@ -55,7 +54,7 @@ const SOURCE_TYPES: Array<{ value: SourceType; label: string; hint: string; Icon
 	{ value: "database", label: "数据库表", hint: "直接读业务库的一张表", Icon: Database },
 ];
 
-/** 有效列的表头列名随对接方式变:同一个 `header` 字段在三种源里含义不同。 */
+/** 有效列的表头列名随对接方式变:同一个 `label` 字段在三种源里含义不同。 */
 const HEADER_LABELS: Record<SourceType, string> = {
 	excel: "Excel 表头",
 	http: "JSON 字段",
@@ -139,16 +138,15 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		// 空值的行号必须比查重先报 —— 空串会成片"重复",报出来只会误导。
 		const sourceFields = fields.map(({ data }, index) => {
 			const n = index + 1;
-			if (!data.header.trim()) throw new Error(`第 ${n} 个字段的${headerLabel}不能为空`);
+			if (!data.label.trim()) throw new Error(`第 ${n} 个字段的${headerLabel}不能为空`);
 			if (!data.key.trim()) throw new Error(`第 ${n} 个字段的业务键不能为空`);
 			return {
 				key: data.key.trim(),
-				header: data.header.trim(),
-				required: data.required ?? false,
+				label: data.label.trim(),
 			};
 		});
 		uniqueText(
-			sourceFields.map(({ header }) => header),
+			sourceFields.map(({ label }) => label),
 			headerLabel,
 		);
 		uniqueText(
@@ -190,10 +188,10 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 			let suffix = 2;
 			while (used.has(key)) key = `${base}_${suffix++}`;
 			used.add(key);
-			return { key, header, required: false, keyEdited: false };
+			return { key, label: header, keyEdited: false };
 		});
 		const detectedHeaders = new Set(headers);
-		const kept = fields.filter((row) => !detectedHeaders.has(row.data.header.trim()));
+		const kept = fields.filter((row) => !detectedHeaders.has(row.data.label.trim()));
 		for (const row of kept) used.add(row.data.key);
 		setFields([...detected.map(ruleRow), ...kept]);
 		setConfig((current) => ({
@@ -742,8 +740,8 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 				<RuleGrid
 					label="有效列"
 					itemLabel="字段"
-					template="grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,11rem)_5rem_1.5rem]"
-					header={[headerLabel, "业务键", "必填"]}
+					template="grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,11rem)_1.5rem]"
+					header={[headerLabel, "业务键"]}
 					showIndex
 					rows={fields}
 					create={emptyField}
@@ -763,10 +761,10 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 								aria-label={`字段 ${n} ${headerLabel}`}
 								placeholder={type === "http" ? "如 data.name 或 name" : type === "database" ? "如 name" : "如 房屋编码"}
 								className="h-8"
-								value={field.header}
+								value={field.label}
 								onChange={(event) => {
-									const header = event.target.value;
-									set({ ...field, header, ...(field.keyEdited ? {} : { key: pinyinKey(header) }) });
+									const label = event.target.value;
+									set({ ...field, label, ...(field.keyEdited ? {} : { key: pinyinKey(label) }) });
 								}}
 							/>,
 							<Input
@@ -777,14 +775,6 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 								value={field.key}
 								onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
 							/>,
-							<span key="r" className="flex items-center gap-1.5 text-xs text-muted-foreground">
-								<Checkbox
-									aria-label={`字段 ${n} 必填`}
-									checked={field.required ?? false}
-									onCheckedChange={(required) => set({ ...field, required: required === true })}
-								/>
-								必填
-							</span>,
 						];
 					}}
 				/>
@@ -1016,33 +1006,17 @@ function SourceDetails({ record }: { record: DataSource }) {
 				title={`有效列（按${headerLabel}顺序）`}
 				count={fields.length}
 				countLabel="列"
-				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_3.5rem]"
-				header={[
-					"",
-					headerLabel,
-					"业务键",
-					<span key="r" className="block text-center">
-						必填
-					</span>,
-				]}
-				rows={fields.map(({ key, header, required }, index) => ({
+				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)]"
+				header={["", headerLabel, "业务键"]}
+				rows={fields.map(({ key, label }, index) => ({
 					key,
 					cells: [
 						<RowIndex key="i" index={index} />,
-						<span key="h" className="truncate" title={header}>
-							{header}
+						<span key="n" className="truncate" title={label}>
+							{label}
 						</span>,
 						<span key="k" className="truncate font-mono text-xs text-muted-foreground" title={key}>
 							{key}
-						</span>,
-						<span key="r" className="flex justify-center">
-							{required ? (
-								<Tag variant="outline" className="px-1.5 text-xs">
-									必填
-								</Tag>
-							) : (
-								<span className="text-xs text-muted-foreground/60">—</span>
-							)}
 						</span>,
 					],
 				}))}

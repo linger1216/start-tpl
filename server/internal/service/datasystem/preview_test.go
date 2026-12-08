@@ -17,7 +17,7 @@ func TestPreviewLimit(t *testing.T) {
 }
 
 func TestSourceHasColumn(t *testing.T) {
-	config := SourceConfig{Fields: []SourceField{{Key: "xing_ming", Header: "姓名"}}}
+	config := SourceConfig{Fields: []SourceField{{Key: "xing_ming", Label: "姓名"}}}
 	if !sourceHasColumn(config, "xing_ming") {
 		t.Fatal("已有字段应判定为存在")
 	}

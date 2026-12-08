@@ -85,7 +85,7 @@ func GovernRows(config SourceConfig, steps []Step, output OutputSchema, rows []m
 	}
 	headers := make(map[string]string, len(config.Fields))
 	for _, field := range config.Fields {
-		headers[field.Key] = field.Header
+		headers[field.Key] = field.Label
 	}
 	governed := make([]GovernedRow, 0, len(rows))
 	issues := make([]Issue, 0)
@@ -118,14 +118,14 @@ func readSourceHeaders(config SourceConfig, headerRow int, cells []string) ([]so
 		}
 	}
 	for _, field := range config.Fields {
-		found := positions[strings.TrimSpace(field.Header)]
+		found := positions[strings.TrimSpace(field.Label)]
 		switch len(found) {
 		case 0:
-			issues = append(issues, sourceIssue("missing_header", fmt.Sprintf("找不到 Excel 表头「%s」", field.Header), field.Key, headerRow))
+			issues = append(issues, sourceIssue("missing_header", fmt.Sprintf("找不到 Excel 表头「%s」", field.Label), field.Key, headerRow))
 		case 1:
 			columns = append(columns, sourceColumn{index: found[0], key: field.Key, header: cells[found[0]]})
 		default:
-			issues = append(issues, sourceIssue("duplicate_header", fmt.Sprintf("Excel 表头「%s」出现多次", field.Header), field.Key, headerRow))
+			issues = append(issues, sourceIssue("duplicate_header", fmt.Sprintf("Excel 表头「%s」出现多次", field.Label), field.Key, headerRow))
 		}
 	}
 	return columns, issues
@@ -154,11 +154,6 @@ func readSourceCells(columns []sourceColumn, cells xlsx.SheetRow) map[string]sou
 func governSourceRow(row int, raw map[string]sourceCell, inputs []SourceField, steps []Step, fields []OutputField) (GovernedRow, []Issue) {
 	result := GovernedRow{Row: row, Values: make(map[string]GovernedValue, len(fields))}
 	var issues []Issue
-	for _, field := range inputs {
-		if _, present := raw[field.Key]; field.Required && !present {
-			issues = append(issues, sourceIssue("missing_input", fmt.Sprintf("「%s」是必填列", field.Header), field.Key, row))
-		}
-	}
 	staged := make(map[string]sourceCell, len(raw)+len(steps))
 	maps.Copy(staged, raw)
 	for _, step := range steps {
@@ -176,9 +171,6 @@ func governSourceRow(row int, raw map[string]sourceCell, inputs []SourceField, s
 			cell = raw[field.FromRaw]
 		}
 		if strings.TrimSpace(cell.text) == "" {
-			if field.Required {
-				issues = append(issues, sourceIssue("missing_output", fmt.Sprintf("治理输出「%s」是必填项", field.Key), field.Key, row))
-			}
 			continue
 		}
 		text := cell.text

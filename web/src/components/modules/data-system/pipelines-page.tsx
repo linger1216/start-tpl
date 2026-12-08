@@ -83,7 +83,7 @@ function inputOptions(
 		options.push({ value, label: shown });
 		seen.set(value, shown);
 	};
-	for (const field of sourceFields) add(field.key, field.header);
+	for (const field of sourceFields) add(field.key, field.label);
 	for (const row of rows.slice(0, currentIndex)) {
 		const last = operatorMap.get(row.data.ops[row.data.ops.length - 1]?.operatorId ?? "");
 		for (const slot of last?.outputs ?? []) {
@@ -207,7 +207,7 @@ function StepPreviewPanel({
 	const headerName = (slot: { key: string; label: string }, kind: "in" | "out") => {
 		if (kind === "out") return outputNames[slot.key]?.trim() || slot.label;
 		const bound = steps[first]?.inputs[slot.key];
-		return sourceFields.find((field) => field.key === bound)?.header || bound || slot.label;
+		return sourceFields.find((field) => field.key === bound)?.label || bound || slot.label;
 	};
 	const template = `1.75rem repeat(${originSlots.length}, minmax(0,1fr)) repeat(${outputSlots.length}, minmax(0,1fr))`;
 	const rows = preview.data?.rows ?? [];

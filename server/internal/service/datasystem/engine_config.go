@@ -33,17 +33,17 @@ func validateSourceFields(config SourceConfig) error {
 		return fmt.Errorf("请选择 1 至 %d 列作为有效字段", xlsx.MaxColumns)
 	}
 	keys := make(map[string]bool, len(config.Fields))
-	headers := make(map[string]bool, len(config.Fields))
+	names := make(map[string]bool, len(config.Fields))
 	for _, field := range config.Fields {
-		header := strings.TrimSpace(field.Header)
-		if !validRuleKey(field.Key) || header == "" {
+		name := strings.TrimSpace(field.Label)
+		if !validRuleKey(field.Key) || name == "" {
 			return fmt.Errorf("有效列必须填写字段名及业务键，业务键首尾不能有空格")
 		}
-		if keys[field.Key] || headers[header] {
-			return fmt.Errorf("业务键「%s」或字段名「%s」重复", field.Key, header)
+		if keys[field.Key] || names[name] {
+			return fmt.Errorf("业务键「%s」或字段名「%s」重复", field.Key, name)
 		}
 		keys[field.Key] = true
-		headers[header] = true
+		names[name] = true
 	}
 	return nil
 }

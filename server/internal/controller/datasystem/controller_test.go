@@ -99,10 +99,10 @@ func TestDataSystemExcelWorkflow(t *testing.T) {
 	})
 
 	fields := []map[string]any{
-		{"key": "房屋编码", "header": "房屋编码", "required": true},
-		{"key": "门牌号原文", "header": "现门牌"},
-		{"key": "负责人", "header": "负责人"},
-		{"key": "登记日期", "header": "登记日期"},
+		{"key": "房屋编码", "label": "房屋编码"},
+		{"key": "门牌号原文", "label": "现门牌"},
+		{"key": "负责人", "label": "负责人"},
+		{"key": "登记日期", "label": "登记日期"},
 	}
 	source := map[string]any{"name": "房屋台账-" + suffix, "sourceType": "excel", "share": 0,
 		"config": map[string]any{"excel": map[string]any{"sheet": "房屋", "headerRow": 1, "dataStartRow": 2}, "fields": fields}}
@@ -118,7 +118,7 @@ func TestDataSystemExcelWorkflow(t *testing.T) {
 		{"operatorId": dateOp, "inputs": map[string]string{"value": "登记日期"}, "outputs": map[string]string{"value": "登记日期"}},
 	}
 	output := map[string]any{"fields": []map[string]any{
-		{"key": "房屋编码", "type": "text", "required": true}, {"key": "标准门牌号", "type": "text"},
+		{"key": "房屋编码", "type": "text"}, {"key": "标准门牌号", "type": "text"},
 		{"key": "负责人姓名", "type": "text"}, {"key": "负责人手机号", "type": "text"}, {"key": "登记日期", "type": "date"},
 	}}
 	// 步骤对象与 request 提交的 JSON 同形:只存算子引用与字段绑定。

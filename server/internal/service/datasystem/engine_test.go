@@ -27,9 +27,9 @@ func TestGovernWorkbookUsesExcelRowsAndOriginalHeaders(t *testing.T) {
 		t.Fatal(err)
 	}
 	source := SourceConfig{Excel: &ExcelSource{Sheet: "房屋", HeaderRow: 2, DataStartRow: 3}, Fields: []SourceField{
-		{Key: "房屋编码", Header: "房屋编号", Required: true},
-		{Key: "联系人", Header: "负责人"},
-		{Key: "登记日期", Header: "登记日期"},
+		{Key: "房屋编码", Label: "房屋编号"},
+		{Key: "联系人", Label: "负责人"},
+		{Key: "登记日期", Label: "登记日期"},
 	}}
 	steps := []Step{
 		{OperatorID: "trim", Inputs: map[string]string{"value": "房屋编码"}, Outputs: map[string]string{"value": "房屋编码"}},
@@ -39,7 +39,7 @@ func TestGovernWorkbookUsesExcelRowsAndOriginalHeaders(t *testing.T) {
 			Outputs: map[string]string{"value": "标准日期"}},
 	}
 	output := OutputSchema{Fields: []OutputField{
-		{Key: "房屋编码", Type: "text", Required: true},
+		{Key: "房屋编码", Type: "text"},
 		{Key: "姓名", Type: "text"},
 		{Key: "手机号", Type: "text"},
 		{Key: "标准日期", Type: "date"},
@@ -59,7 +59,7 @@ func TestGovernWorkbookUsesExcelRowsAndOriginalHeaders(t *testing.T) {
 			t.Errorf("%s=%+v, want %+v", key, got, expected)
 		}
 	}
-	source.Fields[0].Header = "缺失列"
+	source.Fields[0].Label = "缺失列"
 	_, issues, err = GovernWorkbook(file.Bytes(), source, steps, output)
 	if err != nil || len(issues) != 1 || !issues[0].Blocking || issues[0].Row != 2 {
 		t.Fatalf("missing header issues=%+v err=%v", issues, err)
@@ -92,7 +92,7 @@ func TestGovernWorkbookKeepsNativeExcelDateAndNumericValues(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := SourceConfig{Excel: &ExcelSource{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2}, Fields: []SourceField{
-		{Key: "编码", Header: "编码"}, {Key: "日期", Header: "日期"}, {Key: "金额", Header: "金额"},
+		{Key: "编码", Label: "编码"}, {Key: "日期", Label: "日期"}, {Key: "金额", Label: "金额"},
 	}}
 	output := OutputSchema{Fields: []OutputField{
 		{Key: "编码", Type: "text", FromRaw: "编码"},
@@ -123,7 +123,7 @@ func TestGovernWorkbookReportsInvalidTypedInputsAtEveryRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := SourceConfig{Excel: &ExcelSource{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2}, Fields: []SourceField{{Key: "有效", Header: "是否有效"}}}
+	config := SourceConfig{Excel: &ExcelSource{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2}, Fields: []SourceField{{Key: "有效", Label: "是否有效"}}}
 	output := OutputSchema{Fields: []OutputField{{Key: "有效", Type: "boolean", FromRaw: "有效"}}}
 	rows, issues, err := GovernWorkbook(file.Bytes(), config, nil, output)
 	if err != nil || len(rows) != 3 || len(issues) != 2 || !issues[0].Blocking || !issues[1].Blocking || issues[0].Row != 2 || issues[1].Row != 5 {
@@ -135,7 +135,7 @@ func TestGovernWorkbookReportsInvalidTypedInputsAtEveryRow(t *testing.T) {
 }
 
 func TestConfigurationReferencesRespectGovernanceOrder(t *testing.T) {
-	source := SourceConfig{Excel: &ExcelSource{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2}, Fields: []SourceField{{Key: "日期原文", Header: "登记日期"}}}
+	source := SourceConfig{Excel: &ExcelSource{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2}, Fields: []SourceField{{Key: "日期原文", Label: "登记日期"}}}
 	output := OutputSchema{Fields: []OutputField{{Key: "登记日期", Type: "date"}}}
 	steps := []Step{
 		{OperatorID: "trim", Inputs: map[string]string{"value": "日期原文"}, Outputs: map[string]string{"value": "整理日期"}},

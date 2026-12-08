@@ -119,7 +119,7 @@ func projectRecord(record any, fields []SourceField) (map[string]string, string)
 	}
 	row := make(map[string]string, len(fields))
 	for _, field := range fields {
-		value, found := lookupPath(object, field.Header)
+		value, found := lookupPath(object, field.Label)
 		if !found {
 			continue
 		}

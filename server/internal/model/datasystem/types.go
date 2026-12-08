@@ -24,15 +24,14 @@ type Metadata struct {
 
 // SourceField 是数据源的一个有效列。
 // Key 是业务键(拼音),原始数据、治理输出、映射和档案都用它;
-// Header 是外部列名,含义随数据源类型变化(见 SourceType 常量注释);
-// Required 只影响导入时的提示,不会阻止写入。
+// Label 是这个字段在源里的名字,含义随数据源类型变化(见 SourceType 常量注释)。
+// 必填与否不在这里管:源只管把数据接进来,档案要不要这个字段由映射决定。
 type SourceField struct {
-	Key      string `json:"key"`
-	Header   string `json:"header"`
-	Required bool   `json:"required,omitempty"`
+	Key   string `json:"key"`
+	Label string `json:"label"`
 }
 
-// 数据源的对接方式。Fields[].Header 的含义随类型变化:
+// 数据源的对接方式。Fields[].Label 的含义随类型变化:
 // Excel 是表头文本,http 是 JSON 字段名(支持 a.b 点路径),database 是列名。
 const (
 	SourceTypeExcel    = "excel"
@@ -47,7 +46,7 @@ const (
 //  2. 发请求:Headers 原样带上,没手写 Authorization 时用 Token 走 Bearer;
 //     响应体上限 32MB,超时按 TimeoutSeconds;
 //  3. 解析 JSON:按 RowsPath 点路径下钻到数组,空路径表示响应本身就是数组;
-//  4. 逐行取值:每行按 Fields[].Header 取字段(支持 a.b 点路径),空值不写;
+//  4. 逐行取值:每行按 Fields[].Label 取字段(支持 a.b 点路径),空值不写;
 //  5. 翻页:一页页取,直到本页条数少于 PageSize 或达到 MaxPages;
 //     总行数超过 5 万、或页数用尽仍可能更多时标记截断 —— 窗口模式下整轮不写。
 //
@@ -91,7 +90,7 @@ type DatabaseCondition struct {
 // DatabaseSource 描述从业务库的一张表取数,取数过程见 source_window.go 的 fetchDatabase:
 //
 //  1. 用 Host/Port/Name/User/Password 建一条临时连接(不进全局连接池,用完即弃);
-//  2. SELECT Fields[].Header 列,窗口模式再自动加上 WindowColumn、KeyColumn;
+//  2. SELECT Fields[].Label 列,窗口模式再自动加上 WindowColumn、KeyColumn;
 //  3. Conditions 按 Match 以 AND/OR 串起来,只拼「列 运算符 值」,参数走占位符;
 //  4. 窗口模式追加 windowColumn >= 起点 AND < 终点,并默认按该列升序;
 //  5. 按 OrderBy 排序,最多取 Limit 行;取满 Limit 标记截断。
@@ -294,13 +293,12 @@ type Step struct {
 }
 
 // OutputField 是治理的输出字段。Key 是业务键(拼音),Label 是用户写的中文名。
-// FromRaw 非空时直接取原始列的值,跳过算子产出;Required 为空值时阻断该行。
+// FromRaw 非空时直接取原始列的值,跳过算子产出;空值不写,是否必填由映射决定。
 type OutputField struct {
-	Key      string `json:"key"`
-	Label    string `json:"label,omitempty"`
-	Type     string `json:"type"` // text | date | number | boolean
-	FromRaw  string `json:"fromRaw,omitempty"`
-	Required bool   `json:"required,omitempty"`
+	Key     string `json:"key"`
+	Label   string `json:"label,omitempty"`
+	Type    string `json:"type"` // text | date | number | boolean
+	FromRaw string `json:"fromRaw,omitempty"`
 }
 
 // OutputSchema 是一次治理产出的字段清单,映射只能引用这里的 Key。

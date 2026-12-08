@@ -40,7 +40,7 @@ export function RawImportDialog({
 	/** 下载模板:表头就是数据源的有效列,并落在配置的「表头行」上。 */
 	function downloadTemplate() {
 		writeTemplate({
-			columns: source.config.fields.map((field) => ({ key: field.key, label: field.header, width: 20 })),
+			columns: source.config.fields.map((field) => ({ key: field.key, label: field.label, width: 20 })),
 			fileName: `${source.name}-导入模板`,
 			sheetName: source.config.excel?.sheet ?? "",
 			headerRow: source.config.excel?.headerRow ?? 1,

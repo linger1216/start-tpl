@@ -27,8 +27,8 @@ const operatorMap = new Map<string, OperatorDef>([
 ]);
 
 const sourceFields = [
-	{ key: "xing_ming", header: "姓名", required: false },
-	{ key: "shen_fen_zheng_hao", header: "身份证号", required: false },
+	{ key: "xing_ming", label: "姓名" },
+	{ key: "shen_fen_zheng_hao", label: "身份证号" },
 ];
 
 test("单算子一行展开成一步", () => {
@@ -118,5 +118,5 @@ test("无 group 的旧数据一步一行", () => {
 });
 
 test("源字段表头参与匹配", () => {
-	assert.equal(sourceFields[1].header, "身份证号");
+	assert.equal(sourceFields[1].label, "身份证号");
 });

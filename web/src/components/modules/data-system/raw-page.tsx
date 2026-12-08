@@ -130,7 +130,7 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 	});
 
 	// 导出列就是数据源的有效列 —— 与屏幕上同序,不额外加"行号"这类派生列。
-	const excelColumns = source.config.fields.map((field) => ({ key: field.key, label: field.header, width: 20 }));
+	const excelColumns = source.config.fields.map((field) => ({ key: field.key, label: field.label, width: 20 }));
 	const excelRows = (rows: RawRecordRow[]) =>
 		rows.map((row) => Object.fromEntries(source.config.fields.map((field) => [field.key, row.cells[field.key] ?? ""])));
 
@@ -140,7 +140,7 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 			...source.config.fields.map((field) =>
 				col.display({
 					id: field.key,
-					header: field.header,
+					header: field.label,
 					cell: ({ row }) => (
 						<span className="block max-w-56 truncate" title={row.original.cells[field.key] ?? ""}>
 							{row.original.cells[field.key] ?? ""}
@@ -295,7 +295,7 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 				>
 					<div>
 						{source.config.fields.map((field) => (
-							<DetailRow key={field.key} label={field.header}>
+							<DetailRow key={field.key} label={field.label}>
 								<span className="wrap-break-word">{viewing.cells[field.key] || "—"}</span>
 							</DetailRow>
 						))}
@@ -353,10 +353,10 @@ function RawRecordEditor({
 		>
 			<div className="grid gap-2">
 				{source.config.fields.map((field) => (
-					<DetailRow key={field.key} label={field.header}>
+					<DetailRow key={field.key} label={field.label}>
 						<div className="flex items-center gap-2">
 							<Input
-								aria-label={field.header}
+								aria-label={field.label}
 								className="min-w-0 flex-1"
 								value={cells[field.key] ?? ""}
 								onChange={(event) => setCells((prev) => ({ ...prev, [field.key]: event.target.value }))}

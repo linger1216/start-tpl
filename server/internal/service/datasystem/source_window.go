@@ -142,9 +142,9 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 	columns := make([]any, 0, len(source.Config.Fields)+2)
 	seen := make(map[string]bool, len(source.Config.Fields)+2)
 	for _, field := range source.Config.Fields {
-		header := strings.TrimSpace(field.Header)
-		columns = append(columns, header)
-		seen[header] = true
+		name := strings.TrimSpace(field.Label)
+		columns = append(columns, name)
+		seen[name] = true
 	}
 	if win != nil {
 		for _, column := range []string{windowColumn, keyColumn} {
@@ -187,7 +187,7 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 	for _, record := range records {
 		cells := make(map[string]string, len(source.Config.Fields))
 		for _, field := range source.Config.Fields {
-			text := strings.TrimSpace(record[strings.TrimSpace(field.Header)].String())
+			text := strings.TrimSpace(record[strings.TrimSpace(field.Label)].String())
 			if text == "" {
 				continue
 			}
