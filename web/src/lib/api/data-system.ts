@@ -354,9 +354,9 @@ export const dataApi = {
 	sources: dataResource<DataSource, DataSourceInput>("/data-sources"),
 	syncRuns: {
 		list: {
-			queryOptions: (sourceId: string, page = 1, pageSize = 20) =>
+			queryOptions: (sourceId: string | undefined, page = 1, pageSize = 20) =>
 				queryOptions({
-					queryKey: ["data-system", "/data-source-syncs", sourceId, page, pageSize],
+					queryKey: ["data-system", "/data-source-syncs", sourceId ?? "all", page, pageSize],
 					queryFn: ({ signal }) =>
 						apiRequest<Page<SyncRun>>("GET", "/data-source-syncs", {
 							query: { sourceId, page, pageSize },

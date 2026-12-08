@@ -20,7 +20,7 @@ import { toApiError } from "#/lib/api/error";
 import { formatLocalMinute } from "#/lib/time";
 import { SyncStatusTag } from "./sources-page";
 
-const TRIGGER_LABELS: Record<string, string> = {
+export const TRIGGER_LABELS: Record<string, string> = {
 	hook: "接口推送",
 	schedule: "定时",
 	manual: "手动",

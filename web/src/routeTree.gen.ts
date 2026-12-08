@@ -24,6 +24,7 @@ import { Route as mainDataSystemPipelinesRouteImport } from './routes/(main)/dat
 import { Route as mainDataSystemRawRouteImport } from './routes/(main)/data-system/raw'
 import { Route as mainDataSystemSourcesRouteImport } from './routes/(main)/data-system/sources'
 import { Route as mainDataSystemSubjectsRouteImport } from './routes/(main)/data-system/subjects'
+import { Route as mainDataSystemSyncLogsRouteImport } from './routes/(main)/data-system/sync-logs'
 import { Route as mainSettingsIndexRouteImport } from './routes/(main)/settings/index'
 import { Route as mainSettingsDataPluginsRouteImport } from './routes/(main)/settings/data-plugins'
 import { Route as mainSettingsDataScopeRouteImport } from './routes/(main)/settings/data-scope'
@@ -115,6 +116,11 @@ const mainDataSystemSourcesRoute = mainDataSystemSourcesRouteImport.update({
 const mainDataSystemSubjectsRoute = mainDataSystemSubjectsRouteImport.update({
   id: '/data-system/subjects',
   path: '/data-system/subjects',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainDataSystemSyncLogsRoute = mainDataSystemSyncLogsRouteImport.update({
+  id: '/data-system/sync-logs',
+  path: '/data-system/sync-logs',
   getParentRoute: () => mainRouteRoute,
 } as any)
 const mainSettingsIndexRoute = mainSettingsIndexRouteImport.update({
@@ -224,6 +230,7 @@ export interface FileRoutesByFullPath {
   '/data-system/raw': typeof mainDataSystemRawRoute
   '/data-system/sources': typeof mainDataSystemSourcesRoute
   '/data-system/subjects': typeof mainDataSystemSubjectsRoute
+  '/data-system/sync-logs': typeof mainDataSystemSyncLogsRoute
   '/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/settings/data-scope': typeof mainSettingsDataScopeRoute
   '/settings/departments': typeof mainSettingsDepartmentsRoute
@@ -258,6 +265,7 @@ export interface FileRoutesByTo {
   '/data-system/raw': typeof mainDataSystemRawRoute
   '/data-system/sources': typeof mainDataSystemSourcesRoute
   '/data-system/subjects': typeof mainDataSystemSubjectsRoute
+  '/data-system/sync-logs': typeof mainDataSystemSyncLogsRoute
   '/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/settings/data-scope': typeof mainSettingsDataScopeRoute
   '/settings/departments': typeof mainSettingsDepartmentsRoute
@@ -294,6 +302,7 @@ export interface FileRoutesById {
   '/(main)/data-system/raw': typeof mainDataSystemRawRoute
   '/(main)/data-system/sources': typeof mainDataSystemSourcesRoute
   '/(main)/data-system/subjects': typeof mainDataSystemSubjectsRoute
+  '/(main)/data-system/sync-logs': typeof mainDataSystemSyncLogsRoute
   '/(main)/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/(main)/settings/data-scope': typeof mainSettingsDataScopeRoute
   '/(main)/settings/departments': typeof mainSettingsDepartmentsRoute
@@ -330,6 +339,7 @@ export interface FileRouteTypes {
     | '/data-system/raw'
     | '/data-system/sources'
     | '/data-system/subjects'
+    | '/data-system/sync-logs'
     | '/settings/data-plugins'
     | '/settings/data-scope'
     | '/settings/departments'
@@ -364,6 +374,7 @@ export interface FileRouteTypes {
     | '/data-system/raw'
     | '/data-system/sources'
     | '/data-system/subjects'
+    | '/data-system/sync-logs'
     | '/settings/data-plugins'
     | '/settings/data-scope'
     | '/settings/departments'
@@ -399,6 +410,7 @@ export interface FileRouteTypes {
     | '/(main)/data-system/raw'
     | '/(main)/data-system/sources'
     | '/(main)/data-system/subjects'
+    | '/(main)/data-system/sync-logs'
     | '/(main)/settings/data-plugins'
     | '/(main)/settings/data-scope'
     | '/(main)/settings/departments'
@@ -532,6 +544,13 @@ declare module '@tanstack/react-router' {
       path: '/data-system/subjects'
       fullPath: '/data-system/subjects'
       preLoaderRoute: typeof mainDataSystemSubjectsRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/data-system/sync-logs': {
+      id: '/(main)/data-system/sync-logs'
+      path: '/data-system/sync-logs'
+      fullPath: '/data-system/sync-logs'
+      preLoaderRoute: typeof mainDataSystemSyncLogsRouteImport
       parentRoute: typeof mainRouteRoute
     }
     '/(main)/settings/': {
@@ -674,6 +693,7 @@ interface mainRouteRouteChildren {
   mainDataSystemRawRoute: typeof mainDataSystemRawRoute
   mainDataSystemSourcesRoute: typeof mainDataSystemSourcesRoute
   mainDataSystemSubjectsRoute: typeof mainDataSystemSubjectsRoute
+  mainDataSystemSyncLogsRoute: typeof mainDataSystemSyncLogsRoute
   mainSettingsDataPluginsRoute: typeof mainSettingsDataPluginsRoute
   mainSettingsDataScopeRoute: typeof mainSettingsDataScopeRoute
   mainSettingsDepartmentsRoute: typeof mainSettingsDepartmentsRoute
@@ -706,6 +726,7 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainDataSystemRawRoute: mainDataSystemRawRoute,
   mainDataSystemSourcesRoute: mainDataSystemSourcesRoute,
   mainDataSystemSubjectsRoute: mainDataSystemSubjectsRoute,
+  mainDataSystemSyncLogsRoute: mainDataSystemSyncLogsRoute,
   mainSettingsDataPluginsRoute: mainSettingsDataPluginsRoute,
   mainSettingsDataScopeRoute: mainSettingsDataScopeRoute,
   mainSettingsDepartmentsRoute: mainSettingsDepartmentsRoute,

@@ -183,6 +183,7 @@ export const NAV_NODES: NavNode[] = [
 			{ name: "数据治理", path: "/data-system/pipelines", icon: "workflow" },
 			{ name: "数据映射", path: "/data-system/mappings", icon: "git-merge" },
 			{ name: "主体档案", path: "/data-system/subjects", icon: "folder-open" },
+			{ name: "数据日志", path: "/data-system/sync-logs", icon: "scroll-text" },
 		],
 	},
 	{
