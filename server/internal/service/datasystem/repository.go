@@ -204,7 +204,9 @@ func attachLastSync(ctx context.Context, sources []Source) error {
 
 func lastSync(ctx context.Context, sourceID string) (*gtime.Time, string, string, bool, error) {
 	var run entity.DataSourceSyncRun
+	// 只认跑完的记录:排队中和运行中的那条不代表「上次同步」,否则详情会显示成还没同步过。
 	err := dao.DataSourceSyncRun.Ctx(ctx).Where("source_id", sourceID).
+		WhereIn("run_status", []string{SyncStatusSuccess, SyncStatusFailed}).
 		OrderDesc("created_at").OrderDesc("id").Limit(1).Scan(&run)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, "", "", false, nil
