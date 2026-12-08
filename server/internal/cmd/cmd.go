@@ -32,6 +32,7 @@ import (
 	taskctl "stacktpl/server/internal/controller/task"
 	"stacktpl/server/internal/controller/user"
 	"stacktpl/server/internal/middleware"
+	datasystemsvc "stacktpl/server/internal/service/datasystem"
 	filesvc "stacktpl/server/internal/service/file"
 	noticesvc "stacktpl/server/internal/service/notice"
 	schedulersvc "stacktpl/server/internal/service/scheduler"
@@ -66,6 +67,9 @@ func (c *mainCmd) Run(ctx context.Context) {
 	if err = schedulersvc.Register("task-close.reminders", tasksvc.ProcessDueReminders); err != nil {
 		g.Log().Fatal(ctx, err)
 	}
+	if err = schedulersvc.Register("data.source.syncs", datasystemsvc.ProcessDueSyncs); err != nil {
+		g.Log().Fatal(ctx, err)
+	}
 	if err = schedulersvc.Seed(ctx, []schedulersvc.Definition{
 		{
 			Name: "通知投递", Handler: "notice.delivery", IntervalSeconds: 10,
@@ -78,6 +82,10 @@ func (c *mainCmd) Run(ctx context.Context) {
 		{
 			Name: "任务提醒", Handler: "task-close.reminders", IntervalSeconds: 60,
 			TimeoutSeconds: 60, MaxAttempts: 3, RetryDelaySeconds: 30, Timezone: "Asia/Shanghai",
+		},
+		{
+			Name: "数据源同步", Handler: "data.source.syncs", IntervalSeconds: 30,
+			TimeoutSeconds: 300, MaxAttempts: 3, RetryDelaySeconds: 60, Timezone: "Asia/Shanghai",
 		},
 	}); err != nil {
 		g.Log().Fatal(ctx, err)

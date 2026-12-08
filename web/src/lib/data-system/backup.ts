@@ -98,13 +98,19 @@ export function buildBackup(input: {
 		version: BACKUP_VERSION,
 		exportedAt: input.exportedAt ?? new Date().toISOString(),
 		scope: input.scope,
+		// 备份格式只承载 Excel 源:接口/数据库源的连接与凭据不进备份文件。
 		sources: chain
 			? input.sources
-					.filter((row) => usedSources.has(row.name))
+					.filter((row) => usedSources.has(row.name) && row.sourceType === "excel")
 					.map((row) => ({
 						name: row.name,
 						sourceType: "excel" as const,
-						config: row.config,
+						config: {
+							sheet: row.config.sheet ?? "",
+							headerRow: row.config.headerRow ?? 1,
+							dataStartRow: row.config.dataStartRow ?? 2,
+							fields: row.config.fields,
+						},
 						share: row.share,
 						status: row.status,
 					}))

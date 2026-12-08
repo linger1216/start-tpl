@@ -21,7 +21,7 @@ type DataSource struct {
 }
 
 type DataSourceInput struct {
-	SourceType string                  `json:"sourceType" p:"数据源类型" v:"in:excel"`
+	SourceType string                  `json:"sourceType" p:"数据源类型" v:"in:excel,http,database"`
 	Name       string                  `json:"name" p:"名称" v:"required|max-length:128"`
 	Config     datasystem.SourceConfig `json:"config" p:"数据源配置"`
 	Share      int                     `json:"share" p:"共享" v:"in:0,1"`
@@ -351,4 +351,39 @@ type GetDataSubjectFieldHistoryReq struct {
 type GetDataSubjectFieldHistoryRes struct {
 	Rows  []datasystem.HistoryEntry `json:"rows"`
 	Total int                       `json:"total"`
+}
+
+type DataSyncRun struct {
+	CommonDto
+	datasystem.SyncRun
+}
+
+type ListDataSyncRunsReq struct {
+	g.Meta `path:"/data-source-syncs" method:"get" tags:"DataSystem" summary:"同步记录"`
+	DataPageReq
+	SourceID string `json:"sourceId" in:"query" p:"数据源 ID" v:"max-length:36"`
+}
+type ListDataSyncRunsRes struct {
+	Rows  []DataSyncRun `json:"rows"`
+	Total int           `json:"total"`
+}
+
+type RequestDataSourceSyncReq struct {
+	g.Meta `path:"/data-sources/{id}/syncs" method:"post" tags:"DataSystem" summary:"立即同步"`
+	Id     string `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
+}
+type RequestDataSourceSyncRes = DataSyncRun
+
+type HookDataSourceSyncReq struct {
+	g.Meta `path:"/data-source-syncs/{id}" method:"post" tags:"DataSystem" summary:"外部推送触发同步"`
+	Id string `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
+}
+type HookDataSourceSyncRes = DataSyncRun
+
+type CreateDataSourceSyncTokenReq struct {
+	g.Meta `path:"/data-sources/{id}/sync-token" method:"post" tags:"DataSystem" summary:"生成推送口令"`
+	Id     string `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
+}
+type CreateDataSourceSyncTokenRes struct {
+	Token string `json:"token"`
 }

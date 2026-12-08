@@ -25,11 +25,66 @@ type SourceField struct {
 	Required bool   `json:"required,omitempty"`
 }
 
+// 数据源的对接方式。Fields[].Header 的含义随类型变化:
+// Excel 是表头文本,http 是 JSON 字段名(支持 a.b 点路径),database 是列名。
+const (
+	SourceTypeExcel    = "excel"
+	SourceTypeHTTP     = "http"
+	SourceTypeDatabase = "database"
+)
+
+// HTTPSource 描述一次接口取数。RowsPath 指向响应里放数据的字段(如 data.rows),
+// 留空表示响应本身就是数组。
+type HTTPSource struct {
+	Method         string            `json:"method,omitempty"`
+	URL            string            `json:"url,omitempty"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	Token          string            `json:"token,omitempty"`
+	RowsPath       string            `json:"rowsPath,omitempty"`
+	TimeoutSeconds int               `json:"timeoutSeconds,omitempty"`
+}
+
+// DatabaseCondition 是数据库取数的一个筛选条件。只做「列 运算符 值」,
+// 不拼裸 SQL:条件可校验、可推导,也构造不出注入。
+type DatabaseCondition struct {
+	Column   string `json:"column"`
+	Operator string `json:"operator"`
+	Value    string `json:"value,omitempty"`
+}
+
+// DatabaseSource 描述从业务库的一张表取数。条件之间 AND / OR 由 Match 决定。
+type DatabaseSource struct {
+	Type       string              `json:"type,omitempty"`
+	Host       string              `json:"host,omitempty"`
+	Port       int                 `json:"port,omitempty"`
+	Name       string              `json:"name,omitempty"`
+	User       string              `json:"user,omitempty"`
+	Password   string              `json:"password,omitempty"`
+	Table      string              `json:"table,omitempty"`
+	Conditions []DatabaseCondition `json:"conditions,omitempty"`
+	Match      string              `json:"match,omitempty"`
+	OrderBy    string              `json:"orderBy,omitempty"`
+	Limit      int                 `json:"limit,omitempty"`
+}
+
+// SyncSchedule 决定这个数据源由谁、什么时候触发同步。manual 表示只手动或推送触发。
+type SyncSchedule struct {
+	Mode            string `json:"mode,omitempty"`
+	IntervalSeconds int    `json:"intervalSeconds,omitempty"`
+	Cron            string `json:"cron,omitempty"`
+	Timezone        string `json:"timezone,omitempty"`
+}
+
 type SourceConfig struct {
-	Sheet        string        `json:"sheet"`
-	HeaderRow    int           `json:"headerRow"`
-	DataStartRow int           `json:"dataStartRow"`
-	Fields       []SourceField `json:"fields"`
+	Sheet        string          `json:"sheet"`
+	HeaderRow    int             `json:"headerRow"`
+	DataStartRow int             `json:"dataStartRow"`
+	Fields       []SourceField   `json:"fields"`
+	HTTP         *HTTPSource     `json:"http,omitempty"`
+	Database     *DatabaseSource `json:"database,omitempty"`
+	Schedule     *SyncSchedule   `json:"schedule,omitempty"`
+	// HookToken 是推送同步用的口令,只在保存时由服务端写入。
+	HookToken string `json:"hookToken,omitempty"`
 }
 
 type Source struct {
@@ -41,7 +96,41 @@ type Source struct {
 	Share      int          `json:"share"`
 	Status     int          `json:"-"`
 	CanManage  bool         `json:"canManage"`
+	// 同步状态是服务端维护的只读信息,不作为保存入参。
+	NextSyncAt     *gtime.Time `json:"nextSyncAt,omitempty"`
+	LastSyncedAt   *gtime.Time `json:"lastSyncedAt,omitempty"`
+	LastSyncStatus string      `json:"lastSyncStatus,omitempty"`
+	LastSyncError  string      `json:"lastSyncError,omitempty"`
 }
+
+// SyncRun 是一次同步执行的记录:谁触发、取到多少、写了多少、成功还是失败。
+type SyncRun struct {
+	Metadata
+	ID              string      `json:"-"`
+	SourceID        string      `json:"sourceId"`
+	TriggerKind     string      `json:"triggerKind"`
+	RunStatus       string      `json:"runStatus"`
+	FetchedRows     int         `json:"fetchedRows"`
+	WrittenRows     int         `json:"writtenRows"`
+	UpdatedSubjects int         `json:"updatedSubjects"`
+	UpdatedFields   int         `json:"updatedFields"`
+	Error           string      `json:"error,omitempty"`
+	StartedAt       *gtime.Time `json:"startedAt"`
+	FinishedAt      *gtime.Time `json:"finishedAt,omitempty"`
+	DurationMs      int         `json:"durationMs"`
+}
+
+// 同步触发来源与运行状态。
+const (
+	SyncTriggerHook     = "hook"
+	SyncTriggerSchedule = "schedule"
+	SyncTriggerManual   = "manual"
+
+	SyncStatusPending = "pending"
+	SyncStatusRunning = "running"
+	SyncStatusSuccess = "success"
+	SyncStatusFailed  = "failed"
+)
 
 // OperatorSlot 是算子上的一个输入/输出槽:Key 给程序用,Label 给人看。
 type OperatorSlot struct {

@@ -1,5 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Columns3, Plus, Rows3, Table2, Upload } from "lucide-react";
+import { Columns3, Plus, RefreshCw, Rows3, Table2, Upload } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
@@ -76,6 +76,7 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 	const canEdit = useHasPerm("sys:data_raw:edit");
 	const canRemove = useHasPerm("sys:data_raw:remove");
 	const canImport = useHasPerm("sys:data_raw:import");
+	const canSync = useHasPerm("sys:data_source:sync");
 	const defaultPageSize = usePageSize();
 	const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: defaultPageSize });
 	const [keyword, setKeyword] = useState("");
@@ -98,6 +99,15 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 	const tableRows = list.data?.rows ?? [];
 	const total = list.data?.total ?? 0;
 	const invalidate = () => client.invalidateQueries({ queryKey: dataApi.rawRecords.queryKey });
+	const requestSync = useMutation({
+		...dataApi.syncRuns.request.mutationOptions(),
+		onSuccess: () => {
+			toast.success("已加入同步队列，稍后刷新查看结果。");
+			void client.invalidateQueries({ queryKey: dataApi.sources.queryKey });
+		},
+		onError: (error) => toast.error(toApiError(error).message),
+	});
+	const requesting = requestSync.isPending;
 	const save = useMutation({
 		...dataApi.rawRecords.save.mutationOptions(),
 		onSuccess: async () => {
@@ -197,12 +207,20 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 			/>
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<p className="text-xs text-muted-foreground">
-					工作表 {source.config.sheet} · 表头第 {source.config.headerRow} 行 · 数据从第 {source.config.dataStartRow}{" "}
-					行起
+					{source.sourceType === "excel"
+						? `工作表 ${source.config.sheet} · 表头第 ${source.config.headerRow} 行 · 数据从第 ${source.config.dataStartRow} 行起`
+						: source.sourceType === "http"
+							? `接口 ${source.config.http?.url ?? ""}${source.config.http?.rowsPath ? ` · 数据路径 ${source.config.http.rowsPath}` : ""}`
+							: `数据库表 ${source.config.database?.name ?? ""}.${source.config.database?.table ?? ""}`}
 				</p>
-				{canImport ? (
+				{source.sourceType === "excel" && canImport ? (
 					<Button variant="outline" size="sm" onClick={() => setImporting(true)}>
 						<Upload className="size-3.5" /> 导入 Excel
+					</Button>
+				) : null}
+				{source.sourceType !== "excel" && canSync ? (
+					<Button variant="outline" size="sm" disabled={requesting} onClick={() => requestSync.mutate(source.id)}>
+						<RefreshCw className="size-3.5" /> {requesting ? "同步中…" : "同步"}
 					</Button>
 				) : null}
 				{canAdd ? (
@@ -245,7 +263,13 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 				total={total}
 				busy={list.isFetching}
 				showSkeleton={list.isPending}
-				emptyText={list.isError ? "读取失败" : "还没有原始数据 —— 导入 Excel 或新增一行"}
+				emptyText={
+					list.isError
+						? "读取失败"
+						: source.sourceType === "excel"
+							? "还没有原始数据 —— 导入 Excel 或新增一行"
+							: "还没有原始数据 —— 点「同步」从数据源拉取"
+				}
 				table={table}
 			/>
 

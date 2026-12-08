@@ -6,6 +6,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
@@ -25,27 +26,51 @@ func SaveSource(ctx context.Context, actor Actor, item Source) (Source, error) {
 	if item.Name == "" {
 		return Source{}, configError(errors.New("数据源名称不能为空"))
 	}
-	if err := ValidateSource(item.Config); err != nil {
+	if item.SourceType == "" {
+		item.SourceType = SourceTypeExcel
+	}
+
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+	// 读取时凭据被打码,保存时收到掩码说明「没改」,沿用库里的原值。
+	if item.ID != "" {
+		previous, err := sourceConfigDocument(ctx, item.ID)
+		if err != nil {
+			return Source{}, err
+		}
+		previousSource, err := GetSource(ctx, actor, item.ID)
+		if err != nil {
+			return Source{}, err
+		}
+		if err = requireConfigManager(previousSource.CanManage); err != nil {
+			return Source{}, err
+		}
+		// 类型创建后不可改:原始行与治理步骤都是按读法配置的。
+		if previousSource.SourceType != item.SourceType {
+			return Source{}, configError(errors.New("数据源类型创建后不能修改"))
+		}
+		restoreCredentials(&item.Config, &previous)
+	}
+	if err := ValidateSource(item.SourceType, item.Config); err != nil {
 		return Source{}, configError(err)
 	}
 	document, err := json.Marshal(item.Config)
 	if err != nil {
 		return Source{}, err
 	}
-
-	dataWrites.Lock()
-	defer dataWrites.Unlock()
-	data := do.DataSource{Name: item.Name, SourceType: "excel", ConfigJson: string(document), Share: item.Share, Status: item.Status, UpdatedBy: actor.ID}
+	nextSync, err := nextSyncTime(item.Config.Schedule, time.Now())
+	if err != nil {
+		return Source{}, err
+	}
+	data := do.DataSource{
+		Name: item.Name, SourceType: item.SourceType, ConfigJson: string(document),
+		Share: item.Share, Status: item.Status, UpdatedBy: actor.ID, NextSyncAt: nextSync,
+	}
 	if item.ID == "" {
 		item.ID = ids.New()
 		data.Id, data.CreatedBy = item.ID, actor.ID
 		_, err = dao.DataSource.Ctx(ctx).Data(data).Insert()
 	} else {
-		var previous Source
-		previous, err = GetSource(ctx, actor, item.ID)
-		if err == nil {
-			err = requireConfigManager(previous.CanManage)
-		}
 		if err == nil {
 			err = checkDependentPipelines(ctx, item.ID, item.Status, item.Config)
 		}
@@ -258,4 +283,48 @@ func removeDataRecords(ctx context.Context, ids []string, model func(context.Con
 		return 0, err
 	}
 	return removed, nil
+}
+
+// sourceConfigDocument 读未打码的配置,只给保存流程做凭据回填。
+func sourceConfigDocument(ctx context.Context, sourceID string) (SourceConfig, error) {
+	var row entity.DataSource
+	if err := dao.DataSource.Ctx(ctx).Where("id", sourceID).Scan(&row); err != nil {
+		return SourceConfig{}, err
+	}
+	var config SourceConfig
+	if strings.TrimSpace(row.ConfigJson) == "" {
+		return config, nil
+	}
+	return config, json.Unmarshal([]byte(row.ConfigJson), &config)
+}
+
+// restoreCredentials 把前端传来的掩码换回库里的原值;空值同样视为「沿用」。
+func restoreCredentials(next *SourceConfig, previous *SourceConfig) {
+	if next.HookToken == "" || next.HookToken == maskedCredential {
+		next.HookToken = previous.HookToken
+	}
+	if next.HTTP != nil {
+		if next.HTTP.Token == "" || next.HTTP.Token == maskedCredential {
+			next.HTTP.Token = previousHTTPToken(previous)
+		}
+	}
+	if next.Database != nil {
+		if next.Database.Password == "" || next.Database.Password == maskedCredential {
+			next.Database.Password = previousDatabasePassword(previous)
+		}
+	}
+}
+
+func previousHTTPToken(config *SourceConfig) string {
+	if config.HTTP == nil {
+		return ""
+	}
+	return config.HTTP.Token
+}
+
+func previousDatabasePassword(config *SourceConfig) string {
+	if config.Database == nil {
+		return ""
+	}
+	return config.Database.Password
 }

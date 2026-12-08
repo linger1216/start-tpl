@@ -90,8 +90,10 @@ func originGroups(subject Subject, history subjectHistory) []SubjectOrigin {
 			if event.Source.Row > 0 {
 				draft.rows[event.Source.Row] = true
 			}
-			// 事件按时间追加,最后一条就是这一组来源最近一次写入。
-			draft.origin.LastUpdatedAt = event.UpdatedAt
+			// history 按字段映射,遍历顺序随机,所以这里要比时间,不能取「最后遍历到的」。
+			if event.UpdatedAt > draft.origin.LastUpdatedAt {
+				draft.origin.LastUpdatedAt = event.UpdatedAt
+			}
 		}
 	}
 

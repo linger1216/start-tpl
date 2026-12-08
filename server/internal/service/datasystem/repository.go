@@ -112,9 +112,25 @@ func decodeSource(row entity.DataSource, actor Actor) (Source, error) {
 		Metadata: configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
 		ID:       row.Id, Name: row.Name, SourceType: row.SourceType, Status: row.Status,
 		Share: row.Share, CanManage: actor.Admin || actor.ID == row.CreatedBy,
+		NextSyncAt: row.NextSyncAt, LastSyncedAt: row.LastSyncedAt,
+		LastSyncStatus: row.LastSyncStatus, LastSyncError: row.LastSyncError,
 	}
-	err := json.Unmarshal([]byte(row.ConfigJson), &result.Config)
-	return result, err
+	if err := json.Unmarshal([]byte(row.ConfigJson), &result.Config); err != nil {
+		return result, err
+	}
+	maskSourceCredentials(&result.Config)
+	return result, nil
+}
+
+// maskSourceCredentials 抹掉凭据:接口一律不回显口令与密码,只用不读。
+func maskSourceCredentials(config *SourceConfig) {
+	config.HookToken = ""
+	if config.HTTP != nil && config.HTTP.Token != "" {
+		config.HTTP.Token = maskedCredential
+	}
+	if config.Database != nil && config.Database.Password != "" {
+		config.Database.Password = maskedCredential
+	}
 }
 
 func decodePipeline(row entity.DataPipeline, actor Actor) (Pipeline, error) {

@@ -124,7 +124,7 @@ func ImportRawRecords(ctx context.Context, actor Actor, sourceID, fileName, cont
 	if err != nil {
 		return RawImportResult{}, err
 	}
-	if err = ValidateSource(source.Config); err != nil {
+	if err = ValidateSource(source.SourceType, source.Config); err != nil {
 		return RawImportResult{}, configError(err)
 	}
 	upload, err := decodeWorkbookLimit(fileName, content, xlsx.ImportLimit)

@@ -7,13 +7,24 @@ import (
 	"stacktpl/server/internal/library/xlsx"
 )
 
-func ValidateSource(config SourceConfig) error {
-	if strings.TrimSpace(config.Sheet) == "" {
-		return fmt.Errorf("请选择工作表")
+// ValidateSource 按对接方式校验配置。三种类型都要求有效列可用,
+// 差异只在「怎么读」那一段:Excel 看工作表,接口看 URL,数据库看连接与表名。
+func ValidateSource(sourceType string, config SourceConfig) error {
+	if err := validateSourceFields(config); err != nil {
+		return err
 	}
-	if config.HeaderRow < 1 || config.DataStartRow <= config.HeaderRow || config.DataStartRow > xlsx.MaxRows {
-		return fmt.Errorf("数据起始行应在表头之后，且不超过 %d 行", xlsx.MaxRows)
+	switch sourceType {
+	case SourceTypeHTTP:
+		return validateHTTPSource(config.HTTP)
+	case SourceTypeDatabase:
+		return validateDatabaseSource(config.Database)
+	default:
+		return validateExcelSource(config)
 	}
+}
+
+// validateSourceFields 校验三种数据源共用的有效列:非空、业务键合法且不重复、字段名不重复。
+func validateSourceFields(config SourceConfig) error {
 	if len(config.Fields) == 0 || len(config.Fields) > xlsx.MaxColumns {
 		return fmt.Errorf("请选择 1 至 %d 列作为有效字段", xlsx.MaxColumns)
 	}
@@ -22,13 +33,88 @@ func ValidateSource(config SourceConfig) error {
 	for _, field := range config.Fields {
 		header := strings.TrimSpace(field.Header)
 		if !validRuleKey(field.Key) || header == "" {
-			return fmt.Errorf("有效列必须填写表头及业务键，业务键首尾不能有空格")
+			return fmt.Errorf("有效列必须填写字段名及业务键，业务键首尾不能有空格")
 		}
 		if keys[field.Key] || headers[header] {
-			return fmt.Errorf("业务键「%s」或表头「%s」重复", field.Key, header)
+			return fmt.Errorf("业务键「%s」或字段名「%s」重复", field.Key, header)
 		}
 		keys[field.Key] = true
 		headers[header] = true
+	}
+	return nil
+}
+
+func validateExcelSource(config SourceConfig) error {
+	if strings.TrimSpace(config.Sheet) == "" {
+		return fmt.Errorf("请选择工作表")
+	}
+	if config.HeaderRow < 1 || config.DataStartRow <= config.HeaderRow || config.DataStartRow > xlsx.MaxRows {
+		return fmt.Errorf("数据起始行应在表头之后，且不超过 %d 行", xlsx.MaxRows)
+	}
+	return nil
+}
+
+func validateHTTPSource(config *HTTPSource) error {
+	if config == nil {
+		return fmt.Errorf("请填写接口地址")
+	}
+	if err := validateFetchURL(config.URL); err != nil {
+		return err
+	}
+	if config.Method != "" && config.Method != "GET" && config.Method != "POST" {
+		return fmt.Errorf("接口方法只支持 GET 或 POST")
+	}
+	if config.TimeoutSeconds < 0 || config.TimeoutSeconds > 300 {
+		return fmt.Errorf("接口超时应在 1 至 300 秒")
+	}
+	if err := validateHeaderMap(config.Headers); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validateDatabaseSource(config *DatabaseSource) error {
+	if config == nil {
+		return fmt.Errorf("请填写数据库连接")
+	}
+	if config.Type != "" && config.Type != "mysql" {
+		return fmt.Errorf("数据库只支持 mysql")
+	}
+	if strings.TrimSpace(config.Host) == "" {
+		return fmt.Errorf("请填写数据库主机")
+	}
+	if config.Port < 0 || config.Port > 65535 {
+		return fmt.Errorf("数据库端口无效")
+	}
+	if strings.TrimSpace(config.Name) == "" || strings.TrimSpace(config.User) == "" {
+		return fmt.Errorf("请填写数据库名和用户名")
+	}
+	if !identifierPattern.MatchString(strings.TrimSpace(config.Table)) {
+		return fmt.Errorf("表名只能包含字母、数字、下划线")
+	}
+	if config.Match != "" && config.Match != "and" && config.Match != "or" {
+		return fmt.Errorf("筛选条件的连接方式只能是 and 或 or")
+	}
+	if len(config.Conditions) > maxDBConditions {
+		return fmt.Errorf("筛选条件最多 %d 个", maxDBConditions)
+	}
+	for _, condition := range config.Conditions {
+		if !identifierPattern.MatchString(strings.TrimSpace(condition.Column)) {
+			return fmt.Errorf("筛选列名只能包含字母、数字、下划线")
+		}
+		if _, ok := databaseOperators[condition.Operator]; !ok {
+			return fmt.Errorf("筛选运算符「%s」不受支持", condition.Operator)
+		}
+		if !operandFreeOperator(condition.Operator) && strings.TrimSpace(condition.Value) == "" {
+			return fmt.Errorf("筛选运算符「%s」需要一个值", condition.Operator)
+		}
+	}
+	if config.Limit < 0 || config.Limit > maxDBFetchRows {
+		return fmt.Errorf("每次取数上限应在 1 至 %d 行", maxDBFetchRows)
+	}
+	// 排序同样是白名单:只允许「列 [asc|desc]」,不接收任意 SQL 片段。
+	if order := strings.TrimSpace(config.OrderBy); order != "" && !orderByPattern.MatchString(order) {
+		return fmt.Errorf("排序规则只能填写列名,可带 asc 或 desc")
 	}
 	return nil
 }

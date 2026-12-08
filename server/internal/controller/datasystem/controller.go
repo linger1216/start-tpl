@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/gogf/gf/v2/errors/gerror"
+	"github.com/gogf/gf/v2/frame/g"
 
 	"stacktpl/server/api/v1"
 	"stacktpl/server/internal/consts"
@@ -20,6 +21,9 @@ import (
 type Controller struct{}
 
 func New() *Controller { return &Controller{} }
+
+// syncTokenHeader 是外部系统推送同步口令的请求头。
+const syncTokenHeader = "X-Sync-Token"
 
 const (
 	sourcePath   = "/data-system/sources"
@@ -157,6 +161,68 @@ func saveDataSource(ctx context.Context, action, id string, input v1.DataSourceI
 	}
 	result := dataSource(item)
 	return &result, nil
+}
+
+func dataSyncRun(item service.SyncRun) v1.DataSyncRun {
+	return v1.DataSyncRun{
+		CommonDto: v1.NewCommon(item.ID, 1, item.CreatedBy, item.UpdatedBy, item.CreatedAt, item.Metadata.UpdatedAt),
+		SyncRun:   item,
+	}
+}
+
+func (c *Controller) ListDataSyncRuns(ctx context.Context, req *v1.ListDataSyncRunsReq) (*v1.ListDataSyncRunsRes, error) {
+	actor, err := dataActor(ctx, "", sourcePath)
+	if err != nil {
+		return nil, err
+	}
+	items, total, err := service.ListSyncRuns(ctx, actor, req.SourceID, dataListFilter(req.DataPageReq, "", ""))
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListDataSyncRunsRes{Rows: dataItems(items, dataSyncRun), Total: total}, nil
+}
+
+func (c *Controller) RequestDataSourceSync(ctx context.Context, req *v1.RequestDataSourceSyncReq) (*v1.RequestDataSourceSyncRes, error) {
+	actor, err := dataActor(ctx, "sys:data_source:sync", sourcePath)
+	if err != nil {
+		return nil, err
+	}
+	run, err := service.RequestSync(ctx, actor, req.Id, service.SyncTriggerManual)
+	if err != nil {
+		return nil, err
+	}
+	result := dataSyncRun(run)
+	return &result, nil
+}
+
+// HookDataSourceSync 是外部系统「数据就绪」的推送入口:不靠登录会话,只校验该数据源的推送口令。
+func (c *Controller) HookDataSourceSync(ctx context.Context, req *v1.HookDataSourceSyncReq) (*v1.HookDataSourceSyncRes, error) {
+	// 口令走请求头而不是结构体:外部系统推送不带会话,GoFrame 的 in:"header" 校验发生在绑定前。
+	token := ""
+	if request := g.RequestFromCtx(ctx); request != nil {
+		token = request.Header.Get(syncTokenHeader)
+	}
+	if token == "" {
+		return nil, gerror.NewCode(consts.CodeBadRequest, "缺少 "+syncTokenHeader+" 请求头")
+	}
+	run, err := service.RequestSyncByHook(ctx, req.Id, token)
+	if err != nil {
+		return nil, err
+	}
+	result := dataSyncRun(run)
+	return &result, nil
+}
+
+func (c *Controller) CreateDataSourceSyncToken(ctx context.Context, req *v1.CreateDataSourceSyncTokenReq) (*v1.CreateDataSourceSyncTokenRes, error) {
+	actor, err := dataActor(ctx, "sys:data_source:edit", sourcePath)
+	if err != nil {
+		return nil, err
+	}
+	token, err := service.SyncHookToken(ctx, actor, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.CreateDataSourceSyncTokenRes{Token: token}, nil
 }
 
 func (c *Controller) RemoveDataSources(ctx context.Context, req *v1.RemoveDataSourcesReq) (*v1.RemoveDataSourcesRes, error) {

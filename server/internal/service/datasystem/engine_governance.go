@@ -41,7 +41,7 @@ var contactPattern = regexp.MustCompile(`^([^()（）]+?)\s*[(（]\s*(\+?[0-9][0
 var jsonNumberPattern = regexp.MustCompile(`^-?(0|[1-9][0-9]*)(\.[0-9]+)?([eE][+-]?[0-9]+)?$`)
 
 func GovernWorkbook(file []byte, config SourceConfig, steps []Step, output OutputSchema) ([]GovernedRow, []Issue, error) {
-	if err := ValidateSource(config); err != nil {
+	if err := ValidateSource(SourceTypeExcel, config); err != nil {
 		return nil, nil, err
 	}
 	if err := ValidatePipeline(config, steps, output); err != nil {
@@ -71,6 +71,39 @@ func GovernWorkbook(file []byte, config SourceConfig, steps []Step, output Outpu
 		issues = append(issues, Issue{Code: "missing_header", Message: "工作表没有配置的表头行", Row: config.HeaderRow, Blocking: true})
 	}
 	return rows, issues, nil
+}
+
+// GovernRows 治理一批已经落库的原始行。与 GovernWorkbook 的差别只有数据来源:
+// Excel 从工作簿逐行读,接口/数据库数据源从取到的行直接进同一套算子。
+func GovernRows(config SourceConfig, steps []Step, output OutputSchema, rows []map[string]string) ([]GovernedRow, []Issue, error) {
+	if err := validateSourceFields(config); err != nil {
+		return nil, nil, err
+	}
+	if err := ValidatePipeline(config, steps, output); err != nil {
+		return nil, nil, err
+	}
+	headers := make(map[string]string, len(config.Fields))
+	for _, field := range config.Fields {
+		headers[field.Key] = field.Header
+	}
+	governed := make([]GovernedRow, 0, len(rows))
+	issues := make([]Issue, 0)
+	for index, row := range rows {
+		raw := make(map[string]sourceCell, len(row))
+		for key, text := range row {
+			if strings.TrimSpace(text) == "" {
+				continue
+			}
+			raw[key] = sourceCell{text: text, raw: text, header: headers[key]}
+		}
+		if len(raw) == 0 {
+			continue
+		}
+		values, rowIssues := governSourceRow(index+1, raw, config.Fields, steps, output.Fields)
+		governed = append(governed, values)
+		issues = append(issues, rowIssues...)
+	}
+	return governed, issues, nil
 }
 
 func readSourceHeaders(config SourceConfig, cells []string) ([]sourceColumn, []Issue) {

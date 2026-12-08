@@ -1,0 +1,460 @@
+package datasystem
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/gogf/gf/v2/database/gdb"
+	"github.com/gogf/gf/v2/errors/gerror"
+	"github.com/gogf/gf/v2/os/gtime"
+
+	"stacktpl/server/internal/consts"
+	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/dbtx"
+	"stacktpl/server/internal/library/ids"
+	"stacktpl/server/internal/model/do"
+	"stacktpl/server/internal/model/entity"
+	schedulersvc "stacktpl/server/internal/service/scheduler"
+)
+
+// syncBatch 是一次调度最多处理的到期数据源与排队任务数量。
+const syncBatch = 10
+
+// maskedCredential 是凭据读出时的掩码;保存时收到这个值表示沿用原值。
+const maskedCredential = "******"
+
+// RequestSync 把一次同步排进队列。同源已有等待中的任务时直接复用,不重复入队。
+func RequestSync(ctx context.Context, actor Actor, sourceID, trigger string) (SyncRun, error) {
+	source, err := GetSource(ctx, actor, sourceID)
+	if err != nil {
+		return SyncRun{}, err
+	}
+	if source.SourceType == SourceTypeExcel {
+		return SyncRun{}, gerror.NewCode(consts.CodeBadRequest, "Excel 数据源请通过导入文件写入原始数据")
+	}
+	if err = ValidateSource(source.SourceType, source.Config); err != nil {
+		return SyncRun{}, configError(err)
+	}
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+	var existing []entity.DataSourceSyncRun
+	if err = dao.DataSourceSyncRun.Ctx(ctx).
+		Where("source_id", sourceID).
+		WhereIn("run_status", []string{SyncStatusPending, SyncStatusRunning}).
+		OrderAsc("created_at").Limit(1).Scan(&existing); err != nil {
+		return SyncRun{}, err
+	}
+	if len(existing) > 0 {
+		return decodeSyncRun(existing[0]), nil
+	}
+	run := SyncRun{
+		ID: ids.New(), SourceID: sourceID, TriggerKind: trigger, RunStatus: SyncStatusPending,
+		StartedAt: gtime.Now(),
+	}
+	_, err = dao.DataSourceSyncRun.Ctx(ctx).Data(do.DataSourceSyncRun{
+		Id: run.ID, SourceId: sourceID, TriggerKind: trigger, RunStatus: SyncStatusPending,
+		Status: 1, CreatedBy: actor.ID, UpdatedBy: actor.ID,
+	}).Insert()
+	if err != nil {
+		return SyncRun{}, err
+	}
+	return run, nil
+}
+
+// RequestSyncByHook 是外部推送入口:只凭数据源自己的 token 触发,不需要登录会话。
+func RequestSyncByHook(ctx context.Context, sourceID, token string) (SyncRun, error) {
+	row, err := dataRecord[entity.DataSource](dao.DataSource.Ctx(ctx).Where("id", sourceID), "数据源")
+	if err != nil {
+		return SyncRun{}, err
+	}
+	var config SourceConfig
+	if err = decodeSourceConfig(row.ConfigJson, &config); err != nil {
+		return SyncRun{}, err
+	}
+	// 常量时间比较:token 是从外部传进来的,别让长度和时间差泄漏信息。
+	if config.HookToken == "" || subtle.ConstantTimeCompare([]byte(config.HookToken), []byte(token)) != 1 {
+		return SyncRun{}, gerror.NewCode(consts.CodeUnauthorized, "推送口令不正确")
+	}
+	actor := Actor{ID: row.CreatedBy, Admin: true}
+	return RequestSync(ctx, actor, sourceID, SyncTriggerHook)
+}
+
+// SyncHookToken 返回数据源的推送口令;没有就生成一个。
+func SyncHookToken(ctx context.Context, actor Actor, sourceID string) (string, error) {
+	source, err := GetSource(ctx, actor, sourceID)
+	if err != nil {
+		return "", err
+	}
+	if !source.CanManage {
+		return "", gerror.NewCode(consts.CodeForbidden, "只有配置的创建者可以管理推送口令")
+	}
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+	// GetSource 返回的是打码配置,写回必须拿原始文档,否则会把口令/密码一起抹掉。
+	config, err := sourceConfigDocument(ctx, sourceID)
+	if err != nil {
+		return "", err
+	}
+	if config.HookToken != "" {
+		return config.HookToken, nil
+	}
+	sum := sha256.Sum256([]byte(ids.New() + sourceID + time.Now().String()))
+	token := hex.EncodeToString(sum[:])
+	config.HookToken = token
+	document, err := json.Marshal(config)
+	if err != nil {
+		return "", err
+	}
+	_, err = dao.DataSource.Ctx(ctx).Where("id", sourceID).Data(do.DataSource{
+		ConfigJson: document, UpdatedBy: actor.ID,
+	}).Update()
+	if err != nil {
+		return "", err
+	}
+	return token, nil
+}
+
+// ListSyncRuns 返回某个数据源的同步记录;sourceID 为空时返回全部可见数据源。
+func ListSyncRuns(ctx context.Context, actor Actor, sourceID string, filter ListFilter) ([]SyncRun, int, error) {
+	if sourceID != "" {
+		if _, err := GetSource(ctx, actor, sourceID); err != nil {
+			return nil, 0, err
+		}
+	}
+	model := dao.DataSourceSyncRun.Ctx(ctx)
+	if sourceID != "" {
+		model = model.Where("source_id", sourceID)
+	} else {
+		model = model.WhereIn("source_id", visibleSources(ctx, actor).Fields("id"))
+	}
+	total, err := model.Count()
+	if err != nil {
+		return nil, 0, err
+	}
+	page, size := pageBounds(filter.Page, filter.PageSize)
+	var rows []entity.DataSourceSyncRun
+	if total > 0 {
+		err = model.OrderDesc("created_at").OrderDesc("id").Page(page, size).Scan(&rows)
+	}
+	if err != nil {
+		return nil, 0, err
+	}
+	results, err := dataResources(rows, func(row entity.DataSourceSyncRun) (SyncRun, error) { return decodeSyncRun(row), nil })
+	return results, total, err
+}
+
+func decodeSyncRun(row entity.DataSourceSyncRun) SyncRun {
+	return SyncRun{
+		Metadata:        configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
+		ID:              row.Id,
+		SourceID:        row.SourceId,
+		TriggerKind:     row.TriggerKind,
+		RunStatus:       row.RunStatus,
+		FetchedRows:     row.FetchedRows,
+		WrittenRows:     row.WrittenRows,
+		UpdatedSubjects: row.UpdatedSubjects,
+		UpdatedFields:   row.UpdatedFields,
+		Error:           row.Error,
+		StartedAt:       row.StartedAt,
+		FinishedAt:      row.FinishedAt,
+		DurationMs:      row.DurationMs,
+	}
+}
+
+// ProcessDueSyncs 是调度器入口:先跑完队列里等待的任务,再把到期的数据源排进队列。
+// 全部在调用方的 goroutine 里顺序执行,不另起协程。
+func ProcessDueSyncs(ctx context.Context) error {
+	if err := drainSyncQueue(ctx); err != nil {
+		return err
+	}
+	return enqueueDueSources(ctx)
+}
+
+func drainSyncQueue(ctx context.Context) error {
+	var pending []entity.DataSourceSyncRun
+	if err := dao.DataSourceSyncRun.Ctx(ctx).
+		Where("run_status", SyncStatusPending).
+		OrderAsc("created_at").Limit(syncBatch).Scan(&pending); err != nil {
+		return err
+	}
+	var failures int
+	for _, row := range pending {
+		// 抢占:只有把 pending 改成 running 成功的那个 worker 才执行。
+		affected, err := dao.DataSourceSyncRun.Ctx(ctx).
+			Where("id", row.Id).Where("run_status", SyncStatusPending).
+			Data(do.DataSourceSyncRun{RunStatus: SyncStatusRunning, StartedAt: gtime.Now()}).UpdateAndGetAffected()
+		if err != nil || affected == 0 {
+			continue
+		}
+		if err = runSync(ctx, row.Id, row.SourceId); err != nil {
+			failures++
+		}
+	}
+	if failures > 0 {
+		return fmt.Errorf("%d 个数据源同步失败", failures)
+	}
+	return nil
+}
+
+// enqueueDueSources 找到到期的数据源并排队;next_sync_at 为空表示只手动或推送触发。
+func enqueueDueSources(ctx context.Context) error {
+	now := gtime.Now()
+	var sources []entity.DataSource
+	if err := dao.DataSource.Ctx(ctx).
+		Where("status", 1).
+		WhereNot("source_type", SourceTypeExcel).
+		WhereNotNull("next_sync_at").
+		WhereLTE("next_sync_at", now).
+		OrderAsc("next_sync_at").Limit(syncBatch).Scan(&sources); err != nil {
+		return err
+	}
+	for _, row := range sources {
+		actor := Actor{ID: row.CreatedBy, Admin: true}
+		// 先把 next_sync_at 推到下一次:即使排队失败,也不会每轮重复扫到同一个源。
+		if err := advanceNextSync(ctx, row, actor); err != nil {
+			continue
+		}
+		_, _ = RequestSync(ctx, actor, row.Id, SyncTriggerSchedule)
+	}
+	return nil
+}
+
+func advanceNextSync(ctx context.Context, row entity.DataSource, actor Actor) error {
+	var config SourceConfig
+	if err := decodeSourceConfig(row.ConfigJson, &config); err != nil {
+		return err
+	}
+	next, err := nextSyncTime(config.Schedule, time.Now())
+	if err != nil {
+		return err
+	}
+	_, err = dao.DataSource.Ctx(ctx).Where("id", row.Id).Data(do.DataSource{NextSyncAt: next}).Update()
+	return err
+}
+
+// nextSyncTime 把数据源的调度配置换算成下次执行时间;manual 返回 nil。
+func nextSyncTime(schedule *SyncSchedule, after time.Time) (*gtime.Time, error) {
+	if schedule == nil || schedule.Mode == "" || schedule.Mode == "manual" {
+		return nil, nil
+	}
+	parsed, err := schedulersvc.ParseSchedule(schedule.Mode, schedule.IntervalSeconds, schedule.Cron, schedule.Timezone)
+	if err != nil {
+		return nil, configError(err)
+	}
+	next, err := schedulersvc.NextRun(parsed, after)
+	if err != nil {
+		return nil, configError(err)
+	}
+	return gtime.NewFromTime(next), nil
+}
+
+// runSync 执行一次同步:取数 → 全量重灌原始数据 → 逐治理配置写档案 → 回写结果。
+func runSync(ctx context.Context, runID, sourceID string) error {
+	started := time.Now()
+	row, err := dataRecord[entity.DataSource](dao.DataSource.Ctx(ctx).Where("id", sourceID), "数据源")
+	if err != nil {
+		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, 0, err)
+	}
+	// 调度没有登录会话,用数据源创建者身份并授予管理员可见性(可信内部调用)。
+	actor := Actor{ID: row.CreatedBy, Admin: true}
+
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+
+	source, err := decodeSource(row, actor)
+	if err != nil {
+		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, 0, err)
+	}
+	// decodeSource 会把口令/密码打码;真去连源必须用原始配置。
+	if err = decodeSourceConfig(row.ConfigJson, &source.Config); err != nil {
+		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, 0, err)
+	}
+	rows, issues, err := FetchSourceRows(ctx, source)
+	if err != nil {
+		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, 0, err)
+	}
+	for _, issue := range issues {
+		if issue.Blocking {
+			return finishSync(ctx, runID, sourceID, started, len(rows), 0, 0, 0, errors.New(issue.Message))
+		}
+	}
+	if len(rows) == 0 {
+		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, 0, errors.New("接口没有返回数据"))
+	}
+
+	// 全量重灌:先清空该源的原始行再写。重复跑安全,治理侧 same_value 会跳过相同值。
+	written := 0
+	if err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if _, err := dao.DataRawRecord.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Delete(); err != nil {
+			return err
+		}
+		for _, item := range rows {
+			cells, err := encodeCells(source.Config, item)
+			if err != nil {
+				return err
+			}
+			if _, err = dao.DataRawRecord.Ctx(ctx).TX(tx).Data(do.DataRawRecord{
+				Id: ids.New(), SourceId: sourceID, CellsJson: string(cells),
+				Status: 1, CreatedBy: actor.ID, UpdatedBy: actor.ID,
+			}).Insert(); err != nil {
+				return err
+			}
+			written++
+		}
+		return nil
+	}); err != nil {
+		return finishSync(ctx, runID, sourceID, started, len(rows), 0, 0, 0, err)
+	}
+
+	subjects, fields, err := syncGovernedRows(ctx, actor, source, rows)
+	if err != nil {
+		return finishSync(ctx, runID, sourceID, started, len(rows), written, 0, 0, err)
+	}
+	if err = advanceNextSyncFromSource(ctx, source); err != nil {
+		// 推进下次时间失败不该抹掉这次同步的成功结果。
+		_ = err
+	}
+	return finishSync(ctx, runID, sourceID, started, len(rows), written, subjects, fields, nil)
+}
+
+// syncGovernedRows 对数据源下每个启用的治理配置跑一遍治理并写档案。
+func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []map[string]string) (int, int, error) {
+	pipelines, _, err := ListPipelines(ctx, actor, ListFilter{ParentID: source.ID, PageSize: 100})
+	if err != nil {
+		return 0, 0, err
+	}
+	totalSubjects, totalFields := 0, 0
+	governedAny := false
+	var firstErr error
+	for _, pipeline := range pipelines {
+		if pipeline.Status != 1 {
+			continue
+		}
+		config, err := getImportConfig(ctx, actor, pipeline.ID)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		governedAny = true
+		governed, issues, err := GovernRows(source.Config, pipeline.Steps, pipeline.Output, rows)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		blocking := ""
+		for _, issue := range issues {
+			if issue.Blocking && blocking == "" {
+				blocking = issue.Message
+			}
+		}
+		if blocking != "" {
+			if firstErr == nil {
+				firstErr = errors.New(blocking)
+			}
+			continue
+		}
+		subjects, fields, err := commitGoverned(ctx, actor, config, governed, source.Name)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		totalSubjects += subjects
+		totalFields += fields
+	}
+	if !governedAny && firstErr == nil {
+		firstErr = gerror.NewCode(consts.CodeConflict, "请先为该数据源建立并启用数据治理配置与数据映射")
+	}
+	if firstErr != nil && totalFields == 0 {
+		return 0, 0, firstErr
+	}
+	return totalSubjects, totalFields, nil
+}
+
+// commitGoverned 在一个事务内算出变更并写档案,与人工导入走同一套落库逻辑。
+func commitGoverned(ctx context.Context, actor Actor, config importConfig, rows []GovernedRow, fileName string) (int, int, error) {
+	var result ImportResult
+	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		subjects, err := importSubjects(ctx, tx, config.mappings)
+		if err != nil {
+			return err
+		}
+		changes, issues, _ := ComputePreview(fileName, config.source, config.pipeline, config.mappings, subjects, rows)
+		for _, issue := range issues {
+			if issue.Blocking {
+				return errors.New(issue.Message)
+			}
+		}
+		if len(changes) == 0 {
+			return nil
+		}
+		result, err = commitImportChanges(ctx, tx, actor, config.pipeline.Output, changes, subjects)
+		return err
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	return result.UpdatedSubjects, result.UpdatedFields, nil
+}
+
+func advanceNextSyncFromSource(ctx context.Context, source Source) error {
+	next, err := nextSyncTime(source.Config.Schedule, time.Now())
+	if err != nil {
+		return err
+	}
+	_, err = dao.DataSource.Ctx(ctx).Where("id", source.ID).Data(do.DataSource{NextSyncAt: next}).Update()
+	return err
+}
+
+// finishSync 统一回写运行记录与数据源上的最近一次同步状态。
+func finishSync(ctx context.Context, runID, sourceID string, started time.Time, fetched, written, subjects, fields int, runErr error) error {
+	now := gtime.Now()
+	status, message := SyncStatusSuccess, ""
+	if runErr != nil {
+		status = SyncStatusFailed
+		message = truncateText(runErr.Error(), 1000)
+	}
+	_, updateErr := dao.DataSourceSyncRun.Ctx(ctx).Where("id", runID).Data(do.DataSourceSyncRun{
+		RunStatus: status, FetchedRows: fetched, WrittenRows: written,
+		UpdatedSubjects: subjects, UpdatedFields: fields, Error: message,
+		FinishedAt: now, DurationMs: int(time.Since(started).Milliseconds()),
+	}).Update()
+	_, _ = dao.DataSource.Ctx(ctx).Where("id", sourceID).Data(do.DataSource{
+		LastSyncedAt: now, LastSyncStatus: status, LastSyncError: message,
+	}).Update()
+	if updateErr != nil {
+		return updateErr
+	}
+	return runErr
+}
+
+func truncateText(text string, limit int) string {
+	if len(text) <= limit {
+		return text
+	}
+	return text[:limit]
+}
+
+// encodeCells 只保留数据源有效列,空值也写入(原始数据是落地层,保留形状)。
+func encodeCells(config SourceConfig, cells map[string]string) ([]byte, error) {
+	return json.Marshal(normalizeCells(config, cells))
+}
+
+func decodeSourceConfig(text string, config *SourceConfig) error {
+	if strings.TrimSpace(text) == "" {
+		return nil
+	}
+	return json.Unmarshal([]byte(text), config)
+}

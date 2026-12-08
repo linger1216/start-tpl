@@ -1,0 +1,149 @@
+package datasystem
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestValidateSourceByType(t *testing.T) {
+	fields := []SourceField{{Key: "xing_ming", Header: "姓名"}}
+	cases := []struct {
+		name       string
+		sourceType string
+		config     SourceConfig
+		wantErr    string
+	}{
+		{"excel ok", SourceTypeExcel, SourceConfig{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2, Fields: fields}, ""},
+		{"excel no sheet", SourceTypeExcel, SourceConfig{HeaderRow: 1, DataStartRow: 2, Fields: fields}, "请选择工作表"},
+		{"http ok", SourceTypeHTTP, SourceConfig{Fields: fields, HTTP: &HTTPSource{URL: "https://example.com/rows", Method: "GET"}}, ""},
+		{"http no url", SourceTypeHTTP, SourceConfig{Fields: fields, HTTP: &HTTPSource{Method: "GET"}}, "请填写接口地址"},
+		{"http bad scheme", SourceTypeHTTP, SourceConfig{Fields: fields, HTTP: &HTTPSource{URL: "file:///etc/passwd"}}, "只支持 http 或 https"},
+		{"http bad method", SourceTypeHTTP, SourceConfig{Fields: fields, HTTP: &HTTPSource{URL: "https://example.com", Method: "PUT"}}, "只支持 GET 或 POST"},
+		{"db ok", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
+			Type: "mysql", Host: "127.0.0.1", Port: 3306, Name: "db", User: "u", Table: "t",
+		}}, ""},
+		{"db other driver", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
+			Type: "pgsql", Host: "127.0.0.1", Port: 5432, Name: "db", User: "u", Table: "t",
+		}}, "数据库只支持 mysql"},
+		{"db operator", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
+			Type: "mysql", Host: "h", Port: 3306, Name: "db", User: "u", Table: "t",
+			Conditions: []DatabaseCondition{{Column: "status", Operator: "drop"}},
+		}}, "不受支持"},
+		{"db order injection", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
+			Type: "mysql", Host: "h", Port: 3306, Name: "db", User: "u", Table: "t", OrderBy: "id; drop table x",
+		}}, "排序规则"},
+		{"no fields", SourceTypeExcel, SourceConfig{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2}, "请选择 1 至"},
+	}
+	for _, item := range cases {
+		err := ValidateSource(item.sourceType, item.config)
+		switch {
+		case item.wantErr == "" && err != nil:
+			t.Fatalf("%s: 期望通过,得到 %v", item.name, err)
+		case item.wantErr != "" && (err == nil || !strings.Contains(err.Error(), item.wantErr)):
+			t.Fatalf("%s: 期望包含 %q,得到 %v", item.name, item.wantErr, err)
+		}
+	}
+}
+
+func TestFetchHTTPRows(t *testing.T) {
+	body := `{"data":{"rows":[{"name":"张三","phone":"13800138000"},{"name":"","phone":"13900139000"}]}}`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer secret" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		_, _ = w.Write([]byte(body))
+	}))
+	defer server.Close()
+
+	source := Source{
+		SourceType: SourceTypeHTTP,
+		Config: SourceConfig{
+			HTTP:   &HTTPSource{URL: server.URL, Method: "GET", Token: "secret", RowsPath: "data.rows"},
+			Fields: []SourceField{{Key: "xing_ming", Header: "name"}, {Key: "shou_ji", Header: "phone"}},
+		},
+	}
+	rows, issues, err := FetchSourceRows(t.Context(), source)
+	if err != nil {
+		t.Fatalf("取数失败: %v", err)
+	}
+	if len(rows) != 2 || len(issues) != 0 {
+		t.Fatalf("拿到 %d 行 / %d 个问题,期望 2 / 0", len(rows), len(issues))
+	}
+	if rows[0]["xing_ming"] != "张三" || rows[0]["shou_ji"] != "13800138000" {
+		t.Fatalf("首行内容不对: %#v", rows[0])
+	}
+	// 空值不写入,治理会按「源值为空」处理。
+	if _, ok := rows[1]["xing_ming"]; ok {
+		t.Fatalf("空字段不应写入: %#v", rows[1])
+	}
+}
+
+func TestFetchHTTPRowsRejectsNonArray(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"rows":{"a":1}}`))
+	}))
+	defer server.Close()
+	source := Source{SourceType: SourceTypeHTTP, Config: SourceConfig{
+		HTTP: &HTTPSource{URL: server.URL, Method: "GET"}, Fields: []SourceField{{Key: "a", Header: "a"}},
+	}}
+	if _, _, err := FetchSourceRows(t.Context(), source); err == nil || !strings.Contains(err.Error(), "应为数组") {
+		t.Fatalf("期望数组校验失败,得到 %v", err)
+	}
+}
+
+func TestFetchHTTPRowsRejectsBadToken(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	defer server.Close()
+	source := Source{SourceType: SourceTypeHTTP, Config: SourceConfig{
+		HTTP: &HTTPSource{URL: server.URL, Token: "wrong"}, Fields: []SourceField{{Key: "a", Header: "a"}},
+	}}
+	if _, _, err := FetchSourceRows(t.Context(), source); err == nil || !strings.Contains(err.Error(), "HTTP 401") {
+		t.Fatalf("期望状态码报错,得到 %v", err)
+	}
+}
+
+func TestLocateRows(t *testing.T) {
+	var payload any
+	if err := json.Unmarshal([]byte(`{"a":{"b":{"c":[1,2]}}}`), &payload); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := locateRows(payload, "a.b.c")
+	if err != nil || len(rows) != 2 {
+		t.Fatalf("点路径下钻失败: %v %v", rows, err)
+	}
+	if _, err = locateRows(payload, "a.missing"); err == nil {
+		t.Fatal("缺失路径应当报错")
+	}
+}
+
+func TestNextSyncTimeManual(t *testing.T) {
+	if next, err := nextSyncTime(&SyncSchedule{Mode: "manual"}, time.Now()); err != nil || next != nil {
+		t.Fatalf("手动模式应不排期: %v %v", next, err)
+	}
+	next, err := nextSyncTime(&SyncSchedule{Mode: "interval", IntervalSeconds: 60}, time.Now())
+	if err != nil {
+		t.Fatalf("间隔模式应算出下次时间: %v", err)
+	}
+	if next == nil || !next.Time.After(time.Now()) {
+		t.Fatalf("下次时间应在将来: %v", next)
+	}
+}
+
+func TestMaskSourceCredentials(t *testing.T) {
+	config := SourceConfig{
+		HookToken: "hook-secret",
+		HTTP:      &HTTPSource{Token: "api-secret"},
+		Database:  &DatabaseSource{Password: "db-secret"},
+	}
+	maskSourceCredentials(&config)
+	if config.HookToken != "" || config.HTTP.Token != maskedCredential || config.Database.Password != maskedCredential {
+		t.Fatalf("凭据未打码: %#v", config)
+	}
+}

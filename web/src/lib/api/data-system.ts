@@ -12,14 +12,88 @@ type ResourceRow = {
 
 export type SourceField = { key: string; header: string; required?: boolean };
 
+/** 数据源对接方式:Excel 上传、接口拉取、数据库表读取。 */
+export type SourceType = "excel" | "http" | "database";
+
+export type HTTPSource = {
+	method: string;
+	url: string;
+	headers?: Record<string, string>;
+	/** 读取时被服务端打码;留原值表示不修改。 */
+	token?: string;
+	/** 数据所在字段路径,如 data.rows;为空表示响应本身是数组。 */
+	rowsPath?: string;
+	timeoutSeconds?: number;
+};
+
+/** 结构化筛选条件:列 + 运算符 + 值,不接收裸 SQL。 */
+export type DatabaseCondition = { column: string; operator: string; value?: string };
+
+export type DatabaseSource = {
+	type: string;
+	host: string;
+	port: number;
+	name: string;
+	user: string;
+	/** 读取时被服务端打码;留原值表示不修改。 */
+	password?: string;
+	table: string;
+	conditions?: DatabaseCondition[];
+	match?: "and" | "or";
+	orderBy?: string;
+	limit?: number;
+};
+
+export type SyncSchedule = {
+	mode: "manual" | "interval" | "cron";
+	intervalSeconds?: number;
+	cron?: string;
+	timezone?: string;
+};
+
+export type SourceConfig = {
+	fields: SourceField[];
+	sheet?: string;
+	headerRow?: number;
+	dataStartRow?: number;
+	http?: HTTPSource;
+	database?: DatabaseSource;
+	schedule?: SyncSchedule;
+};
+
 export type DataSourceInput = {
 	name: string;
-	sourceType: "excel";
-	config: { sheet: string; headerRow: number; dataStartRow: number; fields: SourceField[] };
+	sourceType: SourceType;
+	config: SourceConfig;
 	share: Status;
 	status: Status;
 };
-export type DataSource = DataSourceInput & ResourceRow;
+export type DataSource = DataSourceInput &
+	ResourceRow & {
+		/** 同步状态由服务端维护,只读。 */
+		nextSyncAt?: string;
+		lastSyncedAt?: string;
+		lastSyncStatus?: string;
+		lastSyncError?: string;
+	};
+
+export type SyncRunStatus = "pending" | "running" | "success" | "failed";
+export type SyncTriggerKind = "hook" | "schedule" | "manual";
+
+/** 一次同步运行的记录:取到多少行、更新了多少档案与字段。 */
+export type SyncRun = ResourceRow & {
+	sourceId: string;
+	triggerKind: SyncTriggerKind;
+	runStatus: SyncRunStatus;
+	fetchedRows: number;
+	writtenRows: number;
+	updatedSubjects: number;
+	updatedFields: number;
+	error?: string;
+	startedAt?: string;
+	finishedAt?: string;
+	durationMs?: number;
+};
 
 export type ValueType = "text" | "date" | "number" | "boolean";
 export type FieldValue = string | number | boolean | null;
@@ -260,6 +334,33 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 
 export const dataApi = {
 	sources: dataResource<DataSource, DataSourceInput>("/data-sources"),
+	syncRuns: {
+		list: {
+			queryOptions: (sourceId: string, page = 1, pageSize = 20) =>
+				queryOptions({
+					queryKey: ["data-system", "/data-source-syncs", sourceId, page, pageSize],
+					queryFn: ({ signal }) =>
+						apiRequest<Page<SyncRun>>("GET", "/data-source-syncs", {
+							query: { sourceId, page, pageSize },
+							signal,
+						}),
+				}),
+		},
+		request: {
+			mutationOptions: () =>
+				mutationOptions({
+					mutationFn: (sourceId: string) =>
+						apiRequest<SyncRun>("POST", `/data-sources/${encodeURIComponent(sourceId)}/syncs`),
+				}),
+		},
+		token: {
+			mutationOptions: () =>
+				mutationOptions({
+					mutationFn: (sourceId: string) =>
+						apiRequest<{ token: string }>("POST", `/data-sources/${encodeURIComponent(sourceId)}/sync-token`),
+				}),
+		},
+	},
 	rawRecords: dataResource<RawRecordRow, RawRecord>("/data-raw-records"),
 	pipelines: dataResource<DataPipeline, DataPipelineInput>("/data-pipelines"),
 	mappings: dataResource<DataMapping, DataMappingInput>("/data-mappings"),
