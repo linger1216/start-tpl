@@ -1,12 +1,9 @@
 package datasystem
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -25,6 +22,11 @@ const (
 	maxHTTPRows      = 50000
 	maxHTTPHeaderKey = 20
 	defaultTimeout   = 30 * time.Second
+	// 接口分页与时间窗口的默认值。
+	defaultHTTPPageSize = 200
+	defaultHTTPMaxPages = 50
+	minWindowMinutes    = 5
+	maxWindowMinutes    = 30 * 24 * 60
 )
 
 var (
@@ -105,63 +107,44 @@ func fetchHTTPRows(ctx context.Context, source Source) ([]map[string]string, []I
 	if err := validateHTTPSource(config); err != nil {
 		return nil, nil, configError(err)
 	}
-	method := strings.ToUpper(strings.TrimSpace(config.Method))
-	if method == "" {
-		method = http.MethodGet
+	pageSize := config.PageSize
+	if pageSize <= 0 {
+		pageSize = defaultHTTPPageSize
 	}
-	timeout := defaultTimeout
-	if config.TimeoutSeconds > 0 {
-		timeout = time.Duration(config.TimeoutSeconds) * time.Second
+	maxPages := 1
+	start := 0
+	if strings.TrimSpace(config.PageParam) != "" {
+		maxPages = config.MaxPages
+		if maxPages <= 0 {
+			maxPages = defaultHTTPMaxPages
+		}
+		start = config.PageStart
+		if start < 1 {
+			start = 1
+		}
 	}
-	request, err := http.NewRequestWithContext(ctx, method, strings.TrimSpace(config.URL), nil)
-	if err != nil {
-		return nil, nil, configError(err)
-	}
-	for key, value := range config.Headers {
-		request.Header.Set(strings.TrimSpace(key), value)
-	}
-	if config.Token != "" && request.Header.Get("Authorization") == "" {
-		request.Header.Set("Authorization", "Bearer "+config.Token)
-	}
-	client := &http.Client{Timeout: timeout}
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, nil, fmt.Errorf("请求接口失败: %w", err)
-	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxHTTPBodyBytes+1))
-	if err != nil {
-		return nil, nil, fmt.Errorf("读取接口响应失败: %w", err)
-	}
-	if int64(len(body)) > maxHTTPBodyBytes {
-		return nil, nil, fmt.Errorf("接口响应超过 %d MB", maxHTTPBodyBytes>>20)
-	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, nil, fmt.Errorf("接口返回 HTTP %d", response.StatusCode)
-	}
-	var payload any
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	if err = decoder.Decode(&payload); err != nil {
-		return nil, nil, fmt.Errorf("接口响应不是合法 JSON: %w", err)
-	}
-	records, err := locateRows(payload, config.RowsPath)
-	if err != nil {
-		return nil, nil, err
-	}
-	rows := make([]map[string]string, 0, len(records))
+	rows := make([]map[string]string, 0)
 	issues := make([]Issue, 0)
-	for index, record := range records {
-		if len(rows) >= maxHTTPRows {
-			issues = append(issues, Issue{Code: "row_limit", Message: fmt.Sprintf("单次最多取 %d 行,其余已忽略", maxHTTPRows)})
+	for page := start; page < start+maxPages; page++ {
+		records, err := requestHTTPPage(ctx, config, page, pageSize, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		for index, record := range records {
+			if len(rows) >= maxHTTPRows {
+				issues = append(issues, Issue{Code: "row_limit", Message: fmt.Sprintf("单次最多取 %d 行,其余已忽略", maxHTTPRows)})
+				return rows, issues, nil
+			}
+			row, problem := projectRecord(record, source.Config.Fields)
+			if problem != "" {
+				issues = append(issues, Issue{Code: "invalid_row", Message: problem, Row: index + 1})
+				continue
+			}
+			rows = append(rows, row)
+		}
+		if start == 0 || len(records) < pageSize {
 			break
 		}
-		row, problem := projectRecord(record, source.Config.Fields)
-		if problem != "" {
-			issues = append(issues, Issue{Code: "invalid_row", Message: problem, Row: index + 1})
-			continue
-		}
-		rows = append(rows, row)
 	}
 	return rows, issues, nil
 }

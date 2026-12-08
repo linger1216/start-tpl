@@ -42,6 +42,22 @@ type HTTPSource struct {
 	Token          string            `json:"token,omitempty"`
 	RowsPath       string            `json:"rowsPath,omitempty"`
 	TimeoutSeconds int               `json:"timeoutSeconds,omitempty"`
+
+	// 分页:页码从 PageStart 开始,每页 PageSize 条,最多 MaxPages 页。
+	PageParam     string `json:"pageParam,omitempty"`
+	PageSizeParam string `json:"pageSizeParam,omitempty"`
+	PageStart     int    `json:"pageStart,omitempty"`
+	PageSize      int    `json:"pageSize,omitempty"`
+	MaxPages      int    `json:"maxPages,omitempty"`
+
+	// 时间窗口:把窗口起止作为查询参数传给对方,只取时间列落在最近 WindowMinutes 内的行。
+	// 两项缺一就走全量重灌。
+	StartTimeParam string `json:"startTimeParam,omitempty"`
+	EndTimeParam   string `json:"endTimeParam,omitempty"`
+	TimeFormat     string `json:"timeFormat,omitempty"` // datetime | unix | unix_ms
+	WindowColumn   string `json:"windowColumn,omitempty"`
+	KeyColumn      string `json:"keyColumn,omitempty"`
+	WindowMinutes  int    `json:"windowMinutes,omitempty"`
 }
 
 // DatabaseCondition 是数据库取数的一个筛选条件。只做「列 运算符 值」,
@@ -65,6 +81,12 @@ type DatabaseSource struct {
 	Match      string              `json:"match,omitempty"`
 	OrderBy    string              `json:"orderBy,omitempty"`
 	Limit      int                 `json:"limit,omitempty"`
+
+	// 窗口增量:只取时间列落在最近 WindowMinutes 内的行。
+	// 两项缺一就走全量重灌。
+	WindowColumn  string `json:"windowColumn,omitempty"`
+	KeyColumn     string `json:"keyColumn,omitempty"`
+	WindowMinutes int    `json:"windowMinutes,omitempty"`
 }
 
 // SyncSchedule 决定这个数据源由谁、什么时候触发同步。manual 表示只手动或推送触发。

@@ -1,6 +1,7 @@
 package datasystem
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -145,5 +146,81 @@ func TestMaskSourceCredentials(t *testing.T) {
 	maskSourceCredentials(&config)
 	if config.HookToken != "" || config.HTTP.Token != maskedCredential || config.Database.Password != maskedCredential {
 		t.Fatalf("凭据未打码: %#v", config)
+	}
+}
+
+func TestHTTPWindowPagination(t *testing.T) {
+	var starts []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		starts = append(starts, r.URL.Query().Get("start"))
+		page := r.URL.Query().Get("page")
+		rows := []map[string]any{{"id": "1", "ts": "2026-12-01 10:00:00", "name": "甲"}, {"id": "2", "ts": "2026-12-01 11:00:00", "name": "乙"}}
+		if page != "1" {
+			rows = []map[string]any{{"id": "3", "ts": "2026-12-01 12:00:00", "name": "丙"}}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"rows": rows})
+	}))
+	defer server.Close()
+
+	source := Source{SourceType: SourceTypeHTTP, Config: SourceConfig{
+		HTTP: &HTTPSource{
+			URL: server.URL, RowsPath: "rows", PageParam: "page", PageSizeParam: "size", PageStart: 1, PageSize: 2, MaxPages: 5,
+			StartTimeParam: "start", EndTimeParam: "end", TimeFormat: "datetime",
+			WindowColumn: "ts", KeyColumn: "id", WindowMinutes: 60,
+		},
+		Fields: []SourceField{{Key: "xing_ming", Header: "name"}},
+	}}
+	win := timeWindow{From: time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local), To: time.Date(2026, 12, 1, 12, 0, 0, 0, time.Local)}
+	rows, truncated, issues, err := FetchWindowRows(context.Background(), source, win)
+	if err != nil || len(issues) != 0 || truncated {
+		t.Fatalf("rows=%d issues=%v truncated=%v err=%v", len(rows), issues, truncated, err)
+	}
+	if len(rows) != 3 || rows[0].At.Hour() != 10 || rows[2].At.Hour() != 12 {
+		t.Fatalf("unexpected rows: %+v", rows)
+	}
+	if rows[0].Key != "1" {
+		t.Fatalf("key = %q", rows[0].Key)
+	}
+	if len(starts) == 0 || starts[0] != "2026-12-01 09:00:00" {
+		t.Fatalf("window param not sent: %v", starts)
+	}
+}
+
+func TestParseWindowTime(t *testing.T) {
+	if _, ok := parseWindowTime("2026-12-01 10:00:00", "datetime"); !ok {
+		t.Fatal("datetime should parse")
+	}
+	if _, ok := parseWindowTime("1796000000", "unix"); !ok {
+		t.Fatal("unix should parse")
+	}
+	if _, ok := parseWindowTime("1796000000000", "unix_ms"); !ok {
+		t.Fatal("unix_ms should parse")
+	}
+	if _, ok := parseWindowTime("不是时间", "datetime"); ok {
+		t.Fatal("garbage should not parse")
+	}
+}
+
+func TestValidateWindowConfig(t *testing.T) {
+	base := SourceConfig{Fields: []SourceField{{Key: "xing_ming", Header: "name"}}}
+	httpConfig := func(config HTTPSource) error {
+		config.URL = "http://example.com"
+		item := base
+		item.HTTP = &config
+		return ValidateSource(SourceTypeHTTP, item)
+	}
+	if err := httpConfig(HTTPSource{WindowColumn: "ts", StartTimeParam: "start", KeyColumn: "id", WindowMinutes: 60}); err != nil {
+		t.Fatalf("unexpected: %v", err)
+	}
+	if err := httpConfig(HTTPSource{WindowColumn: "ts", KeyColumn: "id", WindowMinutes: 60}); err == nil || !strings.Contains(err.Error(), "开始时间参数") {
+		t.Fatalf("want start param error, got %v", err)
+	}
+	if err := httpConfig(HTTPSource{WindowColumn: "ts", StartTimeParam: "start", KeyColumn: "id", WindowMinutes: 1}); err == nil || !strings.Contains(err.Error(), "同步窗口") {
+		t.Fatalf("want window error, got %v", err)
+	}
+	item := base
+	item.Database = &DatabaseSource{Type: "mysql", Host: "h", Port: 3306, Name: "n", User: "u", Table: "t", WindowColumn: "updated at", KeyColumn: "id", WindowMinutes: 60}
+	if err := ValidateSource(SourceTypeDatabase, item); err == nil || !strings.Contains(err.Error(), "时间列") {
+		t.Fatalf("want column error, got %v", err)
 	}
 }

@@ -70,6 +70,21 @@ func validateHTTPSource(config *HTTPSource) error {
 	if err := validateHeaderMap(config.Headers); err != nil {
 		return err
 	}
+	if config.PageSize < 0 || config.PageSize > 1000 {
+		return fmt.Errorf("每页条数应在 1 至 1000")
+	}
+	if config.MaxPages < 0 || config.MaxPages > 500 {
+		return fmt.Errorf("最多页数应在 1 至 500")
+	}
+	if config.TimeFormat != "" && config.TimeFormat != "datetime" && config.TimeFormat != "unix" && config.TimeFormat != "unix_ms" {
+		return fmt.Errorf("时间格式只能是日期时间、秒级或毫秒级时间戳")
+	}
+	if config.WindowMinutes < 0 || (config.WindowMinutes > 0 && (config.WindowMinutes < minWindowMinutes || config.WindowMinutes > maxWindowMinutes)) {
+		return fmt.Errorf("同步窗口应在 %d 至 %d 分钟", minWindowMinutes, maxWindowMinutes)
+	}
+	if config.WindowMinutes > 0 && (strings.TrimSpace(config.WindowColumn) == "" || strings.TrimSpace(config.StartTimeParam) == "" || strings.TrimSpace(config.KeyColumn) == "") {
+		return fmt.Errorf("启用同步窗口需要填写时间列、开始时间参数和唯一列")
+	}
 	return nil
 }
 
@@ -115,6 +130,17 @@ func validateDatabaseSource(config *DatabaseSource) error {
 	// 排序同样是白名单:只允许「列 [asc|desc]」,不接收任意 SQL 片段。
 	if order := strings.TrimSpace(config.OrderBy); order != "" && !orderByPattern.MatchString(order) {
 		return fmt.Errorf("排序规则只能填写列名,可带 asc 或 desc")
+	}
+	if config.WindowMinutes < 0 || (config.WindowMinutes > 0 && (config.WindowMinutes < minWindowMinutes || config.WindowMinutes > maxWindowMinutes)) {
+		return fmt.Errorf("同步窗口应在 %d 至 %d 分钟", minWindowMinutes, maxWindowMinutes)
+	}
+	if config.WindowMinutes > 0 {
+		if !identifierPattern.MatchString(strings.TrimSpace(config.WindowColumn)) {
+			return fmt.Errorf("时间列只能包含字母、数字、下划线")
+		}
+		if !identifierPattern.MatchString(strings.TrimSpace(config.KeyColumn)) {
+			return fmt.Errorf("唯一列只能包含字母、数字、下划线")
+		}
 	}
 	return nil
 }

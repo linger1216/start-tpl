@@ -1,6 +1,10 @@
 package schema_test
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/gogf/gf/v2/frame/g"
@@ -21,6 +25,27 @@ var flowTables = map[string]bool{
 	"sys_notification_attempt":  true,
 	"sys_job_execution":         true,
 	"tc_log":                    true,
+}
+
+// migrationTables 列出本仓库迁移建的表。库里可能有联调用的外部表,不归本系统管。
+func migrationTables(t *testing.T) map[string]bool {
+	t.Helper()
+	pattern := regexp.MustCompile("(?is)create\\s+table\\s+(?:if\\s+not\\s+exists\\s+)?`?([a-z0-9_]+)`?")
+	files, err := filepath.Glob("../../../migrations/mysql/*.sql")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("读迁移目录: %v", err)
+	}
+	tables := map[string]bool{}
+	for _, file := range files {
+		content, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatalf("读 %s: %v", file, err)
+		}
+		for _, match := range pattern.FindAllStringSubmatch(string(content), -1) {
+			tables[strings.ToLower(match[1])] = true
+		}
+	}
+	return tables
 }
 
 func TestUnifiedSchema(t *testing.T) {
@@ -57,9 +82,10 @@ func TestUnifiedSchema(t *testing.T) {
 		}
 	}
 
+	owned := migrationTables(t)
 	for _, row := range tables {
 		table := row["name"].String()
-		if flowTables[table] {
+		if flowTables[table] || !owned[table] {
 			continue
 		}
 		for _, field := range []string{"id", "created_at", "updated_at", "deleted_at", "created_by", "updated_by", "status"} {

@@ -276,6 +276,10 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	if err = decodeSourceConfig(row.ConfigJson, &source.Config); err != nil {
 		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, 0, err)
 	}
+	// 配了时间窗口的源只覆盖窗口内的行,窗口外的历史行原样保留。
+	if win := sourceWindow(source, started); win != nil {
+		return runWindowSync(ctx, runID, source, actor, *win, started)
+	}
 	rows, issues, err := FetchSourceRows(ctx, source)
 	if err != nil {
 		return finishSync(ctx, runID, sourceID, started, 0, 0, 0, 0, err)
@@ -322,6 +326,82 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 		_ = err
 	}
 	return finishSync(ctx, runID, sourceID, started, len(rows), written, subjects, fields, nil)
+}
+
+// runWindowSync 只取时间窗口内的行,窗口内按唯一列替换,只治理本次取到的行。
+func runWindowSync(ctx context.Context, runID string, source Source, actor Actor, win timeWindow, started time.Time) error {
+	rows, truncated, issues, err := FetchWindowRows(ctx, source, win)
+	if err != nil {
+		return finishSync(ctx, runID, source.ID, started, 0, 0, 0, 0, err)
+	}
+	for _, issue := range issues {
+		if issue.Blocking {
+			return finishSync(ctx, runID, source.ID, started, len(rows), 0, 0, 0, errors.New(issue.Message))
+		}
+	}
+	// 没取全就不能判「源里删了」,整轮不写。
+	if truncated {
+		return finishSync(ctx, runID, source.ID, started, len(rows), 0, 0, 0, errors.New("窗口内数据超过单次上限,本次未写入;请缩短同步窗口"))
+	}
+	// 窗口内没有数据时保持原样:接口抖动返回空不等于源里全删。
+	if len(rows) == 0 {
+		if err := advanceNextSyncFromSource(ctx, source); err != nil {
+			_ = err
+		}
+		return finishSync(ctx, runID, source.ID, started, 0, 0, 0, 0, nil)
+	}
+
+	written := 0
+	if err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		// 删掉窗口内的旧行、按唯一列命中的旧行,以及切窗口之前的全量遗留行。
+		if _, err := dao.DataRawRecord.Ctx(ctx).TX(tx).Where("source_id", source.ID).
+			Where("(source_time >= ? AND source_time < ?) OR source_time IS NULL OR source_key IS NULL", windowTimeText(win.From), windowTimeText(win.To)).
+			Unscoped().Delete(); err != nil {
+			return err
+		}
+		// 时间列被改到窗口外的行,只靠窗口圈不到,得按唯一列再删一次。
+		keys := make([]string, 0, len(rows))
+		for _, item := range rows {
+			keys = append(keys, item.Key)
+		}
+		for start := 0; start < len(keys); start += 500 {
+			end := min(start+500, len(keys))
+			if _, err := dao.DataRawRecord.Ctx(ctx).TX(tx).Where("source_id", source.ID).
+				WhereIn("source_key", keys[start:end]).Unscoped().Delete(); err != nil {
+				return err
+			}
+		}
+		for _, item := range rows {
+			cells, err := encodeCells(source.Config, item.Cells)
+			if err != nil {
+				return err
+			}
+			if _, err = dao.DataRawRecord.Ctx(ctx).TX(tx).Data(do.DataRawRecord{
+				Id: ids.New(), SourceId: source.ID, CellsJson: string(cells),
+				SourceKey: item.Key, SourceTime: gtime.NewFromTime(item.At),
+				Status: 1, CreatedBy: actor.ID, UpdatedBy: actor.ID,
+			}).Insert(); err != nil {
+				return err
+			}
+			written++
+		}
+		return nil
+	}); err != nil {
+		return finishSync(ctx, runID, source.ID, started, len(rows), 0, 0, 0, err)
+	}
+
+	cells := make([]map[string]string, 0, len(rows))
+	for _, item := range rows {
+		cells = append(cells, item.Cells)
+	}
+	subjects, fields, err := syncGovernedRows(ctx, actor, source, cells)
+	if err != nil {
+		return finishSync(ctx, runID, source.ID, started, len(rows), written, 0, 0, err)
+	}
+	if err = advanceNextSyncFromSource(ctx, source); err != nil {
+		_ = err
+	}
+	return finishSync(ctx, runID, source.ID, started, len(rows), written, subjects, fields, nil)
 }
 
 // syncGovernedRows 对数据源下每个启用的治理配置跑一遍治理并写档案。

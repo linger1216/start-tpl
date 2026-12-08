@@ -21,28 +21,32 @@ type DataRawRecordDao struct {
 
 // DataRawRecordColumns defines and stores column names for the table data_raw_record.
 type DataRawRecordColumns struct {
-	Id        string //
-	SourceId  string //
-	CellsJson string // 业务键 → 原始单元格文本
-	CreatedAt string //
-	UpdatedAt string //
-	DeletedAt string //
-	CreatedBy string //
-	UpdatedBy string //
-	Status    string //
+	Id         string //
+	SourceId   string //
+	CellsJson  string // 业务键 → 原始单元格文本
+	CreatedAt  string //
+	UpdatedAt  string //
+	DeletedAt  string //
+	CreatedBy  string //
+	UpdatedBy  string //
+	Status     string //
+	SourceTime string // 该行在源侧时间列上的取值,窗口增量用来圈定覆盖范围
+	SourceKey  string //
 }
 
 // dataRawRecordColumns holds the columns for the table data_raw_record.
 var dataRawRecordColumns = DataRawRecordColumns{
-	Id:        "id",
-	SourceId:  "source_id",
-	CellsJson: "cells_json",
-	CreatedAt: "created_at",
-	UpdatedAt: "updated_at",
-	DeletedAt: "deleted_at",
-	CreatedBy: "created_by",
-	UpdatedBy: "updated_by",
-	Status:    "status",
+	Id:         "id",
+	SourceId:   "source_id",
+	CellsJson:  "cells_json",
+	CreatedAt:  "created_at",
+	UpdatedAt:  "updated_at",
+	DeletedAt:  "deleted_at",
+	CreatedBy:  "created_by",
+	UpdatedBy:  "updated_by",
+	Status:     "status",
+	SourceTime: "source_time",
+	SourceKey:  "source_key",
 }
 
 // NewDataRawRecordDao creates and returns a new DAO object for table data access.

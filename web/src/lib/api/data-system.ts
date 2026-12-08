@@ -24,6 +24,21 @@ export type HTTPSource = {
 	/** 数据所在字段路径,如 data.rows;为空表示响应本身是数组。 */
 	rowsPath?: string;
 	timeoutSeconds?: number;
+
+	/** 页码分页:参数名可配,起始页 1 或 0。 */
+	pageParam?: string;
+	pageSizeParam?: string;
+	pageStart?: number;
+	pageSize?: number;
+	maxPages?: number;
+
+	/** 时间窗口:只取时间列落在最近 N 分钟内的行,窗口起止按参数名传给对方。 */
+	startTimeParam?: string;
+	endTimeParam?: string;
+	timeFormat?: "datetime" | "unix" | "unix_ms";
+	windowColumn?: string;
+	keyColumn?: string;
+	windowMinutes?: number;
 };
 
 /** 结构化筛选条件:列 + 运算符 + 值,不接收裸 SQL。 */
@@ -42,6 +57,11 @@ export type DatabaseSource = {
 	match?: "and" | "or";
 	orderBy?: string;
 	limit?: number;
+
+	/** 时间窗口增量:只取最近 N 分钟内变更的行,按唯一列去重。三项缺一即退回全量。 */
+	windowColumn?: string;
+	keyColumn?: string;
+	windowMinutes?: number;
 };
 
 export type SyncSchedule = {
