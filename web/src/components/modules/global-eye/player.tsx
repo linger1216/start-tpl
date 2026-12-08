@@ -70,23 +70,22 @@ export function GlobalEyePlayer({
 			}
 		};
 
-		if (video.canPlayType("application/vnd.apple.mpegurl")) {
-			const onError = () => fail();
-			video.addEventListener("error", onError);
-			video.src = url;
-			void video.play().catch(() => {});
-			return () => {
-				video.removeEventListener("error", onError);
-				video.removeAttribute("src");
-				video.load();
-			};
-		}
+		// Chrome 对 application/vnd.apple.mpegurl 也回 "maybe",但原生播放器解不动这类 MPEG-TS
+		// (表现就是黑屏、进度条照样走),所以能用 hls.js 就一律走 hls.js;原生只在 Safari 兜底。
+		const nativeHLS = Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
 
 		void (async () => {
 			const { default: Hls } = await import("hls.js");
 			if (destroyed) return;
 			if (!Hls.isSupported()) {
-				setError({ message: "当前浏览器不支持 HLS 播放" });
+				if (!nativeHLS) {
+					setError({ message: "当前浏览器不支持 HLS 播放" });
+					return;
+				}
+				const onError = () => fail();
+				video.addEventListener("error", onError);
+				video.src = url;
+				void video.play().catch(() => {});
 				return;
 			}
 			const hls = new Hls();
@@ -96,7 +95,11 @@ export function GlobalEyePlayer({
 				if (data.fatal) fail();
 			});
 			void video.play().catch(() => {});
-			destroy = () => hls.destroy();
+			destroy = () => {
+				hls.destroy();
+				video.removeAttribute("src");
+				video.load();
+			};
 		})();
 
 		return () => {
