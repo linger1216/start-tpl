@@ -24,6 +24,7 @@ import {
 } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { pinyinKey } from "#/lib/pinyin-key";
+import { formatLocalMinute } from "#/lib/time";
 import { DetailTable, RowIndex } from "./detail-kit";
 import {
 	ConfigBasics,
@@ -996,6 +997,9 @@ function SourceDetails({ record }: { record: DataSource }) {
 						<Tag variant="outline" className="text-xs">
 							{SCHEDULE_LABELS[record.config.schedule?.mode ?? "manual"]}
 						</Tag>
+						<span className="text-muted-foreground">
+							{record.nextSyncAt ? `下次 ${formatLocalMinute(record.nextSyncAt)}` : "仅手动或推送触发"}
+						</span>
 						{record.lastSyncStatus ? <SyncStatusTag status={record.lastSyncStatus} /> : null}
 						{record.lastSyncedAt ? (
 							<span className="text-muted-foreground">最近 {record.lastSyncedAt}</span>
