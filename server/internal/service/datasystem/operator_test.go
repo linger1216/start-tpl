@@ -144,7 +144,7 @@ func TestCleanTextOperator(t *testing.T) {
 }
 
 func TestValidatePipelineChecksSlots(t *testing.T) {
-	source := SourceConfig{Sheet: "S", HeaderRow: 1, DataStartRow: 2, Fields: []SourceField{{Key: "a", Header: "A"}}}
+	source := SourceConfig{Excel: &ExcelSource{Sheet: "S", HeaderRow: 1, DataStartRow: 2}, Fields: []SourceField{{Key: "a", Header: "A"}}}
 	output := OutputSchema{Fields: []OutputField{{Key: "a", Type: "text"}}}
 	if err := ValidatePipeline(source, []Step{{OperatorID: ""}}, output); err == nil {
 		t.Fatal("缺少 operatorId 的步骤应被拒绝")

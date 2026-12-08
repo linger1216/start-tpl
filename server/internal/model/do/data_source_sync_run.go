@@ -29,4 +29,5 @@ type DataSourceSyncRun struct {
 	CreatedBy       any         //
 	UpdatedBy       any         //
 	Status          any         //
+	DataChanged     any         //
 }

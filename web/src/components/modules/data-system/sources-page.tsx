@@ -105,9 +105,9 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		share: initial?.share ?? 0,
 		status: initial?.status ?? 1,
 		sourceType: (initial?.sourceType ?? "excel") as SourceType,
-		sheet: initial?.config.sheet ?? "",
-		headerRow: initial?.config.headerRow ?? 1,
-		dataStartRow: initial?.config.dataStartRow ?? 2,
+		sheet: initial?.config.excel?.sheet ?? "",
+		headerRow: initial?.config.excel?.headerRow ?? 1,
+		dataStartRow: initial?.config.excel?.dataStartRow ?? 2,
 		http: initial?.config.http ?? emptyHTTP(),
 		database: initial?.config.database ?? emptyDatabase(),
 		schedule: initial?.config.schedule ?? emptySchedule(),
@@ -164,7 +164,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 				fields: sourceFields,
 				schedule,
 				...(type === "excel"
-					? { sheet: config.sheet, headerRow: config.headerRow, dataStartRow: config.dataStartRow }
+					? { excel: { sheet: config.sheet, headerRow: config.headerRow, dataStartRow: config.dataStartRow } }
 					: {}),
 				...(type === "http" ? { http: config.http } : {}),
 				...(type === "database"
@@ -908,10 +908,10 @@ function SourceDetails({ record }: { record: DataSource }) {
 					<DetailRow label="读取位置">
 						<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
 							<Tag variant="outline" className="font-mono text-xs">
-								{record.config.sheet}
+								{record.config.excel?.sheet}
 							</Tag>
 							<span className="text-xs text-muted-foreground">
-								表头第 {record.config.headerRow} 行 · 数据从第 {record.config.dataStartRow} 行起
+								表头第 {record.config.excel?.headerRow} 行 · 数据从第 {record.config.excel?.dataStartRow} 行起
 							</span>
 						</span>
 					</DetailRow>

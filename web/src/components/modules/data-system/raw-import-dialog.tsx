@@ -42,8 +42,8 @@ export function RawImportDialog({
 		writeTemplate({
 			columns: source.config.fields.map((field) => ({ key: field.key, label: field.header, width: 20 })),
 			fileName: `${source.name}-导入模板`,
-			sheetName: source.config.sheet,
-			headerRow: source.config.headerRow,
+			sheetName: source.config.excel?.sheet ?? "",
+			headerRow: source.config.excel?.headerRow ?? 1,
 		});
 	}
 
@@ -67,7 +67,7 @@ export function RawImportDialog({
 				<DialogHeader className="shrink-0">
 					<DialogTitle>导入原始数据</DialogTitle>
 					<DialogDescription>
-						按「{source.name}」的配置读入 {source.config.sheet} 工作表的每一行，不做治理。
+						按「{source.name}」的配置读入 {source.config.excel?.sheet} 工作表的每一行，不做治理。
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody className="space-y-4 pr-1">
@@ -106,7 +106,7 @@ export function RawImportDialog({
 						</div>
 					</div>
 					<p className="text-xs text-muted-foreground">
-						文件里的表头行要与数据源配置一致（第 {source.config.headerRow} 行）。
+						文件里的表头行要与数据源配置一致（第 {source.config.excel?.headerRow} 行）。
 					</p>
 					{error ? (
 						<p role="alert" className="text-sm text-destructive">

@@ -26,7 +26,7 @@ export type BackupScope = "chain" | "pipeline";
 export type BackupSource = {
 	name: string;
 	sourceType: "excel";
-	config: { sheet: string; headerRow: number; dataStartRow: number; fields: SourceField[] };
+	config: { excel: { sheet: string; headerRow: number; dataStartRow: number }; fields: SourceField[] };
 	share: 0 | 1;
 	status: 0 | 1;
 };
@@ -106,9 +106,11 @@ export function buildBackup(input: {
 						name: row.name,
 						sourceType: "excel" as const,
 						config: {
-							sheet: row.config.sheet ?? "",
-							headerRow: row.config.headerRow ?? 1,
-							dataStartRow: row.config.dataStartRow ?? 2,
+							excel: {
+								sheet: row.config.excel?.sheet ?? "",
+								headerRow: row.config.excel?.headerRow ?? 1,
+								dataStartRow: row.config.excel?.dataStartRow ?? 2,
+							},
 							fields: row.config.fields,
 						},
 						share: row.share,
@@ -159,13 +161,17 @@ function parseSource(raw: unknown, index: number): BackupSource {
 	const item = object(raw, `第 ${index + 1} 个数据源`);
 	const config = object(item.config, `数据源「${String(item.name)}」的读取配置`);
 	const fields = Array.isArray(config.fields) ? config.fields : [];
+	// 旧备份文件把三个读取参数放在顶层,新格式放在 excel 里。
+	const excel = config.excel && typeof config.excel === "object" ? (config.excel as Record<string, unknown>) : config;
 	return {
 		name: text(item.name, `第 ${index + 1} 个数据源的名称`),
 		sourceType: "excel",
 		config: {
-			sheet: typeof config.sheet === "string" ? config.sheet : "",
-			headerRow: Number(config.headerRow) || 1,
-			dataStartRow: Number(config.dataStartRow) || 1,
+			excel: {
+				sheet: typeof excel.sheet === "string" ? excel.sheet : "",
+				headerRow: Number(excel.headerRow) || 1,
+				dataStartRow: Number(excel.dataStartRow) || 1,
+			},
 			fields: fields as SourceField[],
 		},
 		share: status(item.share),

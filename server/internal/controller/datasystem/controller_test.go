@@ -105,7 +105,7 @@ func TestDataSystemExcelWorkflow(t *testing.T) {
 		{"key": "登记日期", "header": "登记日期"},
 	}
 	source := map[string]any{"name": "房屋台账-" + suffix, "sourceType": "excel", "share": 0,
-		"config": map[string]any{"sheet": "房屋", "headerRow": 1, "dataStartRow": 2, "fields": fields}}
+		"config": map[string]any{"excel": map[string]any{"sheet": "房屋", "headerRow": 1, "dataStartRow": 2}, "fields": fields}}
 	sourceID := create("/data-sources", source)
 
 	// 算子写在代码注册表里,治理步骤直接引用稳定 ID。

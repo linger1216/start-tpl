@@ -21,34 +21,36 @@ type DataSourceDao struct {
 
 // DataSourceColumns defines and stores column names for the table data_source.
 type DataSourceColumns struct {
-	Id         string //
-	Name       string //
-	SourceType string // excel / http / database
-	ConfigJson string // Excel 工作表、表头和有效输入字段
-	Share      string // 授权范围内是否共享配置
-	CreatedAt  string //
-	UpdatedAt  string //
-	DeletedAt  string //
-	CreatedBy  string //
-	UpdatedBy  string //
-	Status     string //
-	NextSyncAt string // 下次同步时间,空表示不参与定时
+	Id           string //
+	Name         string //
+	SourceType   string // excel / http / database
+	ConfigJson   string // Excel 工作表、表头和有效输入字段
+	Share        string // 授权范围内是否共享配置
+	CreatedAt    string //
+	UpdatedAt    string //
+	DeletedAt    string //
+	CreatedBy    string //
+	UpdatedBy    string //
+	Status       string //
+	NextSyncAt   string // 下次同步时间,空表示不参与定时
+	LastSyncHash string //
 }
 
 // dataSourceColumns holds the columns for the table data_source.
 var dataSourceColumns = DataSourceColumns{
-	Id:         "id",
-	Name:       "name",
-	SourceType: "source_type",
-	ConfigJson: "config_json",
-	Share:      "share",
-	CreatedAt:  "created_at",
-	UpdatedAt:  "updated_at",
-	DeletedAt:  "deleted_at",
-	CreatedBy:  "created_by",
-	UpdatedBy:  "updated_by",
-	Status:     "status",
-	NextSyncAt: "next_sync_at",
+	Id:           "id",
+	Name:         "name",
+	SourceType:   "source_type",
+	ConfigJson:   "config_json",
+	Share:        "share",
+	CreatedAt:    "created_at",
+	UpdatedAt:    "updated_at",
+	DeletedAt:    "deleted_at",
+	CreatedBy:    "created_by",
+	UpdatedBy:    "updated_by",
+	Status:       "status",
+	NextSyncAt:   "next_sync_at",
+	LastSyncHash: "last_sync_hash",
 }
 
 // NewDataSourceDao creates and returns a new DAO object for table data access.

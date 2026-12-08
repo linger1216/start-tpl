@@ -26,7 +26,7 @@ func TestGovernWorkbookUsesExcelRowsAndOriginalHeaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := SourceConfig{Sheet: "房屋", HeaderRow: 2, DataStartRow: 3, Fields: []SourceField{
+	source := SourceConfig{Excel: &ExcelSource{Sheet: "房屋", HeaderRow: 2, DataStartRow: 3}, Fields: []SourceField{
 		{Key: "房屋编码", Header: "房屋编号", Required: true},
 		{Key: "联系人", Header: "负责人"},
 		{Key: "登记日期", Header: "登记日期"},
@@ -91,7 +91,7 @@ func TestGovernWorkbookKeepsNativeExcelDateAndNumericValues(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := SourceConfig{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2, Fields: []SourceField{
+	config := SourceConfig{Excel: &ExcelSource{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2}, Fields: []SourceField{
 		{Key: "编码", Header: "编码"}, {Key: "日期", Header: "日期"}, {Key: "金额", Header: "金额"},
 	}}
 	output := OutputSchema{Fields: []OutputField{
@@ -123,7 +123,7 @@ func TestGovernWorkbookReportsInvalidTypedInputsAtEveryRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config := SourceConfig{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2, Fields: []SourceField{{Key: "有效", Header: "是否有效"}}}
+	config := SourceConfig{Excel: &ExcelSource{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2}, Fields: []SourceField{{Key: "有效", Header: "是否有效"}}}
 	output := OutputSchema{Fields: []OutputField{{Key: "有效", Type: "boolean", FromRaw: "有效"}}}
 	rows, issues, err := GovernWorkbook(file.Bytes(), config, nil, output)
 	if err != nil || len(rows) != 3 || len(issues) != 2 || !issues[0].Blocking || !issues[1].Blocking || issues[0].Row != 2 || issues[1].Row != 5 {
@@ -135,7 +135,7 @@ func TestGovernWorkbookReportsInvalidTypedInputsAtEveryRow(t *testing.T) {
 }
 
 func TestConfigurationReferencesRespectGovernanceOrder(t *testing.T) {
-	source := SourceConfig{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2, Fields: []SourceField{{Key: "日期原文", Header: "登记日期"}}}
+	source := SourceConfig{Excel: &ExcelSource{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2}, Fields: []SourceField{{Key: "日期原文", Header: "登记日期"}}}
 	output := OutputSchema{Fields: []OutputField{{Key: "登记日期", Type: "date"}}}
 	steps := []Step{
 		{OperatorID: "trim", Inputs: map[string]string{"value": "日期原文"}, Outputs: map[string]string{"value": "整理日期"}},
@@ -165,7 +165,7 @@ func TestComputePreviewMatchesFallbackAndGuardsPrimary(t *testing.T) {
 		{Row: 3, Values: engineTestValues(map[string]string{"编码": "\"H003\"", "标准地址": "\"西庭\"", "门牌": "\"13号\""})},
 		{Row: 4, Values: engineTestValues(map[string]string{"片区": "\"西庭\"", "幢": "\"1\"", "门牌": "\"14号\""})},
 	}
-	changes, issues, matched := ComputePreview("房屋.xlsx", Source{ID: "src", Name: "房屋台账", Config: SourceConfig{Sheet: "房屋"}}, Pipeline{ID: "p"}, []Mapping{mapping}, []Subject{second, first}, rows)
+	changes, issues, matched := ComputePreview("房屋.xlsx", Source{ID: "src", Name: "房屋台账", Config: SourceConfig{Excel: &ExcelSource{Sheet: "房屋"}}}, Pipeline{ID: "p"}, []Mapping{mapping}, []Subject{second, first}, rows)
 	if len(changes) != 2 || changes[0].SubjectID != "first" || changes[0].Source.Row != 2 || changes[0].Source.OutputField != "门牌" || changes[1].SubjectID != "second" || changes[1].Source.Row != 4 {
 		t.Fatalf("changes=%+v", changes)
 	}

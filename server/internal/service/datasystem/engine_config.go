@@ -13,13 +13,17 @@ func ValidateSource(sourceType string, config SourceConfig) error {
 	if err := validateSourceFields(config); err != nil {
 		return err
 	}
+	// 配置块要跟对接方式对上:接口源带着 Excel 参数只会在同步时才暴露。
+	if config.Excel != nil && sourceType != SourceTypeExcel {
+		return fmt.Errorf("只有 Excel 数据源可以配置工作表读取参数")
+	}
 	switch sourceType {
 	case SourceTypeHTTP:
 		return validateHTTPSource(config.HTTP)
 	case SourceTypeDatabase:
 		return validateDatabaseSource(config.Database)
 	default:
-		return validateExcelSource(config)
+		return validateExcelSource(config.Excel)
 	}
 }
 
@@ -44,8 +48,8 @@ func validateSourceFields(config SourceConfig) error {
 	return nil
 }
 
-func validateExcelSource(config SourceConfig) error {
-	if strings.TrimSpace(config.Sheet) == "" {
+func validateExcelSource(config *ExcelSource) error {
+	if config == nil || strings.TrimSpace(config.Sheet) == "" {
 		return fmt.Errorf("请选择工作表")
 	}
 	if config.HeaderRow < 1 || config.DataStartRow <= config.HeaderRow || config.DataStartRow > xlsx.MaxRows {

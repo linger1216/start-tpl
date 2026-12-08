@@ -47,16 +47,17 @@ func GovernWorkbook(file []byte, config SourceConfig, steps []Step, output Outpu
 	if err := ValidatePipeline(config, steps, output); err != nil {
 		return nil, nil, err
 	}
+	excel := config.ExcelSpec()
 	rows := make([]GovernedRow, 0)
 	issues := make([]Issue, 0)
 	var columns []sourceColumn
 	var headersValid bool
-	err := xlsx.ReadSheet(file, config.Sheet, func(row int, cells xlsx.SheetRow) {
+	err := xlsx.ReadSheet(file, excel.Sheet, func(row int, cells xlsx.SheetRow) {
 		switch {
-		case row == config.HeaderRow:
-			columns, issues = readSourceHeaders(config, cells.Text)
+		case row == excel.HeaderRow:
+			columns, issues = readSourceHeaders(config, excel.HeaderRow, cells.Text)
 			headersValid = len(issues) == 0
-		case row >= config.DataStartRow && headersValid:
+		case row >= excel.DataStartRow && headersValid:
 			raw := readSourceCells(columns, cells)
 			if len(raw) != 0 {
 				governed, rowIssues := governSourceRow(row, raw, config.Fields, steps, output.Fields)
@@ -68,7 +69,7 @@ func GovernWorkbook(file []byte, config SourceConfig, steps []Step, output Outpu
 	if err != nil {
 		issues = append(issues, Issue{Code: "invalid_workbook", Message: err.Error(), Blocking: true})
 	} else if columns == nil {
-		issues = append(issues, Issue{Code: "missing_header", Message: "工作表没有配置的表头行", Row: config.HeaderRow, Blocking: true})
+		issues = append(issues, Issue{Code: "missing_header", Message: "工作表没有配置的表头行", Row: excel.HeaderRow, Blocking: true})
 	}
 	return rows, issues, nil
 }
@@ -106,7 +107,7 @@ func GovernRows(config SourceConfig, steps []Step, output OutputSchema, rows []m
 	return governed, issues, nil
 }
 
-func readSourceHeaders(config SourceConfig, cells []string) ([]sourceColumn, []Issue) {
+func readSourceHeaders(config SourceConfig, headerRow int, cells []string) ([]sourceColumn, []Issue) {
 	columns := make([]sourceColumn, 0, len(config.Fields))
 	var issues []Issue
 	positions := make(map[string][]int, len(cells))
@@ -120,11 +121,11 @@ func readSourceHeaders(config SourceConfig, cells []string) ([]sourceColumn, []I
 		found := positions[strings.TrimSpace(field.Header)]
 		switch len(found) {
 		case 0:
-			issues = append(issues, sourceIssue("missing_header", fmt.Sprintf("找不到 Excel 表头「%s」", field.Header), field.Key, config.HeaderRow))
+			issues = append(issues, sourceIssue("missing_header", fmt.Sprintf("找不到 Excel 表头「%s」", field.Header), field.Key, headerRow))
 		case 1:
 			columns = append(columns, sourceColumn{index: found[0], key: field.Key, header: cells[found[0]]})
 		default:
-			issues = append(issues, sourceIssue("duplicate_header", fmt.Sprintf("Excel 表头「%s」出现多次", field.Header), field.Key, config.HeaderRow))
+			issues = append(issues, sourceIssue("duplicate_header", fmt.Sprintf("Excel 表头「%s」出现多次", field.Header), field.Key, headerRow))
 		}
 	}
 	return columns, issues

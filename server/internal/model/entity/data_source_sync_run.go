@@ -27,4 +27,5 @@ type DataSourceSyncRun struct {
 	CreatedBy       string      `json:"createdBy"       orm:"created_by"       ` //
 	UpdatedBy       string      `json:"updatedBy"       orm:"updated_by"       ` //
 	Status          int         `json:"status"          orm:"status"           ` //
+	DataChanged     int         `json:"dataChanged"     orm:"data_changed"     ` //
 }

@@ -73,9 +73,7 @@ export type SyncSchedule = {
 
 export type SourceConfig = {
 	fields: SourceField[];
-	sheet?: string;
-	headerRow?: number;
-	dataStartRow?: number;
+	excel?: { sheet: string; headerRow: number; dataStartRow: number };
 	http?: HTTPSource;
 	database?: DatabaseSource;
 	schedule?: SyncSchedule;
@@ -106,6 +104,8 @@ export type SyncRun = ResourceRow & {
 	triggerKind: SyncTriggerKind;
 	runStatus: SyncRunStatus;
 	fetchedRows: number;
+	/** 这次取到的数据和上次不同;false 表示内容没变,跳过了重写。 */
+	dataChanged: boolean;
 	updatedSubjects: number;
 	updatedFields: number;
 	error?: string;

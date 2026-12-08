@@ -8,7 +8,7 @@ function source(id: string, name: string): DataSource {
 		id,
 		name,
 		sourceType: "excel",
-		config: { sheet: "Sheet1", headerRow: 1, dataStartRow: 2, fields: [] },
+		config: { excel: { sheet: "Sheet1", headerRow: 1, dataStartRow: 2 }, fields: [] },
 		share: 1,
 		status: 1,
 	};

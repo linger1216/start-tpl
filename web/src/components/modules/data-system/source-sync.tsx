@@ -94,6 +94,8 @@ export function SourceSyncPanel({ sourceId, sourceName }: { sourceId: string; so
 							<span className="truncate text-muted-foreground" title={run.error}>
 								{run.error ? (
 									<span className="text-destructive">{run.error}</span>
+								) : run.runStatus === "success" && !run.dataChanged ? (
+									`取 ${run.fetchedRows} 行 · 数据无变化`
 								) : (
 									`取 ${run.fetchedRows} 行 · 更新 ${run.updatedSubjects} 份档案 / ${run.updatedFields} 个字段`
 								)}

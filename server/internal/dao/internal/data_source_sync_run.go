@@ -38,6 +38,7 @@ type DataSourceSyncRunColumns struct {
 	CreatedBy       string //
 	UpdatedBy       string //
 	Status          string //
+	DataChanged     string //
 }
 
 // dataSourceSyncRunColumns holds the columns for the table data_source_sync_run.
@@ -59,6 +60,7 @@ var dataSourceSyncRunColumns = DataSourceSyncRunColumns{
 	CreatedBy:       "created_by",
 	UpdatedBy:       "updated_by",
 	Status:          "status",
+	DataChanged:     "data_changed",
 }
 
 // NewDataSourceSyncRunDao creates and returns a new DAO object for table data access.

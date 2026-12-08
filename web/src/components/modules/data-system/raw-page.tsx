@@ -208,7 +208,7 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 			<div className="flex flex-wrap items-center justify-between gap-2">
 				<p className="text-xs text-muted-foreground">
 					{source.sourceType === "excel"
-						? `工作表 ${source.config.sheet} · 表头第 ${source.config.headerRow} 行 · 数据从第 ${source.config.dataStartRow} 行起`
+						? `工作表 ${source.config.excel?.sheet} · 表头第 ${source.config.excel?.headerRow} 行 · 数据从第 ${source.config.excel?.dataStartRow} 行起`
 						: source.sourceType === "http"
 							? `接口 ${source.config.http?.url ?? ""}${source.config.http?.rowsPath ? ` · 数据路径 ${source.config.http.rowsPath}` : ""}`
 							: `数据库表 ${source.config.database?.name ?? ""}.${source.config.database?.table ?? ""}`}

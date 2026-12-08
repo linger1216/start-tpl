@@ -193,7 +193,7 @@ func rowCandidates(fileName string, source Source, pipeline Pipeline, compiled c
 				BeforePresent: len(attr.Value) > 0, Before: attr.Value, Value: value.Value,
 				Source: Origin{
 					Kind: "import", SourceID: source.ID, SourceName: source.Name, PipelineID: pipeline.ID, MappingID: mapping.ID,
-					FileName: fileName, Sheet: source.Config.Sheet, Row: row.Row, InputHeaders: value.InputHeaders, OutputField: fieldMap.From,
+					FileName: fileName, Sheet: source.Config.ExcelSpec().Sheet, Row: row.Row, InputHeaders: value.InputHeaders, OutputField: fieldMap.From,
 				},
 			},
 			valueType: value.Type,

@@ -186,12 +186,13 @@ func ReadRawWorkbook(file []byte, config SourceConfig) ([]rawWorkbookRow, []Issu
 	var headersValid bool
 	rows := make([]rawWorkbookRow, 0)
 	var issues []Issue
-	err := xlsx.ReadSheetLimit(file, config.Sheet, xlsx.ImportLimit, func(row int, cells xlsx.SheetRow) {
+	excel := config.ExcelSpec()
+	err := xlsx.ReadSheetLimit(file, excel.Sheet, xlsx.ImportLimit, func(row int, cells xlsx.SheetRow) {
 		switch {
-		case row == config.HeaderRow:
-			columns, issues = readSourceHeaders(config, cells.Text)
+		case row == excel.HeaderRow:
+			columns, issues = readSourceHeaders(config, excel.HeaderRow, cells.Text)
 			headersValid = len(issues) == 0
-		case row >= config.DataStartRow && headersValid:
+		case row >= excel.DataStartRow && headersValid:
 			raw := readSourceCells(columns, cells)
 			if len(raw) == 0 {
 				return
@@ -206,7 +207,7 @@ func ReadRawWorkbook(file []byte, config SourceConfig) ([]rawWorkbookRow, []Issu
 	if err != nil {
 		issues = append(issues, Issue{Code: "invalid_workbook", Message: err.Error(), Blocking: true})
 	} else if columns == nil {
-		issues = append(issues, Issue{Code: "missing_header", Message: "工作表没有配置的表头行", Row: config.HeaderRow, Blocking: true})
+		issues = append(issues, Issue{Code: "missing_header", Message: "工作表没有配置的表头行", Row: excel.HeaderRow, Blocking: true})
 	}
 	return rows, issues, nil
 }

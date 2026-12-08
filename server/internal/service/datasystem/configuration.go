@@ -81,6 +81,7 @@ func SaveSource(ctx context.Context, actor Actor, item Source) (Source, error) {
 	if err != nil {
 		return Source{}, err
 	}
+	clearSyncFingerprint(ctx, item.ID)
 	return GetSource(ctx, actor, item.ID)
 }
 
@@ -153,6 +154,7 @@ func SavePipeline(ctx context.Context, actor Actor, item Pipeline) (Pipeline, er
 	if err != nil {
 		return Pipeline{}, err
 	}
+	clearSyncFingerprint(ctx, item.SourceID)
 	return GetPipeline(ctx, actor, item.ID)
 }
 
@@ -214,6 +216,7 @@ func SaveMapping(ctx context.Context, actor Actor, item Mapping) (Mapping, error
 	if err != nil {
 		return Mapping{}, err
 	}
+	clearSyncFingerprint(ctx, pipeline.SourceID)
 	return GetMapping(ctx, actor, item.ID)
 }
 

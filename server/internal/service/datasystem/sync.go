@@ -8,11 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
+	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/consts"
@@ -160,6 +162,7 @@ func decodeSyncRun(row entity.DataSourceSyncRun) SyncRun {
 		FetchedRows:     row.FetchedRows,
 		UpdatedSubjects: row.UpdatedSubjects,
 		UpdatedFields:   row.UpdatedFields,
+		DataChanged:     row.DataChanged == 1,
 		Error:           row.Error,
 		StartedAt:       row.StartedAt,
 		FinishedAt:      row.FinishedAt,
@@ -260,7 +263,7 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	started := time.Now()
 	row, err := dataRecord[entity.DataSource](dao.DataSource.Ctx(ctx).Where("id", sourceID), "数据源")
 	if err != nil {
-		return finishSync(ctx, runID, started, 0, 0, 0, err)
+		return finishSync(ctx, runID, started, 0, 0, 0, false, err)
 	}
 	// 调度没有登录会话,用数据源创建者身份并授予管理员可见性(可信内部调用)。
 	actor := Actor{ID: row.CreatedBy, Admin: true}
@@ -270,43 +273,53 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 
 	source, err := decodeSource(row, actor)
 	if err != nil {
-		return finishSync(ctx, runID, started, 0, 0, 0, err)
+		return finishSync(ctx, runID, started, 0, 0, 0, false, err)
 	}
 	// decodeSource 会把口令/密码打码;真去连源必须用原始配置。
 	if err = decodeSourceConfig(row.ConfigJson, &source.Config); err != nil {
-		return finishSync(ctx, runID, started, 0, 0, 0, err)
+		return finishSync(ctx, runID, started, 0, 0, 0, false, err)
 	}
 
 	win := sourceWindow(source, started)
 	rows, truncated, issues, err := FetchRows(ctx, source, win)
 	if err != nil {
-		return finishSync(ctx, runID, started, 0, 0, 0, err)
+		return finishSync(ctx, runID, started, 0, 0, 0, false, err)
 	}
 	for _, issue := range issues {
 		if issue.Blocking {
-			return finishSync(ctx, runID, started, len(rows), 0, 0, errors.New(issue.Message))
+			return finishSync(ctx, runID, started, len(rows), 0, 0, false, errors.New(issue.Message))
 		}
 	}
 	if win != nil {
 		// 没取全就不能判「源里删了」,整轮不写。
 		if truncated {
-			return finishSync(ctx, runID, started, len(rows), 0, 0, errors.New("窗口内数据超过单次上限,本次未写入;请缩短同步窗口"))
+			return finishSync(ctx, runID, started, len(rows), 0, 0, false, errors.New("窗口内数据超过单次上限,本次未写入;请缩短同步窗口"))
 		}
 		// 窗口内没有数据时保持原样:接口抖动返回空不等于源里全删。
 		if len(rows) == 0 {
 			if err := advanceNextSyncFromSource(ctx, source); err != nil {
 				_ = err
 			}
-			return finishSync(ctx, runID, started, 0, 0, 0, nil)
+			return finishSync(ctx, runID, started, 0, 0, 0, false, nil)
 		}
 	} else if len(rows) == 0 {
-		return finishSync(ctx, runID, started, 0, 0, 0, errors.New("接口没有返回数据"))
+		return finishSync(ctx, runID, started, 0, 0, 0, false, errors.New("接口没有返回数据"))
+	}
+
+	// 内容没变就到此为止:原始行和档案都保持现状,只推进下次时间。
+	// 手工改过档案也靠这条保住,不会被定时轮询冲回去。
+	fingerprint := rowsFingerprint(rows)
+	if fingerprint == row.LastSyncHash {
+		if err := advanceNextSyncFromSource(ctx, source); err != nil {
+			_ = err
+		}
+		return finishSync(ctx, runID, started, len(rows), 0, 0, false, nil)
 	}
 
 	if err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		return replaceRawRows(ctx, tx, source, actor, rows, win)
 	}); err != nil {
-		return finishSync(ctx, runID, started, len(rows), 0, 0, err)
+		return finishSync(ctx, runID, started, len(rows), 0, 0, false, err)
 	}
 
 	cells := make([]map[string]string, 0, len(rows))
@@ -315,13 +328,17 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	}
 	subjects, fields, err := syncGovernedRows(ctx, actor, source, cells)
 	if err != nil {
-		return finishSync(ctx, runID, started, len(rows), 0, 0, err)
+		return finishSync(ctx, runID, started, len(rows), 0, 0, false, err)
+	}
+	// 记下这次的数据指纹,下一轮内容相同就跳过重写。
+	if _, err = dao.DataSource.Ctx(ctx).Where("id", source.ID).Data(do.DataSource{LastSyncHash: fingerprint}).Update(); err != nil {
+		_ = err
 	}
 	if err = advanceNextSyncFromSource(ctx, source); err != nil {
 		// 推进下次时间失败不该抹掉这次同步的成功结果。
 		_ = err
 	}
-	return finishSync(ctx, runID, started, len(rows), subjects, fields, nil)
+	return finishSync(ctx, runID, started, len(rows), subjects, fields, true, nil)
 }
 
 // replaceRawRows 用本次取到的行替换原始数据。全量模式清空整源;窗口模式只动窗口内、
@@ -465,23 +482,37 @@ func advanceNextSyncFromSource(ctx context.Context, source Source) error {
 	return err
 }
 
-// finishSync 统一回写运行记录与数据源上的最近一次同步状态。
-func finishSync(ctx context.Context, runID string, started time.Time, fetched, subjects, fields int, runErr error) error {
+// finishSync 回写运行记录。changed 表示这次同步的数据与上次不同。
+func finishSync(ctx context.Context, runID string, started time.Time, fetched, subjects, fields int, changed bool, runErr error) error {
 	now := gtime.Now()
 	status, message := SyncStatusSuccess, ""
 	if runErr != nil {
 		status = SyncStatusFailed
 		message = truncateText(runErr.Error(), 1000)
 	}
+	dataChanged := 0
+	if changed {
+		dataChanged = 1
+	}
 	_, updateErr := dao.DataSourceSyncRun.Ctx(ctx).Where("id", runID).Data(do.DataSourceSyncRun{
 		RunStatus: status, FetchedRows: fetched,
 		UpdatedSubjects: subjects, UpdatedFields: fields, Error: message,
-		FinishedAt: now, DurationMs: int(time.Since(started).Milliseconds()),
+		DataChanged: dataChanged,
+		FinishedAt:  now, DurationMs: int(time.Since(started).Milliseconds()),
 	}).Update()
 	if updateErr != nil {
 		return updateErr
 	}
 	return runErr
+}
+
+// clearSyncFingerprint 配置或治理变了就必须重跑一轮:源里的数据没变,
+// 档案也要按新配置重新写过。
+func clearSyncFingerprint(ctx context.Context, sourceID string) {
+	if sourceID == "" {
+		return
+	}
+	_, _ = dao.DataSource.Ctx(ctx).Where("id", sourceID).Update(g.Map{"last_sync_hash": nil})
 }
 
 func truncateText(text string, limit int) string {
@@ -501,4 +532,29 @@ func decodeSourceConfig(text string, config *SourceConfig) error {
 		return nil
 	}
 	return json.Unmarshal([]byte(text), config)
+}
+
+// rowsFingerprint 用取回的行内容判断源里有没有变化。先按行排序再拼接,
+// 分页顺序或查询顺序变了不算变化。
+func rowsFingerprint(rows []windowRow) string {
+	lines := make([]string, 0, len(rows))
+	for _, item := range rows {
+		keys := make([]string, 0, len(item.Cells))
+		for key := range item.Cells {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		var line strings.Builder
+		line.WriteString(item.Key)
+		for _, key := range keys {
+			line.WriteString("\x1f")
+			line.WriteString(key)
+			line.WriteString("\x1e")
+			line.WriteString(item.Cells[key])
+		}
+		lines = append(lines, line.String())
+	}
+	sort.Strings(lines)
+	sum := sha256.Sum256([]byte(strings.Join(lines, "\x1d")))
+	return hex.EncodeToString(sum[:])
 }

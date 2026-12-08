@@ -97,16 +97,49 @@ type SyncSchedule struct {
 	Timezone        string `json:"timezone,omitempty"`
 }
 
+// ExcelSource 是 Excel 数据源的读取参数:工作表名、表头行、数据起始行。
+type ExcelSource struct {
+	Sheet        string `json:"sheet"`
+	HeaderRow    int    `json:"headerRow"`
+	DataStartRow int    `json:"dataStartRow"`
+}
+
 type SourceConfig struct {
-	Sheet        string          `json:"sheet"`
-	HeaderRow    int             `json:"headerRow"`
-	DataStartRow int             `json:"dataStartRow"`
-	Fields       []SourceField   `json:"fields"`
-	HTTP         *HTTPSource     `json:"http,omitempty"`
-	Database     *DatabaseSource `json:"database,omitempty"`
-	Schedule     *SyncSchedule   `json:"schedule,omitempty"`
+	// Fields 是三种来源共用的业务键清单。Header 的含义随类型变化:
+	// Excel 是表头文本,http 是 JSON 字段名(支持 a.b 点路径),database 是列名。
+	Fields   []SourceField   `json:"fields"`
+	Excel    *ExcelSource    `json:"excel,omitempty"`
+	HTTP     *HTTPSource     `json:"http,omitempty"`
+	Database *DatabaseSource `json:"database,omitempty"`
+	Schedule *SyncSchedule   `json:"schedule,omitempty"`
 	// HookToken 是推送同步用的口令,只在保存时由服务端写入。
 	HookToken string `json:"hookToken,omitempty"`
+}
+
+// ExcelSpec 返回 Excel 读取参数;非 Excel 源返回零值。
+func (c SourceConfig) ExcelSpec() ExcelSource {
+	if c.Excel == nil {
+		return ExcelSource{}
+	}
+	return *c.Excel
+}
+
+// UnmarshalJSON 兼容早期的扁平配置:sheet/headerRow/dataStartRow 曾经直接放在顶层。
+func (c *SourceConfig) UnmarshalJSON(data []byte) error {
+	type plain SourceConfig
+	decoded := struct {
+		*plain
+		Sheet        string `json:"sheet"`
+		HeaderRow    int    `json:"headerRow"`
+		DataStartRow int    `json:"dataStartRow"`
+	}{plain: (*plain)(c)}
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	if c.Excel == nil && (decoded.Sheet != "" || decoded.HeaderRow != 0 || decoded.DataStartRow != 0) {
+		c.Excel = &ExcelSource{Sheet: decoded.Sheet, HeaderRow: decoded.HeaderRow, DataStartRow: decoded.DataStartRow}
+	}
+	return nil
 }
 
 type Source struct {
@@ -128,17 +161,19 @@ type Source struct {
 // SyncRun 是一次同步执行的记录:谁触发、取到多少、写了多少、成功还是失败。
 type SyncRun struct {
 	Metadata
-	ID              string      `json:"-"`
-	SourceID        string      `json:"sourceId"`
-	TriggerKind     string      `json:"triggerKind"`
-	RunStatus       string      `json:"runStatus"`
-	FetchedRows     int         `json:"fetchedRows"`
-	UpdatedSubjects int         `json:"updatedSubjects"`
-	UpdatedFields   int         `json:"updatedFields"`
-	Error           string      `json:"error,omitempty"`
-	StartedAt       *gtime.Time `json:"startedAt"`
-	FinishedAt      *gtime.Time `json:"finishedAt,omitempty"`
-	DurationMs      int         `json:"durationMs"`
+	ID              string `json:"-"`
+	SourceID        string `json:"sourceId"`
+	TriggerKind     string `json:"triggerKind"`
+	RunStatus       string `json:"runStatus"`
+	FetchedRows     int    `json:"fetchedRows"`
+	UpdatedSubjects int    `json:"updatedSubjects"`
+	UpdatedFields   int    `json:"updatedFields"`
+	// DataChanged 表示这次取到的数据和上次不同,前端用来区分「没变化」。
+	DataChanged bool        `json:"dataChanged"`
+	Error       string      `json:"error,omitempty"`
+	StartedAt   *gtime.Time `json:"startedAt"`
+	FinishedAt  *gtime.Time `json:"finishedAt,omitempty"`
+	DurationMs  int         `json:"durationMs"`
 }
 
 // 同步触发来源与运行状态。

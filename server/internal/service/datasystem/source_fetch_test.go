@@ -18,8 +18,8 @@ func TestValidateSourceByType(t *testing.T) {
 		config     SourceConfig
 		wantErr    string
 	}{
-		{"excel ok", SourceTypeExcel, SourceConfig{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2, Fields: fields}, ""},
-		{"excel no sheet", SourceTypeExcel, SourceConfig{HeaderRow: 1, DataStartRow: 2, Fields: fields}, "请选择工作表"},
+		{"excel ok", SourceTypeExcel, SourceConfig{Excel: &ExcelSource{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2}, Fields: fields}, ""},
+		{"excel no sheet", SourceTypeExcel, SourceConfig{Excel: &ExcelSource{HeaderRow: 1, DataStartRow: 2}, Fields: fields}, "请选择工作表"},
 		{"http ok", SourceTypeHTTP, SourceConfig{Fields: fields, HTTP: &HTTPSource{URL: "https://example.com/rows", Method: "GET"}}, ""},
 		{"http no url", SourceTypeHTTP, SourceConfig{Fields: fields, HTTP: &HTTPSource{Method: "GET"}}, "请填写接口地址"},
 		{"http bad scheme", SourceTypeHTTP, SourceConfig{Fields: fields, HTTP: &HTTPSource{URL: "file:///etc/passwd"}}, "只支持 http 或 https"},
@@ -37,7 +37,7 @@ func TestValidateSourceByType(t *testing.T) {
 		{"db order injection", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
 			Type: "mysql", Host: "h", Port: 3306, Name: "db", User: "u", Table: "t", OrderBy: "id; drop table x",
 		}}, "排序规则"},
-		{"no fields", SourceTypeExcel, SourceConfig{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2}, "请选择 1 至"},
+		{"no fields", SourceTypeExcel, SourceConfig{Excel: &ExcelSource{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2}}, "请选择 1 至"},
 	}
 	for _, item := range cases {
 		err := ValidateSource(item.sourceType, item.config)

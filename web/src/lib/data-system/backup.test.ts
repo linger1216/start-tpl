@@ -10,7 +10,7 @@ const sourceA: DataSource = {
 	id: "src-a",
 	name: "在业企业",
 	sourceType: "excel",
-	config: { sheet: "Sheet1", headerRow: 1, dataStartRow: 2, fields: [{ key: "qi_ye", header: "企业" }] },
+	config: { excel: { sheet: "Sheet1", headerRow: 1, dataStartRow: 2 }, fields: [{ key: "qi_ye", header: "企业" }] },
 };
 const sourceUnused: DataSource = { ...sourceA, id: "src-b", name: "闲置数据源" };
 

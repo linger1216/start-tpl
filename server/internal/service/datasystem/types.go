@@ -24,6 +24,7 @@ type (
 	Metadata          = datasystem.Metadata
 	SourceField       = datasystem.SourceField
 	SourceConfig      = datasystem.SourceConfig
+	ExcelSource       = datasystem.ExcelSource
 	HTTPSource        = datasystem.HTTPSource
 	DatabaseSource    = datasystem.DatabaseSource
 	DatabaseCondition = datasystem.DatabaseCondition
