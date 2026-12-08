@@ -135,7 +135,7 @@ type ExcelSource struct {
 // 同一时刻只应有一个块非空(校验会拒绝混填);Fields 三种类型共用。
 // 旧数据里 Excel 三字段曾平铺在顶层,由 UnmarshalJSON 兼容读取。
 type SourceConfig struct {
-	// Fields 是三种来源共用的业务键清单。Header 的含义随类型变化:
+	// Fields 是三种来源共用的业务键清单。Label 的含义随类型变化:
 	// Excel 是表头文本,http 是 JSON 字段名(支持 a.b 点路径),database 是列名。
 	Fields   []SourceField   `json:"fields"`
 	Excel    *ExcelSource    `json:"excel,omitempty"`
