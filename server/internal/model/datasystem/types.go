@@ -40,8 +40,18 @@ const (
 	SourceTypeDatabase = "database"
 )
 
-// HTTPSource 描述一次接口取数。RowsPath 指向响应里放数据的字段(如 data.rows),
-// 留空表示响应本身就是数组。
+// HTTPSource 描述「从一个 HTTP 接口拉数据」的全部参数。取数过程见
+// source_window.go 的 fetchHTTP,按顺序是:
+//
+//  1. 组装 URL:保留原地址已有的查询串,再追加分页参数与时间窗口起止;
+//  2. 发请求:Headers 原样带上,没手写 Authorization 时用 Token 走 Bearer;
+//     响应体上限 32MB,超时按 TimeoutSeconds;
+//  3. 解析 JSON:按 RowsPath 点路径下钻到数组,空路径表示响应本身就是数组;
+//  4. 逐行取值:每行按 Fields[].Header 取字段(支持 a.b 点路径),空值不写;
+//  5. 翻页:一页页取,直到本页条数少于 PageSize 或达到 MaxPages;
+//     总行数超过 5 万、或页数用尽仍可能更多时标记截断 —— 窗口模式下整轮不写。
+//
+// 只支持 http/https 与 GET/POST(不带请求体),不认别的协议。
 type HTTPSource struct {
 	Method string `json:"method,omitempty"` // GET 或 POST,空值按 GET
 	URL    string `json:"url,omitempty"`    // 只允许 http/https
@@ -49,25 +59,25 @@ type HTTPSource struct {
 	Headers map[string]string `json:"headers,omitempty"`
 	// Token 会以 Authorization: Bearer 发送;读取配置时由服务端打码,保存时收到掩码表示沿用原值。
 	Token          string `json:"token,omitempty"`
-	RowsPath       string `json:"rowsPath,omitempty"`       // 如 data.rows
+	RowsPath       string `json:"rowsPath,omitempty"`       // 如 data.rows;空表示响应本身是数组
 	TimeoutSeconds int    `json:"timeoutSeconds,omitempty"` // 1..300,空值按 30 秒
 
 	// 分页:页码从 PageStart 开始,每页 PageSize 条,最多 MaxPages 页。
 	// PageParam 为空表示接口不分页,只请求一次。
-	PageParam     string `json:"pageParam,omitempty"`
-	PageSizeParam string `json:"pageSizeParam,omitempty"`
-	PageStart     int    `json:"pageStart,omitempty"`
-	PageSize      int    `json:"pageSize,omitempty"`
-	MaxPages      int    `json:"maxPages,omitempty"`
+	PageParam     string `json:"pageParam,omitempty"`     // 页码参数名,如 page;空=不分页
+	PageSizeParam string `json:"pageSizeParam,omitempty"` // 每页条数参数名,如 size;空=只传页码
+	PageStart     int    `json:"pageStart,omitempty"`     // 起始页码,默认 1
+	PageSize      int    `json:"pageSize,omitempty"`      // 每页条数,默认 200,1..1000
+	MaxPages      int    `json:"maxPages,omitempty"`      // 最多翻几页,默认 50,1..500
 
 	// 时间窗口:把窗口起止作为查询参数传给对方,只取时间列落在最近 WindowMinutes 内的行。
 	// 两项缺一就走全量重灌。窗口内本次没返回的行会被当成「源里已删除」。
-	StartTimeParam string `json:"startTimeParam,omitempty"`
-	EndTimeParam   string `json:"endTimeParam,omitempty"`
-	TimeFormat     string `json:"timeFormat,omitempty"` // datetime | unix | unix_ms
-	WindowColumn   string `json:"windowColumn,omitempty"`
-	KeyColumn      string `json:"keyColumn,omitempty"`
-	WindowMinutes  int    `json:"windowMinutes,omitempty"` // 5..43200
+	StartTimeParam string `json:"startTimeParam,omitempty"` // 开始时间参数名,如 start
+	EndTimeParam   string `json:"endTimeParam,omitempty"`   // 结束时间参数名,如 end
+	TimeFormat     string `json:"timeFormat,omitempty"`     // datetime | unix | unix_ms,默认 datetime
+	WindowColumn   string `json:"windowColumn,omitempty"`   // 每行里表示时间的字段,如 updated_at
+	KeyColumn      string `json:"keyColumn,omitempty"`      // 每行里唯一标识一行的字段,如 id
+	WindowMinutes  int    `json:"windowMinutes,omitempty"`  // 窗口长度,5..43200 分钟;0=全量
 }
 
 // DatabaseCondition 是数据库取数的一个筛选条件。只做「列 运算符 值」,
@@ -78,8 +88,15 @@ type DatabaseCondition struct {
 	Value    string `json:"value,omitempty"` // is_null / is_not_null 不需要值
 }
 
-// DatabaseSource 描述从业务库的一张表取数。条件之间 AND / OR 由 Match 决定。
-// 连接是临时建立的,不进全局连接池。
+// DatabaseSource 描述从业务库的一张表取数,取数过程见 source_window.go 的 fetchDatabase:
+//
+//  1. 用 Host/Port/Name/User/Password 建一条临时连接(不进全局连接池,用完即弃);
+//  2. SELECT Fields[].Header 列,窗口模式再自动加上 WindowColumn、KeyColumn;
+//  3. Conditions 按 Match 以 AND/OR 串起来,只拼「列 运算符 值」,参数走占位符;
+//  4. 窗口模式追加 windowColumn >= 起点 AND < 终点,并默认按该列升序;
+//  5. 按 OrderBy 排序,最多取 Limit 行;取满 Limit 标记截断。
+//
+// 只支持 MySQL;条件之间 AND / OR 由 Match 决定。
 type DatabaseSource struct {
 	Type       string              `json:"type,omitempty"` // 只支持 mysql
 	Host       string              `json:"host,omitempty"`
