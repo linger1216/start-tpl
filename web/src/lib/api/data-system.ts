@@ -68,7 +68,6 @@ export type SyncSchedule = {
 	mode: "manual" | "interval" | "cron";
 	intervalSeconds?: number;
 	cron?: string;
-	timezone?: string;
 };
 
 export type SourceConfig = {

@@ -94,7 +94,6 @@ type SyncSchedule struct {
 	Mode            string `json:"mode,omitempty"`
 	IntervalSeconds int    `json:"intervalSeconds,omitempty"`
 	Cron            string `json:"cron,omitempty"`
-	Timezone        string `json:"timezone,omitempty"`
 }
 
 // ExcelSource 是 Excel 数据源的读取参数:工作表名、表头行、数据起始行。

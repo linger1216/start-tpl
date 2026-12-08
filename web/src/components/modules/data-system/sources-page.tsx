@@ -96,7 +96,7 @@ const emptyDatabase = (): DatabaseSource => ({
 	windowMinutes: 0,
 });
 
-const emptySchedule = (): SyncSchedule => ({ mode: "manual", intervalSeconds: 300, timezone: "Asia/Shanghai" });
+const emptySchedule = (): SyncSchedule => ({ mode: "manual", intervalSeconds: 300 });
 
 const emptyCondition = (): DatabaseCondition => ({ column: "", operator: "=", value: "" });
 
@@ -842,19 +842,6 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 								value={config.schedule.cron ?? ""}
 								onChange={(event) =>
 									setConfig({ ...config, schedule: { ...config.schedule, cron: event.target.value } })
-								}
-							/>
-						</Label>
-					) : null}
-					{config.schedule.mode !== "manual" ? (
-						<Label htmlFor="data-source-sync-tz" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							时区
-							<Input
-								id="data-source-sync-tz"
-								placeholder="Asia/Shanghai"
-								value={config.schedule.timezone ?? ""}
-								onChange={(event) =>
-									setConfig({ ...config, schedule: { ...config.schedule, timezone: event.target.value } })
 								}
 							/>
 						</Label>

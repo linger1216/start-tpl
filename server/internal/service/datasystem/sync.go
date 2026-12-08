@@ -29,6 +29,9 @@ import (
 // syncBatch 是一次调度最多处理的到期数据源与排队任务数量。
 const syncBatch = 10
 
+// 数据源的调度统一按北京时间计算,不单独配置时区。
+const sourceTimezone = "Asia/Shanghai"
+
 // maskedCredential 是凭据读出时的掩码;保存时收到这个值表示沿用原值。
 const maskedCredential = "******"
 
@@ -246,7 +249,7 @@ func nextSyncTime(schedule *SyncSchedule, after time.Time) (*gtime.Time, error) 
 	if schedule == nil || schedule.Mode == "" || schedule.Mode == "manual" {
 		return nil, nil
 	}
-	parsed, err := schedulersvc.ParseSchedule(schedule.Mode, schedule.IntervalSeconds, schedule.Cron, schedule.Timezone)
+	parsed, err := schedulersvc.ParseSchedule(schedule.Mode, schedule.IntervalSeconds, schedule.Cron, sourceTimezone)
 	if err != nil {
 		return nil, configError(err)
 	}
