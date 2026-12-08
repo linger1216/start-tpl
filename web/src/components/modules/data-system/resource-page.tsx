@@ -52,6 +52,8 @@ type DataPageProps<T extends Row, TInput> = {
 	openId?: string;
 	/** 清单的初始筛选(如 `?subjectType=person`),与工具条里的输入框同步。 */
 	initialSubjectType?: string;
+	/** 详情弹窗的更宽一档(含关系图等宽内容时用)。 */
+	detailSizeClass?: string;
 };
 
 export function DataResourcePage<T extends Row, TInput>({
@@ -69,6 +71,7 @@ export function DataResourcePage<T extends Row, TInput>({
 	headerActions,
 	openId,
 	initialSubjectType,
+	detailSizeClass,
 }: DataPageProps<T, TInput>) {
 	const client = useQueryClient();
 	const navigate = useNavigate();
@@ -258,6 +261,7 @@ export function DataResourcePage<T extends Row, TInput>({
 					title={viewing ? getName(viewing) : details.data ? getName(details.data) : "详情"}
 					tag={details.data ? <DataStatus value={details.data.status} /> : null}
 					meta={details.data ? { id: details.data.id, updatedAt: details.data.updatedAt } : undefined}
+					sizeClass={detailSizeClass}
 					onOpenChange={(open) => {
 						if (open) return;
 						setViewing(null);

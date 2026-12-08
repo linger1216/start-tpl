@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import { ChevronRight, Database, FolderOpen, GitMerge, Table2, Workflow } from "lucide-react";
 import { PageFrame } from "#/components/layout/page-frame";
@@ -8,6 +8,7 @@ import { StatCards } from "#/components/modules/shared/stat-cards";
 import { Alert } from "#/components/ui/alert";
 import { Card } from "#/components/ui/card";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Spinner } from "#/components/ui/spinner";
 import { Tag } from "#/components/ui/tag";
 import { dataApi } from "#/lib/api/data-system";
@@ -21,8 +22,6 @@ import {
 } from "#/lib/data-system/flow-chains";
 import { cn } from "#/lib/utils";
 
-const STAGES: FlowStage[] = ["source", "raw", "pipeline", "mapping", "subject"];
-
 const STAGE_ICONS: Record<FlowStage, LucideIcon> = {
 	source: Database,
 	raw: Table2,
@@ -31,17 +30,14 @@ const STAGE_ICONS: Record<FlowStage, LucideIcon> = {
 	subject: FolderOpen,
 };
 
-/** 五段横向传递带;列宽平均分摊,连接列固定窄条。 */
-const TRACK =
-	"grid grid-cols-[minmax(0,1fr)_1.5rem_minmax(0,1fr)_1.5rem_minmax(0,1fr)_1.5rem_minmax(0,1fr)_1.5rem_minmax(0,1fr)] items-stretch";
-
 /**
  * 数据流程 —— 数据建档的横向传递带。
  *
  * 数据建档本身不产生新内容,只是「读原始行 → 治理 → 映射 → 写档案」这条输送带;
  * 每条链路一行,一眼看出断在哪一段:断点用虚线 + 未配置占位,点节点直达对应页面详情。
  */
-export function DataFlowPage() {
+export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
+	const navigate = useNavigate();
 	const sources = useQuery(dataApi.sources.all.queryOptions({}));
 	const pipelines = useQuery(dataApi.pipelines.all.queryOptions({}));
 	const mappings = useQuery(dataApi.mappings.all.queryOptions({}));
@@ -58,13 +54,15 @@ export function DataFlowPage() {
 	const rawCounts = Object.fromEntries(sourceRows.map((source, index) => [source.id, rawQueries[index]?.data ?? 0]));
 
 	// 链路是纯计算,量级是「几十条」,不必为它做记忆化。
-	const { chains, stats } = buildFlowChains({
+	const { chains, stats, subjectTypes } = buildFlowChains({
 		sources: sourceRows,
 		pipelines: pipelines.data ?? [],
 		mappings: mappings.data ?? [],
 		subjects: subjects.data ?? [],
 		rawCounts,
+		filter: { subjectType },
 	});
+	const selectedType = subjectTypes.find((item) => item.type === subjectType);
 
 	const errors = [sources, pipelines, mappings, subjects]
 		.filter((query) => query.isError)
@@ -80,7 +78,32 @@ export function DataFlowPage() {
 			<PageHeader
 				title="数据流程"
 				description="数据建档是一条输送带:读原始行 → 数据治理 → 数据映射 → 写入主体档案。每条链路一行,断在哪一段一眼可见,点节点直达对应页面。"
-				actions={<RefreshButton busy={busy} onClick={refresh} />}
+				actions={
+					<div className="flex flex-wrap items-center gap-2">
+						{/* 按主体类型看链路:只看「人」时,房屋/案件那几条链就收起来。 */}
+						<Select
+							value={subjectType}
+							onValueChange={(next) =>
+								void navigate({ to: ".", search: next ? { subjectType: next } : {}, replace: true })
+							}
+						>
+							<SelectTrigger aria-label="按主体类型过滤" className="h-8 w-52" size="sm">
+								<SelectValue>
+									{selectedType ? `${selectedType.type} · ${selectedType.subjects} 条档案` : "全部主体类型"}
+								</SelectValue>
+							</SelectTrigger>
+							<SelectContent alignItemWithTrigger={false} align="end">
+								<SelectItem value="">全部主体类型</SelectItem>
+								{subjectTypes.map((item) => (
+									<SelectItem key={item.type} value={item.type}>
+										{item.type} · {item.subjects} 条档案
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<RefreshButton busy={busy} onClick={refresh} />
+					</div>
+				}
 			/>
 			{errors.length > 0 ? <Alert variant="danger">{errors.join("；")}</Alert> : null}
 			<StatCards
@@ -123,6 +146,12 @@ export function DataFlowPage() {
 				]}
 			/>
 			{pending ? <Spinner className="size-4" /> : null}
+			{subjectType ? (
+				<p className="text-xs text-muted-foreground">
+					只看「{subjectType}」：{chains.length} 条链路、{stats.subjects} 条档案。
+					{chains.length === 0 ? " 还没有映射写出这类档案 —— 切回「全部主体类型」能看到完整链路。" : ""}
+				</p>
+			) : null}
 			{!pending && sourceRows.length === 0 ? (
 				<p className="text-sm text-muted-foreground">
 					还没有数据源 —— 先到
@@ -134,9 +163,9 @@ export function DataFlowPage() {
 			) : null}
 			{chains.length > 0 ? (
 				<ol className="flex flex-col gap-3">
-					{chains.map((chain) => (
-						<li key={chain.key}>
-							<ChainCard chain={chain} />
+					{groupChains(chains).map((group) => (
+						<li key={group[0].key}>
+							<ChainCard group={group} />
 						</li>
 					))}
 				</ol>
@@ -145,84 +174,31 @@ export function DataFlowPage() {
 	);
 }
 
-function ChainCard({ chain }: { chain: FlowChain }) {
-	const { source, pipeline, mapping } = chain;
-	// 每一段是否接通:原始行挂在数据源上,所以「数据源 → 原始数据」恒通。
-	const links = [true, Boolean(pipeline), Boolean(mapping), Boolean(mapping) && chain.subjectCount > 0];
+const nodeClass =
+	"flex min-w-0 flex-col gap-0.5 rounded-lg border border-border bg-background px-2.5 py-2 text-left outline-none transition-colors duration-150 ease-brand hover:border-primary focus-visible:ring-[2px] focus-visible:ring-ring/40";
 
-	const nodes: NodeSpec[] = [
-		{
-			stage: "source",
-			node: (body) => (
-				<Link to="/data-system/sources" search={{ open: source.id }} className={nodeClass}>
-					{body}
-				</Link>
-			),
-			label: source.name,
-			detail: `${source.config.fields.length} 个有效列 · ${source.status === 1 ? "启用" : "停用"}`,
-		},
-		{
-			stage: "raw",
-			node: (body) => (
-				<Link to="/data-system/raw" search={{ source: source.id }} className={nodeClass}>
-					{body}
-				</Link>
-			),
-			label: `${chain.rawCount} 行`,
-			detail: "导入的 Excel 原始行",
-		},
-		pipeline
-			? {
-					stage: "pipeline" as const,
-					node: (body) => (
-						<Link to="/data-system/pipelines" search={{ open: pipeline.id }} className={nodeClass}>
-							{body}
-						</Link>
-					),
-					label: pipeline.name,
-					detail: `${pipeline.steps.length} 步 · 产出 ${pipeline.output.fields.length} 个字段`,
-				}
-			: { stage: "pipeline" as const, label: "未配置", detail: "还没有数据治理" },
-		mapping
-			? {
-					stage: "mapping" as const,
-					node: (body) => (
-						<Link to="/data-system/mappings" search={{ open: mapping.id }} className={nodeClass}>
-							{body}
-						</Link>
-					),
-					label: mapping.name,
-					detail: `${Object.keys(mapping.mapping.fieldMap).length} 个写入字段`,
-				}
-			: { stage: "mapping" as const, label: "未配置", detail: "还没有数据映射" },
-		!mapping
-			? { stage: "subject" as const, label: "未配置", detail: "还没有数据映射" }
-			: chain.subjectId
-				? {
-						stage: "subject" as const,
-						node: (body) => (
-							<Link to="/data-system/subjects" search={{ open: chain.subjectId }} className={nodeClass}>
-								{body}
-							</Link>
-						),
-						label: mapping.targetSubjectType,
-						detail: `${chain.subjectCount} 条档案`,
-					}
-				: {
-						stage: "subject" as const,
-						node: (body) => (
-							<Link
-								to="/data-system/subjects"
-								search={{ subjectType: mapping.targetSubjectType }}
-								className={nodeClass}
-							>
-								{body}
-							</Link>
-						),
-						label: mapping.targetSubjectType,
-						detail: chain.subjectCount > 0 ? `${chain.subjectCount} 条档案` : "还没有档案",
-					},
-	];
+/**
+ * 一个数据源 + 一条治理 = 一张卡。
+ *
+ * 同一份源常常喂多条映射(人一份、房一份),如果按「映射」一行铺开,左边三列会整段重复;
+ * 所以卡的上半段(source → raw → pipeline)只画一次,下半段按映射分叉。
+ */
+/** 同一份源 + 同一条治理收成一组,它们的 source/raw/pipeline 三段完全重复。 */
+function groupChains(chains: FlowChain[]): FlowChain[][] {
+	const groups = new Map<string, FlowChain[]>();
+	for (const chain of chains) {
+		const key = `${chain.source.id}|${chain.pipeline?.id ?? ""}`;
+		const group = groups.get(key);
+		if (group) group.push(chain);
+		else groups.set(key, [chain]);
+	}
+	return Array.from(groups.values());
+}
+
+function ChainCard({ group }: { group: FlowChain[] }) {
+	const { source, pipeline } = group[0];
+	const lead = group.find((chain) => !chain.breakAt);
+	const connected = group.length > 0 && group.some((chain) => chain.mapping);
 
 	return (
 		<Card size="sm" className="gap-0">
@@ -230,80 +206,161 @@ function ChainCard({ chain }: { chain: FlowChain }) {
 				<div className="flex min-w-0 items-center gap-2">
 					<span className="truncate font-heading text-sm font-medium">{source.name}</span>
 					<Tag variant="secondary">{source.status === 1 ? "启用" : "停用"}</Tag>
+					{group.length > 1 ? (
+						<span className="shrink-0 text-[11px] text-muted-foreground">{group.length} 条映射</span>
+					) : null}
 				</div>
-				{chain.breakAt ? (
-					<span className="shrink-0 text-[11px] text-muted-foreground">{breakHint(chain)}</span>
-				) : (
+				{lead ? (
 					<Tag variant="outline" className="shrink-0 border-success/40 text-success">
 						链路完整
 					</Tag>
+				) : (
+					<span className="shrink-0 text-[11px] text-muted-foreground">{breakHint(group[0])}</span>
 				)}
 			</div>
 			<div className="overflow-x-auto px-3 pt-1.5 pb-3">
-				<div className={cn(TRACK, "min-w-[44rem] gap-y-1")}>
-					{/* 五段表头只占节点列,连接列留空 —— 与下面的节点行同一条栅格。 */}
-					{STAGES.flatMap((stage, index) => [
-						<span key={`${stage}-label`} className="text-[11px] tracking-[0.05em] text-muted-foreground">
-							{flowStageLabels[stage]}
-						</span>,
-						index < STAGES.length - 1 ? <span key={`${stage}-label-gap`} aria-hidden="true" /> : null,
-					])}
-					{nodes.flatMap((node, index) => [
-						<NodeChip key={node.stage} {...node} />,
-						index < nodes.length - 1 ? (
-							<Connector key={`link-${node.stage}`} solid={links[index]} />
-						) : (
-							<span key={`link-gap-${node.stage}`} />
-						),
-					])}
+				{/* 固定栅格而不是 flex:断点卡片里分叉区只有一行,flex 会把治理那格拉宽,卡片之间列就对不齐。 */}
+				<div className="grid min-w-[44rem] grid-cols-[minmax(0,1fr)_1.25rem_minmax(0,1fr)_1.25rem_minmax(0,1fr)_1.25rem_minmax(0,2fr)] items-start gap-y-1">
+					<StageCell
+						stage="source"
+						label={source.name}
+						detail={`${source.config.fields.length} 个有效列 · ${source.status === 1 ? "启用" : "停用"}`}
+						to="/data-system/sources"
+						open={source.id}
+					/>
+					<Connector solid />
+					<StageCell
+						stage="raw"
+						label={`${group[0].rawCount} 行`}
+						detail="导入的 Excel 原始行"
+						to="/data-system/raw"
+						open={source.id}
+						param="source"
+					/>
+					<Connector solid />
+					{pipeline ? (
+						<StageCell
+							stage="pipeline"
+							label={pipeline.name}
+							detail={`${pipeline.steps.length} 步 · 产出 ${pipeline.output.fields.length} 个字段`}
+							to="/data-system/pipelines"
+							open={pipeline.id}
+						/>
+					) : (
+						<StageCell stage="pipeline" label="未配置" detail="还没有数据治理" />
+					)}
+					<Connector solid={connected} />
+					{/* 映射分叉:列表左对齐竖排,每条分支自带「映射 → 档案」。 */}
+					{/* 分叉区放两条分支,占两格宽,否则映射名被挤成省略号。 */}
+					<div className="flex min-w-0 flex-col justify-start gap-1.5 border-l-2 border-border pl-2">
+						{group.map((chain, index) => (
+							<div
+								key={chain.key}
+								className="grid min-w-0 grid-cols-[minmax(0,1fr)_1.25rem_minmax(0,1fr)] items-stretch"
+							>
+								{chain.mapping ? (
+									<StageCell
+										stage="mapping"
+										label={chain.mapping.name}
+										detail={`${Object.keys(chain.mapping.mapping.fieldMap).length} 个写入字段`}
+										header={index === 0}
+										to="/data-system/mappings"
+										open={chain.mapping.id}
+									/>
+								) : (
+									<StageCell stage="mapping" label="未配置" detail="还没有数据映射" header={index === 0} />
+								)}
+								<Connector solid={Boolean(chain.mapping) && chain.subjectCount > 0} />
+								{!chain.mapping ? (
+									<StageCell stage="subject" label="未配置" detail="还没有数据映射" header={index === 0} />
+								) : chain.subjectId ? (
+									<StageCell
+										stage="subject"
+										label={chain.mapping.targetSubjectType}
+										detail={`${chain.subjectCount} 条档案`}
+										header={index === 0}
+										to="/data-system/subjects"
+										open={chain.subjectId}
+									/>
+								) : (
+									<StageCell
+										stage="subject"
+										label={chain.mapping.targetSubjectType}
+										detail={chain.subjectCount > 0 ? `${chain.subjectCount} 条档案` : "还没有档案"}
+										header={index === 0}
+										to="/data-system/subjects"
+										open={chain.mapping.targetSubjectType}
+										param="subjectType"
+									/>
+								)}
+							</div>
+						))}
+					</div>
 				</div>
 			</div>
 		</Card>
 	);
 }
 
-type NodeSpec = {
+type StageSpec = {
 	stage: FlowStage;
-	/** 有 node 才可点:它负责把内容包进带正确 search 参数的 Link;没有就是「未配置」占位。 */
-	node?: (body: React.ReactNode) => React.ReactNode;
 	label: string;
 	detail: string;
+	/** 有 open 才可点;param 决定深链参数名(原始数据是 source,档案类型是 subjectType)。 */
+	to?:
+		| "/data-system/sources"
+		| "/data-system/raw"
+		| "/data-system/pipelines"
+		| "/data-system/mappings"
+		| "/data-system/subjects";
+	open?: string;
+	param?: "open" | "source" | "subjectType";
+	/** 分叉里只有第一行画列名 —— 下面的分支共用同一个表头。 */
+	header?: boolean;
 };
 
-const nodeClass =
-	"flex min-w-0 flex-col gap-0.5 rounded-lg border border-border bg-background px-2.5 py-2 text-left outline-none transition-colors duration-150 ease-brand hover:border-primary focus-visible:ring-[2px] focus-visible:ring-ring/40";
-
-function NodeChip({ stage, node, label, detail }: NodeSpec) {
-	const Icon = STAGE_ICONS[stage];
+function StageCell(props: StageSpec) {
+	const Icon = STAGE_ICONS[props.stage];
 	const body = (
 		<>
 			<span className="flex min-w-0 items-center gap-1.5">
 				{/* 可点的环节图标用品牌蓝,未配置的灰掉 —— 光看颜色就知道哪一段断着。 */}
 				<Icon
-					className={cn("size-3.5 shrink-0", node ? "text-primary" : "text-muted-foreground/60")}
+					className={cn("size-3.5 shrink-0", props.open ? "text-primary" : "text-muted-foreground/60")}
 					aria-hidden="true"
 				/>
-				<span className="truncate text-xs font-medium" title={label}>
-					{label}
+				<span className="truncate text-xs font-medium" title={props.label}>
+					{props.label}
 				</span>
 			</span>
-			<span className="truncate text-[11px] text-muted-foreground">{detail}</span>
+			<span className="truncate text-[11px] text-muted-foreground">{props.detail}</span>
 		</>
 	);
-	// 未配置的环节退成虚线占位,不可点 —— 断点处不该给出一个点了没反应的入口。
-	if (!node) {
-		return (
-			<div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-dashed border-border-strong px-2.5 py-2">
-				{body}
-			</div>
-		);
-	}
-	return <>{node(body)}</>;
+	return (
+		<div className="flex min-w-0 flex-col justify-start">
+			{props.header === false ? (
+				<span className="mb-1 block h-4" aria-hidden="true" />
+			) : (
+				<span className="mb-1 block h-4 text-[11px] tracking-[0.05em] text-muted-foreground">
+					{flowStageLabels[props.stage]}
+				</span>
+			)}
+			{!props.to || !props.open ? (
+				<div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-dashed border-border-strong px-2.5 py-2">
+					{body}
+				</div>
+			) : (
+				<Link to={props.to} search={{ [props.param ?? "open"]: props.open }} className={nodeClass}>
+					{body}
+				</Link>
+			)}
+		</div>
+	);
 }
 
 function Connector({ solid }: { solid: boolean }) {
 	return (
-		<span className="flex items-center justify-center" aria-hidden="true">
+		<span className="mt-10 flex w-5 shrink-0 items-center justify-center" aria-hidden="true">
 			{solid ? (
 				<span className="flex w-full items-center text-muted-foreground/70">
 					<span className="h-px flex-1 bg-border-strong" />

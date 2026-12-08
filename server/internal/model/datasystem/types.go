@@ -247,3 +247,42 @@ type ImportResult struct {
 	UpdatedSubjects int `json:"updatedSubjects"`
 	UpdatedFields   int `json:"updatedFields"`
 }
+
+// SubjectOrigin 是一组「把字段写进这份档案」的来源:数据源 → 治理 → 映射 → 档案。
+// 同一组配置换文件导入就是另一条来源,所以文件与工作表也是来源身份的一部分。
+type SubjectOrigin struct {
+	SourceID      string   `json:"sourceId,omitempty"`
+	SourceName    string   `json:"sourceName,omitempty"`
+	PipelineID    string   `json:"pipelineId,omitempty"`
+	PipelineName  string   `json:"pipelineName,omitempty"`
+	MappingID     string   `json:"mappingId,omitempty"`
+	MappingName   string   `json:"mappingName,omitempty"`
+	FileName      string   `json:"fileName,omitempty"`
+	Sheet         string   `json:"sheet,omitempty"`
+	Fields        []string `json:"fields"`
+	Rows          int      `json:"rows"`
+	LastUpdatedAt string   `json:"lastUpdatedAt,omitempty"`
+}
+
+// SubjectLink 说明两份档案为什么连在一起:同一个字段(业务键或中文名相同)取了同一个值。
+type SubjectLink struct {
+	FieldKey         string `json:"fieldKey"`
+	FieldLabel       string `json:"fieldLabel,omitempty"`
+	TargetFieldKey   string `json:"targetFieldKey"`
+	TargetFieldLabel string `json:"targetFieldLabel,omitempty"`
+	Value            string `json:"value"`
+}
+
+// RelatedSubject 是与当前档案有共同字段值的另一份档案。
+type RelatedSubject struct {
+	ID          string        `json:"id"`
+	SubjectName string        `json:"subjectName"`
+	SubjectType string        `json:"subjectType"`
+	Links       []SubjectLink `json:"links"`
+}
+
+// SubjectRelations 是一份档案的全部关联:谁构建了它(Origins)、它和谁相关(Related)。
+type SubjectRelations struct {
+	Origins []SubjectOrigin  `json:"origins"`
+	Related []RelatedSubject `json:"related"`
+}

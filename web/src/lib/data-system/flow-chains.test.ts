@@ -118,3 +118,58 @@ test("完整链路排在断点前面", () => {
 		["有链路", "无治理"],
 	);
 });
+
+test("按主体类型过滤:链路与统计都跟着筛选", () => {
+	const { chains, stats, subjectTypes } = buildFlowChains({
+		sources: [source("s1", "月报表"), source("s2", "房屋台账")],
+		pipelines: [pipeline("p1", "月报治理", "s1"), pipeline("p2", "房屋治理", "s2")],
+		mappings: [mapping("m1", "月报映射", "p1", "person"), mapping("m2", "房屋映射", "p2", "house")],
+		subjects: [subject("x1", "person"), subject("x2", "person"), subject("h1", "house")],
+		rawCounts: { s1: 100, s2: 8 },
+		filter: { subjectType: "person" },
+	});
+	assert.equal(chains.length, 1);
+	assert.equal(chains[0].mapping?.id, "m1");
+	assert.deepEqual(stats, {
+		sources: 1,
+		raw: 100,
+		pipelines: 1,
+		mappings: 1,
+		subjects: 2,
+		complete: 1,
+		broken: 0,
+	});
+	// 类型清单不受筛选影响,否则选中的类型会把自己选没。
+	assert.deepEqual(subjectTypes, [
+		{ type: "house", subjects: 1, chains: 1 },
+		{ type: "person", subjects: 2, chains: 1 },
+	]);
+});
+
+test("同一源喂两条映射时,原始数据只算一次", () => {
+	const { stats } = buildFlowChains({
+		sources: [source("s1", "月报表")],
+		pipelines: [pipeline("p1", "月报治理", "s1")],
+		mappings: [mapping("m1", "映射甲", "p1", "person"), mapping("m2", "映射乙", "p1", "person")],
+		subjects: [subject("x1", "person")],
+		rawCounts: { s1: 100 },
+		filter: { subjectType: "person" },
+	});
+	// 两条链路都是同一个源,行数不能翻倍。
+	assert.equal(stats.raw, 100);
+});
+
+test("过滤到没有链路的类型:空清单但类型清单仍在", () => {
+	const { chains, stats, subjectTypes } = buildFlowChains({
+		sources: [source("s1", "月报表")],
+		pipelines: [pipeline("p1", "月报治理", "s1")],
+		mappings: [mapping("m1", "月报映射", "p1", "person")],
+		subjects: [subject("x1", "person"), subject("h1", "house")],
+		rawCounts: { s1: 100 },
+		filter: { subjectType: "house" },
+	});
+	assert.equal(chains.length, 0);
+	assert.equal(stats.subjects, 1);
+	assert.equal(stats.complete, 0);
+	assert.equal(subjectTypes.length, 2);
+});

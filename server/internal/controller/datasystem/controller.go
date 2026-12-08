@@ -569,6 +569,18 @@ func (c *Controller) ConfirmDataImport(ctx context.Context, req *v1.ConfirmDataI
 	return &result, nil
 }
 
+func (c *Controller) GetDataSubjectRelations(ctx context.Context, req *v1.GetDataSubjectRelationsReq) (*v1.GetDataSubjectRelationsRes, error) {
+	actor, err := dataActor(ctx, "", subjectPath)
+	if err != nil {
+		return nil, err
+	}
+	relations, err := service.SubjectRelationsOf(ctx, actor, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return &relations, nil
+}
+
 func (c *Controller) GetDataSubjectFieldHistory(ctx context.Context, req *v1.GetDataSubjectFieldHistoryReq) (*v1.GetDataSubjectFieldHistoryRes, error) {
 	if _, err := dataActor(ctx, "", subjectPath); err != nil {
 		return nil, err

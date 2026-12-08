@@ -20,6 +20,13 @@ export type FlowChain = {
 	breakAt?: FlowStage;
 };
 
+/** 流程页顶部的过滤条件:按主体类型看链路,和看到哪些档案。 */
+export type FlowFilter = {
+	/** 只看写出这类档案的链路;空 = 全部。 */
+	subjectType?: string;
+};
+export type FlowSubjectType = { type: string; subjects: number; chains: number };
+
 export type FlowStats = {
 	sources: number;
 	raw: number;
@@ -54,7 +61,8 @@ export function buildFlowChains(input: {
 	mappings: DataMapping[];
 	subjects: DataSubject[];
 	rawCounts: Record<string, number>;
-}): { chains: FlowChain[]; stats: FlowStats } {
+	filter?: FlowFilter;
+}): { chains: FlowChain[]; stats: FlowStats; subjectTypes: FlowSubjectType[] } {
 	const chains: FlowChain[] = [];
 	const subjectIds = new Map<string, string[]>();
 	for (const subject of input.subjects) {
@@ -99,17 +107,45 @@ export function buildFlowChains(input: {
 		}
 	}
 
-	chains.sort(compareChains);
+	// 过滤发生在统计之前:顶部数字跟着筛选走,不然「只看人」时数字还在说全库。
+	const subjectType = input.filter?.subjectType ?? "";
+	const visible = subjectType ? chains.filter((chain) => chain.mapping?.targetSubjectType === subjectType) : chains;
+	visible.sort(compareChains);
+
+	const countedSources = new Set(visible.map((chain) => chain.source.id));
+	const countedPipelines = new Set(visible.map((chain) => chain.pipeline?.id).filter(Boolean));
+	const countedMappings = new Set(visible.map((chain) => chain.mapping?.id).filter(Boolean));
+	// 一个源会出现在多条链路里(每条映射一行),按链路累加会把它的原始数据重复计数。
+	const visibleRaw = Array.from(countedSources).reduce((sum, id) => sum + (input.rawCounts[id] ?? 0), 0);
+	const subjects = subjectType
+		? input.subjects.filter((subject) => subject.subjectType === subjectType)
+		: input.subjects;
+
 	const stats: FlowStats = {
-		sources: input.sources.length,
-		raw: Object.values(input.rawCounts).reduce((sum, count) => sum + count, 0),
-		pipelines: input.pipelines.length,
-		mappings: input.mappings.length,
-		subjects: input.subjects.length,
-		complete: chains.filter((chain) => !chain.breakAt).length,
-		broken: chains.filter((chain) => chain.breakAt).length,
+		sources: subjectType ? countedSources.size : input.sources.length,
+		raw: subjectType ? visibleRaw : Object.values(input.rawCounts).reduce((sum, count) => sum + count, 0),
+		pipelines: subjectType ? countedPipelines.size : input.pipelines.length,
+		mappings: subjectType ? countedMappings.size : input.mappings.length,
+		subjects: subjects.length,
+		complete: visible.filter((chain) => !chain.breakAt).length,
+		broken: visible.filter((chain) => chain.breakAt).length,
 	};
-	return { chains, stats };
+
+	// 类型清单不给过滤后的结果 —— 它就是下拉自己的选项,跟着筛选跑会把自己选没。
+	const types = new Map<string, FlowSubjectType>();
+	for (const subject of input.subjects) {
+		const entry = types.get(subject.subjectType) ?? { type: subject.subjectType, subjects: 0, chains: 0 };
+		entry.subjects += 1;
+		types.set(subject.subjectType, entry);
+	}
+	for (const chain of chains) {
+		const type = chain.mapping?.targetSubjectType;
+		const entry = type ? types.get(type) : undefined;
+		if (entry) entry.chains += 1;
+	}
+	const subjectTypes = Array.from(types.values()).sort((left, right) => left.type.localeCompare(right.type));
+
+	return { chains: visible, stats, subjectTypes };
 }
 
 /** 阶段在句子里的说法,断点提示用。 */

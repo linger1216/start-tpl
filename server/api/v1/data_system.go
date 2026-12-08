@@ -334,6 +334,12 @@ type ConfirmDataImportReq struct {
 }
 type ConfirmDataImportRes = datasystem.ImportResult
 
+type GetDataSubjectRelationsReq struct {
+	g.Meta `path:"/data-subjects/{id}/relations" method:"get" tags:"DataSystem" summary:"主体档案关联"`
+	Id     string `json:"id" in:"path" p:"主体 ID" v:"required|max-length:36"`
+}
+type GetDataSubjectRelationsRes = datasystem.SubjectRelations
+
 type GetDataSubjectFieldHistoryReq struct {
 	g.Meta   `path:"/data-subjects/{id}/field-history" method:"get" tags:"DataSystem" summary:"主体字段历史"`
 	Id       string `json:"id" in:"path" p:"主体 ID" v:"required|max-length:36"`

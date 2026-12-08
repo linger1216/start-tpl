@@ -66,6 +66,7 @@ export function DetailDialog({
 	editLabel = "编辑",
 	footerExtra,
 	meta,
+	sizeClass,
 }: {
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
@@ -80,12 +81,14 @@ export function DetailDialog({
 	editLabel?: string;
 	/** 底部额外的动作按钮(排在「关闭」与主操作之间),页面自己组合 */
 	footerExtra?: ReactNode;
+	/** 内容区最大宽度,默认 `sm:max-w-2xl`;含图表等宽内容时给更大的一档。 */
+	sizeClass?: string;
 	/** 创建 / 更新时间 —— 渲染在字段网格与底部按钮之间,灰色并排 */
 	meta?: DetailMetaInfo | null;
 }) {
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className={`${DIALOG_FIT} sm:max-w-2xl`}>
+			<DialogContent className={`${DIALOG_FIT} ${sizeClass ?? "sm:max-w-2xl"}`}>
 				<DialogHeader className="shrink-0">
 					<DialogTitle className="flex flex-wrap items-center gap-2">
 						{title}

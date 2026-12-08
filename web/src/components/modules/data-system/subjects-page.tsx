@@ -29,8 +29,14 @@ import {
 } from "./editor-kit";
 import { FieldProvenance } from "./provenance";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
+import { SubjectRelationsView } from "./subject-relations";
 
 const SUBJECT_NAME_HISTORY = "subjectName";
+
+/** 已有档案的主体类型,给新建时的下拉参考。 */
+function uniqueTypes(rows: DataSubject[]): string[] {
+	return Array.from(new Set(rows.map((row) => row.subjectType).filter(Boolean))).sort();
+}
 
 type AttributeDraft = {
 	/** 用户写的中文名;业务键由它自动转拼音,也可以手改。 */
@@ -51,6 +57,9 @@ const emptyAttribute = (): AttributeDraft => ({
 });
 
 function SubjectEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSubject, DataSubjectInput>) {
+	// 已有类型给下拉参考:手填新编码仍然允许,但多数情况是从已有类型里选。
+	const known = useQuery({ ...dataApi.subjects.all.queryOptions({}), select: (rows) => uniqueTypes(rows) });
+	const knownTypes = known.data ?? [];
 	const [basics, setBasics] = useState(() => ({
 		subjectName: initial?.subjectName ?? "",
 		subjectType: initial?.subjectType ?? "",
@@ -92,14 +101,31 @@ function SubjectEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSubje
 				status={basics.status}
 				onStatus={(status) => setBasics({ ...basics, status })}
 			/>
-			<DetailRow label="主体类型" htmlFor="data-subject-type" hint="填写类型编码，例如 house。同类主体使用相同编码。">
-				<Input
-					id="data-subject-type"
-					readOnly={Boolean(initial)}
-					maxLength={36}
-					value={basics.subjectType}
-					onChange={(event) => setBasics({ ...basics, subjectType: event.target.value })}
-				/>
+			<DetailRow
+				label="主体类型"
+				htmlFor="data-subject-type"
+				hint="同类主体使用相同编码;下面的数据流程按它过滤,写错一个字母档案就会另起一类。"
+			>
+				{/* 建档后类型不可改,所以编辑时退成只读文本;新建时给已有类型下拉,也允许填新编码。 */}
+				{initial ? (
+					<Input id="data-subject-type" readOnly value={basics.subjectType} />
+				) : (
+					<>
+						<Input
+							id="data-subject-type"
+							list="data-subject-type-options"
+							maxLength={36}
+							placeholder="如 house"
+							value={basics.subjectType}
+							onChange={(event) => setBasics({ ...basics, subjectType: event.target.value })}
+						/>
+						<datalist id="data-subject-type-options">
+							{knownTypes.map((type) => (
+								<option key={type} value={type} />
+							))}
+						</datalist>
+					</>
+				)}
 			</DetailRow>
 			<RuleGrid
 				label="档案字段"
@@ -255,6 +281,8 @@ function SubjectDetails({ record }: { record: DataSubject }) {
 			{fieldKey ? (
 				<FieldHistoryDialog key={fieldKey} record={record} fieldKey={fieldKey} onClose={() => setFieldKey(null)} />
 			) : null}
+			{/* 档案自己不产生数据:来源与关联能看出它到底在不在流动。 */}
+			<SubjectRelationsView id={record.id} name={record.subjectName} type={record.subjectType} />
 		</div>
 	);
 }
@@ -274,6 +302,7 @@ export function DataSubjectsPage({ openId, subjectType }: { openId?: string; sub
 			Editor={SubjectEditor}
 			Details={SubjectDetails}
 			subjectTypeFilter
+			detailSizeClass="sm:max-w-3xl"
 		/>
 	);
 }

@@ -87,6 +87,40 @@ export type DataSubjectInput = {
 };
 export type DataSubject = DataSubjectInput & ResourceRow;
 
+/** 一组把字段写进这份档案的来源:数据源 → 治理 → 映射,加上文件和工件表。 */
+export type SubjectOrigin = {
+	sourceId?: string;
+	sourceName?: string;
+	pipelineId?: string;
+	pipelineName?: string;
+	mappingId?: string;
+	mappingName?: string;
+	fileName?: string;
+	sheet?: string;
+	/** 写进来的字段,优先显示中文名。 */
+	fields: string[];
+	rows: number;
+	lastUpdatedAt?: string;
+};
+
+/** 两份档案为什么连在一起:同一个字段(业务键或中文名相同)取了同一个值。 */
+export type SubjectLink = {
+	fieldKey: string;
+	fieldLabel?: string;
+	targetFieldKey: string;
+	targetFieldLabel?: string;
+	value: string;
+};
+
+export type RelatedSubject = {
+	id: string;
+	subjectName: string;
+	subjectType: string;
+	links: SubjectLink[];
+};
+
+export type SubjectRelations = { origins: SubjectOrigin[]; related: RelatedSubject[] };
+
 export type FieldSource = {
 	kind: "manual" | "import";
 	sourceId?: string;
@@ -235,6 +269,15 @@ export const dataApi = {
 						query: { fieldKey, page, pageSize },
 						signal,
 					}),
+			}),
+	},
+	subjectRelations: {
+		queryOptions: (id: string) =>
+			queryOptions({
+				queryKey: ["data-system", "/data-subjects", "relations", id],
+				queryFn: ({ signal }) =>
+					apiRequest<SubjectRelations>("GET", `/data-subjects/${encodeURIComponent(id)}/relations`, { signal }),
+				enabled: Boolean(id),
 			}),
 	},
 	rawImport: {
