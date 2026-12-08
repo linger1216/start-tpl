@@ -61,11 +61,6 @@ func FetchRows(ctx context.Context, source Source, win *timeWindow) ([]windowRow
 	}
 }
 
-// FetchWindowRows 只取时间列落在窗口内的行。
-func FetchWindowRows(ctx context.Context, source Source, win timeWindow) ([]windowRow, bool, []Issue, error) {
-	return FetchRows(ctx, source, &win)
-}
-
 func fetchHTTP(ctx context.Context, source Source, win *timeWindow) ([]windowRow, bool, []Issue, error) {
 	config := source.Config.HTTP
 	if err := validateHTTPSource(config); err != nil {

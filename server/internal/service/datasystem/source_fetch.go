@@ -1,7 +1,6 @@
 package datasystem
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -87,20 +86,6 @@ func validateHeaderMap(headers map[string]string) error {
 		}
 	}
 	return nil
-}
-
-// FetchSourceRows 按数据源类型取数,返回「业务键 → 文本」的行。
-// 单行问题只记为 issue,不中断整批。
-func FetchSourceRows(ctx context.Context, source Source) ([]map[string]string, []Issue, error) {
-	rows, _, issues, err := FetchRows(ctx, source, nil)
-	if err != nil {
-		return nil, nil, err
-	}
-	cells := make([]map[string]string, 0, len(rows))
-	for _, item := range rows {
-		cells = append(cells, item.Cells)
-	}
-	return cells, issues, nil
 }
 
 // locateRows 按点路径把响应里的数据段取出来;路径为空时响应本身应是数组。

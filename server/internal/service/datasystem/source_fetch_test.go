@@ -68,9 +68,13 @@ func TestFetchHTTPRows(t *testing.T) {
 			Fields: []SourceField{{Key: "xing_ming", Header: "name"}, {Key: "shou_ji", Header: "phone"}},
 		},
 	}
-	rows, issues, err := FetchSourceRows(t.Context(), source)
+	items, _, issues, err := FetchRows(t.Context(), source, nil)
 	if err != nil {
 		t.Fatalf("取数失败: %v", err)
+	}
+	rows := make([]map[string]string, 0, len(items))
+	for _, item := range items {
+		rows = append(rows, item.Cells)
 	}
 	if len(rows) != 2 || len(issues) != 0 {
 		t.Fatalf("拿到 %d 行 / %d 个问题,期望 2 / 0", len(rows), len(issues))
@@ -92,7 +96,7 @@ func TestFetchHTTPRowsRejectsNonArray(t *testing.T) {
 	source := Source{SourceType: SourceTypeHTTP, Config: SourceConfig{
 		HTTP: &HTTPSource{URL: server.URL, Method: "GET"}, Fields: []SourceField{{Key: "a", Header: "a"}},
 	}}
-	if _, _, err := FetchSourceRows(t.Context(), source); err == nil || !strings.Contains(err.Error(), "应为数组") {
+	if _, _, _, err := FetchRows(t.Context(), source, nil); err == nil || !strings.Contains(err.Error(), "应为数组") {
 		t.Fatalf("期望数组校验失败,得到 %v", err)
 	}
 }
@@ -105,7 +109,7 @@ func TestFetchHTTPRowsRejectsBadToken(t *testing.T) {
 	source := Source{SourceType: SourceTypeHTTP, Config: SourceConfig{
 		HTTP: &HTTPSource{URL: server.URL, Token: "wrong"}, Fields: []SourceField{{Key: "a", Header: "a"}},
 	}}
-	if _, _, err := FetchSourceRows(t.Context(), source); err == nil || !strings.Contains(err.Error(), "HTTP 401") {
+	if _, _, _, err := FetchRows(t.Context(), source, nil); err == nil || !strings.Contains(err.Error(), "HTTP 401") {
 		t.Fatalf("期望状态码报错,得到 %v", err)
 	}
 }
@@ -171,7 +175,7 @@ func TestHTTPWindowPagination(t *testing.T) {
 		Fields: []SourceField{{Key: "xing_ming", Header: "name"}},
 	}}
 	win := timeWindow{From: time.Date(2026, 12, 1, 9, 0, 0, 0, time.Local), To: time.Date(2026, 12, 1, 12, 0, 0, 0, time.Local)}
-	rows, truncated, issues, err := FetchWindowRows(context.Background(), source, win)
+	rows, truncated, issues, err := FetchRows(context.Background(), source, &win)
 	if err != nil || len(issues) != 0 || truncated {
 		t.Fatalf("rows=%d issues=%v truncated=%v err=%v", len(rows), issues, truncated, err)
 	}
