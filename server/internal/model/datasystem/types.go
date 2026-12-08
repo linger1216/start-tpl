@@ -7,11 +7,14 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 )
 
+// Actor 是调用方身份。ID 是登录用户;Admin 表示管理员,可见全部资源、可改他人配置。
+// 调度等没有会话的内部调用用「资源创建者 ID + Admin=true」构造(可信内部调用)。
 type Actor struct {
 	ID    string
 	Admin bool
 }
 
+// Metadata 是所有业务表共有的审计字段,只在服务端内部使用,不对外输出。
 type Metadata struct {
 	CreatedBy string      `json:"-"`
 	UpdatedBy string      `json:"-"`
@@ -19,6 +22,10 @@ type Metadata struct {
 	UpdatedAt *gtime.Time `json:"-"`
 }
 
+// SourceField 是数据源的一个有效列。
+// Key 是业务键(拼音),原始数据、治理输出、映射和档案都用它;
+// Header 是外部列名,含义随数据源类型变化(见 SourceType 常量注释);
+// Required 只影响导入时的提示,不会阻止写入。
 type SourceField struct {
 	Key      string `json:"key"`
 	Header   string `json:"header"`
@@ -36,14 +43,17 @@ const (
 // HTTPSource 描述一次接口取数。RowsPath 指向响应里放数据的字段(如 data.rows),
 // 留空表示响应本身就是数组。
 type HTTPSource struct {
-	Method         string            `json:"method,omitempty"`
-	URL            string            `json:"url,omitempty"`
-	Headers        map[string]string `json:"headers,omitempty"`
-	Token          string            `json:"token,omitempty"`
-	RowsPath       string            `json:"rowsPath,omitempty"`
-	TimeoutSeconds int               `json:"timeoutSeconds,omitempty"`
+	Method string `json:"method,omitempty"` // GET 或 POST,空值按 GET
+	URL    string `json:"url,omitempty"`    // 只允许 http/https
+	// Headers 是请求头;Authorization 已手写时不再用 Token 覆盖。
+	Headers map[string]string `json:"headers,omitempty"`
+	// Token 会以 Authorization: Bearer 发送;读取配置时由服务端打码,保存时收到掩码表示沿用原值。
+	Token          string `json:"token,omitempty"`
+	RowsPath       string `json:"rowsPath,omitempty"`       // 如 data.rows
+	TimeoutSeconds int    `json:"timeoutSeconds,omitempty"` // 1..300,空值按 30 秒
 
 	// 分页:页码从 PageStart 开始,每页 PageSize 条,最多 MaxPages 页。
+	// PageParam 为空表示接口不分页,只请求一次。
 	PageParam     string `json:"pageParam,omitempty"`
 	PageSizeParam string `json:"pageSizeParam,omitempty"`
 	PageStart     int    `json:"pageStart,omitempty"`
@@ -51,47 +61,49 @@ type HTTPSource struct {
 	MaxPages      int    `json:"maxPages,omitempty"`
 
 	// 时间窗口:把窗口起止作为查询参数传给对方,只取时间列落在最近 WindowMinutes 内的行。
-	// 两项缺一就走全量重灌。
+	// 两项缺一就走全量重灌。窗口内本次没返回的行会被当成「源里已删除」。
 	StartTimeParam string `json:"startTimeParam,omitempty"`
 	EndTimeParam   string `json:"endTimeParam,omitempty"`
 	TimeFormat     string `json:"timeFormat,omitempty"` // datetime | unix | unix_ms
 	WindowColumn   string `json:"windowColumn,omitempty"`
 	KeyColumn      string `json:"keyColumn,omitempty"`
-	WindowMinutes  int    `json:"windowMinutes,omitempty"`
+	WindowMinutes  int    `json:"windowMinutes,omitempty"` // 5..43200
 }
 
 // DatabaseCondition 是数据库取数的一个筛选条件。只做「列 运算符 值」,
 // 不拼裸 SQL:条件可校验、可推导,也构造不出注入。
 type DatabaseCondition struct {
 	Column   string `json:"column"`
-	Operator string `json:"operator"`
-	Value    string `json:"value,omitempty"`
+	Operator string `json:"operator"`        // = != > >= < <= in not_in like is_null is_not_null
+	Value    string `json:"value,omitempty"` // is_null / is_not_null 不需要值
 }
 
 // DatabaseSource 描述从业务库的一张表取数。条件之间 AND / OR 由 Match 决定。
+// 连接是临时建立的,不进全局连接池。
 type DatabaseSource struct {
-	Type       string              `json:"type,omitempty"`
+	Type       string              `json:"type,omitempty"` // 只支持 mysql
 	Host       string              `json:"host,omitempty"`
 	Port       int                 `json:"port,omitempty"`
 	Name       string              `json:"name,omitempty"`
 	User       string              `json:"user,omitempty"`
-	Password   string              `json:"password,omitempty"`
+	Password   string              `json:"password,omitempty"` // 读取时打码,保存时收到掩码表示沿用原值
 	Table      string              `json:"table,omitempty"`
 	Conditions []DatabaseCondition `json:"conditions,omitempty"`
-	Match      string              `json:"match,omitempty"`
-	OrderBy    string              `json:"orderBy,omitempty"`
-	Limit      int                 `json:"limit,omitempty"`
+	Match      string              `json:"match,omitempty"`   // and | or
+	OrderBy    string              `json:"orderBy,omitempty"` // 只允许「列名 [asc|desc]」列表
+	Limit      int                 `json:"limit,omitempty"`   // 单次最多取多少行
 
 	// 窗口增量:只取时间列落在最近 WindowMinutes 内的行。
-	// 两项缺一就走全量重灌。
+	// 两项缺一就走全量重灌。窗口内本次没返回的行会被当成「源里已删除」。
 	WindowColumn  string `json:"windowColumn,omitempty"`
 	KeyColumn     string `json:"keyColumn,omitempty"`
 	WindowMinutes int    `json:"windowMinutes,omitempty"`
 }
 
-// SyncSchedule 决定这个数据源由谁、什么时候触发同步。manual 表示只手动或推送触发。
+// SyncSchedule 决定这个数据源多久拉一次。manual 表示只手动或推送触发。
+// 频率固定按 Asia/Shanghai 计算;它只管「什么时候拉」,是否写入由同步时的数据指纹决定。
 type SyncSchedule struct {
-	Mode            string `json:"mode,omitempty"`
+	Mode            string `json:"mode,omitempty"` // manual | interval | cron
 	IntervalSeconds int    `json:"intervalSeconds,omitempty"`
 	Cron            string `json:"cron,omitempty"`
 }
@@ -103,6 +115,9 @@ type ExcelSource struct {
 	DataStartRow int    `json:"dataStartRow"`
 }
 
+// SourceConfig 是数据源的读取配置。「怎么读」按类型放在对应块里,
+// 同一时刻只应有一个块非空(校验会拒绝混填);Fields 三种类型共用。
+// 旧数据里 Excel 三字段曾平铺在顶层,由 UnmarshalJSON 兼容读取。
 type SourceConfig struct {
 	// Fields 是三种来源共用的业务键清单。Header 的含义随类型变化:
 	// Excel 是表头文本,http 是 JSON 字段名(支持 a.b 点路径),database 是列名。
@@ -110,8 +125,9 @@ type SourceConfig struct {
 	Excel    *ExcelSource    `json:"excel,omitempty"`
 	HTTP     *HTTPSource     `json:"http,omitempty"`
 	Database *DatabaseSource `json:"database,omitempty"`
-	Schedule *SyncSchedule   `json:"schedule,omitempty"`
-	// HookToken 是推送同步用的口令,只在保存时由服务端写入。
+	// Schedule 是拉取频率;nil 等同 manual。
+	Schedule *SyncSchedule `json:"schedule,omitempty"`
+	// HookToken 是推送同步用的口令,只在保存时由服务端写入,读取时永远为空。
 	HookToken string `json:"hookToken,omitempty"`
 }
 
@@ -141,29 +157,32 @@ func (c *SourceConfig) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+// Source 是一个数据源。Share=1 时同系统其他用户可见(但仍不能改)。
+// 同步状态字段由服务端从最近一条同步记录派生,是只读信息,不作为保存入参。
 type Source struct {
 	Metadata
 	ID         string       `json:"-"`
 	Name       string       `json:"name"`
-	SourceType string       `json:"sourceType"`
+	SourceType string       `json:"sourceType"` // excel | http | database,创建后不可改
 	Config     SourceConfig `json:"config"`
-	Share      int          `json:"share"`
-	Status     int          `json:"-"`
+	Share      int          `json:"share"` // 0 私有,1 共享
+	Status     int          `json:"-"`     // 0 停用,1 启用
 	CanManage  bool         `json:"canManage"`
 	// 同步状态是服务端维护的只读信息,不作为保存入参。
-	NextSyncAt     *gtime.Time `json:"nextSyncAt,omitempty"`
-	LastSyncedAt   *gtime.Time `json:"lastSyncedAt,omitempty"`
-	LastSyncStatus string      `json:"lastSyncStatus,omitempty"`
+	NextSyncAt     *gtime.Time `json:"nextSyncAt,omitempty"`     // 下次定时触发时间;manual 为空
+	LastSyncedAt   *gtime.Time `json:"lastSyncedAt,omitempty"`   // 最近一次跑完的时间
+	LastSyncStatus string      `json:"lastSyncStatus,omitempty"` // success | failed
 	LastSyncError  string      `json:"lastSyncError,omitempty"`
 }
 
 // SyncRun 是一次同步执行的记录:谁触发、取到多少、写了多少、成功还是失败。
+// 它同时充当队列:入队时 RunStatus=pending,worker 抢占后改 running,结束写 success/failed。
 type SyncRun struct {
 	Metadata
 	ID              string `json:"-"`
 	SourceID        string `json:"sourceId"`
-	TriggerKind     string `json:"triggerKind"`
-	RunStatus       string `json:"runStatus"`
+	TriggerKind     string `json:"triggerKind"` // hook | schedule | manual
+	RunStatus       string `json:"runStatus"`   // pending | running | success | failed
 	FetchedRows     int    `json:"fetchedRows"`
 	UpdatedSubjects int    `json:"updatedSubjects"`
 	UpdatedFields   int    `json:"updatedFields"`
@@ -210,16 +229,18 @@ type OperatorDef struct {
 	Name    string `json:"name"`
 	Summary string `json:"summary"`
 	// Type 是输出值的类型建议(text/date/number/boolean),治理步骤默认采用它。
-	Type    string                                                            `json:"type,omitempty"`
-	Params  []OperatorParam                                                   `json:"params,omitempty"`
-	Inputs  []OperatorSlot                                                    `json:"inputs"`
-	Outputs []OperatorSlot                                                    `json:"outputs"`
+	Type    string          `json:"type,omitempty"`
+	Params  []OperatorParam `json:"params,omitempty"`
+	Inputs  []OperatorSlot  `json:"inputs"`
+	Outputs []OperatorSlot  `json:"outputs"`
+	// Samples 是详情页效果预览用的样例输入。
 	Samples []map[string]string                                               `json:"samples,omitempty"`
 	Run     func(inputs, params map[string]string) (map[string]string, error) `json:"-"`
 }
 
 // RawRecord 是一条原始数据记录:cells 的键是数据源业务键,值是该单元格的原始文本。
 // 没有行号:原始数据不定义业务字段,顺序由写入时间决定。
+// 窗口增量写入的行还带 source_key/source_time,用于识别「同一行」和圈定覆盖范围。
 type RawRecord struct {
 	Metadata
 	ID       string            `json:"-"`
@@ -228,7 +249,7 @@ type RawRecord struct {
 	Status   int               `json:"-"`
 }
 
-// RawImportResult 是 Excel 导入原始数据的统计。
+// RawImportResult 是写入原始数据的统计。覆盖导入时 Replaced 是覆盖前的行数。
 type RawImportResult struct {
 	Inserted int `json:"inserted"`
 	Replaced int `json:"replaced"`
@@ -255,15 +276,17 @@ type Step struct {
 	Group string `json:"group,omitempty"`
 }
 
-// OutputField 是治理输出字段。Label 是用户写的中文名,业务键仍是 Key。
+// OutputField 是治理的输出字段。Key 是业务键(拼音),Label 是用户写的中文名。
+// FromRaw 非空时直接取原始列的值,跳过算子产出;Required 为空值时阻断该行。
 type OutputField struct {
 	Key      string `json:"key"`
 	Label    string `json:"label,omitempty"`
-	Type     string `json:"type"`
+	Type     string `json:"type"` // text | date | number | boolean
 	FromRaw  string `json:"fromRaw,omitempty"`
 	Required bool   `json:"required,omitempty"`
 }
 
+// OutputSchema 是一次治理产出的字段清单,映射只能引用这里的 Key。
 type OutputSchema struct {
 	Fields []OutputField `json:"fields"`
 }
@@ -277,6 +300,8 @@ type StepPreviewRow struct {
 	Error   string            `json:"error,omitempty"`
 }
 
+// Pipeline 是一条数据治理配置:一组按顺序执行的步骤,产出一份输出字段。
+// 同一数据源可以有多条治理,各自映射到不同的主体类型。
 type Pipeline struct {
 	Metadata
 	ID        string       `json:"-"`
@@ -285,26 +310,34 @@ type Pipeline struct {
 	Steps     []Step       `json:"steps"`
 	Output    OutputSchema `json:"output"`
 	Share     int          `json:"share"`
-	Status    int          `json:"-"`
+	Status    int          `json:"-"` // 0 停用,1 启用;停用后同步会跳过
 	CanManage bool         `json:"canManage"`
 }
 
+// MatchStrategy 是一条定位档案的策略。
+// Match 的键是主体档案属性(业务键),值是本治理的输出字段 Key —— 方向不能反。
+// 多条策略里 Primary 为真的那条必须排在最前,它决定歧义时用哪组值。
 type MatchStrategy struct {
 	Key     string            `json:"key"`
 	Primary bool              `json:"primary,omitempty"`
 	Match   map[string]string `json:"match"`
 }
 
+// FieldMap 是一条写入规则。From 是治理输出字段 Key;
+// WriteMode 为 fill_empty 时只在档案该字段为空时写入,否则一律覆盖。
 type FieldMap struct {
 	From      string `json:"from"`
 	WriteMode string `json:"writeMode,omitempty"`
 }
 
+// MappingConfig 是一条映射的匹配与写入规则。
+// FieldMap 的键是主体档案属性(业务键),值描述从哪个治理字段取值。
 type MappingConfig struct {
 	MatchStrategies []MatchStrategy     `json:"matchStrategies"`
 	FieldMap        map[string]FieldMap `json:"fieldMap"`
 }
 
+// Mapping 把一条治理映射到一种主体类型:按 MatchStrategies 找档案,按 FieldMap 写字段。
 type Mapping struct {
 	Metadata
 	ID                string        `json:"-"`
@@ -315,14 +348,18 @@ type Mapping struct {
 	Status            int           `json:"-"`
 }
 
+// Attribute 是档案里的一个字段。map 的键是对外业务键(拼音)。
+// Lookup 为真表示这是用于定位档案的字段:导入只读不写,值由人工维护。
 type Attribute struct {
-	Type   string `json:"type"`
+	Type   string `json:"type"` // text | date | number | boolean
 	Lookup bool   `json:"lookup"`
 	// Label 是用户写的中文名,map 的 key 仍然是对外的业务键(拼音)。
 	Label string          `json:"label,omitempty"`
 	Value json.RawMessage `json:"value,omitempty"`
 }
 
+// Subject 是一份主体档案。SubjectType 决定它属于哪类主体(people/house/...),
+// Attrs 是字段表;属性值都是按 Type 校验过的 JSON 标量。
 type Subject struct {
 	Metadata
 	ID          string               `json:"-"`
@@ -333,8 +370,10 @@ type Subject struct {
 	UpdatedAt   string               `json:"-"`
 }
 
+// Origin 记录一个值从哪来:哪次导入、哪份文件、文件里哪一行。
+// 它随每次写入存档,是字段历史与关系图的依据。
 type Origin struct {
-	Kind         string   `json:"kind"`
+	Kind         string   `json:"kind"` // import | manual
 	SourceID     string   `json:"sourceId,omitempty"`
 	SourceName   string   `json:"sourceName,omitempty"`
 	PipelineID   string   `json:"pipelineId,omitempty"`
@@ -346,8 +385,10 @@ type Origin struct {
 	OutputField  string   `json:"outputField,omitempty"`
 }
 
+// Issue 是导入/同步过程中发现的一条问题。
+// Blocking 为真的问题会中止整轮;非阻断的只跳过对应的行或字段。
 type Issue struct {
-	Code      string `json:"code"`
+	Code      string `json:"code"` // subject_not_found / ambiguous_subject / field_conflict ...
 	Message   string `json:"message"`
 	Blocking  bool   `json:"blocking"`
 	Row       int    `json:"row,omitempty"`
@@ -355,6 +396,8 @@ type Issue struct {
 	FieldKey  string `json:"fieldKey,omitempty"`
 }
 
+// Change 是一条待写入的字段变更。Before 是写入前的值(没有则为空),
+// Value 是本次要写的值;Source 说明它来自哪次导入的哪一行。
 type Change struct {
 	SubjectID     string          `json:"subjectId"`
 	SubjectName   string          `json:"subjectName"`
@@ -365,6 +408,8 @@ type Change struct {
 	Source        Origin          `json:"source"`
 }
 
+// Preview 是一次导入的预演结果。Digest 绑定「文件 + 配置 + 命中档案」,
+// 确认导入时如果任何一项变了会被拒绝,要求重新预览。
 type Preview struct {
 	Digest     string   `json:"digest"`
 	CanConfirm bool     `json:"canConfirm"`
@@ -373,6 +418,7 @@ type Preview struct {
 	RowCount   int      `json:"rowCount"`
 }
 
+// HistoryEvent 是档案字段历史里的一次写入。
 type HistoryEvent struct {
 	Value     json.RawMessage `json:"value"`
 	UpdatedAt string          `json:"updatedAt"`
@@ -380,6 +426,7 @@ type HistoryEvent struct {
 	Source    Origin          `json:"source"`
 }
 
+// HistoryEntry 是展示用的历史条目:在事件之上带上版本号与写入前的值。
 type HistoryEntry struct {
 	HistoryEvent
 	Version       int             `json:"version"`
@@ -387,6 +434,7 @@ type HistoryEntry struct {
 	Before        json.RawMessage `json:"before,omitempty"`
 }
 
+// ImportResult 是一次导入实际写入的量。
 type ImportResult struct {
 	UpdatedSubjects int `json:"updatedSubjects"`
 	UpdatedFields   int `json:"updatedFields"`
