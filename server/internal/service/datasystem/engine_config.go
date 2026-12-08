@@ -79,8 +79,8 @@ func validateHTTPSource(config *HTTPSource) error {
 	if config.TimeFormat != "" && config.TimeFormat != "datetime" && config.TimeFormat != "unix" && config.TimeFormat != "unix_ms" {
 		return fmt.Errorf("时间格式只能是日期时间、秒级或毫秒级时间戳")
 	}
-	if config.WindowMinutes < 0 || (config.WindowMinutes > 0 && (config.WindowMinutes < minWindowMinutes || config.WindowMinutes > maxWindowMinutes)) {
-		return fmt.Errorf("同步窗口应在 %d 至 %d 分钟", minWindowMinutes, maxWindowMinutes)
+	if err := validateWindowMinutes(config.WindowMinutes); err != nil {
+		return err
 	}
 	if config.WindowMinutes > 0 && (strings.TrimSpace(config.WindowColumn) == "" || strings.TrimSpace(config.StartTimeParam) == "" || strings.TrimSpace(config.KeyColumn) == "") {
 		return fmt.Errorf("启用同步窗口需要填写时间列、开始时间参数和唯一列")
@@ -131,8 +131,8 @@ func validateDatabaseSource(config *DatabaseSource) error {
 	if order := strings.TrimSpace(config.OrderBy); order != "" && !orderByPattern.MatchString(order) {
 		return fmt.Errorf("排序规则只能填写列名,可带 asc 或 desc")
 	}
-	if config.WindowMinutes < 0 || (config.WindowMinutes > 0 && (config.WindowMinutes < minWindowMinutes || config.WindowMinutes > maxWindowMinutes)) {
-		return fmt.Errorf("同步窗口应在 %d 至 %d 分钟", minWindowMinutes, maxWindowMinutes)
+	if err := validateWindowMinutes(config.WindowMinutes); err != nil {
+		return err
 	}
 	if config.WindowMinutes > 0 {
 		if !identifierPattern.MatchString(strings.TrimSpace(config.WindowColumn)) {
@@ -276,4 +276,12 @@ func validAttributeRuleKey(key string) bool {
 
 func validRuleKey(key string) bool {
 	return key != "" && strings.TrimSpace(key) == key
+}
+
+// validateWindowMinutes 校验同步窗口长度;0 表示不启用窗口,退回全量。
+func validateWindowMinutes(minutes int) error {
+	if minutes < 0 || (minutes > 0 && (minutes < minWindowMinutes || minutes > maxWindowMinutes)) {
+		return fmt.Errorf("同步窗口应在 %d 至 %d 分钟", minWindowMinutes, maxWindowMinutes)
+	}
+	return nil
 }
