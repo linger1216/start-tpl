@@ -65,5 +65,8 @@ type (
 	Preview            = datasystem.Preview
 	HistoryEvent       = datasystem.HistoryEvent
 	HistoryEntry       = datasystem.HistoryEntry
+	SubjectProfile     = datasystem.SubjectProfile
+	ProfileField       = datasystem.SubjectProfileField
+	ProfileSource      = datasystem.SubjectProfileSource
 	ImportResult       = datasystem.ImportResult
 )

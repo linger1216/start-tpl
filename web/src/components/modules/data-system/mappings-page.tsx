@@ -74,6 +74,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		status: initial?.status ?? 1,
 		targetSubjectType: initial?.targetSubjectType ?? "",
 		onMissing: initial?.mapping.onMissing ?? "skip",
+		nameField: initial?.mapping.nameField ?? "",
 	}));
 	const preview = useMutation(previewApi.mapping.mutationOptions(basics.pipelineId));
 	const [previewError, setPreviewError] = useState("");
@@ -126,6 +127,13 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		value: field.key,
 		label: field.label || field.key,
 	}));
+
+	// 新建档案时的名称来源:从当前写作目标里挑,标签用主体字段的中文名。
+	const nameOptions = Array.from(
+		new Set(
+			writes.map(({ data }) => (data.presence === "existing" ? data.target : data.target || data.from)).filter(Boolean),
+		),
+	).map((key) => ({ value: key, label: subjectOptions.find((option) => option.value === key)?.label || key }));
 
 	// 治理与目标主体都选好后,默认把数据源字段全部铺成写入行;同名的主体字段顺手对上。
 	const seededWrites = useRef(false);
@@ -212,9 +220,17 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 				return [target, { from: data.from, writeMode: data.writeMode, presence: data.presence }];
 			}),
 		);
+		if (basics.onMissing === "create" && basics.nameField && !(basics.nameField in fieldMap)) {
+			throw new Error("档案名称字段不在写入字段里");
+		}
 		return {
 			targetSubjectType,
-			mapping: { matchStrategies, fieldMap, onMissing: basics.onMissing === "create" ? "create" : "skip" },
+			mapping: {
+				matchStrategies,
+				fieldMap,
+				onMissing: basics.onMissing === "create" ? "create" : "skip",
+				...(basics.onMissing === "create" && basics.nameField ? { nameField: basics.nameField } : {}),
+			},
 		};
 	}
 
@@ -309,6 +325,17 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 					</div>
 				) : null}
 			</DetailRow>
+			{basics.onMissing === "create" ? (
+				<DetailRow label="档案名称" hint="新建档案时用哪个写入字段的值做名称，通常选姓名；留空取第一个查找条件的值。">
+					<RuleSelect
+						label="档案名称字段"
+						value={basics.nameField}
+						options={nameOptions}
+						emptyLabel="取第一个查找条件"
+						onChange={(nameField) => setBasics({ ...basics, nameField })}
+					/>
+				</DetailRow>
+			) : null}
 			<section className="space-y-2">
 				<div className="flex items-center justify-between gap-2">
 					<div className="min-w-0">

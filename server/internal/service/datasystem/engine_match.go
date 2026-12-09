@@ -114,7 +114,9 @@ func subjectSignature(pairs []matchPair, attrs map[string]Attribute) (string, bo
 	values := make([]string, 0, len(pairs)*2)
 	for _, pair := range pairs {
 		attr := attrs[pair.attribute]
-		if !attr.Lookup || EmptyValue(attr.Value) {
+		// 参与匹配由映射的查找策略决定,不看属性的 lookup 开关 ——
+		// 否则每份档案都要手工勾一遍,漏勾就永远匹配不上,数据只能不断新建档案。
+		if EmptyValue(attr.Value) {
 			return "", false
 		}
 		values = append(values, attr.Type, scalarIdentity(attr.Value))
@@ -164,22 +166,36 @@ func findSubject(compiled compiledMapping, row GovernedRow, matched map[string]s
 // 档案名取第一个能取到值的查找条件(通常是姓名/编号),取不到就用行号兜底。
 func newSubjectCandidates(fileName string, source Source, pipeline Pipeline, mapping compiledMapping, row GovernedRow) ([]fieldCandidate, []Issue) {
 	name := ""
-	for _, strategy := range mapping.strategies {
-		for _, pair := range strategy.pairs {
-			if text := governedText(row.Values[pair.output].Value); text != "" {
-				name = text
+	// 新建档案的名称优先用映射指定的字段(通常是姓名),留空才退到第一个查找条件的值。
+	if nameField := mapping.mapping.Mapping.NameField; nameField != "" {
+		if field, ok := mapping.mapping.Mapping.FieldMap[nameField]; ok {
+			name = governedText(row.Values[field.From].Value)
+		}
+	}
+	if name == "" {
+		for _, strategy := range mapping.strategies {
+			for _, pair := range strategy.pairs {
+				if text := governedText(row.Values[pair.output].Value); text != "" {
+					name = text
+					break
+				}
+			}
+			if name != "" {
 				break
 			}
-		}
-		if name != "" {
-			break
 		}
 	}
 	if name == "" {
 		name = fmt.Sprintf("新建档案 %d", row.Row)
 	}
-	// 每条未命中行各自一份新档案:临时 ID 让候选不跟已有档案串到一组。
-	subjectID := fmt.Sprintf("new:%d", row.Row)
+	// 同一个主体的多行要落进同一份新档案:按查找条件的值做组键,而不是每行一份。
+	subjectID := fmt.Sprintf("new:row:%d", row.Row)
+	for _, strategy := range mapping.strategies {
+		if signature, ok := rowSignature(strategy.pairs, row.Values); ok {
+			subjectID = fmt.Sprintf("new:%s:%s", strategy.key, signature)
+			break
+		}
+	}
 	var changes []fieldCandidate
 	var issues []Issue
 	for _, key := range mapping.fieldKeys {

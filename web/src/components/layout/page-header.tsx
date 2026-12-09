@@ -45,9 +45,7 @@ export function PageHeader({
 								<span className="sr-only">显示页面说明</span>
 							</button>
 						) : null}
-						{hasDescription ? (
-							<div className={cn("info-popover", descriptionInline && "is-inline")}>{description}</div>
-						) : null}
+						{hasDescription && !descriptionInline ? <div className="info-popover">{description}</div> : null}
 					</div>
 				</div>
 				{actions && <div className="page-actions">{actions}</div>}

@@ -23,7 +23,6 @@ import { Route as mainDataSystemOperatorsRouteImport } from './routes/(main)/dat
 import { Route as mainDataSystemPipelinesRouteImport } from './routes/(main)/data-system/pipelines'
 import { Route as mainDataSystemRawRouteImport } from './routes/(main)/data-system/raw'
 import { Route as mainDataSystemSourcesRouteImport } from './routes/(main)/data-system/sources'
-import { Route as mainDataSystemSubjectsRouteImport } from './routes/(main)/data-system/subjects'
 import { Route as mainDataSystemSyncLogsRouteImport } from './routes/(main)/data-system/sync-logs'
 import { Route as mainSettingsIndexRouteImport } from './routes/(main)/settings/index'
 import { Route as mainSettingsDataPluginsRouteImport } from './routes/(main)/settings/data-plugins'
@@ -42,6 +41,8 @@ import { Route as mainSettingsUsersRouteImport } from './routes/(main)/settings/
 import { Route as mainTaskCloseIndexRouteImport } from './routes/(main)/task-close/index'
 import { Route as mainTaskCloseReportTemplatesRouteImport } from './routes/(main)/task-close/report-templates'
 import { Route as mainTaskCloseWorkflowsRouteImport } from './routes/(main)/task-close/workflows'
+import { Route as mainDataSystemSubjectsIndexRouteImport } from './routes/(main)/data-system/subjects.index'
+import { Route as mainDataSystemSubjectsIdRouteImport } from './routes/(main)/data-system/subjects.$id'
 import { Route as mainTaskCloseTaskIdIndexRouteImport } from './routes/(main)/task-close/$taskId/index'
 
 const mainRouteRoute = mainRouteRouteImport.update({
@@ -111,11 +112,6 @@ const mainDataSystemRawRoute = mainDataSystemRawRouteImport.update({
 const mainDataSystemSourcesRoute = mainDataSystemSourcesRouteImport.update({
   id: '/data-system/sources',
   path: '/data-system/sources',
-  getParentRoute: () => mainRouteRoute,
-} as any)
-const mainDataSystemSubjectsRoute = mainDataSystemSubjectsRouteImport.update({
-  id: '/data-system/subjects',
-  path: '/data-system/subjects',
   getParentRoute: () => mainRouteRoute,
 } as any)
 const mainDataSystemSyncLogsRoute = mainDataSystemSyncLogsRouteImport.update({
@@ -209,6 +205,18 @@ const mainTaskCloseWorkflowsRoute = mainTaskCloseWorkflowsRouteImport.update({
   path: '/task-close/workflows',
   getParentRoute: () => mainRouteRoute,
 } as any)
+const mainDataSystemSubjectsIndexRoute =
+  mainDataSystemSubjectsIndexRouteImport.update({
+    id: '/data-system/subjects/',
+    path: '/data-system/subjects/',
+    getParentRoute: () => mainRouteRoute,
+  } as any)
+const mainDataSystemSubjectsIdRoute =
+  mainDataSystemSubjectsIdRouteImport.update({
+    id: '/data-system/subjects/$id',
+    path: '/data-system/subjects/$id',
+    getParentRoute: () => mainRouteRoute,
+  } as any)
 const mainTaskCloseTaskIdIndexRoute =
   mainTaskCloseTaskIdIndexRouteImport.update({
     id: '/task-close/$taskId/',
@@ -229,7 +237,6 @@ export interface FileRoutesByFullPath {
   '/data-system/pipelines': typeof mainDataSystemPipelinesRoute
   '/data-system/raw': typeof mainDataSystemRawRoute
   '/data-system/sources': typeof mainDataSystemSourcesRoute
-  '/data-system/subjects': typeof mainDataSystemSubjectsRoute
   '/data-system/sync-logs': typeof mainDataSystemSyncLogsRoute
   '/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/settings/data-scope': typeof mainSettingsDataScopeRoute
@@ -249,6 +256,8 @@ export interface FileRoutesByFullPath {
   '/data-system/': typeof mainDataSystemIndexRoute
   '/settings/': typeof mainSettingsIndexRoute
   '/task-close/': typeof mainTaskCloseIndexRoute
+  '/data-system/subjects/$id': typeof mainDataSystemSubjectsIdRoute
+  '/data-system/subjects/': typeof mainDataSystemSubjectsIndexRoute
   '/task-close/$taskId/': typeof mainTaskCloseTaskIdIndexRoute
 }
 export interface FileRoutesByTo {
@@ -264,7 +273,6 @@ export interface FileRoutesByTo {
   '/data-system/pipelines': typeof mainDataSystemPipelinesRoute
   '/data-system/raw': typeof mainDataSystemRawRoute
   '/data-system/sources': typeof mainDataSystemSourcesRoute
-  '/data-system/subjects': typeof mainDataSystemSubjectsRoute
   '/data-system/sync-logs': typeof mainDataSystemSyncLogsRoute
   '/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/settings/data-scope': typeof mainSettingsDataScopeRoute
@@ -284,6 +292,8 @@ export interface FileRoutesByTo {
   '/data-system': typeof mainDataSystemIndexRoute
   '/settings': typeof mainSettingsIndexRoute
   '/task-close': typeof mainTaskCloseIndexRoute
+  '/data-system/subjects/$id': typeof mainDataSystemSubjectsIdRoute
+  '/data-system/subjects': typeof mainDataSystemSubjectsIndexRoute
   '/task-close/$taskId': typeof mainTaskCloseTaskIdIndexRoute
 }
 export interface FileRoutesById {
@@ -301,7 +311,6 @@ export interface FileRoutesById {
   '/(main)/data-system/pipelines': typeof mainDataSystemPipelinesRoute
   '/(main)/data-system/raw': typeof mainDataSystemRawRoute
   '/(main)/data-system/sources': typeof mainDataSystemSourcesRoute
-  '/(main)/data-system/subjects': typeof mainDataSystemSubjectsRoute
   '/(main)/data-system/sync-logs': typeof mainDataSystemSyncLogsRoute
   '/(main)/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/(main)/settings/data-scope': typeof mainSettingsDataScopeRoute
@@ -321,6 +330,8 @@ export interface FileRoutesById {
   '/(main)/data-system/': typeof mainDataSystemIndexRoute
   '/(main)/settings/': typeof mainSettingsIndexRoute
   '/(main)/task-close/': typeof mainTaskCloseIndexRoute
+  '/(main)/data-system/subjects/$id': typeof mainDataSystemSubjectsIdRoute
+  '/(main)/data-system/subjects/': typeof mainDataSystemSubjectsIndexRoute
   '/(main)/task-close/$taskId/': typeof mainTaskCloseTaskIdIndexRoute
 }
 export interface FileRouteTypes {
@@ -338,7 +349,6 @@ export interface FileRouteTypes {
     | '/data-system/pipelines'
     | '/data-system/raw'
     | '/data-system/sources'
-    | '/data-system/subjects'
     | '/data-system/sync-logs'
     | '/settings/data-plugins'
     | '/settings/data-scope'
@@ -358,6 +368,8 @@ export interface FileRouteTypes {
     | '/data-system/'
     | '/settings/'
     | '/task-close/'
+    | '/data-system/subjects/$id'
+    | '/data-system/subjects/'
     | '/task-close/$taskId/'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -373,7 +385,6 @@ export interface FileRouteTypes {
     | '/data-system/pipelines'
     | '/data-system/raw'
     | '/data-system/sources'
-    | '/data-system/subjects'
     | '/data-system/sync-logs'
     | '/settings/data-plugins'
     | '/settings/data-scope'
@@ -393,6 +404,8 @@ export interface FileRouteTypes {
     | '/data-system'
     | '/settings'
     | '/task-close'
+    | '/data-system/subjects/$id'
+    | '/data-system/subjects'
     | '/task-close/$taskId'
   id:
     | '__root__'
@@ -409,7 +422,6 @@ export interface FileRouteTypes {
     | '/(main)/data-system/pipelines'
     | '/(main)/data-system/raw'
     | '/(main)/data-system/sources'
-    | '/(main)/data-system/subjects'
     | '/(main)/data-system/sync-logs'
     | '/(main)/settings/data-plugins'
     | '/(main)/settings/data-scope'
@@ -429,6 +441,8 @@ export interface FileRouteTypes {
     | '/(main)/data-system/'
     | '/(main)/settings/'
     | '/(main)/task-close/'
+    | '/(main)/data-system/subjects/$id'
+    | '/(main)/data-system/subjects/'
     | '/(main)/task-close/$taskId/'
   fileRoutesById: FileRoutesById
 }
@@ -537,13 +551,6 @@ declare module '@tanstack/react-router' {
       path: '/data-system/sources'
       fullPath: '/data-system/sources'
       preLoaderRoute: typeof mainDataSystemSourcesRouteImport
-      parentRoute: typeof mainRouteRoute
-    }
-    '/(main)/data-system/subjects': {
-      id: '/(main)/data-system/subjects'
-      path: '/data-system/subjects'
-      fullPath: '/data-system/subjects'
-      preLoaderRoute: typeof mainDataSystemSubjectsRouteImport
       parentRoute: typeof mainRouteRoute
     }
     '/(main)/data-system/sync-logs': {
@@ -672,6 +679,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof mainTaskCloseWorkflowsRouteImport
       parentRoute: typeof mainRouteRoute
     }
+    '/(main)/data-system/subjects/': {
+      id: '/(main)/data-system/subjects/'
+      path: '/data-system/subjects'
+      fullPath: '/data-system/subjects/'
+      preLoaderRoute: typeof mainDataSystemSubjectsIndexRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/data-system/subjects/$id': {
+      id: '/(main)/data-system/subjects/$id'
+      path: '/data-system/subjects/$id'
+      fullPath: '/data-system/subjects/$id'
+      preLoaderRoute: typeof mainDataSystemSubjectsIdRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
     '/(main)/task-close/$taskId/': {
       id: '/(main)/task-close/$taskId/'
       path: '/task-close/$taskId'
@@ -692,7 +713,6 @@ interface mainRouteRouteChildren {
   mainDataSystemPipelinesRoute: typeof mainDataSystemPipelinesRoute
   mainDataSystemRawRoute: typeof mainDataSystemRawRoute
   mainDataSystemSourcesRoute: typeof mainDataSystemSourcesRoute
-  mainDataSystemSubjectsRoute: typeof mainDataSystemSubjectsRoute
   mainDataSystemSyncLogsRoute: typeof mainDataSystemSyncLogsRoute
   mainSettingsDataPluginsRoute: typeof mainSettingsDataPluginsRoute
   mainSettingsDataScopeRoute: typeof mainSettingsDataScopeRoute
@@ -712,6 +732,8 @@ interface mainRouteRouteChildren {
   mainDataSystemIndexRoute: typeof mainDataSystemIndexRoute
   mainSettingsIndexRoute: typeof mainSettingsIndexRoute
   mainTaskCloseIndexRoute: typeof mainTaskCloseIndexRoute
+  mainDataSystemSubjectsIdRoute: typeof mainDataSystemSubjectsIdRoute
+  mainDataSystemSubjectsIndexRoute: typeof mainDataSystemSubjectsIndexRoute
   mainTaskCloseTaskIdIndexRoute: typeof mainTaskCloseTaskIdIndexRoute
 }
 
@@ -725,7 +747,6 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainDataSystemPipelinesRoute: mainDataSystemPipelinesRoute,
   mainDataSystemRawRoute: mainDataSystemRawRoute,
   mainDataSystemSourcesRoute: mainDataSystemSourcesRoute,
-  mainDataSystemSubjectsRoute: mainDataSystemSubjectsRoute,
   mainDataSystemSyncLogsRoute: mainDataSystemSyncLogsRoute,
   mainSettingsDataPluginsRoute: mainSettingsDataPluginsRoute,
   mainSettingsDataScopeRoute: mainSettingsDataScopeRoute,
@@ -745,6 +766,8 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainDataSystemIndexRoute: mainDataSystemIndexRoute,
   mainSettingsIndexRoute: mainSettingsIndexRoute,
   mainTaskCloseIndexRoute: mainTaskCloseIndexRoute,
+  mainDataSystemSubjectsIdRoute: mainDataSystemSubjectsIdRoute,
+  mainDataSystemSubjectsIndexRoute: mainDataSystemSubjectsIndexRoute,
   mainTaskCloseTaskIdIndexRoute: mainTaskCloseTaskIdIndexRoute,
 }
 

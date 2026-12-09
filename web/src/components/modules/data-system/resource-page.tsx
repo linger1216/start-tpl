@@ -15,6 +15,7 @@ import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Spinner } from "#/components/ui/spinner";
 import { Tag } from "#/components/ui/tag";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
@@ -45,8 +46,13 @@ type DataPageProps<T extends Row, TInput> = {
 	getName: (row: T) => string;
 	columns: Array<{ key: string; label: string; render: (row: T) => ReactNode }>;
 	Editor: ComponentType<DataEditorProps<T, TInput>>;
-	Details: ComponentType<{ record: T }>;
+	/** 详情弹窗;用 onDetails 跳到独立页面时可以不给。 */
+	Details?: ComponentType<{ record: T }>;
+	/** 详情不复用弹窗,交给调用方跳转自己的详情页。 */
+	onDetails?: (row: T) => void;
 	subjectTypeFilter?: boolean;
+	/** 有这些选项时,类型筛选渲染成中文下拉,而不是输入编码。 */
+	subjectTypeOptions?: Array<{ value: string; label: string }>;
 	extraAction?: (row: T) => ReactNode;
 	/** 页头按钮区,渲染在「新建」之前;用于页面级动作(如导入/导出配置)。 */
 	headerActions?: ReactNode;
@@ -70,7 +76,9 @@ export function DataResourcePage<T extends Row, TInput>({
 	columns,
 	Editor,
 	Details,
+	onDetails,
 	subjectTypeFilter,
+	subjectTypeOptions,
 	extraAction,
 	headerActions,
 	openId,
@@ -158,7 +166,9 @@ export function DataResourcePage<T extends Row, TInput>({
 				header: "操作",
 				cell: ({ row }) => (
 					<div className="flex items-center gap-3">
-						<ActionButton onClick={() => setViewing(row.original)}>详情</ActionButton>
+						<ActionButton onClick={() => (onDetails ? onDetails(row.original) : setViewing(row.original))}>
+							详情
+						</ActionButton>
 						{extraAction?.(row.original)}
 						{canEdit && row.original.canManage !== false ? (
 							<ActionButton onClick={() => openEditor(row.original.id)}>编辑</ActionButton>
@@ -234,18 +244,45 @@ export function DataResourcePage<T extends Row, TInput>({
 					table.setPageIndex(0);
 				}}
 				actions={
-					subjectTypeFilter ? (
-						<Input
-							aria-label="筛选主体类型"
-							placeholder="按主体类型筛选"
-							className="h-8 w-48"
-							value={subjectType}
-							onChange={(event) => {
-								setSubjectType(event.target.value);
-								table.setPageIndex(0);
-							}}
-						/>
-					) : null
+					<>
+						{subjectTypeOptions ? (
+							<div className="w-40">
+								<Select
+									value={subjectTypeValues(subjectTypeOptions, subjectType)}
+									onValueChange={(next) => {
+										setSubjectType(next ?? "");
+										table.setPageIndex(0);
+									}}
+								>
+									<SelectTrigger aria-label="筛选主体类型" className="h-8 w-full min-w-0">
+										<SelectValue>
+											{subjectTypeOptions.find((option) => option.value === subjectType)?.label ?? "全部类型"}
+										</SelectValue>
+									</SelectTrigger>
+									<SelectContent>
+										<SelectItem value="">全部类型</SelectItem>
+										{subjectTypeOptions.map((option) => (
+											<SelectItem key={option.value} value={option.value}>
+												{option.label}
+											</SelectItem>
+										))}
+									</SelectContent>
+								</Select>
+							</div>
+						) : null}
+						{subjectTypeFilter && !subjectTypeOptions ? (
+							<Input
+								aria-label="筛选主体类型"
+								placeholder="按主体类型筛选"
+								className="h-8 w-48"
+								value={subjectType}
+								onChange={(event) => {
+									setSubjectType(event.target.value);
+									table.setPageIndex(0);
+								}}
+							/>
+						) : null}
+					</>
 				}
 			/>
 			{list.isError ? <Alert variant="danger">{toApiError(list.error).message}</Alert> : null}
@@ -274,7 +311,7 @@ export function DataResourcePage<T extends Row, TInput>({
 					onSave={(input) => save.mutate({ id: form.id, input })}
 				/>
 			) : null}
-			{viewing || openId || (form?.id && !editing) ? (
+			{Details && (viewing || openId || (form?.id && !editing)) ? (
 				<DetailDialog
 					open
 					title={viewing ? getName(viewing) : details.data ? getName(details.data) : "详情"}
@@ -319,4 +356,9 @@ export function DataResourcePage<T extends Row, TInput>({
 
 export function DataStatus({ value }: { value: 0 | 1 }) {
 	return <Tag variant={value === 1 ? "outline" : "secondary"}>{value === 1 ? "启用" : "停用"}</Tag>;
+}
+
+/** URL 里的类型值可能已经不存在,下拉只认当前选项;不认时显示「全部类型」。 */
+function subjectTypeValues(options: Array<{ value: string }>, value?: string): string {
+	return value && options.some((option) => option.value === value) ? value : "";
 }

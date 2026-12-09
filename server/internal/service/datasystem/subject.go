@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -205,4 +206,66 @@ func historyPage(events []HistoryEvent, page, size int) []HistoryEntry {
 		rows = append(rows, entry)
 	}
 	return rows
+}
+
+// SubjectProfile 把档案字段按来源拆开:人工维护的进公共字段,导入写过的按数据源分组。
+// 只看每个字段最新的那次写入是谁写的,所以字段被人工改过之后会回到公共字段。
+func GetSubjectProfile(ctx context.Context, id string) (SubjectProfile, error) {
+	row, err := dataRecord[entity.DataSubject](dao.DataSubject.Ctx(ctx).Where("id", id), "主体档案")
+	if err != nil {
+		return SubjectProfile{}, err
+	}
+	subject, err := decodeSubject(row)
+	if err != nil {
+		return SubjectProfile{}, err
+	}
+	history := make(subjectHistory)
+	if row.HistoryJson != "" {
+		if err = json.Unmarshal([]byte(row.HistoryJson), &history); err != nil {
+			return SubjectProfile{}, err
+		}
+	}
+	profile := SubjectProfile{
+		Subject: subject,
+		Common:  []ProfileField{},
+		Sources: []ProfileSource{},
+	}
+	groups := make(map[string]int)
+	for _, key := range slices.Sorted(maps.Keys(subject.Attrs)) {
+		attr := subject.Attrs[key]
+		field := ProfileField{Key: key, Label: attr.Label, Type: attr.Type, Value: attributeText(attr.Value)}
+		if field.Label == "" {
+			field.Label = key
+		}
+		origin := latestImportOrigin(history[key])
+		if origin == nil {
+			profile.Common = append(profile.Common, field)
+			continue
+		}
+		group := origin.SourceID
+		if group == "" {
+			group = origin.SourceName
+		}
+		index, ok := groups[group]
+		if !ok {
+			index = len(profile.Sources)
+			groups[group] = index
+			profile.Sources = append(profile.Sources, ProfileSource{SourceID: origin.SourceID, SourceName: origin.SourceName})
+		}
+		profile.Sources[index].Fields = append(profile.Sources[index].Fields, field)
+	}
+	slices.SortStableFunc(profile.Sources, func(a, b ProfileSource) int {
+		return strings.Compare(a.SourceName, b.SourceName)
+	})
+	return profile, nil
+}
+
+// latestImportOrigin 找这个字段最近一次由数据源写入的来源;只被人工改过则返回 nil。
+func latestImportOrigin(events []HistoryEvent) *Origin {
+	for _, event := range slices.Backward(events) {
+		if event.Source.SourceName != "" {
+			return &event.Source
+		}
+	}
+	return nil
 }

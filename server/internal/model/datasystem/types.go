@@ -380,6 +380,8 @@ type MappingConfig struct {
 	FieldMap        map[string]FieldMap `json:"fieldMap"`
 	// OnMissing 决定找不到主体档案时怎么办:空(或 skip)跳过该行,create 用未命中的行新建档案。
 	OnMissing string `json:"onMissing,omitempty"`
+	// NameField 新建档案时拿哪个主体字段的值当档案名称;留空取第一个查找条件的值。
+	NameField string `json:"nameField,omitempty"`
 }
 
 // Mapping 把一条治理映射到一种主体类型:按 MatchStrategies 找档案,按 FieldMap 写字段。
@@ -497,6 +499,28 @@ type HistoryEntry struct {
 	Before        json.RawMessage `json:"before,omitempty"`
 }
 
+// SubjectProfileField 是档案详情里的一个字段(只带展示需要的信息)。
+type SubjectProfileField struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+// SubjectProfileSource 是某个数据源写进这份档案的扩展字段。
+type SubjectProfileSource struct {
+	SourceID   string                `json:"sourceId,omitempty"`
+	SourceName string                `json:"sourceName"`
+	Fields     []SubjectProfileField `json:"fields"`
+}
+
+// SubjectProfile 把档案字段按来源拆开:人工维护进公共字段,导入的按数据源分组。
+type SubjectProfile struct {
+	Subject Subject                `json:"subject"`
+	Common  []SubjectProfileField  `json:"common"`
+	Sources []SubjectProfileSource `json:"sources"`
+}
+
 // ImportResult 是一次导入实际写入的量。
 type ImportResult struct {
 	UpdatedSubjects int `json:"updatedSubjects"`
@@ -543,6 +567,7 @@ type RelatedSubject struct {
 type RelatedField struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
+	Type  string `json:"type"`
 	Value string `json:"value"`
 }
 

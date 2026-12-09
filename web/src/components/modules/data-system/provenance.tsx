@@ -9,12 +9,8 @@ export function FieldProvenance({ source }: { source: FieldSource }) {
 		<div className="min-w-0 space-y-0.5 wrap-break-word">
 			<div>{source.sourceName || "Excel 导入"}</div>
 			{position ? <div className="text-xs text-muted-foreground">{position}</div> : null}
-			{source.inputHeaders?.length || source.outputField ? (
-				<div className="text-xs text-muted-foreground">
-					{source.inputHeaders?.join("、")}
-					{source.inputHeaders?.length && source.outputField ? " → " : null}
-					{source.outputField}
-				</div>
+			{source.inputHeaders?.length ? (
+				<div className="text-xs text-muted-foreground">{source.inputHeaders.join("、")}</div>
 			) : null}
 		</div>
 	);

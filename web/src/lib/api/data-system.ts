@@ -179,6 +179,8 @@ export type DataMappingInput = {
 		fieldMap: Record<string, FieldMapping>;
 		/** 找不到档案时:skip 跳过该行,create 用该行新建档案。 */
 		onMissing?: "skip" | "create";
+		/** 新建档案时用哪个写入字段的值当档案名称;留空取第一个查找条件的值。 */
+		nameField?: string;
 	};
 	status: Status;
 };
@@ -219,7 +221,7 @@ export type SubjectLink = {
 };
 
 /** 关联档案自己有值的字段 —— 关联图上要看的是数据,不是关系。 */
-export type RelatedField = { key: string; label: string; value: string };
+export type RelatedField = { key: string; label: string; type: string; value: string };
 
 export type RelatedSubject = {
 	id: string;
@@ -230,6 +232,12 @@ export type RelatedSubject = {
 };
 
 export type SubjectRelations = { origins: SubjectOrigin[]; related: RelatedSubject[] };
+
+/** 档案详情里的一个字段,只带展示需要的信息。 */
+export type SubjectProfileField = { key: string; label: string; type: ValueType; value: string };
+/** 某个数据源写进这份档案的扩展字段。 */
+export type SubjectProfileSource = { sourceId?: string; sourceName: string; fields: SubjectProfileField[] };
+export type SubjectProfile = { subject: DataSubject; common: SubjectProfileField[]; sources: SubjectProfileSource[] };
 
 export type FieldSource = {
 	kind: "manual" | "import";
@@ -420,6 +428,15 @@ export const dataApi = {
 					select: (data) => data.rows,
 				}),
 		},
+	},
+	subjectProfile: {
+		queryOptions: (id: string) =>
+			queryOptions({
+				queryKey: ["data-system", "/data-subjects", "profile", id],
+				queryFn: ({ signal }) =>
+					apiRequest<SubjectProfile>("GET", `/data-subjects/${encodeURIComponent(id)}/profile`, { signal }),
+				enabled: Boolean(id),
+			}),
 	},
 	subjectRelations: {
 		queryOptions: (id: string) =>

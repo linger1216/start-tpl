@@ -693,6 +693,17 @@ func (c *Controller) GetDataSubjectRelations(ctx context.Context, req *v1.GetDat
 	return &relations, nil
 }
 
+func (c *Controller) GetDataSubjectProfile(ctx context.Context, req *v1.GetDataSubjectProfileReq) (*v1.GetDataSubjectProfileRes, error) {
+	if _, err := dataActor(ctx, "", subjectPath); err != nil {
+		return nil, err
+	}
+	profile, err := service.GetSubjectProfile(ctx, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return &profile, nil
+}
+
 func (c *Controller) GetDataSubjectFieldHistory(ctx context.Context, req *v1.GetDataSubjectFieldHistoryReq) (*v1.GetDataSubjectFieldHistoryRes, error) {
 	if _, err := dataActor(ctx, "", subjectPath); err != nil {
 		return nil, err

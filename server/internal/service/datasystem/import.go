@@ -282,6 +282,14 @@ func commitImportChanges(ctx context.Context, tx gdb.TX, actor Actor, output Out
 		outputTypes[field.Key] = field.Type
 		outputLabels[field.Key] = field.Label
 	}
+	// 老治理配置的输出没有中文名:退到这次写入带回来的来源表头,别再让档案字段显示业务键。
+	for _, change := range changes {
+		key := change.Source.OutputField
+		if outputLabels[key] != "" || len(change.Source.InputHeaders) == 0 {
+			continue
+		}
+		outputLabels[key] = change.Source.InputHeaders[0]
+	}
 
 	// importSubjects orders rows by ID. Keep the same order when taking write locks.
 	now := time.Now().UTC().Format(time.RFC3339Nano)
@@ -305,7 +313,9 @@ func commitImportChanges(ctx context.Context, tx gdb.TX, actor Actor, output Out
 			attr, exists := current.Attrs[change.FieldKey]
 			if !exists {
 				attr.Type = outputTypes[change.Source.OutputField]
-				// 导入新建的档案字段沿用治理输出的中文名;业务键仍用 change.FieldKey。
+			}
+			// 导入字段沿用治理输出的中文名;旧档案没存过中文名时也顺手补上,业务键不变。
+			if attr.Label == "" {
 				attr.Label = outputLabels[change.Source.OutputField]
 			}
 			if attr.Type == "" {
@@ -338,23 +348,21 @@ func commitImportChanges(ctx context.Context, tx gdb.TX, actor Actor, output Out
 		if len(updates) == 0 {
 			continue
 		}
-		input := Subject{Status: 1, SubjectName: updates[0].SubjectName, SubjectType: updates[0].SubjectType, Attrs: map[string]Attribute{}}
+		attrs := make(map[string]Attribute, len(updates))
+		history := make(subjectHistory)
 		for _, change := range updates {
-			input.Attrs[change.FieldKey] = Attribute{
+			attrs[change.FieldKey] = Attribute{
 				Type: outputTypes[change.Source.OutputField], Label: outputLabels[change.Source.OutputField], Value: change.Value,
 			}
+			// 建档值也记来源,档案详情才能按数据源分 Tab 展示扩展字段。
+			history.appendValue(change.FieldKey, change.Value, now, actor.ID, change.Source)
 		}
-		previous := Subject{Attrs: map[string]Attribute{}}
-		history := make(subjectHistory)
-		if err := applyManualSubject(previous, input, history, now, actor.ID); err != nil {
-			return ImportResult{}, err
-		}
-		data, err := subjectUpdate(previous.Attrs, history, actor.ID)
+		data, err := subjectUpdate(attrs, history, actor.ID)
 		if err != nil {
 			return ImportResult{}, err
 		}
 		data.Id, data.CreatedBy = ids.New(), actor.ID
-		data.SubjectName, data.SubjectType, data.Status = input.SubjectName, input.SubjectType, 1
+		data.SubjectName, data.SubjectType, data.Status = updates[0].SubjectName, updates[0].SubjectType, 1
 		if _, err = dao.DataSubject.Ctx(ctx).TX(tx).Data(data).Insert(); err != nil {
 			return ImportResult{}, err
 		}

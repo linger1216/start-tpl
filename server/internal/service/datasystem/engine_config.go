@@ -250,6 +250,11 @@ func ValidateMapping(output OutputSchema, mapping MappingConfig) error {
 	if mapping.OnMissing != "" && mapping.OnMissing != "skip" && mapping.OnMissing != "create" {
 		return fmt.Errorf("未匹配时的处理方式无效")
 	}
+	if mapping.NameField != "" {
+		if _, ok := mapping.FieldMap[mapping.NameField]; !ok {
+			return fmt.Errorf("档案名称字段「%s」不在写入属性里", mapping.NameField)
+		}
+	}
 	strategyKeys := make(map[string]bool, len(mapping.MatchStrategies))
 	for _, strategy := range mapping.MatchStrategies {
 		if !validRuleKey(strategy.Key) || strategyKeys[strategy.Key] || len(strategy.Match) == 0 {

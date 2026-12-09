@@ -1,0 +1,280 @@
+import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { ArrowLeft, Network } from "lucide-react";
+import { useState } from "react";
+import { PageFrame } from "#/components/layout/page-frame";
+import { PageHeader } from "#/components/layout/page-header";
+import { DetailDialog } from "#/components/modules/shared/detail-dialog";
+import { PaginationControl } from "#/components/modules/shared/pagination-control";
+import { ActionButton } from "#/components/ui/action-button";
+import { Alert } from "#/components/ui/alert";
+import { Button } from "#/components/ui/button";
+import { DetailRow } from "#/components/ui/detail-row";
+import { Spinner } from "#/components/ui/spinner";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
+import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
+import { dataApi, type SubjectProfileField } from "#/lib/api/data-system";
+import { toApiError } from "#/lib/api/error";
+import { formatLocalDateTime } from "#/lib/time";
+import { DetailTable } from "./detail-kit";
+import { fieldValueText } from "./editor-kit";
+import { FieldProvenance } from "./provenance";
+import { RelatedDataView, SubjectRelationsView } from "./subject-relations";
+
+const SUBJECT_NAME_HISTORY = "subjectName";
+
+/**
+ * 档案详情独立页 —— 档案清单只列档案,数据都在这里看。
+ *
+ * 公共字段(人工维护的)直接铺在上面;各数据源写进来的扩展字段按来源分 Tab,
+ * 每个值悬停就能看到最近几次变更,不用先点开历史弹窗。
+ */
+export function SubjectDetailPage({ id }: { id: string }) {
+	const navigate = useNavigate();
+	const profile = useQuery(dataApi.subjectProfile.queryOptions(id));
+	const types = useQuery(dataApi.subjectTypes.all.queryOptions());
+	const [historyField, setHistoryField] = useState<{ key: string; label: string } | null>(null);
+	const [relationsOpen, setRelationsOpen] = useState(false);
+
+	const data = profile.data;
+	const typeLabel = types.data?.find((item) => item.type === data?.subject.subjectType)?.label;
+	const sourceKey = (source: { sourceId?: string; sourceName: string }) => source.sourceId || source.sourceName;
+
+	return (
+		<PageFrame>
+			<PageHeader
+				title={data?.subject.subjectName ?? "档案详情"}
+				description={
+					data
+						? [
+								`主体类型：${typeLabel ?? data.subject.subjectType}`,
+								formatLocalDateTime(data.subject.updatedAt) && `更新于 ${formatLocalDateTime(data.subject.updatedAt)}`,
+							]
+								.filter(Boolean)
+								.join(" · ")
+						: undefined
+				}
+				descriptionInline
+				actions={
+					<div className="flex flex-wrap items-center gap-2">
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={() => void navigate({ to: "/data-system/subjects", search: {} })}
+						>
+							<ArrowLeft className="size-3.5" /> 返回清单
+						</Button>
+						<Button variant="outline" size="sm" onClick={() => setRelationsOpen(true)}>
+							<Network className="size-3.5" /> 关系构成
+						</Button>
+					</div>
+				}
+			/>
+			{profile.isError ? <Alert variant="danger">{toApiError(profile.error).message}</Alert> : null}
+			{profile.isPending ? <Spinner className="size-4" /> : null}
+			{data ? (
+				<div className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-2">
+					{data.common.length ? (
+						<FieldTable
+							title="公共字段"
+							fields={data.common}
+							subjectId={id}
+							onHistory={(field) => setHistoryField(field)}
+						/>
+					) : null}
+					<section className="space-y-2">
+						<span className="text-xs font-medium text-muted-foreground">数据源扩展字段</span>
+						{data.sources.length ? (
+							<Tabs variant="card" defaultValue={sourceKey(data.sources[0])}>
+								<TabsList>
+									{data.sources.map((source) => (
+										<TabsTrigger key={sourceKey(source)} value={sourceKey(source)}>
+											{source.sourceName}
+										</TabsTrigger>
+									))}
+								</TabsList>
+								{data.sources.map((source) => (
+									<TabsContent key={sourceKey(source)} value={sourceKey(source)} className="pt-3">
+										<FieldTable
+											title={`${source.sourceName} 写入`}
+											fields={source.fields}
+											subjectId={id}
+											onHistory={(field) => setHistoryField(field)}
+										/>
+									</TabsContent>
+								))}
+							</Tabs>
+						) : (
+							<p className="text-sm text-muted-foreground">还没有数据源写入过这份档案的字段。</p>
+						)}
+					</section>
+					<RelatedDataView id={id} />
+				</div>
+			) : null}
+			{historyField ? (
+				<FieldHistoryDialog
+					key={historyField.key}
+					subjectId={id}
+					subjectName={data?.subject.subjectName ?? ""}
+					fieldKey={historyField.key}
+					fieldLabel={historyField.label}
+					onClose={() => setHistoryField(null)}
+				/>
+			) : null}
+			{relationsOpen && data ? (
+				<DetailDialog
+					open
+					title={`关系构成 · ${data.subject.subjectName}`}
+					sizeClass="sm:max-w-3xl"
+					onOpenChange={(open) => {
+						if (!open) setRelationsOpen(false);
+					}}
+				>
+					<SubjectRelationsView id={id} name={data.subject.subjectName} type={data.subject.subjectType} />
+				</DetailDialog>
+			) : null}
+		</PageFrame>
+	);
+}
+
+/** 日期字段只展示到天:库里的 00:00:00 对看数据的人没有信息量。 */
+function dateText(value: string, type?: string) {
+	return type === "date" ? value.slice(0, 10) : value;
+}
+
+function FieldTable({
+	title,
+	fields,
+	subjectId,
+	onHistory,
+}: {
+	title: string;
+	fields: SubjectProfileField[];
+	subjectId: string;
+	onHistory: (field: { key: string; label: string }) => void;
+}) {
+	return (
+		<DetailTable
+			title={title}
+			count={fields.length}
+			countLabel="个字段"
+			template="grid-cols-[minmax(0,1fr)_minmax(0,2fr)_3.5rem]"
+			header={["字段名", "当前值", "历史"]}
+			empty="暂无字段。"
+			rows={fields.map((field) => ({
+				key: field.key,
+				cells: [
+					<span key="n" className="truncate text-foreground">
+						{field.label}
+					</span>,
+					<span key="v" className="min-w-0">
+						{field.value ? (
+							<HistoryValue subjectId={subjectId} field={field} />
+						) : (
+							<span className="text-muted-foreground">—</span>
+						)}
+					</span>,
+					<span key="h">
+						<ActionButton
+							aria-label={`${field.label}历史`}
+							onClick={() => onHistory({ key: field.key, label: field.label })}
+						>
+							历史
+						</ActionButton>
+					</span>,
+				],
+			}))}
+		/>
+	);
+}
+
+function HistoryValue({ subjectId, field }: { subjectId: string; field: SubjectProfileField }) {
+	const [open, setOpen] = useState(false);
+	// 悬停才查:详情页可能几十个字段,不为每个字段预取历史。
+	const history = useQuery({ ...dataApi.fieldHistory.queryOptions(subjectId, field.key, 1, 3), enabled: open });
+	const rows = history.data?.rows ?? [];
+	return (
+		<Tooltip open={open} onOpenChange={setOpen}>
+			<TooltipTrigger
+				render={
+					<span className="block cursor-help truncate underline decoration-muted-foreground/40 decoration-dotted underline-offset-4" />
+				}
+			>
+				{dateText(field.value, field.type)}
+			</TooltipTrigger>
+			<TooltipContent side="top" align="start" className="max-w-sm flex-col items-stretch gap-1.5">
+				<span className="text-[11px] font-medium opacity-70">最近变更</span>
+				{history.isPending ? <span>读取中…</span> : null}
+				{history.isSuccess && !rows.length ? <span>暂无历史值。</span> : null}
+				{rows.map((entry) => (
+					<span key={entry.version} className="flex flex-col">
+						<span>
+							{dateText(fieldValueText(entry.beforePresent ? entry.before : undefined), field.type)} →{" "}
+							{dateText(fieldValueText(entry.value), field.type)}
+						</span>
+						<span className="text-[11px] opacity-70">
+							{formatLocalDateTime(entry.updatedAt) || entry.updatedAt} ·{" "}
+							{entry.source.sourceName || (entry.source.kind === "import" ? "导入" : "手工维护")}
+						</span>
+					</span>
+				))}
+				<span className="text-[11px] opacity-70">点右侧「历史」查看全部。</span>
+			</TooltipContent>
+		</Tooltip>
+	);
+}
+
+/** 字段历史弹窗 —— 悬停看最近三次,完整历史在这里翻页。 */
+function FieldHistoryDialog({
+	subjectId,
+	subjectName,
+	fieldKey,
+	fieldLabel,
+	onClose,
+}: {
+	subjectId: string;
+	subjectName: string;
+	fieldKey: string;
+	fieldLabel: string;
+	onClose: () => void;
+}) {
+	const [page, setPage] = useState(1);
+	const pageSize = 20;
+	const history = useQuery(dataApi.fieldHistory.queryOptions(subjectId, fieldKey, page, pageSize));
+	const rows = history.data?.rows ?? [];
+	return (
+		<DetailDialog
+			open
+			title={`字段历史 · ${fieldKey === SUBJECT_NAME_HISTORY ? "主体名称" : fieldLabel}`}
+			description={subjectName}
+			onOpenChange={(open) => {
+				if (!open) onClose();
+			}}
+		>
+			{history.isPending ? <Spinner className="size-4" /> : null}
+			{history.isError ? <Alert variant="danger">{toApiError(history.error).message}</Alert> : null}
+			{history.isSuccess && !rows.length ? <p className="text-sm text-muted-foreground">暂无历史值。</p> : null}
+			{rows.length ? (
+				<ol className="space-y-2">
+					{rows.map((entry) => (
+						<li key={entry.version} className="rounded-md border border-border px-3 py-2">
+							<div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-xs text-muted-foreground">
+								<span className="font-medium text-foreground">
+									{fieldValueText(entry.beforePresent ? entry.before : undefined)} → {fieldValueText(entry.value)}
+								</span>
+								<time dateTime={entry.updatedAt}>{formatLocalDateTime(entry.updatedAt) || entry.updatedAt}</time>
+							</div>
+							<DetailRow label="操作人">{entry.actorId}</DetailRow>
+							<DetailRow label="来源">
+								<FieldProvenance source={entry.source} />
+							</DetailRow>
+						</li>
+					))}
+				</ol>
+			) : null}
+			{(history.data?.total ?? 0) > pageSize ? (
+				<PaginationControl page={page} pageSize={pageSize} total={history.data?.total ?? 0} onPageChange={setPage} />
+			) : null}
+		</DetailDialog>
+	);
+}

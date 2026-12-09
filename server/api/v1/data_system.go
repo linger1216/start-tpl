@@ -379,6 +379,12 @@ type GetDataSubjectRelationsReq struct {
 }
 type GetDataSubjectRelationsRes = datasystem.SubjectRelations
 
+type GetDataSubjectProfileReq struct {
+	g.Meta `path:"/data-subjects/{id}/profile" method:"get" tags:"DataSystem" summary:"主体档案按来源分组的字段"`
+	Id     string `json:"id" in:"path" p:"主体 ID" v:"required|max-length:36"`
+}
+type GetDataSubjectProfileRes = datasystem.SubjectProfile
+
 type GetDataSubjectFieldHistoryReq struct {
 	g.Meta   `path:"/data-subjects/{id}/field-history" method:"get" tags:"DataSystem" summary:"主体字段历史"`
 	Id       string `json:"id" in:"path" p:"主体 ID" v:"required|max-length:36"`

@@ -1,24 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
 import { Library } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { DetailDialog } from "#/components/modules/shared/detail-dialog";
-import { PaginationControl } from "#/components/modules/shared/pagination-control";
-import { ActionButton } from "#/components/ui/action-button";
-import { Alert } from "#/components/ui/alert";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
-import { Spinner } from "#/components/ui/spinner";
 import { Switch } from "#/components/ui/switch";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { type DataSubject, type DataSubjectInput, dataApi, type SubjectAttribute } from "#/lib/api/data-system";
-import { toApiError } from "#/lib/api/error";
 import { pinyinKey } from "#/lib/pinyin-key";
-import { formatLocalDateTime } from "#/lib/time";
-import { DetailTable, RowIndex } from "./detail-kit";
 import {
 	ConfigBasics,
 	DataEditorDialog,
-	fieldValueText,
 	RuleGrid,
 	type RuleRow,
 	RuleSelect,
@@ -27,22 +18,25 @@ import {
 	uniqueText,
 	valueTypeOptions,
 } from "./editor-kit";
-import { FieldProvenance } from "./provenance";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
-import { RelatedDataView, SubjectRelationsView } from "./subject-relations";
 
-const SUBJECT_NAME_HISTORY = "subjectName";
-
-/** 已有档案的主体类型,给新建时的下拉参考。 */
-function uniqueTypes(rows: DataSubject[]): string[] {
-	return Array.from(new Set(rows.map((row) => row.subjectType).filter(Boolean))).sort();
+/** 已有档案的主体类型,新建时从里面挑;类型的中文名取自服务端汇总。 */
+function useSubjectTypes() {
+	const query = useQuery(dataApi.subjectTypes.all.queryOptions());
+	const types = query.data ?? [];
+	return {
+		query,
+		options: types.map((item) => ({ value: item.type, label: item.label || item.type })),
+		labelOf: (type: string) => types.find((item) => item.type === type)?.label || type,
+	};
 }
 
+const NEW_TYPE = "__new__";
+
 type AttributeDraft = {
-	/** 用户写的中文名;业务键由它自动转拼音,也可以手改。 */
+	/** 用户写的中文名;业务键由它自动转拼音。 */
 	label: string;
 	key: string;
-	keyEdited: boolean;
 	type: SubjectAttribute["type"];
 	lookup: boolean;
 	original?: SubjectAttribute;
@@ -51,23 +45,22 @@ type AttributeDraft = {
 const emptyAttribute = (): AttributeDraft => ({
 	label: "",
 	key: "",
-	keyEdited: false,
 	type: "text",
 	lookup: false,
 });
 
 function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataSubject, DataSubjectInput>) {
-	// 已有类型给下拉参考:手填新编码仍然允许,但多数情况是从已有类型里选。
-	const known = useQuery({ ...dataApi.subjects.all.queryOptions({}), select: (rows) => uniqueTypes(rows) });
-	const knownTypes = known.data ?? [];
+	const { options: typeOptions, labelOf } = useSubjectTypes();
 	const [basics, setBasics] = useState(() => ({
 		subjectName: initial?.subjectName ?? "",
 		subjectType: initial?.subjectType ?? "",
 		status: initial?.status ?? 1,
 	}));
+	// 新建类型时才展开编码输入框;平时只从已有的中文类型里选。
+	const [newTypeCode, setNewTypeCode] = useState("");
 	const [attrs, setAttrs] = useState<RuleRow<AttributeDraft>[]>(() =>
 		Object.entries(initial?.attrs ?? {}).map(([key, value]) =>
-			ruleRow({ ...emptyAttribute(), key, keyEdited: true, label: value.label ?? "", ...value, original: value }),
+			ruleRow({ ...emptyAttribute(), ...value, key, label: value.label ?? "", original: value }),
 		),
 	);
 
@@ -81,17 +74,23 @@ function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 
 	function saveSubject() {
 		const subjectName = requiredText(basics.subjectName, "名称");
-		const subjectType = requiredText(basics.subjectType, "主体类型");
+		const subjectType =
+			basics.subjectType === NEW_TYPE
+				? requiredText(newTypeCode, "类型编码")
+				: requiredText(basics.subjectType, "主体类型");
 		const fields = attrs.map(({ data }) => {
-			const label = data.label.trim();
-			const key = requiredText(data.key.trim() || pinyinKey(label), "业务键");
-			if (key === SUBJECT_NAME_HISTORY) throw new Error(`业务键「${SUBJECT_NAME_HISTORY}」由系统保留`);
+			// 已有字段没起中文名也能保存(显示时退回业务键);新字段必须有名字。
+			const label = data.label.trim() || (data.original ? data.key : "");
+			if (!label) throw new Error("请填写字段名");
+			// 业务键由中文名自动生成,已有字段沿用原键;界面不再让人维护它。
+			const key = data.original ? data.key : pinyinKey(label);
+			if (!key) throw new Error(`字段「${label}」无法生成业务键，请换个名称`);
 			// 档案值只从导入写入,这里只维护字段定义;不带 value 时服务端保留原值。
-			return [key, { type: data.type, lookup: data.lookup, ...(label ? { label } : {}) }] as const;
+			return [key, { type: data.type, lookup: data.lookup, label }] as const;
 		});
 		uniqueText(
 			fields.map(([key]) => key),
-			"业务键",
+			"字段名",
 		);
 		onSave({ ...basics, subjectName, subjectType, attrs: Object.fromEntries(fields) });
 	}
@@ -112,34 +111,38 @@ function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			<DetailRow
 				label="主体类型"
 				htmlFor="data-subject-type"
-				hint="同类主体使用相同编码;下面的数据流程按它过滤,写错一个字母档案就会另起一类。"
+				hint="同类主体使用相同类型;数据流程按它过滤。建档后类型不可修改。"
 			>
-				{/* 建档后类型不可改,所以编辑时退成只读文本;新建时给已有类型下拉,也允许填新编码。 */}
+				{/* 编辑时只读显示中文类型;新建时从已有类型里选,确实要新开一类才展开编码输入。 */}
 				{initial ? (
-					<Input id="data-subject-type" readOnly value={basics.subjectType} />
+					<Input id="data-subject-type" readOnly value={labelOf(basics.subjectType)} />
 				) : (
-					<>
-						<Input
+					<div className="space-y-2">
+						<RuleSelect
 							id="data-subject-type"
-							list="data-subject-type-options"
-							maxLength={36}
-							placeholder="如 house"
+							label="主体类型"
 							value={basics.subjectType}
-							onChange={(event) => setBasics({ ...basics, subjectType: event.target.value })}
+							options={[...typeOptions, { value: NEW_TYPE, label: "新建类型…" }]}
+							emptyLabel="请选择"
+							onChange={(subjectType) => setBasics({ ...basics, subjectType })}
 						/>
-						<datalist id="data-subject-type-options">
-							{knownTypes.map((type) => (
-								<option key={type} value={type} />
-							))}
-						</datalist>
-					</>
+						{basics.subjectType === NEW_TYPE ? (
+							<Input
+								aria-label="新类型编码"
+								placeholder="新类型的编码，如 visitor"
+								maxLength={36}
+								value={newTypeCode}
+								onChange={(event) => setNewTypeCode(event.target.value)}
+							/>
+						) : null}
+					</div>
 				)}
 			</DetailRow>
 			<RuleGrid
 				label="档案字段"
 				itemLabel="字段"
-				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem_3.5rem_1.5rem]"
-				header={["字段名", "业务键", "字段类型", "查找"]}
+				template="grid-cols-[minmax(0,1fr)_6rem_3.5rem_1.5rem]"
+				header={["字段名", "字段类型", "查找"]}
 				rows={attrs}
 				create={emptyAttribute}
 				onChange={setAttrs}
@@ -150,21 +153,7 @@ function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 						aria-label="字段名"
 						value={field.label}
 						placeholder="如 房屋编码"
-						onChange={(event) => {
-							const label = event.target.value;
-							// 没手改过业务键就跟着中文名走;改过之后保持用户的选择。
-							set({ ...field, label, ...(field.keyEdited ? {} : { key: pinyinKey(label) }) });
-						}}
-					/>,
-					<Input
-						key="k"
-						aria-label="业务键"
-						className="font-mono text-xs"
-						value={field.key}
-						readOnly={Boolean(field.original)}
-						title={field.original ? "已有数据映射引用此业务键，不能修改" : undefined}
-						placeholder="自动生成"
-						onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
+						onChange={(event) => set({ ...field, label: event.target.value })}
 					/>,
 					<RuleSelect
 						key="t"
@@ -188,117 +177,6 @@ function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 	);
 }
 
-function FieldHistoryDialog({
-	record,
-	fieldKey,
-	onClose,
-}: {
-	record: DataSubject;
-	fieldKey: string;
-	onClose: () => void;
-}) {
-	const [page, setPage] = useState(1);
-	const pageSize = 20;
-	const history = useQuery(dataApi.fieldHistory.queryOptions(record.id, fieldKey, page, pageSize));
-	const rows = history.data?.rows ?? [];
-	// 标题用字段的中文名,业务键只在没有中文名时兜底。
-	const fieldName = fieldKey === SUBJECT_NAME_HISTORY ? "主体名称" : record.attrs[fieldKey]?.label || fieldKey;
-	return (
-		<DetailDialog
-			open
-			title={`字段历史 · ${fieldName}`}
-			description={record.subjectName}
-			onOpenChange={(open) => {
-				if (!open) onClose();
-			}}
-		>
-			{history.isPending ? <Spinner className="size-4" /> : null}
-			{history.isError ? <Alert variant="danger">{toApiError(history.error).message}</Alert> : null}
-			{history.isSuccess && !rows.length ? <p className="text-sm text-muted-foreground">暂无历史值。</p> : null}
-			{rows.length ? (
-				<ol className="space-y-2">
-					{rows.map((entry) => (
-						<li key={entry.version} className="rounded-md border border-border px-3 py-2">
-							<div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-xs text-muted-foreground">
-								<span className="font-medium text-foreground">
-									{fieldValueText(entry.beforePresent ? entry.before : undefined)} → {fieldValueText(entry.value)}
-								</span>
-								<time dateTime={entry.updatedAt}>{formatLocalDateTime(entry.updatedAt) || entry.updatedAt}</time>
-							</div>
-							<DetailRow label="操作人">{entry.actorId}</DetailRow>
-							<DetailRow label="来源">
-								<FieldProvenance source={entry.source} />
-							</DetailRow>
-						</li>
-					))}
-				</ol>
-			) : null}
-			{(history.data?.total ?? 0) > pageSize ? (
-				<PaginationControl page={page} pageSize={pageSize} total={history.data?.total ?? 0} onPageChange={setPage} />
-			) : null}
-		</DetailDialog>
-	);
-}
-
-function SubjectDetails({ record }: { record: DataSubject }) {
-	const [fieldKey, setFieldKey] = useState<string | null>(null);
-	const attrs = Object.entries(record.attrs ?? {});
-	return (
-		<div className="space-y-4">
-			<div>
-				<DetailRow label="主体名称">
-					<div className="flex items-baseline justify-between gap-3">
-						<span>{record.subjectName}</span>
-						<ActionButton aria-label="主体名称历史" onClick={() => setFieldKey(SUBJECT_NAME_HISTORY)}>
-							历史
-						</ActionButton>
-					</div>
-				</DetailRow>
-				<DetailRow label="主体类型">{record.subjectType}</DetailRow>
-			</div>
-			{/* 业务键、字段类型、查找这些是配置,在编辑器里维护;详情看的是数据本身和它的来路。 */}
-			<Tabs variant="card" defaultValue="data">
-				<TabsList>
-					<TabsTrigger value="data">数据关联</TabsTrigger>
-					<TabsTrigger value="structure">关系构成</TabsTrigger>
-				</TabsList>
-				<TabsContent value="data" className="space-y-4">
-					<DetailTable
-						title="档案字段"
-						count={attrs.length}
-						template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,2fr)_3rem]"
-						header={["", "字段名", "当前值", "历史"]}
-						rows={attrs.map(([key, attr], index) => ({
-							key,
-							cells: [
-								<RowIndex key="i" index={index} />,
-								<span key="n" className="truncate" title={attr.label ?? key}>
-									{attr.label || key}
-								</span>,
-								<span key="v" className="truncate" title={fieldValueText(attr.value)}>
-									{fieldValueText(attr.value)}
-								</span>,
-								<span key="h">
-									<ActionButton aria-label={`${attr.label || key}历史`} onClick={() => setFieldKey(key)}>
-										历史
-									</ActionButton>
-								</span>,
-							],
-						}))}
-					/>
-					<RelatedDataView id={record.id} />
-				</TabsContent>
-				<TabsContent value="structure">
-					<SubjectRelationsView id={record.id} name={record.subjectName} type={record.subjectType} />
-				</TabsContent>
-			</Tabs>
-			{fieldKey ? (
-				<FieldHistoryDialog key={fieldKey} record={record} fieldKey={fieldKey} onClose={() => setFieldKey(null)} />
-			) : null}
-		</div>
-	);
-}
-
 export function DataSubjectsPage({
 	openId,
 	subjectType,
@@ -308,22 +186,31 @@ export function DataSubjectsPage({
 	subjectType?: string;
 	createType?: string;
 }) {
+	const navigate = useNavigate();
+	const { options: typeOptions, labelOf } = useSubjectTypes();
+	// 老链接用 `?open=` 打开弹窗,现在统一跳到档案详情页。
+	const opened = useRef<string | null>(null);
+	useEffect(() => {
+		if (!openId || opened.current === openId) return;
+		opened.current = openId;
+		void navigate({ to: "/data-system/subjects/$id", params: { id: openId }, replace: true });
+	}, [openId, navigate]);
+
 	return (
 		<DataResourcePage
-			openId={openId}
 			initialSubjectType={subjectType}
 			createId={createType}
 			title="主体档案"
-			description="手工建立主体，维护档案字段和查找标识，查看每个字段的变更来源。"
+			description="主体档案的清单。点开一份档案查看它的公共字段与各数据源写进来的扩展字段。"
 			Icon={Library}
 			permission="data_subject"
 			resource={dataApi.subjects}
 			getName={(row) => row.subjectName}
-			columns={[{ key: "type", label: "主体类型", render: (row) => row.subjectType }]}
+			columns={[{ key: "type", label: "主体类型", render: (row) => labelOf(row.subjectType) }]}
 			Editor={SubjectEditor}
-			Details={SubjectDetails}
+			onDetails={(row) => void navigate({ to: "/data-system/subjects/$id", params: { id: row.id } })}
 			subjectTypeFilter
-			detailSizeClass="sm:max-w-3xl"
+			subjectTypeOptions={typeOptions}
 		/>
 	);
 }

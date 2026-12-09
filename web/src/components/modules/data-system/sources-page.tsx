@@ -154,11 +154,10 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		const sourceFields = fields.map(({ data }, index) => {
 			const n = index + 1;
 			if (!data.label.trim()) throw new Error(`第 ${n} 个字段的${headerLabel}不能为空`);
-			if (!data.key.trim()) throw new Error(`第 ${n} 个字段的业务键不能为空`);
-			return {
-				key: data.key.trim(),
-				label: data.label.trim(),
-			};
+			// 业务键由字段名自动转拼音,界面不再让人维护它。
+			const key = data.key.trim() || pinyinKey(data.label.trim());
+			if (!key) throw new Error(`第 ${n} 个字段的名称无法生成业务键`);
+			return { key, label: data.label.trim() };
 		});
 		uniqueText(
 			sourceFields.map(({ label }) => label),
@@ -166,7 +165,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		);
 		uniqueText(
 			sourceFields.map(({ key }) => key),
-			"业务键",
+			"字段名",
 		);
 		const schedule = config.schedule.mode === "manual" ? { mode: "manual" as const } : config.schedule;
 		onSave({
@@ -228,7 +227,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑数据源" : "新建数据源"}
-			description="选一种对接方式，再配置要读取的列。业务键是档案里的 JSON 字段名，默认由字段名转拼音生成。"
+			description="选一种对接方式，再配置要读取的列；字段名就是导入后显示的名字。"
 			onSubmit={saveSource}
 			aside={
 				type === "excel" ? (
@@ -237,7 +236,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 							open={headerImportOpen}
 							onOpenChange={setHeaderImportOpen}
 							title="从 Excel 识别有效列"
-							description="选择工作表和表头行（扫描前 200 行），按列名生成有效列并自动配上业务键；不会导入数据行。"
+							description="选择工作表和表头行（扫描前 200 行），按列名生成有效列；不会导入数据行。"
 							onImport={applyHeaders}
 						/>
 					</Suspense>
@@ -757,8 +756,8 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 				<RuleGrid
 					label="有效列"
 					itemLabel="字段"
-					template="grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,11rem)_1.5rem]"
-					header={[headerLabel, "业务键"]}
+					template="grid-cols-[1.5rem_minmax(0,1fr)_1.5rem]"
+					header={[headerLabel]}
 					showIndex
 					rows={fields}
 					create={emptyField}
@@ -784,20 +783,10 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 									set({ ...field, label, ...(field.keyEdited ? {} : { key: pinyinKey(label) }) });
 								}}
 							/>,
-							<Input
-								key="k"
-								aria-label={`字段 ${n} 业务键`}
-								placeholder="自动生成,可修改"
-								className="h-8 font-mono text-xs"
-								value={field.key}
-								onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
-							/>,
 						];
 					}}
 				/>
-				<p className="text-xs text-muted-foreground">
-					业务键是主体档案里的 JSON 字段名，默认按{headerLabel}转拼音下划线生成；手改过就不再跟随。
-				</p>
+				<p className="text-xs text-muted-foreground">字段名就是导入后显示的名字,程序里的字段键按它自动转拼音生成。</p>
 			</section>
 
 			<section className="grid gap-2">
@@ -1034,17 +1023,14 @@ function SourceDetails({ record }: { record: DataSource }) {
 				title={`有效列（按${headerLabel}顺序）`}
 				count={fields.length}
 				countLabel="列"
-				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)]"
-				header={["", headerLabel, "业务键"]}
+				template="grid-cols-[2rem_minmax(0,1fr)]"
+				header={["", headerLabel]}
 				rows={fields.map(({ key, label }, index) => ({
 					key,
 					cells: [
 						<RowIndex key="i" index={index} />,
 						<span key="n" className="truncate" title={label}>
 							{label}
-						</span>,
-						<span key="k" className="truncate font-mono text-xs text-muted-foreground" title={key}>
-							{key}
 						</span>,
 					],
 				}))}

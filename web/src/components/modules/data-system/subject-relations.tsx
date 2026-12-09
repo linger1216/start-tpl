@@ -38,12 +38,20 @@ export function SubjectRelationsView({ id, name, type }: { id: string; name: str
 	);
 }
 
+/** 主体类型的中文名由服务端从已有的档案里汇总,页面上不出现英文类型码。 */
+function useTypeLabel() {
+	const types = useQuery(dataApi.subjectTypes.all.queryOptions());
+	return (type: string) => types.data?.find((item) => item.type === type)?.label || type || "未分类";
+}
+
+/** 点关联档案进它的详情页,和从清单点「详情」是同一个页面。 */
 /**
  * 数据关联视角:关联档案各自的数据。按主体类型分组,字段按「名 值」平铺 ——
  * 这里不出现业务键、字段类型这些配置,看的是数据本身。
  */
 export function RelatedDataView({ id }: { id: string }) {
 	const relations = useQuery(dataApi.subjectRelations.queryOptions(id));
+	const typeLabel = useTypeLabel();
 	if (relations.isPending) return <Spinner className="size-4" />;
 	if (relations.isError) return <p className="text-sm text-destructive">{toApiError(relations.error).message}</p>;
 	const data = relations.data as SubjectRelations;
@@ -67,15 +75,15 @@ export function RelatedDataView({ id }: { id: string }) {
 				<div key={type} className="overflow-hidden rounded-lg border border-border">
 					<div className="flex items-center gap-2 border-b border-border bg-muted/40 px-2.5 py-1">
 						<FolderOpen className="size-3.5 shrink-0 text-hue-emerald-fg" aria-hidden="true" />
-						<span className="text-xs font-medium">{type}</span>
+						<span className="text-xs font-medium">{typeLabel(type)}</span>
 						<span className="text-[11px] text-muted-foreground tabular-nums">{items.length} 份</span>
 					</div>
 					<ul className="divide-y divide-border/60">
 						{items.map((item) => (
 							<li key={item.id} className="px-2.5 py-1.5">
 								<Link
-									to="/data-system/subjects"
-									search={{ open: item.id }}
+									to="/data-system/subjects/$id"
+									params={{ id: item.id }}
 									className="text-xs font-medium hover:text-primary hover:underline"
 								>
 									{item.subjectName}
@@ -90,7 +98,7 @@ export function RelatedDataView({ id }: { id: string }) {
 													className={cn("max-w-48 truncate", linked ? "font-medium text-primary" : "text-foreground")}
 													title={field.value}
 												>
-													{field.value}
+													{field.type === "date" ? field.value.slice(0, 10) : field.value}
 												</span>
 											</span>
 										);
@@ -267,6 +275,7 @@ function RelationTree({
 	current: { id: string; name: string; type: string };
 	related: RelatedSubject[];
 }) {
+	const typeLabel = useTypeLabel();
 	if (related.length === 0) {
 		return (
 			<section className="rounded-lg border border-dashed border-border-strong px-3 py-2 text-sm text-muted-foreground">
@@ -304,13 +313,13 @@ function RelationTree({
 						{related.map((item) => (
 							<div key={item.id} className="relative">
 								<span className="absolute -left-4 top-4 h-px w-4 bg-border-strong" aria-hidden="true" />
-								<Link to="/data-system/subjects" search={{ open: item.id }} className={nodeClass}>
+								<Link to="/data-system/subjects/$id" params={{ id: item.id }} className={nodeClass}>
 									<span className="flex min-w-0 items-center gap-1.5">
 										<FolderOpen className="size-3.5 shrink-0 text-hue-emerald-fg" aria-hidden="true" />
 										<span className="truncate text-xs font-medium">{item.subjectName}</span>
 										<span className="ml-auto shrink-0">
-											<Tag variant="outline" className="font-mono text-[10px]">
-												{item.subjectType}
+											<Tag variant="outline" className="text-[10px]">
+												{typeLabel(item.subjectType)}
 											</Tag>
 										</span>
 									</span>

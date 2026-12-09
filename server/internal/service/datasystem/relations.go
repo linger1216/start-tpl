@@ -223,7 +223,7 @@ func subjectFields(subject Subject) []RelatedField {
 		if label == "" {
 			label = key
 		}
-		fields = append(fields, RelatedField{Key: key, Label: label, Value: text})
+		fields = append(fields, RelatedField{Key: key, Label: label, Type: attr.Type, Value: text})
 	}
 	sort.Slice(fields, func(a, b int) bool {
 		if fields[a].Label != fields[b].Label {

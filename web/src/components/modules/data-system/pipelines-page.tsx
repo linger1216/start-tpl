@@ -398,8 +398,11 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 				const key = draft.outputs[slot.key]?.trim();
 				if (!key || seen.has(key)) continue;
 				seen.add(key);
-				const label = draft.names[slot.key]?.trim();
-				fields.push({ key, type: draft.type, ...(label && !inPlaceEnabled(draft, operatorMap) ? { label } : {}) });
+				// 原地修改沿用源字段的中文名;新字段用用户写的中文名。label 落库后,
+				// 自动建档的档案字段才能显示中文,而不是业务键。
+				const typed = inPlaceEnabled(draft, operatorMap) ? "" : (draft.names[slot.key]?.trim() ?? "");
+				const label = typed || sourceFields.find((field) => field.key === draft.field)?.label || "";
+				fields.push({ key, type: draft.type, ...(label ? { label } : {}) });
 			}
 		}
 		for (const field of carriedOutputs) {
@@ -410,7 +413,7 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 		if (!fields.length) throw new Error("请至少添加一个治理步骤");
 		uniqueText(
 			fields.map(({ key }) => key),
-			"输出业务键",
+			"输出名",
 		);
 		onSave({ ...basics, name, steps: payloadSteps, output: { fields } });
 	}
@@ -786,11 +789,9 @@ function StepCard({
 					{inPlace ? (
 						<span className="min-w-0 truncate text-[11px] text-muted-foreground">
 							结果写回 <span className="text-foreground">{fieldLabel}</span>
-							<span className="ml-1 font-mono">{draft.field}</span>
 						</span>
 					) : (
 						lastDef.outputs.map((slot) => {
-							const key = draft.outputs[slot.key] ?? "";
 							return (
 								<span key={slot.key} className="flex min-w-0 items-center gap-1">
 									{lastDef.outputs.length > 1 ? (
@@ -808,9 +809,6 @@ function StepCard({
 											set({ ...draft, names: { ...draft.names, [slot.key]: label }, outputs });
 										}}
 									/>
-									<span className="truncate font-mono text-[11px] text-muted-foreground" title={key}>
-										{key || "业务键自动生成"}
-									</span>
 								</span>
 							);
 						})
