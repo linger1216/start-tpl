@@ -71,7 +71,12 @@ export function SubjectDetailPage({ id }: { id: string }) {
 						<Button
 							variant="outline"
 							size="sm"
-							onClick={() => void navigate({ to: "/data-system/subjects", search: {} })}
+							onClick={() =>
+								void navigate({
+									to: "/data-system/subjects",
+									search: data?.subject.subjectType ? { subjectType: data.subject.subjectType } : {},
+								})
+							}
 						>
 							<ArrowLeft className="size-3.5" /> 返回清单
 						</Button>

@@ -328,7 +328,7 @@ export function DataResourcePage<T extends Row, TInput>({
 				<Editor
 					key={form.id ?? "new"}
 					initial={editing ?? null}
-					prefill={createId}
+					prefill={createId ?? initialSubjectType}
 					pending={save.isPending}
 					error={save.isError ? toApiError(save.error).message : null}
 					onCancel={() => {

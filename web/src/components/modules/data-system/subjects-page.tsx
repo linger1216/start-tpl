@@ -1,7 +1,9 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Info, Library } from "lucide-react";
+import { ArrowLeft, Info, Library } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { PageFrame } from "#/components/layout/page-frame";
+import { PageHeader } from "#/components/layout/page-header";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
@@ -197,7 +199,7 @@ export function DataSubjectsPage({
 	createType?: string;
 }) {
 	const navigate = useNavigate();
-	const { types, options: typeOptions, labelOf } = useSubjectTypes();
+	const { types, labelOf } = useSubjectTypes();
 	const [typesOpen, setTypesOpen] = useState(false);
 	// 老链接用 `?open=` 打开弹窗,现在统一跳到档案详情页。
 	const opened = useRef<string | null>(null);
@@ -207,36 +209,98 @@ export function DataSubjectsPage({
 		void navigate({ to: "/data-system/subjects/$id", params: { id: openId }, replace: true });
 	}, [openId, navigate]);
 
+	const basics = (
+		<Button variant="outline" size="sm" onClick={() => setTypesOpen(true)}>
+			<Info className="size-3.5" /> 基本信息
+		</Button>
+	);
+	const dialogs = <SubjectTypesDialog open={typesOpen} types={types} onClose={() => setTypesOpen(false)} />;
+
+	// 未选类型时先看类型卡片;选了类型才进入这类档案的数据清单。
+	if (!subjectType && !createType) {
+		return (
+			<>
+				<PageFrame>
+					<PageHeader
+						title="主体档案"
+						description="按主体类型浏览。点一张卡片进入这类档案的数据清单,再点一份档案看它的字段与来源。"
+						actions={basics}
+					/>
+					<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+						{types.map((type) => (
+							<SubjectTypeCard
+								key={type.type}
+								type={type}
+								onOpen={() => void navigate({ to: "/data-system/subjects", search: { subjectType: type.type } })}
+							/>
+						))}
+					</div>
+					{types.length === 0 ? <p className="text-sm text-muted-foreground">还没有主体类型。</p> : null}
+				</PageFrame>
+				{dialogs}
+			</>
+		);
+	}
+
 	return (
 		<>
 			<DataResourcePage
 				initialSubjectType={subjectType}
 				createId={createType}
-				title="主体档案"
-				description="主体档案的清单。点开一份档案查看它的公共字段与各数据源写进来的扩展字段。"
+				title={subjectType ? `${labelOf(subjectType)}档案` : "主体档案"}
+				description="这类档案的数据清单。点一份档案看它的公共字段与各数据源写进来的扩展字段。"
 				Icon={Library}
 				permission="data_subject"
 				resource={dataApi.subjects}
 				getName={(row) => row.subjectName}
-				columns={[{ key: "type", label: "主体类型", render: (row) => labelOf(row.subjectType) }]}
+				columns={subjectType ? [] : [{ key: "type", label: "主体类型", render: (row) => labelOf(row.subjectType) }]}
 				Editor={SubjectEditor}
 				onDetails={(row) => void navigate({ to: "/data-system/subjects/$id", params: { id: row.id } })}
 				onRowClick={(row) => void navigate({ to: "/data-system/subjects/$id", params: { id: row.id } })}
-				subjectTypeFilter
-				subjectTypeOptions={typeOptions}
-				typeTabs
 				headerActions={
-					<Button variant="outline" size="sm" onClick={() => setTypesOpen(true)}>
-						<Info className="size-3.5" /> 基本信息
-					</Button>
+					<>
+						<Button
+							variant="outline"
+							size="sm"
+							onClick={() => void navigate({ to: "/data-system/subjects", search: {} })}
+						>
+							<ArrowLeft className="size-3.5" /> 全部类型
+						</Button>
+						{basics}
+					</>
 				}
 			/>
-			<SubjectTypesDialog open={typesOpen} types={types} onClose={() => setTypesOpen(false)} />
+			{dialogs}
 		</>
 	);
 }
 
-/** 基本信息 = 每种主体类型有哪些字段。类型本身不是档案,数据都在下面的页签清单里。 */
+/** 一个主体类型的卡片:显示这类档案有多少份、有哪些字段。 */
+function SubjectTypeCard({ type, onOpen }: { type: SubjectTypeSchema; onOpen: () => void }) {
+	const count = useQuery({
+		...dataApi.subjects.list.queryOptions({ page: 1, pageSize: 1, subjectType: type.type }),
+		select: (page) => page.total,
+	});
+	const fields = type.fields ?? [];
+	return (
+		<button
+			type="button"
+			onClick={onOpen}
+			className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-4 text-left transition-colors hover:border-primary/40 hover:bg-accent/40"
+		>
+			<div className="flex items-baseline justify-between gap-2">
+				<span className="truncate text-base font-medium">{type.label || type.type}</span>
+				<span className="text-xs text-muted-foreground tabular-nums">
+					{count.isPending ? "…" : `${count.data ?? 0} 份档案`}
+				</span>
+			</div>
+			<p className="line-clamp-2 text-xs text-muted-foreground">
+				{fields.length ? fields.map((field) => field.label || field.key).join(" · ") : "还没有字段"}
+			</p>
+		</button>
+	);
+}
+
 function SubjectTypesDialog({
 	open,
 	types,
