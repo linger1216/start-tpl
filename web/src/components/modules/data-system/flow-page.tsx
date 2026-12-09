@@ -1,8 +1,8 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
-import { ChevronRight, Database, FolderOpen, GitMerge, Play, Table2, Workflow } from "lucide-react";
-import type { ReactNode } from "react";
+import { ChevronRight, Database, FolderOpen, GitMerge, Loader2, Play, Table2, Workflow } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
@@ -340,18 +340,46 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 /** 只跑这一条链路的源头:同一个源喂多个主体时,可以单独重跑其中一个。 */
 function ChainRunButton({ sourceId }: { sourceId: string }) {
 	const client = useQueryClient();
+	const [runId, setRunId] = useState("");
 	const request = useMutation({
 		...dataApi.syncRuns.request.mutationOptions(),
-		onSuccess: () => {
-			toast.success("已加入运行队列");
+		onSuccess: (run) => {
+			setRunId(run.id);
+			toast.message("已开始运行，跑完会在这里提示");
 			void client.invalidateQueries({ queryKey: dataApi.sources.queryKey });
-			void client.invalidateQueries({ queryKey: ["data-system", "/data-source-syncs"] });
 		},
 		onError: (error) => toast.error(toApiError(error).message),
 	});
+	// 排队中的任务不阻塞页面:盯着这条 run 的状态,结束时报出结果。
+	const latest = useQuery({
+		...dataApi.syncRuns.list.queryOptions(sourceId, 1, 1),
+		enabled: Boolean(runId),
+		refetchInterval: (query) => {
+			const run = query.state.data?.rows?.[0];
+			return run && (run.runStatus === "pending" || run.runStatus === "running") ? 1500 : false;
+		},
+	});
+	const run = latest.data?.rows?.[0];
+	useEffect(() => {
+		if (!run || !runId) return;
+		if (run.runStatus !== "success" && run.runStatus !== "failed") return;
+		setRunId("");
+		if (run.runStatus === "success") {
+			toast.success(
+				`运行完成 · 读取 ${run.fetchedRows} 行 · 更新 ${run.updatedSubjects} 份档案 / ${run.updatedFields} 个字段`,
+			);
+		} else if (run.runStatus === "failed") {
+			toast.error(`运行失败：${run.error || "未知错误"}`);
+		}
+		void client.invalidateQueries({ queryKey: ["data-system", "/data-source-syncs"] });
+	}, [run, runId, client]);
 	return (
-		<ActionIconButton label="运行这条链路" disabled={request.isPending} onClick={() => request.mutate(sourceId)}>
-			<Play className="size-3.5" />
+		<ActionIconButton
+			label={runId ? "正在运行…" : "运行这条链路"}
+			disabled={request.isPending || Boolean(runId)}
+			onClick={() => request.mutate(sourceId)}
+		>
+			{runId ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
 		</ActionIconButton>
 	);
 }

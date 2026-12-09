@@ -95,7 +95,7 @@ export type DataSource = DataSourceInput &
 	};
 
 export type SyncRunStatus = "pending" | "running" | "success" | "failed";
-export type SyncTriggerKind = "hook" | "schedule" | "manual";
+export type SyncTriggerKind = "hook" | "schedule" | "manual" | "import";
 
 /** 一次同步运行的记录:取到多少行、更新了多少档案与字段。 */
 export type SyncRun = ResourceRow & {
