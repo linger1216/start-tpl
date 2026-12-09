@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 
 	"github.com/gogf/gf/v2/errors/gerror"
@@ -21,11 +20,8 @@ import (
 // data_subject.subject_type 仍存类型码,类型定义只解释这个码。
 var subjectValueTypes = map[string]struct{}{"text": {}, "date": {}, "number": {}, "boolean": {}}
 
-// ListSubjectTypes 读类型定义;历史档案里出现、表里还没有的类型码会先补一份定义。
+// ListSubjectTypes 读类型定义。类型是档案的容器,独立创建,不从档案反推。
 func ListSubjectTypes(ctx context.Context) ([]SubjectTypeSchema, error) {
-	if err := ensureSubjectTypes(ctx); err != nil {
-		return nil, err
-	}
 	var rows []entity.DataSubjectType
 	if err := dao.DataSubjectType.Ctx(ctx).OrderAsc("code").Scan(&rows); err != nil {
 		return nil, err
@@ -42,114 +38,10 @@ func ListSubjectTypes(ctx context.Context) ([]SubjectTypeSchema, error) {
 			fields = []SubjectFieldSchema{}
 		}
 		results = append(results, SubjectTypeSchema{
-			Type: row.Code, Label: row.Name, DefinitionID: row.Id, Fields: fields,
+			Type: row.Code, Label: row.Name, ID: row.Id, Fields: fields,
 		})
 	}
 	return results, nil
-}
-
-// ensureSubjectTypes 为档案里出现过、类型表里还没有的类型码建档:
-// 名字取停用的无值档案(旧版类型定义)否则最早一份档案;字段取同类档案的并集。
-func ensureSubjectTypes(ctx context.Context) error {
-	var rows []struct {
-		SubjectType string
-	}
-	if err := dao.DataSubject.Ctx(ctx).Fields("DISTINCT subject_type").WhereNot("subject_type", "").Scan(&rows); err != nil {
-		return err
-	}
-	codes := make([]string, 0, len(rows))
-	for _, row := range rows {
-		codes = append(codes, row.SubjectType)
-	}
-	if len(codes) == 0 {
-		return nil
-	}
-	var existing []struct {
-		Code string
-	}
-	if err := dao.DataSubjectType.Ctx(ctx).Fields("code").Scan(&existing); err != nil {
-		return err
-	}
-	known := make(map[string]struct{}, len(existing))
-	for _, row := range existing {
-		known[row.Code] = struct{}{}
-	}
-	for _, code := range codes {
-		if _, ok := known[code]; ok {
-			continue
-		}
-		if err := createSubjectTypeFromArchives(ctx, code); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-func createSubjectTypeFromArchives(ctx context.Context, code string) error {
-	var subjects []entity.DataSubject
-	if err := dao.DataSubject.Ctx(ctx).
-		Fields("id, subject_name, subject_type, attrs_json, status").
-		Where("subject_type", code).
-		OrderAsc("created_at").OrderAsc("id").
-		Scan(&subjects); err != nil {
-		return err
-	}
-	if len(subjects) == 0 {
-		return nil
-	}
-	name := strings.TrimSpace(subjects[0].SubjectName)
-	for _, subject := range subjects {
-		if subject.Status == 0 && !strings.Contains(subject.AttrsJson, `"value"`) {
-			name = strings.TrimSpace(subject.SubjectName)
-			break
-		}
-	}
-	fields := subjectFieldUnion(subjects)
-	_, err := dao.DataSubjectType.Ctx(ctx).Data(do.DataSubjectType{
-		Id:         ids.New(),
-		Code:       code,
-		Name:       name,
-		FieldsJson: mustJSON(fields),
-		Status:     1,
-	}).Insert()
-	return err
-}
-
-// subjectFieldUnion 合并同类档案的字段:键去重,中文名与类型取第一个非空值。
-func subjectFieldUnion(subjects []entity.DataSubject) []SubjectFieldSchema {
-	index := map[string]SubjectFieldSchema{}
-	for _, subject := range subjects {
-		if subject.AttrsJson == "" {
-			continue
-		}
-		var attrs map[string]Attribute
-		if err := json.Unmarshal([]byte(subject.AttrsJson), &attrs); err != nil {
-			continue
-		}
-		for key, attr := range attrs {
-			field, ok := index[key]
-			if !ok {
-				field = SubjectFieldSchema{Key: key, Type: "text"}
-			}
-			if field.Label == "" {
-				field.Label = attr.Label
-			}
-			if attr.Type != "" {
-				field.Type = attr.Type
-			}
-			index[key] = field
-		}
-	}
-	keys := make([]string, 0, len(index))
-	for key := range index {
-		keys = append(keys, key)
-	}
-	slices.Sort(keys)
-	fields := make([]SubjectFieldSchema, 0, len(keys))
-	for _, key := range keys {
-		fields = append(fields, index[key])
-	}
-	return fields
 }
 
 // SaveSubjectType 新建或修改类型定义;删字段时先确认没有映射还引用它。
@@ -223,7 +115,7 @@ func SaveSubjectType(ctx context.Context, actor Actor, id, code, name string, fi
 			return SubjectTypeSchema{}, err
 		}
 	}
-	return SubjectTypeSchema{Type: code, Label: name, DefinitionID: id, Fields: cleaned}, nil
+	return SubjectTypeSchema{Type: code, Label: name, ID: id, Fields: cleaned}, nil
 }
 
 // guardTypeFieldRemoval 类型里去掉的字段如果还被映射引用来写作目标,先拒绝。

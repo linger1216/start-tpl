@@ -409,9 +409,9 @@ type Attribute struct {
 type SubjectTypeSchema struct {
 	Type  string `json:"type"`
 	Label string `json:"label,omitempty"`
-	// DefinitionID 是停用的「类型定义」档案 id:它只承载字段结构与类型名,不在清单里出现。
-	DefinitionID string               `json:"definitionId,omitempty"`
-	Fields       []SubjectFieldSchema `json:"fields"`
+	// ID 是类型定义自己的 id:类型是档案的容器,不借用任何一份档案来存定义。
+	ID     string               `json:"id,omitempty"`
+	Fields []SubjectFieldSchema `json:"fields"`
 }
 
 // SubjectFieldSchema 是字段的业务键与显示名;业务键写进映射,显示名给用户看。

@@ -25,7 +25,15 @@ func TestSubjectWritesRollBackTogether(t *testing.T) {
 	}
 	ctx := t.Context()
 	actor := Actor{ID: ids.New()}
-	input := Subject{SubjectName: "档案导入事务测试", SubjectType: "tx-" + ids.New(), Status: 1,
+	typeCode := "tx-" + ids.New()
+	subjectType, err := SaveSubjectType(ctx, actor, "", typeCode, "事务测试", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_, _ = dao.DataSubjectType.Ctx(context.Background()).Where("id", subjectType.ID).Unscoped().Delete()
+	})
+	input := Subject{SubjectName: "档案导入事务测试", SubjectType: typeCode, Status: 1,
 		Attrs: map[string]Attribute{"门牌号": {Type: "text", Label: "门牌号", Value: json.RawMessage(`"12号"`)}}}
 	var subjects []Subject
 	for range 2 {

@@ -61,8 +61,6 @@ function useSubjectTypes() {
 	};
 }
 
-const NEW_TYPE = "__new__";
-
 type AttributeDraft = {
 	/** 用户写的中文名;业务键由它自动转拼音。 */
 	label: string;
@@ -84,8 +82,6 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 		subjectType: initial?.subjectType ?? "",
 		status: initial?.status ?? 1,
 	}));
-	// 新建类型时才展开编码输入框;平时只从已有的中文类型里选。
-	const [newTypeCode, setNewTypeCode] = useState("");
 	// 从数据流程页「未配置」点进来:直接把主体类型填好。
 	const prefilled = useRef(false);
 	useEffect(() => {
@@ -96,10 +92,7 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 
 	function saveSubject() {
 		const subjectName = requiredText(basics.subjectName, "名称");
-		const subjectType =
-			basics.subjectType === NEW_TYPE
-				? requiredText(newTypeCode, "类型编码")
-				: requiredText(basics.subjectType, "主体类型");
+		const subjectType = requiredText(basics.subjectType, "主体类型");
 		// 字段结构归类型定义管,档案这里只维护名称、类型与状态。
 		onSave({ ...basics, subjectName, subjectType, attrs: {} });
 	}
@@ -122,29 +115,18 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 				htmlFor="data-subject-type"
 				hint="同类主体使用相同类型;数据流程按它过滤。建档后类型不可修改。"
 			>
-				{/* 编辑时只读显示中文类型;新建时从已有类型里选,确实要新开一类才展开编码输入。 */}
+				{/* 编辑时只读显示中文类型;新建时从已有类型里选 —— 类型在卡片页上单独建。 */}
 				{initial ? (
 					<Input id="data-subject-type" readOnly value={labelOf(basics.subjectType)} />
 				) : (
-					<div className="space-y-2">
-						<RuleSelect
-							id="data-subject-type"
-							label="主体类型"
-							value={basics.subjectType}
-							options={[...typeOptions, { value: NEW_TYPE, label: "新建类型…" }]}
-							emptyLabel="请选择"
-							onChange={(subjectType) => setBasics({ ...basics, subjectType })}
-						/>
-						{basics.subjectType === NEW_TYPE ? (
-							<Input
-								aria-label="新类型编码"
-								placeholder="新类型的编码，如 visitor"
-								maxLength={36}
-								value={newTypeCode}
-								onChange={(event) => setNewTypeCode(event.target.value)}
-							/>
-						) : null}
-					</div>
+					<RuleSelect
+						id="data-subject-type"
+						label="主体类型"
+						value={basics.subjectType}
+						options={typeOptions}
+						emptyLabel="请选择类型"
+						onChange={(subjectType) => setBasics({ ...basics, subjectType })}
+					/>
 				)}
 			</DetailRow>
 		</DataEditorDialog>
@@ -161,22 +143,9 @@ export function DataSubjectsPage({
 	createType?: string;
 }) {
 	const navigate = useNavigate();
-	const queryClient = useQueryClient();
 	const { types, labelOf } = useSubjectTypes();
-	const [typesOpen, setTypesOpen] = useState(false);
-	// 卡片页也要能直接建档,不然得先点进某个类型才行。
 	const canAdd = useHasPerm("sys:data_subject:add");
-	const [creating, setCreating] = useState(false);
-	const create = useMutation({
-		...dataApi.subjects.save.mutationOptions(),
-		onSuccess: () => {
-			toast.success("已保存");
-			setCreating(false);
-			void queryClient.invalidateQueries({ queryKey: dataApi.subjects.queryKey });
-			void queryClient.invalidateQueries({ queryKey: dataApi.subjectTypes.all.queryOptions().queryKey });
-		},
-		onError: (error) => toast.error(toApiError(error).message),
-	});
+	const [typesOpen, setTypesOpen] = useState(false);
 	// 老链接用 `?open=` 打开弹窗,现在统一跳到档案详情页。
 	const opened = useRef<string | null>(null);
 	useEffect(() => {
@@ -190,11 +159,6 @@ export function DataSubjectsPage({
 			<Button variant="outline" size="sm" onClick={() => setTypesOpen(true)}>
 				<Info className="size-3.5" /> 基本信息
 			</Button>
-			{canAdd ? (
-				<Button size="sm" onClick={() => setCreating(true)}>
-					<Plus className="size-3.5" /> 新建档案
-				</Button>
-			) : null}
 		</div>
 	);
 	const dialogs = <SubjectTypesDialog open={typesOpen} types={types} onClose={() => setTypesOpen(false)} />;
@@ -211,20 +175,12 @@ export function DataSubjectsPage({
 					/>
 					<SubjectTypeCards
 						types={types}
+						canCreate={canAdd}
 						onOpen={(type) => void navigate({ to: "/data-system/subjects", search: { subjectType: type } })}
 					/>
 					{types.length === 0 ? <p className="text-sm text-muted-foreground">还没有主体类型。</p> : null}
 				</PageFrame>
 				{dialogs}
-				{creating ? (
-					<SubjectEditor
-						initial={null}
-						pending={create.isPending}
-						error={create.isError ? toApiError(create.error).message : null}
-						onCancel={() => setCreating(false)}
-						onSave={(input) => create.mutate({ input })}
-					/>
-				) : null}
 			</>
 		);
 	}
@@ -270,9 +226,17 @@ const TYPE_ICONS: Record<string, typeof Users> = {
 };
 
 /** 主体类型的卡片栅格:版式与「我的任务」的卡片一致 —— 卡片本身可点,按钮浮在上层。 */
-function SubjectTypeCards({ types, onOpen }: { types: SubjectTypeSchema[]; onOpen: (type: string) => void }) {
+function SubjectTypeCards({
+	types,
+	canCreate,
+	onOpen,
+}: {
+	types: SubjectTypeSchema[];
+	canCreate: boolean;
+	onOpen: (type: string) => void;
+}) {
 	const queryClient = useQueryClient();
-	const [editingType, setEditingType] = useState<SubjectTypeSchema | null>(null);
+	const [editingType, setEditingType] = useState<SubjectTypeSchema | "new" | null>(null);
 	const [removing, setRemoving] = useState<{ type: SubjectTypeSchema; count: number } | null>(null);
 	const refresh = () => {
 		void queryClient.invalidateQueries({ queryKey: dataApi.subjectTypes.all.queryOptions().queryKey });
@@ -324,7 +288,14 @@ function SubjectTypeCards({ types, onOpen }: { types: SubjectTypeSchema[]; onOpe
 	];
 	return (
 		<>
-			<StatCards items={stats} />
+			<div className="flex items-center justify-between gap-2">
+				<StatCards items={stats} />
+				{canCreate ? (
+					<Button size="sm" className="shrink-0" onClick={() => setEditingType("new")}>
+						<Plus className="size-3.5" /> 新建类型
+					</Button>
+				) : null}
+			</div>
 			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
 				{types.map((type, index) => (
 					<SubjectTypeCard
@@ -343,7 +314,9 @@ function SubjectTypeCards({ types, onOpen }: { types: SubjectTypeSchema[]; onOpe
 					/>
 				))}
 			</div>
-			{editingType ? <SubjectTypeEditor type={editingType} onClose={() => setEditingType(null)} /> : null}
+			{editingType ? (
+				<SubjectTypeEditor type={editingType === "new" ? null : editingType} onClose={() => setEditingType(null)} />
+			) : null}
 			<ConfirmDialog
 				open={Boolean(removing)}
 				onOpenChange={(open) => {
@@ -354,7 +327,7 @@ function SubjectTypeCards({ types, onOpen }: { types: SubjectTypeSchema[]; onOpe
 				isPending={remove.isPending}
 				confirmText="删除"
 				onConfirm={() => {
-					if (removing?.type.definitionId) remove.mutate(removing.type.definitionId);
+					if (removing?.type.id) remove.mutate(removing.type.id);
 					else setRemoving(null);
 				}}
 			/>
@@ -422,11 +395,12 @@ function SubjectTypeCard({
 }
 
 /** 类型定义编辑:显示名 + 字段结构。档案里只存值,字段结构统一从这里维护。 */
-function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema; onClose: () => void }) {
+function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; onClose: () => void }) {
 	const queryClient = useQueryClient();
-	const [name, setName] = useState(type.label || type.type);
+	const [name, setName] = useState(type?.label ?? "");
+	const [code, setCode] = useState(type?.type ?? "");
 	const [fields, setFields] = useState<RuleRow<AttributeDraft>[]>(() =>
-		type.fields.map((field) =>
+		(type?.fields ?? []).map((field) =>
 			ruleRow({
 				label: field.label ?? "",
 				key: field.key,
@@ -455,17 +429,28 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema; onClose
 			defs.map((field) => field.key),
 			"字段名",
 		);
-		save.mutate({ id: type.definitionId, input: { code: type.type, name: trimmed, fields: defs } });
+		save.mutate({ id: type?.id, input: { code: requiredText(code, "类型码"), name: trimmed, fields: defs } });
 	}
 	return (
 		<DataEditorDialog
-			title="编辑主体类型"
-			description="类型名显示在卡片与页签上;字段结构决定这类档案有哪些字段。"
+			title={type ? "编辑主体类型" : "新建主体类型"}
+			description="类型是档案的容器:类型名显示在卡片上,字段结构决定这类档案有哪些字段。"
 			pending={save.isPending}
 			error={save.isError ? toApiError(save.error).message : null}
 			onCancel={onClose}
 			onSubmit={submit}
 		>
+			{type ? null : (
+				<DetailRow label="类型码" htmlFor="data-subject-type-code" hint="程序内部用它区分类型,建档后不常改;如 people。">
+					<Input
+						id="data-subject-type-code"
+						value={code}
+						maxLength={36}
+						placeholder="如 visitor"
+						onChange={(event) => setCode(event.target.value)}
+					/>
+				</DetailRow>
+			)}
 			<DetailRow label="类型名称" htmlFor="data-subject-type-name">
 				<Input
 					id="data-subject-type-name"

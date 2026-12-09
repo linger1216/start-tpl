@@ -382,8 +382,8 @@ export type SubjectTypeInput = { code: string; name: string; fields: SubjectFiel
 export type SubjectTypeSchema = {
 	type: string;
 	label?: string;
-	/** 停用的「类型定义」档案 id:改类型名、删空类型都动它。 */
-	definitionId?: string;
+	/** 类型定义自己的 id:类型是档案的容器,改名、改字段、删除都动它。 */
+	id?: string;
 	fields: SubjectFieldSchema[];
 };
 

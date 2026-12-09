@@ -33,6 +33,18 @@ func SaveSubject(ctx context.Context, actor Actor, input Subject) (Subject, erro
 	if input.SubjectName == "" || !subjectTypePattern.MatchString(input.SubjectType) {
 		return Subject{}, configError(errors.New("请填写主体名称及类型，类型由字母、数字、下划线或连字符组成"))
 	}
+	// 类型是档案的容器:档案必须落在一个已存在的类型里。
+	if n, err := dao.DataSubjectType.Ctx(ctx).Where("code", input.SubjectType).Count(); err != nil {
+		return Subject{}, err
+	} else if n == 0 {
+		return Subject{}, configError(fmt.Errorf("主体类型「%s」不存在，请先新建这类主体", input.SubjectType))
+	}
+	// 类型是档案的容器:先有类型,才能往里新建档案。
+	if n, err := dao.DataSubjectType.Ctx(ctx).Where("code", input.SubjectType).Count(); err != nil {
+		return Subject{}, err
+	} else if n == 0 {
+		return Subject{}, configError(errors.New("主体类型不存在，请先在类型卡片上新建类型"))
+	}
 	dataWrites.Lock()
 	defer dataWrites.Unlock()
 	if input.ID == "" {

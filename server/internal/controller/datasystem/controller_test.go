@@ -78,6 +78,9 @@ func TestDataSystemExcelWorkflow(t *testing.T) {
 
 	suffix := ids.New()[:8]
 	houseType, personType := "house-"+suffix, "person-"+suffix
+	// 类型是档案的容器:先建类型,再建档案。
+	create("/data-subject-types", map[string]any{"code": houseType, "name": "房屋", "fields": []any{}})
+	create("/data-subject-types", map[string]any{"code": personType, "name": "人员", "fields": []any{}})
 	attr := func(fieldType string, lookup, editable bool, value any) map[string]any {
 		return map[string]any{"type": fieldType, "lookup": lookup, "editable": editable, "value": value}
 	}
@@ -342,6 +345,7 @@ func deleteDataSystemTestRow(t *testing.T, path, id string) error {
 	model := map[string]func(context.Context) *gdb.Model{
 		"/data-sources": dao.DataSource.Ctx, "/data-pipelines": dao.DataPipeline.Ctx,
 		"/data-mappings": dao.DataMapping.Ctx, "/data-subjects": dao.DataSubject.Ctx,
+		"/data-subject-types": dao.DataSubjectType.Ctx,
 	}[path]
 	if model == nil {
 		return fmt.Errorf("未知的测试资源路径 %s", path)
