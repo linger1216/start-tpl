@@ -152,6 +152,10 @@ func TestNormalizeDateFormats(t *testing.T) {
 		{"20240307", "年月日", "2024-03-07 00:00:00"},
 		{"2024-03-05 9:30:00", "年-月-日 时:分:秒", "2024-03-05 09:30:00"},
 		{"03/05/2024", "月/日/年", "2024-03-05 00:00:00"},
+		{"2017", "", "2017-01-01 00:00:00"},
+		{"1996年", "", "1996-01-01 00:00:00"},
+		{"2017-03", "", "2017-03-01 00:00:00"},
+		{"1996年5月", "", "1996-05-01 00:00:00"},
 	}
 	for _, item := range cases {
 		layouts := dateInputLayouts
@@ -165,6 +169,23 @@ func TestNormalizeDateFormats(t *testing.T) {
 	}
 	if _, err := normalizeDateLayout("2024-03-05", dateParamLayouts("月/日/年")); err == nil {
 		t.Fatal("格式不匹配时不应解析成功")
+	}
+	// 输出格式参数:同一个值按用户选的粒度输出。
+	formats := map[string]string{
+		"年": "2017", "年-月": "2017-03", "年-月-日": "2017-03-05", "": "2017-03-05 09:30:00",
+	}
+	for output, want := range formats {
+		layout := dateOutputLayouts[output]
+		if layout == "" {
+			layout = dateTimeLayout
+		}
+		date, err := parseDateLayout("2017-03-05 09:30:00", dateInputLayouts)
+		if err != nil {
+			t.Fatalf("解析失败: %v", err)
+		}
+		if got := date.Format(layout); got != want {
+			t.Fatalf("输出格式 %q=%q want %q", output, got, want)
+		}
 	}
 }
 

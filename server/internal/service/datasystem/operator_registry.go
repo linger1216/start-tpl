@@ -22,6 +22,16 @@ var dateInputLayouts = []string{
 	"2006/1/2 15:04:05", "2006/1/2 15:04", "2006/1/2",
 	"2006.1.2 15:04:05", "2006.1.2 15:04", "2006.1.2",
 	"20060102", "2006年1月2日 15:04:05", "2006年1月2日 15:04", "2006年1月2日",
+	// 只有年或年+月的写法:缺失的月日按 01 补齐,输出格式由参数决定。
+	"2006", "2006年", "2006-01", "2006/1", "2006.1", "2006年1月",
+}
+
+// dateOutputLayouts 是「输出格式」参数到 Go 布局的映射;空值按完整日期时间。
+var dateOutputLayouts = map[string]string{
+	"年":           "2006",
+	"年-月":         "2006-01",
+	"年-月-日":       "2006-01-02",
+	"年-月-日 时:分:秒": dateTimeLayout,
 }
 
 // dateParamTokens 是「输入格式」参数认识的中文占位符,按输入写法翻译成 Go 布局。
@@ -121,6 +131,12 @@ func buildOperators() []OperatorDef {
 					"年-月-日 时:分:秒", "年/月/日 时:分:秒",
 					"月/日/年", "日/月/年",
 				},
+			}, {
+				Key:     "output",
+				Label:   "输出格式",
+				Default: "年-月-日 时:分:秒",
+				Hint:    "输出统一成这个格式;输入只有年或年+月时,缺失的月日按 01 补齐。",
+				Options: []string{"年", "年-月", "年-月-日", "年-月-日 时:分:秒"},
 			}},
 			Inputs:  []OperatorSlot{{Key: "value", Label: "日期"}},
 			Outputs: []OperatorSlot{{Key: "value", Label: "日期"}},
@@ -138,11 +154,15 @@ func buildOperators() []OperatorDef {
 				if format := strings.TrimSpace(params["format"]); format != "" {
 					layouts = append(dateParamLayouts(format), layouts...)
 				}
-				normalized, err := normalizeDateLayout(value, layouts)
+				date, err := parseDateLayout(value, layouts)
 				if err != nil {
 					return nil, err
 				}
-				return map[string]string{"value": normalized}, nil
+				layout := dateOutputLayouts[strings.TrimSpace(params["output"])]
+				if layout == "" {
+					layout = dateTimeLayout
+				}
+				return map[string]string{"value": date.Format(layout)}, nil
 			},
 		},
 	}
@@ -266,13 +286,22 @@ func normalizeDate(value string) (string, error) {
 	return normalizeDateLayout(value, dateInputLayouts)
 }
 
-// normalizeDateLayout 按给定布局依次尝试解析,统一输出 dateTimeLayout。
-func normalizeDateLayout(value string, layouts []string) (string, error) {
+// parseDateLayout 按给定布局依次尝试解析,返回时间值。
+func parseDateLayout(value string, layouts []string) (time.Time, error) {
 	for _, layout := range layouts {
 		date, err := time.ParseInLocation(layout, value, time.Local)
 		if err == nil && date.Year() > 0 {
-			return date.Format(dateTimeLayout), nil
+			return date, nil
 		}
 	}
-	return "", fmt.Errorf("日期与格式 YYYY-MM-DD HH:MM:SS 不符")
+	return time.Time{}, fmt.Errorf("日期与格式 YYYY-MM-DD HH:MM:SS 不符")
+}
+
+// normalizeDateLayout 按给定布局解析,统一输出 dateTimeLayout。
+func normalizeDateLayout(value string, layouts []string) (string, error) {
+	date, err := parseDateLayout(value, layouts)
+	if err != nil {
+		return "", err
+	}
+	return date.Format(dateTimeLayout), nil
 }

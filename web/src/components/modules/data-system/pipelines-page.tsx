@@ -695,7 +695,7 @@ function StepCard({
 										</span>
 										{param.options?.length ? (
 											<Select
-												value={op.params[param.key] || null}
+												value={op.params[param.key] || param.default || null}
 												onValueChange={(value) => setParam(param, value === "auto" ? "" : (value ?? ""))}
 											>
 												<SelectTrigger
@@ -706,7 +706,7 @@ function StepCard({
 													<SelectValue placeholder="自动识别" />
 												</SelectTrigger>
 												<SelectContent>
-													<SelectItem value="auto">自动识别</SelectItem>
+													{param.default ? null : <SelectItem value="auto">自动识别</SelectItem>}
 													{param.options.map((option) => (
 														<SelectItem key={option} value={option}>
 															{option}
