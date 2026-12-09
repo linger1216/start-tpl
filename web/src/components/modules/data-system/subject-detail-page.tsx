@@ -39,6 +39,17 @@ export function SubjectDetailPage({ id }: { id: string }) {
 	const data = profile.data;
 	const typeLabel = types.data?.find((item) => item.type === data?.subject.subjectType)?.label;
 	const sourceKey = (source: { sourceId?: string; sourceName: string }) => source.sourceId || source.sourceName;
+	// 公共字段和每个数据源各占一个页签;没有值的档案只显示字段定义,不伪造数据。
+	const groups = data
+		? [
+				{ key: "common", name: "公共字段", fields: data.common ?? [] },
+				...(data.sources ?? []).map((source) => ({
+					key: sourceKey(source),
+					name: source.sourceName,
+					fields: source.fields ?? [],
+				})),
+			].filter((group) => group.fields.length > 0)
+		: [];
 
 	return (
 		<PageFrame>
@@ -74,40 +85,29 @@ export function SubjectDetailPage({ id }: { id: string }) {
 			{profile.isPending ? <Spinner className="size-4" /> : null}
 			{data ? (
 				<div className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-2">
-					{data.common.length ? (
-						<FieldTable
-							title="公共字段"
-							fields={data.common}
-							subjectId={id}
-							onHistory={(field) => setHistoryField(field)}
-						/>
-					) : null}
-					<section className="space-y-2">
-						<span className="text-xs font-medium text-muted-foreground">数据源扩展字段</span>
-						{data.sources.length ? (
-							<Tabs variant="card" defaultValue={sourceKey(data.sources[0])}>
-								<TabsList>
-									{data.sources.map((source) => (
-										<TabsTrigger key={sourceKey(source)} value={sourceKey(source)}>
-											{source.sourceName}
-										</TabsTrigger>
-									))}
-								</TabsList>
-								{data.sources.map((source) => (
-									<TabsContent key={sourceKey(source)} value={sourceKey(source)} className="pt-3">
-										<FieldTable
-											title={`${source.sourceName} 写入`}
-											fields={source.fields}
-											subjectId={id}
-											onHistory={(field) => setHistoryField(field)}
-										/>
-									</TabsContent>
+					{groups.length ? (
+						<Tabs variant="card" defaultValue={groups[0].key}>
+							<TabsList>
+								{groups.map((group) => (
+									<TabsTrigger key={group.key} value={group.key}>
+										{group.name}
+									</TabsTrigger>
 								))}
-							</Tabs>
-						) : (
-							<p className="text-sm text-muted-foreground">还没有数据源写入过这份档案的字段。</p>
-						)}
-					</section>
+							</TabsList>
+							{groups.map((group) => (
+								<TabsContent key={group.key} value={group.key} className="pt-3">
+									<FieldTable
+										title={group.name}
+										fields={group.fields}
+										subjectId={id}
+										onHistory={(field) => setHistoryField(field)}
+									/>
+								</TabsContent>
+							))}
+						</Tabs>
+					) : (
+						<p className="text-sm text-muted-foreground">这份档案还没有字段,先编辑档案补上字段定义。</p>
+					)}
 					<RelatedDataView id={id} />
 				</div>
 			) : null}

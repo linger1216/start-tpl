@@ -250,7 +250,7 @@ function SubjectTypesDialog({
 					<div key={type.type} className="space-y-1.5">
 						<div className="text-sm font-medium">{type.label || type.type}</div>
 						<ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground sm:grid-cols-3">
-							{type.fields.map((field) => (
+							{(type.fields ?? []).map((field) => (
 								<li key={field.key} className="truncate">
 									{field.label || field.key}
 									{field.type !== "text" ? (

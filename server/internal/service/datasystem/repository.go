@@ -261,8 +261,9 @@ func ListMappings(ctx context.Context, actor Actor, filter ListFilter) ([]Mappin
 }
 
 func ListSubjects(ctx context.Context, filter ListFilter) ([]Subject, int, error) {
-	// 只建了字段结构、没有任何值的档案是类型定义,不是数据,不进档案清单。
-	model := dao.DataSubject.Ctx(ctx).Where("LOCATE('\"value\"', attrs_json) > 0")
+	// 在建的档案也进清单:没有值只是还没写入数据,不等于它不是档案。
+	// 只认字段结构的那几份「类型定义」档案建库时就是停用状态,不出现在清单里。
+	model := dao.DataSubject.Ctx(ctx).Where("status", 1)
 	if filter.SubjectType != "" {
 		model = model.Where("subject_type", filter.SubjectType)
 	}
@@ -294,7 +295,7 @@ func ListSubjectTypes(ctx context.Context) ([]SubjectTypeSchema, error) {
 		schema := index[subjectType]
 		if schema == nil {
 			// 每个类型最早建的那份档案当类型的显示名(如「人」「房」「企」「地点」)。
-			schema = &SubjectTypeSchema{Type: subjectType, Label: strings.TrimSpace(row.SubjectName)}
+			schema = &SubjectTypeSchema{Type: subjectType, Label: strings.TrimSpace(row.SubjectName), Fields: []SubjectFieldSchema{}}
 			index[subjectType] = schema
 		}
 		if row.AttrsJson == "" {

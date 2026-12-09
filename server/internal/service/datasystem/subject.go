@@ -250,7 +250,7 @@ func GetSubjectProfile(ctx context.Context, id string) (SubjectProfile, error) {
 		if !ok {
 			index = len(profile.Sources)
 			groups[group] = index
-			profile.Sources = append(profile.Sources, ProfileSource{SourceID: origin.SourceID, SourceName: origin.SourceName})
+			profile.Sources = append(profile.Sources, ProfileSource{SourceID: origin.SourceID, SourceName: origin.SourceName, Fields: []ProfileField{}})
 		}
 		profile.Sources[index].Fields = append(profile.Sources[index].Fields, field)
 	}
