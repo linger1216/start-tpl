@@ -142,6 +142,32 @@ func TestNormalizeTextOperator(t *testing.T) {
 	}
 }
 
+func TestNormalizeDateFormats(t *testing.T) {
+	cases := []struct{ value, format, want string }{
+		{"2024-03-05", "", "2024-03-05 00:00:00"},
+		{"2024/3/5", "", "2024-03-05 00:00:00"},
+		{"20240307", "", "2024-03-07 00:00:00"},
+		{"2024年3月8日", "", "2024-03-08 00:00:00"},
+		{"2024/3/5", "年/月/日", "2024-03-05 00:00:00"},
+		{"20240307", "年月日", "2024-03-07 00:00:00"},
+		{"2024-03-05 9:30:00", "年-月-日 时:分:秒", "2024-03-05 09:30:00"},
+		{"03/05/2024", "月/日/年", "2024-03-05 00:00:00"},
+	}
+	for _, item := range cases {
+		layouts := dateInputLayouts
+		if item.format != "" {
+			layouts = append(dateParamLayouts(item.format), layouts...)
+		}
+		got, err := normalizeDateLayout(item.value, layouts)
+		if err != nil || got != item.want {
+			t.Fatalf("normalizeDateLayout(%q,%q)=%q,%v want %q", item.value, item.format, got, err, item.want)
+		}
+	}
+	if _, err := normalizeDateLayout("2024-03-05", dateParamLayouts("月/日/年")); err == nil {
+		t.Fatal("格式不匹配时不应解析成功")
+	}
+}
+
 func TestPreviewScheduleTimes(t *testing.T) {
 	times, err := PreviewSchedule("interval", 3600, "")
 	if err != nil || len(times) != previewScheduleCount {

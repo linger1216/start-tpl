@@ -119,7 +119,14 @@ export type GovernanceOutput = { key: string; label?: string; type: ValueType; f
 
 export type OperatorSlot = { key: string; label: string };
 /** 算子参数槽:注册项给默认值,治理步骤可覆盖。 */
-export type OperatorParam = { key: string; label: string; default?: string; hint?: string; required?: boolean };
+export type OperatorParam = {
+	key: string;
+	label: string;
+	default?: string;
+	hint?: string;
+	required?: boolean;
+	options?: string[];
+};
 
 /** 数据算子:后端 Go 代码注册的只读目录条目,不在数据库里。 */
 export type OperatorDef = {

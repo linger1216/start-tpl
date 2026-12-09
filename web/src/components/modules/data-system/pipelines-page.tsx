@@ -677,33 +677,56 @@ function StepCard({
 									<X className="size-3" />
 								</ActionIconButton>
 							</div>
-							{(def?.params ?? []).map((param) => (
-								<div key={param.key} className="flex items-center gap-1 pl-9">
-									<span
-										className="w-14 shrink-0 truncate text-right text-[11px] text-muted-foreground"
-										title={param.hint || param.label}
-									>
-										{param.label}
-									</span>
-									<Input
-										aria-label={`步骤 ${index + 1} 的算子 ${position + 1} 参数·${param.label}`}
-										className="h-7 min-w-0 flex-1 font-mono text-xs"
-										placeholder={`默认 ${paramDisplay(param.default)}`}
-										title={param.hint}
-										value={op.params[param.key] ?? ""}
-										onChange={(event) =>
-											set({
-												...draft,
-												ops: draft.ops.map((item) =>
-													item.id === op.id
-														? { ...item, params: { ...item.params, [param.key]: event.target.value } }
-														: item,
-												),
-											})
-										}
-									/>
-								</div>
-							))}
+							{(def?.params ?? []).map((param) => {
+								const setParam = (target: typeof param, value: string) =>
+									set({
+										...draft,
+										ops: draft.ops.map((item) =>
+											item.id === op.id ? { ...item, params: { ...item.params, [target.key]: value } } : item,
+										),
+									});
+								return (
+									<div key={param.key} className="flex items-center gap-1 pl-9">
+										<span
+											className="w-14 shrink-0 truncate text-right text-[11px] text-muted-foreground"
+											title={param.hint || param.label}
+										>
+											{param.label}
+										</span>
+										{param.options?.length ? (
+											<Select
+												value={op.params[param.key] || null}
+												onValueChange={(value) => setParam(param, value === "auto" ? "" : (value ?? ""))}
+											>
+												<SelectTrigger
+													aria-label={`步骤 ${index + 1} 的算子 ${position + 1} 参数·${param.label}`}
+													title={param.hint}
+													className="h-7 min-w-0 flex-1 text-xs"
+												>
+													<SelectValue placeholder="自动识别" />
+												</SelectTrigger>
+												<SelectContent>
+													<SelectItem value="auto">自动识别</SelectItem>
+													{param.options.map((option) => (
+														<SelectItem key={option} value={option}>
+															{option}
+														</SelectItem>
+													))}
+												</SelectContent>
+											</Select>
+										) : (
+											<Input
+												aria-label={`步骤 ${index + 1} 的算子 ${position + 1} 参数·${param.label}`}
+												className="h-7 min-w-0 flex-1 font-mono text-xs"
+												placeholder={`默认 ${paramDisplay(param.default)}`}
+												title={param.hint}
+												value={op.params[param.key] ?? ""}
+												onChange={(event) => setParam(param, event.target.value)}
+											/>
+										)}
+									</div>
+								);
+							})}
 						</div>
 					);
 				})}

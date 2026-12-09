@@ -15,8 +15,37 @@ import (
 // dateTimeLayout 是「日期」类型与日期标准化算子共用的唯一格式。
 const dateTimeLayout = "2006-01-02 15:04:05"
 
-// dateInputLayouts 是日期标准化允许的输入写法;输出一律是 dateTimeLayout。
-var dateInputLayouts = []string{dateTimeLayout, "2006-01-02 15:04", time.DateOnly, time.RFC3339}
+// dateInputLayouts 是日期标准化默认识别的输入写法;输出一律是 dateTimeLayout。
+// 用户也可以在算子的「输入格式」参数里按 年/月/日 自己写,见 dateParamLayouts。
+var dateInputLayouts = []string{
+	dateTimeLayout, "2006-01-02 15:04", time.DateOnly, time.RFC3339,
+	"2006/1/2 15:04:05", "2006/1/2 15:04", "2006/1/2",
+	"2006.1.2 15:04:05", "2006.1.2 15:04", "2006.1.2",
+	"20060102", "2006年1月2日 15:04:05", "2006年1月2日 15:04", "2006年1月2日",
+}
+
+// dateParamTokens 是「输入格式」参数认识的中文占位符,按输入写法翻译成 Go 布局。
+var dateParamTokens = []struct{ token, padded, plain string }{
+	{"年", "2006", "2006"},
+	{"月", "01", "1"},
+	{"日", "02", "2"},
+	{"时", "15", "15"},
+	{"分", "04", "4"},
+	{"秒", "05", "5"},
+}
+
+// dateParamLayouts 把「年-月-日」这类输入格式翻成 Go 布局,补零与不补零各一种。
+func dateParamLayouts(format string) []string {
+	padded, plain := format, format
+	for _, item := range dateParamTokens {
+		padded = strings.ReplaceAll(padded, item.token, item.padded)
+		plain = strings.ReplaceAll(plain, item.token, item.plain)
+	}
+	if padded == plain {
+		return []string{padded}
+	}
+	return []string{padded, plain}
+}
 
 // operatorList 是全部内置算子,按 ID 排序后只读使用。
 var operatorList = buildOperators()
@@ -82,6 +111,17 @@ func buildOperators() []OperatorDef {
 			Name:    "日期标准化",
 			Summary: "把日期统一成 YYYY-MM-DD HH:MM:SS;只有日期没有时间的按 00:00:00 补齐。",
 			Type:    "date",
+			Params: []OperatorParam{{
+				Key:     "format",
+				Label:   "输入格式",
+				Default: "",
+				Hint:    "选输入里的写法;年/月/日/时/分/秒 按输入顺序组合,分隔符照抄。留空自动识别常见格式。",
+				Options: []string{
+					"年-月-日", "年/月/日", "年.月.日", "年月日",
+					"年-月-日 时:分:秒", "年/月/日 时:分:秒",
+					"月/日/年", "日/月/年",
+				},
+			}},
 			Inputs:  []OperatorSlot{{Key: "value", Label: "日期"}},
 			Outputs: []OperatorSlot{{Key: "value", Label: "日期"}},
 			Samples: []map[string]string{
@@ -89,12 +129,16 @@ func buildOperators() []OperatorDef {
 				{"value": "2026-12-05"},
 				{"value": "不是日期"},
 			},
-			Run: func(inputs, _ map[string]string) (map[string]string, error) {
+			Run: func(inputs, params map[string]string) (map[string]string, error) {
 				value := strings.TrimSpace(inputs["value"])
 				if value == "" {
 					return map[string]string{}, nil
 				}
-				normalized, err := normalizeDate(value)
+				layouts := dateInputLayouts
+				if format := strings.TrimSpace(params["format"]); format != "" {
+					layouts = append(dateParamLayouts(format), layouts...)
+				}
+				normalized, err := normalizeDateLayout(value, layouts)
 				if err != nil {
 					return nil, err
 				}
@@ -219,7 +263,12 @@ func cleanText(value string) string {
 
 // normalizeDate 把日期文本统一成 dateTimeLayout;只给日期时补 00:00:00。
 func normalizeDate(value string) (string, error) {
-	for _, layout := range dateInputLayouts {
+	return normalizeDateLayout(value, dateInputLayouts)
+}
+
+// normalizeDateLayout 按给定布局依次尝试解析,统一输出 dateTimeLayout。
+func normalizeDateLayout(value string, layouts []string) (string, error) {
+	for _, layout := range layouts {
 		date, err := time.ParseInLocation(layout, value, time.Local)
 		if err == nil && date.Year() > 0 {
 			return date.Format(dateTimeLayout), nil

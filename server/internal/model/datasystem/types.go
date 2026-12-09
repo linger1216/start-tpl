@@ -235,6 +235,8 @@ type OperatorParam struct {
 	Default  string `json:"default,omitempty"`
 	Hint     string `json:"hint,omitempty"`
 	Required bool   `json:"required,omitempty"`
+	// Options 非空时前端渲染成下拉选项,避免用户手打格式串。
+	Options []string `json:"options,omitempty"`
 }
 
 // OperatorDef 是写在 Go 代码里的算子定义。新增算子只需在注册表里加一条,不用改 API 或数据库。

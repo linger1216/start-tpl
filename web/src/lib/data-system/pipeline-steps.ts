@@ -38,7 +38,8 @@ export function chainable(operator: OperatorDef | undefined) {
 export function newStepDraft(): StepDraft {
 	return {
 		field: "",
-		ops: [{ id: rowId(), operatorId: "", params: {} }],
+		// 默认选中「通用清洗」:字段一律先清一遍最省事,不合适再换。
+		ops: [{ id: rowId(), operatorId: "normalize_text", params: {} }],
 		extraInputs: {},
 		outputs: {},
 		names: {},
