@@ -133,9 +133,8 @@ function FieldValueList({ sourceId, fieldKey, label }: { sourceId: string; field
 	const values = query.data?.values ?? [];
 	return (
 		<div className="space-y-1.5">
-			<div className="truncate text-xs font-medium" title={label}>
+			<div className="truncate text-xs font-medium" title={fieldKey}>
 				{label}
-				<span className="ml-1.5 font-mono text-[11px] font-normal text-muted-foreground">{fieldKey}</span>
 			</div>
 			{query.isPending ? (
 				<p className="text-xs text-muted-foreground">读取中…</p>
@@ -889,9 +888,8 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 							</span>,
 							<span key="out" className="min-w-0">
 								{outputs.map((key) => (
-									<span key={key} className="block truncate" title={labels.get(key) ?? key}>
+									<span key={key} className="block truncate" title={key}>
 										{labels.get(key) ?? key}
-										<span className="ml-1.5 font-mono text-[11px] text-muted-foreground">{key}</span>
 									</span>
 								))}
 							</span>,

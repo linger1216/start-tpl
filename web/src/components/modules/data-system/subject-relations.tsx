@@ -311,7 +311,7 @@ function RelationTree({
 							{current.name}
 						</span>
 					</span>
-					<span className="font-mono text-[10px] text-muted-foreground">{current.type}</span>
+					<span className="text-[10px] text-muted-foreground">{typeLabel(current.type)}</span>
 				</div>
 				{/* 竖脊用容器的左边框,每行一条横线接过去 —— 树的分叉靠线,不靠缩进猜。 */}
 				<div className="min-w-0 flex-1 border-l-2 border-border-strong py-0.5 pl-4">

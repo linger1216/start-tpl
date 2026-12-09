@@ -488,6 +488,13 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 function MappingDetails({ record }: { record: DataMapping }) {
 	const subjectTypes = useQuery(dataApi.subjectTypes.all.queryOptions());
 	const subjectTypeLabel = new Map((subjectTypes.data ?? []).map((item) => [item.type, item.label || item.type]));
+	// 主体字段也显示中文名:档案字段的定义里有 label,查不到再退回业务键。
+	const subjectFieldLabels = new Map(
+		(subjectTypes.data ?? [])
+			.filter((item) => item.type === record.targetSubjectType)
+			.flatMap((item) => item.fields)
+			.map((field) => [field.key, field.label || field.key]),
+	);
 	const pipeline = useQuery(dataApi.pipelines.detail.queryOptions(record.pipelineId));
 	const operatorQuery = useQuery(operatorsApi.list.all.queryOptions());
 	const operatorMap = new Map((operatorQuery.data ?? []).map((item) => [item.id, item]));
@@ -524,8 +531,8 @@ function MappingDetails({ record }: { record: DataMapping }) {
 						<span key="s" className="flex items-center gap-1.5">
 							<span className="truncate">{strategy.key}</span>
 						</span>,
-						<span key="t" className="truncate font-mono text-xs" title={target}>
-							{target}
+						<span key="t" className="truncate" title={target}>
+							{subjectFieldLabels.get(target) ?? target}
 						</span>,
 						<span key="f" className="truncate text-muted-foreground" title={from}>
 							{label(from)}
@@ -545,8 +552,8 @@ function MappingDetails({ record }: { record: DataMapping }) {
 						<span key="f" className="truncate text-muted-foreground" title={rule.from}>
 							{label(rule.from)}
 						</span>,
-						<span key="t" className="truncate font-mono text-xs" title={target}>
-							{target}
+						<span key="t" className="truncate" title={target}>
+							{subjectFieldLabels.get(target) ?? target}
 						</span>,
 						<span key="m">{writeModeLabels[rule.writeMode ?? "update"] ?? "仅更新不同值"}</span>,
 						<span key="p">{presenceLabels[rule.presence ?? "any"] ?? "更新或新建"}</span>,
