@@ -142,6 +142,15 @@ type DeleteDataSubjectTypeReq struct {
 }
 type DeleteDataSubjectTypeRes struct{}
 
+type ListDataSubjectTypeExtensionsReq struct {
+	g.Meta `path:"/data-subject-types/{id}/extensions" method:"get" tags:"DataSystem" summary:"主体类型的扩展字段"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
+}
+
+type ListDataSubjectTypeExtensionsRes struct {
+	Rows []datasystem.SubjectFieldUsage `json:"rows"`
+}
+
 type PreviewMappingReq struct {
 	g.Meta            `path:"/data-pipelines/{id}/mapping-previews" method:"post" tags:"DataSystem" summary:"试跑一份映射"`
 	Id                string                   `json:"id" in:"path" p:"数据治理 ID" v:"required|max-length:36"`

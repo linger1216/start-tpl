@@ -419,6 +419,15 @@ type SubjectFieldSchema struct {
 	Key   string `json:"key"`
 	Label string `json:"label,omitempty"`
 	Type  string `json:"type"`
+	// Fixed 为真表示清单默认展示、参与搜索的固定字段;为假(或没在类型定义里)就是扩展字段。
+	Fixed bool `json:"fixed,omitempty"`
+}
+
+// SubjectFieldUsage 是类型里一个扩展字段的统计:多少份档案有它的值。
+type SubjectFieldUsage struct {
+	SubjectFieldSchema
+	Count int `json:"count"`
+	Total int `json:"total"`
 }
 
 // Subject 是一份主体档案。SubjectType 决定它属于哪类主体(people/house/...),

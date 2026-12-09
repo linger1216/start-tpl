@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/gogf/gf/v2/errors/gerror"
@@ -65,7 +66,7 @@ func SaveSubjectType(ctx context.Context, actor Actor, id, code, name string, fi
 		if _, ok := subjectValueTypes[field.Type]; !ok {
 			return SubjectTypeSchema{}, configError(fmt.Errorf("字段「%s」的类型无效", label))
 		}
-		cleaned = append(cleaned, SubjectFieldSchema{Key: key, Label: label, Type: field.Type})
+		cleaned = append(cleaned, SubjectFieldSchema{Key: key, Label: label, Type: field.Type, Fixed: field.Fixed})
 	}
 	dataWrites.Lock()
 	defer dataWrites.Unlock()
@@ -88,9 +89,8 @@ func SaveSubjectType(ctx context.Context, actor Actor, id, code, name string, fi
 		}
 		var old []SubjectFieldSchema
 		_ = json.Unmarshal([]byte(previous.FieldsJson), &old)
-		if err := guardTypeFieldRemoval(ctx, code, old, cleaned); err != nil {
-			return SubjectTypeSchema{}, err
-		}
+		// 去掉字段只是转为扩展字段,档案里的值不动,所以不拦映射引用。
+		_ = old
 		_, err := dao.DataSubjectType.Ctx(ctx).Where("id", id).Data(do.DataSubjectType{
 			Code: code, Name: name, FieldsJson: mustJSON(cleaned), UpdatedBy: actor.ID,
 		}).Update()
@@ -119,6 +119,7 @@ func SaveSubjectType(ctx context.Context, actor Actor, id, code, name string, fi
 }
 
 // guardTypeFieldRemoval 类型里去掉的字段如果还被映射引用来写作目标,先拒绝。
+// 保留给需要真正删字段的场景;当前编辑只做固定/扩展转换,不调用。
 func guardTypeFieldRemoval(ctx context.Context, code string, previous, next []SubjectFieldSchema) error {
 	kept := make(map[string]struct{}, len(next))
 	for _, field := range next {
@@ -187,4 +188,60 @@ func DeleteSubjectType(ctx context.Context, actor Actor, id string) error {
 func mustJSON(value any) string {
 	raw, _ := json.Marshal(value)
 	return string(raw)
+}
+
+// ListSubjectTypeExtensions 汇总类型下的扩展字段:不在固定字段里的键,按有值档案数排序。
+func ListSubjectTypeExtensions(ctx context.Context, id string) ([]SubjectFieldUsage, error) {
+	var row entity.DataSubjectType
+	if err := dao.DataSubjectType.Ctx(ctx).Where("id", id).Scan(&row); err != nil {
+		return nil, err
+	}
+	if row.Id == "" {
+		return nil, gerror.NewCode(consts.CodeNotFound, "主体类型不存在或不可访问")
+	}
+	var fixed []SubjectFieldSchema
+	_ = json.Unmarshal([]byte(row.FieldsJson), &fixed)
+	isFixed := make(map[string]struct{}, len(fixed))
+	for _, field := range fixed {
+		isFixed[field.Key] = struct{}{}
+	}
+	var subjects []entity.DataSubject
+	if err := dao.DataSubject.Ctx(ctx).
+		Fields("attrs_json").
+		Where("subject_type", row.Code).
+		Scan(&subjects); err != nil {
+		return nil, err
+	}
+	total := len(subjects)
+	index := map[string]*SubjectFieldUsage{}
+	for _, subject := range subjects {
+		var attrs map[string]Attribute
+		if err := json.Unmarshal([]byte(subject.AttrsJson), &attrs); err != nil {
+			continue
+		}
+		for key, attr := range attrs {
+			if _, ok := isFixed[key]; ok {
+				continue
+			}
+			usage, ok := index[key]
+			if !ok {
+				usage = &SubjectFieldUsage{SubjectFieldSchema: SubjectFieldSchema{Key: key, Label: attr.Label, Type: attr.Type}, Total: total}
+				index[key] = usage
+			}
+			if !EmptyValue(attr.Value) {
+				usage.Count++
+			}
+		}
+	}
+	result := make([]SubjectFieldUsage, 0, len(index))
+	for _, usage := range index {
+		result = append(result, *usage)
+	}
+	sort.Slice(result, func(a, b int) bool {
+		if result[a].Count != result[b].Count {
+			return result[a].Count > result[b].Count
+		}
+		return result[a].Key < result[b].Key
+	})
+	return result, nil
 }

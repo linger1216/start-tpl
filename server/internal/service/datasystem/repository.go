@@ -266,13 +266,42 @@ func ListSubjects(ctx context.Context, filter ListFilter) ([]Subject, int, error
 	if filter.SubjectType != "" {
 		model = model.Where("subject_type", filter.SubjectType)
 	}
+	// 固定字段要进清单列,所以列表带上属性值;关键字也按固定字段搜。
+	if term := strings.TrimSpace(filter.Keyword); term != "" && filter.SubjectType != "" {
+		if condition, args := fixedFieldSearch(ctx, filter.SubjectType, term); condition != "" {
+			model = model.Where(condition, args...)
+			filter.Keyword = ""
+		}
+	}
 	rows, total, err := listDataRows[entity.DataSubject](model, "subject_name", filter,
-		"id, subject_name, subject_type, status, created_at, updated_at, created_by, updated_by")
+		"id, subject_name, subject_type, attrs_json, status, created_at, updated_at, created_by, updated_by")
 	if err != nil {
 		return nil, 0, err
 	}
 	results, err := dataResources(rows, decodeSubject)
 	return results, total, err
+}
+
+// fixedFieldSearch 在名称与固定字段的取值上做模糊匹配;没有固定字段时返回空条件。
+func fixedFieldSearch(ctx context.Context, subjectType, term string) (string, []any) {
+	like := "%" + term + "%"
+	var row entity.DataSubjectType
+	_ = dao.DataSubjectType.Ctx(ctx).Where("code", subjectType).Fields("fields_json").Scan(&row)
+	var fields []SubjectFieldSchema
+	_ = json.Unmarshal([]byte(row.FieldsJson), &fields)
+	parts := []string{"subject_name LIKE ?"}
+	args := []any{like}
+	for _, field := range fields {
+		if !field.Fixed {
+			continue
+		}
+		parts = append(parts, "JSON_UNQUOTE(JSON_EXTRACT(attrs_json, ?)) LIKE ?")
+		args = append(args, `$."`+field.Key+`"`, like)
+	}
+	if len(parts) == 1 {
+		return "", nil
+	}
+	return strings.Join(parts, " OR "), args
 }
 
 // ListSubjectTypes 汇总每个主体类型的字段定义,给映射编辑器做主体字段下拉。

@@ -423,6 +423,17 @@ func (c *Controller) UpdateDataSubjectType(ctx context.Context, req *v1.UpdateDa
 	return &item, nil
 }
 
+func (c *Controller) ListDataSubjectTypeExtensions(ctx context.Context, req *v1.ListDataSubjectTypeExtensionsReq) (*v1.ListDataSubjectTypeExtensionsRes, error) {
+	if _, err := dataActor(ctx, "", subjectPath); err != nil {
+		return nil, err
+	}
+	rows, err := service.ListSubjectTypeExtensions(ctx, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListDataSubjectTypeExtensionsRes{Rows: rows}, nil
+}
+
 func (c *Controller) DeleteDataSubjectType(ctx context.Context, req *v1.DeleteDataSubjectTypeReq) (*v1.DeleteDataSubjectTypeRes, error) {
 	actor, err := dataActor(ctx, "sys:data_subject:remove", subjectPath)
 	if err != nil {

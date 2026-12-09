@@ -59,6 +59,7 @@ type (
 	SubjectRelations   = datasystem.SubjectRelations
 	SubjectTypeSchema  = datasystem.SubjectTypeSchema
 	SubjectFieldSchema = datasystem.SubjectFieldSchema
+	SubjectFieldUsage  = datasystem.SubjectFieldUsage
 	Origin             = datasystem.Origin
 	Issue              = datasystem.Issue
 	Change             = datasystem.Change

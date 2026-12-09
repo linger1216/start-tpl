@@ -367,6 +367,20 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 							: apiRequest<T>("POST", path, { body: input }),
 				}),
 		},
+		extensions: {
+			queryOptions: (id: string) =>
+				queryOptions({
+					queryKey: ["data-system", "/data-subject-types", id, "extensions"],
+					queryFn: ({ signal }) =>
+						apiRequest<{ rows: SubjectFieldUsage[] }>(
+							"GET",
+							`/data-subject-types/${encodeURIComponent(id)}/extensions`,
+							{ signal },
+						),
+					select: (data) => data.rows,
+					enabled: Boolean(id),
+				}),
+		},
 		remove: {
 			mutationOptions: () =>
 				mutationOptions({
@@ -376,7 +390,9 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 	};
 }
 
-export type SubjectFieldSchema = { key: string; label?: string; type: string };
+// fixed 为真表示清单默认展示、参与搜索的固定字段;扩展字段只存在档案的属性里。
+export type SubjectFieldSchema = { key: string; label?: string; type: string; fixed?: boolean };
+export type SubjectFieldUsage = SubjectFieldSchema & { count: number; total: number };
 export type SubjectTypeInput = { code: string; name: string; fields: SubjectFieldSchema[] };
 
 export type SubjectTypeSchema = {
@@ -447,6 +463,20 @@ export const dataApi = {
 						id
 							? apiRequest<SubjectTypeSchema>("PUT", `/data-subject-types/${encodeURIComponent(id)}`, { body: input })
 							: apiRequest<SubjectTypeSchema>("POST", "/data-subject-types", { body: input }),
+				}),
+		},
+		extensions: {
+			queryOptions: (id: string) =>
+				queryOptions({
+					queryKey: ["data-system", "/data-subject-types", id, "extensions"],
+					queryFn: ({ signal }) =>
+						apiRequest<{ rows: SubjectFieldUsage[] }>(
+							"GET",
+							`/data-subject-types/${encodeURIComponent(id)}/extensions`,
+							{ signal },
+						),
+					select: (data) => data.rows,
+					enabled: Boolean(id),
 				}),
 		},
 		remove: {

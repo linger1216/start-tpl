@@ -32,6 +32,8 @@ import {
 	type DataSubjectInput,
 	dataApi,
 	type SubjectAttribute,
+	type SubjectFieldSchema,
+	type SubjectFieldUsage,
 	type SubjectTypeSchema,
 } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
@@ -196,7 +198,11 @@ export function DataSubjectsPage({
 				permission="data_subject"
 				resource={dataApi.subjects}
 				getName={(row) => row.subjectName}
-				columns={subjectType ? [] : [{ key: "type", label: "主体类型", render: (row) => labelOf(row.subjectType) }]}
+				columns={
+					subjectType
+						? fixedColumns(types.find((item) => item.type === subjectType)?.fields ?? [])
+						: [{ key: "type", label: "主体类型", render: (row) => labelOf(row.subjectType) }]
+				}
 				Editor={SubjectEditor}
 				onDetails={(row) => void navigate({ to: "/data-system/subjects/$id", params: { id: row.id } })}
 				onRowClick={(row) => void navigate({ to: "/data-system/subjects/$id", params: { id: row.id } })}
@@ -216,6 +222,21 @@ export function DataSubjectsPage({
 			{dialogs}
 		</>
 	);
+}
+
+/** 固定字段直接当清单列;值是 JSON 标量,这里只做展示。 */
+function fixedColumns(fields: SubjectFieldSchema[]) {
+	return fields
+		.filter((field) => field.fixed)
+		.map((field) => ({
+			key: field.key,
+			label: field.label || field.key,
+			render: (row: DataSubject) => {
+				const value = row.attrs?.[field.key]?.value;
+				if (value === undefined || value === null || value === "") return "—";
+				return String(value);
+			},
+		}));
 }
 
 const TYPE_ICONS: Record<string, typeof Users> = {
@@ -423,7 +444,7 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 		const defs = fields.map(({ data }) => {
 			const label = data.label.trim() || data.key;
 			if (!label) throw new Error("请填写字段名");
-			return { key: data.original ? data.key : pinyinKey(label), label, type: data.type };
+			return { key: data.original ? data.key : pinyinKey(label), label, type: data.type, fixed: true };
 		});
 		uniqueText(
 			defs.map((field) => field.key),
@@ -461,11 +482,11 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 				/>
 			</DetailRow>
 			<RuleGrid
-				label="字段定义"
+				label="固定字段"
 				itemLabel="字段"
 				template="grid-cols-[minmax(0,1fr)_7rem_1.5rem]"
 				header={["字段名", "字段类型"]}
-				hint="字段名用中文,业务键按它自动生成。已有字段的业务键与类型随档案值保留,不能随手改。"
+				hint="固定字段默认出现在档案清单的列里,也参与搜索。移除一行只是转成扩展字段,档案里的值保留。"
 				rows={fields}
 				create={emptyAttribute}
 				onChange={setFields}
@@ -490,7 +511,59 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 					/>,
 				]}
 			/>
+			{type?.id ? (
+				<ExtensionFields
+					typeId={type.id}
+					fixedKeys={fields.map(({ data }) => data.key)}
+					onPromote={(field) =>
+						setFields([
+							...fields,
+							ruleRow({
+								label: field.label || field.key,
+								key: field.key,
+								type: field.type as SubjectAttribute["type"],
+								original: { type: field.type as SubjectAttribute["type"], label: field.label },
+							}),
+						])
+					}
+				/>
+			) : null}
 		</DataEditorDialog>
+	);
+}
+
+/** 扩展字段统计:不在固定字段里、但档案里已经有值的键,可以一键升为固定字段。 */
+function ExtensionFields({
+	typeId,
+	fixedKeys,
+	onPromote,
+}: {
+	typeId: string;
+	fixedKeys: string[];
+	onPromote: (field: SubjectFieldUsage) => void;
+}) {
+	const query = useQuery(dataApi.subjectTypes.extensions.queryOptions(typeId));
+	const rows = (query.data ?? []).filter((field) => !fixedKeys.includes(field.key));
+	return (
+		<div className="space-y-2">
+			<div className="text-sm font-medium">扩展字段</div>
+			<p className="text-xs text-muted-foreground">
+				导入时自动出现、没有设为固定的字段。升为固定后会进入清单列,值和历史都不变。
+			</p>
+			{query.isPending ? <p className="text-xs text-muted-foreground">读取中…</p> : null}
+			{!query.isPending && rows.length === 0 ? <p className="text-xs text-muted-foreground">还没有扩展字段。</p> : null}
+			<div className="max-h-48 space-y-1 overflow-auto">
+				{rows.map((field) => (
+					<div key={field.key} className="flex items-center gap-2 rounded-md border border-border px-2 py-1.5">
+						<span className="min-w-0 flex-1 truncate text-sm">{field.label || field.key}</span>
+						<span className="text-xs text-muted-foreground">
+							{field.count}/{field.total} 份有值
+						</span>
+						<ActionButton onClick={() => onPromote(field)}>设为固定</ActionButton>
+					</div>
+				))}
+			</div>
+		</div>
 	);
 }
 
