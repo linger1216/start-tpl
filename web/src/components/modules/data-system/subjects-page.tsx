@@ -1,13 +1,17 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Info, Library } from "lucide-react";
+import { ArrowLeft, Building2, FolderOpen, Home, Info, Library, MapPin, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
+import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
+import { ActionButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
+import { Card } from "#/components/ui/card";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
+import { Tag } from "#/components/ui/tag";
 import {
 	type DataSubject,
 	type DataSubjectInput,
@@ -226,15 +230,10 @@ export function DataSubjectsPage({
 						description="按主体类型浏览。点一张卡片进入这类档案的数据清单,再点一份档案看它的字段与来源。"
 						actions={basics}
 					/>
-					<div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-						{types.map((type) => (
-							<SubjectTypeCard
-								key={type.type}
-								type={type}
-								onOpen={() => void navigate({ to: "/data-system/subjects", search: { subjectType: type.type } })}
-							/>
-						))}
-					</div>
+					<SubjectTypeCards
+						types={types}
+						onOpen={(type) => void navigate({ to: "/data-system/subjects", search: { subjectType: type } })}
+					/>
 					{types.length === 0 ? <p className="text-sm text-muted-foreground">还没有主体类型。</p> : null}
 				</PageFrame>
 				{dialogs}
@@ -275,29 +274,103 @@ export function DataSubjectsPage({
 	);
 }
 
-/** 一个主体类型的卡片:显示这类档案有多少份、有哪些字段。 */
-function SubjectTypeCard({ type, onOpen }: { type: SubjectTypeSchema; onOpen: () => void }) {
-	const count = useQuery({
-		...dataApi.subjects.list.queryOptions({ page: 1, pageSize: 1, subjectType: type.type }),
-		select: (page) => page.total,
+const TYPE_ICONS: Record<string, typeof Users> = {
+	people: Users,
+	company: Building2,
+	house: Home,
+	area: MapPin,
+};
+
+/** 主体类型的卡片栅格:版式与「我的任务」的卡片一致 —— 卡片本身可点,按钮浮在上层。 */
+function SubjectTypeCards({ types, onOpen }: { types: SubjectTypeSchema[]; onOpen: (type: string) => void }) {
+	// 每个类型各查一次总数(每页 1 行),数量少,够用。
+	const counts = useQueries({
+		queries: types.map((type) => ({
+			...dataApi.subjects.list.queryOptions({ page: 1, pageSize: 1, subjectType: type.type }),
+			select: (page: { total: number }) => page.total,
+		})),
 	});
-	const fields = type.fields ?? [];
+	const totalSubjects = counts.reduce((sum, count) => sum + (count.data ?? 0), 0);
+	const totalFields = types.reduce((sum, type) => sum + (type.fields?.length ?? 0), 0);
+	const stats: StatItem[] = [
+		{
+			key: "types",
+			label: "主体类型",
+			value: types.length,
+			Icon: FolderOpen,
+			tone: "bg-hue-violet-soft text-hue-violet-fg",
+			unit: "类",
+		},
+		{
+			key: "subjects",
+			label: "档案总数",
+			value: totalSubjects,
+			Icon: Users,
+			tone: "bg-hue-blue-soft text-hue-blue-fg",
+			unit: "份",
+		},
+		{
+			key: "fields",
+			label: "字段定义",
+			value: totalFields,
+			Icon: Library,
+			tone: "bg-hue-teal-soft text-hue-teal-fg",
+			unit: "个",
+		},
+	];
 	return (
-		<button
-			type="button"
-			onClick={onOpen}
-			className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-card p-4 text-left transition-colors hover:border-primary/40 hover:bg-accent/40"
-		>
-			<div className="flex items-baseline justify-between gap-2">
-				<span className="truncate text-base font-medium">{type.label || type.type}</span>
-				<span className="text-xs text-muted-foreground tabular-nums">
-					{count.isPending ? "…" : `${count.data ?? 0} 份档案`}
+		<>
+			<StatCards items={stats} />
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+				{types.map((type, index) => (
+					<SubjectTypeCard
+						key={type.type}
+						type={type}
+						count={counts[index]?.data ?? 0}
+						onOpen={() => onOpen(type.type)}
+					/>
+				))}
+			</div>
+		</>
+	);
+}
+
+function SubjectTypeCard({ type, count, onOpen }: { type: SubjectTypeSchema; count: number; onOpen: () => void }) {
+	const fields = type.fields ?? [];
+	const Icon = TYPE_ICONS[type.type] ?? FolderOpen;
+	const label = type.label || type.type;
+	return (
+		<Card className="group relative flex h-48 min-w-0 flex-col gap-0 bg-card p-4 transition-[border-color] hover:border-primary/50">
+			<button
+				type="button"
+				aria-label={`打开${label}的档案清单`}
+				onClick={onOpen}
+				className="absolute inset-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+			/>
+			<div className="flex min-w-0 items-start justify-between gap-3">
+				<h3 className="min-w-0 flex-1 line-clamp-2 text-lg leading-snug font-semibold text-foreground">{label}</h3>
+				<span className="grid size-6 shrink-0 place-items-center rounded-md bg-brand-soft text-primary">
+					<Icon className="size-3.5" aria-hidden />
 				</span>
 			</div>
-			<p className="line-clamp-2 text-xs text-muted-foreground">
-				{fields.length ? fields.map((field) => field.label || field.key).join(" · ") : "还没有字段"}
+			<div className="mt-2 flex min-h-7 items-center justify-between gap-2">
+				<Tag variant="outline">{count} 份档案</Tag>
+				<div className="relative z-10 flex shrink-0 items-center gap-3">
+					<ActionButton onClick={onOpen}>查看清单</ActionButton>
+				</div>
+			</div>
+			<p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
+				{fields.length
+					? fields.map((field) => field.label || field.key).join(" · ")
+					: "还没有字段，进入后可以新建档案并定义字段。"}
 			</p>
-		</button>
+			<div className="mt-auto flex min-w-0 items-center gap-3 border-t border-border/60 pt-2 text-xs text-muted-foreground">
+				<span>{fields.length} 个字段</span>
+				<span className="ml-auto inline-flex items-center gap-1">
+					<Users className="size-3" aria-hidden />共 {count} 份
+				</span>
+			</div>
+		</Card>
 	);
 }
 
