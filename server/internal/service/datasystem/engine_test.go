@@ -207,12 +207,14 @@ func TestComputePreviewUsesPreImportValuesAndKeepsTypedZero(t *testing.T) {
 	}
 }
 
-func TestComputePreviewCreateMissingAndOverwrite(t *testing.T) {
+func TestComputePreviewPresenceAndOverwrite(t *testing.T) {
 	mapping := engineTestMapping()
 	mapping.Mapping.FieldMap = map[string]FieldMap{
 		// 档案里没有「新字段」才建;已有「门牌号」则跳过不动。
-		"新字段": {From: "门牌", WriteMode: "create_missing"},
-		"门牌号": {From: "门牌", WriteMode: "create_missing"},
+		"新字段": {From: "门牌", WriteMode: "update", Presence: "missing"},
+		"门牌号": {From: "门牌", WriteMode: "update", Presence: "missing"},
+		// 只在已有字段写:档案没有「只写已有」时跳过。
+		"只写已有": {From: "门牌", WriteMode: "update", Presence: "existing"},
 		// overwrite 连相同值也写:备注当前就是 12号,仍要落一次变更。
 		"备注": {From: "门牌", WriteMode: "overwrite"},
 	}
@@ -225,23 +227,29 @@ func TestComputePreviewCreateMissingAndOverwrite(t *testing.T) {
 	changes, issues, _ := ComputePreview("房屋.xlsx", Source{}, Pipeline{}, []Mapping{mapping}, []Subject{subject}, rows)
 	created, overwritten := map[string]bool{}, map[string]bool{}
 	for _, change := range changes {
-		if change.FieldKey == "新字段" {
+		switch change.FieldKey {
+		case "新字段":
 			created["新字段"] = true
-		}
-		if change.FieldKey == "备注" {
+		case "备注":
 			overwritten["备注"] = true
-		}
-		if change.FieldKey == "门牌号" {
-			t.Fatalf("create_missing must not touch an existing field: %+v", changes)
+		case "门牌号":
+			t.Fatalf("missing-only presence must not touch an existing field: %+v", changes)
+		case "只写已有":
+			t.Fatalf("existing-only presence must not create a field: %+v", changes)
 		}
 	}
 	if !created["新字段"] || !overwritten["备注"] {
 		t.Fatalf("changes=%+v", changes)
 	}
+	codes := map[string]int{}
 	for _, issue := range issues {
+		codes[issue.Code]++
 		if issue.Code == "same_value" {
 			t.Fatalf("overwrite must not skip equal values: %+v", issues)
 		}
+	}
+	if codes["target_exists"] != 1 || codes["field_missing"] != 1 {
+		t.Fatalf("issues=%+v", issues)
 	}
 }
 

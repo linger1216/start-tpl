@@ -350,6 +350,9 @@ type MatchStrategy struct {
 type FieldMap struct {
 	From      string `json:"from"`
 	WriteMode string `json:"writeMode,omitempty"`
+	// Presence 决定档案里没有这个字段时怎么办:any(空)不存在就建、existing 只写已有字段、
+	// missing 只在不存在时创建。它和 WriteMode 是两件事。
+	Presence string `json:"presence,omitempty"`
 }
 
 // MappingConfig 是一条映射的匹配与写入规则。

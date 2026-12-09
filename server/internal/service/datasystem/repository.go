@@ -152,8 +152,14 @@ func decodeMapping(row entity.DataMapping) (Mapping, error) {
 		Metadata: configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
 		ID:       row.Id, Name: row.Name, PipelineID: row.PipelineId, Status: row.Status, TargetSubjectType: row.TargetSubjectType,
 	}
-	err := json.Unmarshal([]byte(row.MappingJson), &result.Mapping)
-	return result, err
+	if err := json.Unmarshal([]byte(row.MappingJson), &result.Mapping); err != nil {
+		return result, err
+	}
+	for key, field := range result.Mapping.FieldMap {
+		normalizePresence(&field)
+		result.Mapping.FieldMap[key] = field
+	}
+	return result, nil
 }
 
 func decodeSubject(row entity.DataSubject) (Subject, error) {

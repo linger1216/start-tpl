@@ -165,9 +165,11 @@ export type DataPipelineInput = {
 };
 export type DataPipeline = DataPipelineInput & ResourceRow;
 
-type WriteMode = "update" | "fill_empty" | "create_missing" | "overwrite";
+type WriteMode = "update" | "fill_empty" | "overwrite";
+/** 存在方式:any 不存在就建、existing 只写已有字段、missing 只在不存在时创建。 */
+export type FieldPresence = "any" | "existing" | "missing";
 export type MatchStrategy = { key: string; match: Record<string, string> };
-export type FieldMapping = { from: string; writeMode?: WriteMode };
+export type FieldMapping = { from: string; writeMode?: WriteMode; presence?: FieldPresence };
 export type DataMappingInput = {
 	name: string;
 	pipelineId: string;

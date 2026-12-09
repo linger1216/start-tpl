@@ -261,29 +261,53 @@ func ValidateMapping(output OutputSchema, mapping MappingConfig) error {
 	}
 	for _, key := range sortedRuleKeys(mapping.FieldMap) {
 		field := mapping.FieldMap[key]
+		normalizePresence(&field)
 		if !validAttributeRuleKey(key) || !fields[field.From] {
 			return fmt.Errorf("写入属性「%s」引用的治理字段无效", key)
 		}
 		if field.WriteMode != "" && !writeModes[field.WriteMode] {
 			return fmt.Errorf("写入属性「%s」的写入方式无效", key)
 		}
+		if field.Presence != "" && !presences[field.Presence] {
+			return fmt.Errorf("写入属性「%s」的存在方式无效", key)
+		}
 	}
 	return nil
 }
 
 const (
-	writeModeUpdate        = "update"
-	writeModeFillEmpty     = "fill_empty"
+	writeModeUpdate    = "update"
+	writeModeFillEmpty = "fill_empty"
+	writeModeOverwrite = "overwrite"
+	// writeModeCreateMissing 是旧版的「没有则创建」,读到就折算成存在方式 missing。
 	writeModeCreateMissing = "create_missing"
-	writeModeOverwrite     = "overwrite"
+
+	presenceAny      = "any"
+	presenceExisting = "existing"
+	presenceMissing  = "missing"
 )
 
-// writeModes 是写入方式白名单:值不同才写、只填空值、字段不存在才建、无条件覆盖。
+// writeModes 决定值怎么写:值不同才写、只填空值、无条件覆盖。
 var writeModes = map[string]bool{
-	writeModeUpdate:        true,
-	writeModeFillEmpty:     true,
-	writeModeCreateMissing: true,
-	writeModeOverwrite:     true,
+	writeModeUpdate:    true,
+	writeModeFillEmpty: true,
+	writeModeOverwrite: true,
+}
+
+// presences 决定字段不存在时怎么办:都不限(空/any)、只写已有字段、只在不存在时创建。
+var presences = map[string]bool{
+	"":               true,
+	presenceAny:      true,
+	presenceExisting: true,
+	presenceMissing:  true,
+}
+
+// normalizePresence 兼容旧配置:create_missing 并入存在方式 missing。
+func normalizePresence(field *FieldMap) {
+	if field.WriteMode == writeModeCreateMissing {
+		field.WriteMode = writeModeUpdate
+		field.Presence = presenceMissing
+	}
 }
 
 func validAttributeRuleKey(key string) bool {

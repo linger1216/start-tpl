@@ -155,6 +155,7 @@ func rowCandidates(fileName string, source Source, pipeline Pipeline, compiled c
 	var issues []Issue
 	for _, key := range compiled.fieldKeys {
 		fieldMap := mapping.Mapping.FieldMap[key]
+		normalizePresence(&fieldMap)
 		value := row.Values[fieldMap.From]
 		if EmptyValue(value.Value) {
 			issues = append(issues, mappingIssue("empty_input", "来源字段为空，跳过写入", mapping.ID, key, row.Row))
@@ -173,7 +174,11 @@ func rowCandidates(fileName string, source Source, pipeline Pipeline, compiled c
 			issues = append(issues, mappingIssue("target_filled", "档案字段已有值，跳过填充", mapping.ID, key, row.Row))
 			continue
 		}
-		if fieldMap.WriteMode == "create_missing" && exists {
+		if fieldMap.Presence == presenceExisting && !exists {
+			issues = append(issues, mappingIssue("field_missing", "档案没有该字段，跳过写入", mapping.ID, key, row.Row))
+			continue
+		}
+		if fieldMap.Presence == presenceMissing && exists {
 			issues = append(issues, mappingIssue("target_exists", "档案已有该字段，跳过创建", mapping.ID, key, row.Row))
 			continue
 		}

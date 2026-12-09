@@ -30,22 +30,33 @@ import { type DataEditorProps, DataResourcePage } from "./resource-page";
 
 type FieldPair = { target: string; from: string };
 type StrategyDraft = { key: string; pairs: RuleRow<FieldPair>[] };
-type WriteDraft = FieldPair & { writeMode: NonNullable<FieldMapping["writeMode"]> };
+type WriteDraft = FieldPair & {
+	writeMode: NonNullable<FieldMapping["writeMode"]>;
+	presence: NonNullable<FieldMapping["presence"]>;
+};
 
 const emptyPair = (): FieldPair => ({ target: "", from: "" });
 const emptyStrategy = (): StrategyDraft => ({ key: "", pairs: [ruleRow(emptyPair())] });
-const emptyWrite = (): WriteDraft => ({ ...emptyPair(), writeMode: "update" });
+const emptyWrite = (): WriteDraft => ({ ...emptyPair(), writeMode: "update", presence: "any" });
 const writeModes = [
 	{ value: "update", label: "更新不同值" },
 	{ value: "fill_empty", label: "仅填空值" },
-	{ value: "create_missing", label: "没有则创建" },
 	{ value: "overwrite", label: "覆盖（无条件写入）" },
+] as const;
+const presenceModes = [
+	{ value: "any", label: "不存在则创建" },
+	{ value: "existing", label: "仅写入已有字段" },
+	{ value: "missing", label: "仅在不存在时创建" },
 ] as const;
 const writeModeLabels: Record<string, string> = {
 	update: "更新不同值",
 	fill_empty: "仅填空值",
-	create_missing: "没有则创建",
 	overwrite: "覆盖",
+};
+const presenceLabels: Record<string, string> = {
+	any: "不存在则创建",
+	existing: "仅写入已有字段",
+	missing: "仅在不存在时创建",
 };
 
 function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataMapping, DataMappingInput>) {
@@ -68,7 +79,12 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 	const [writes, setWrites] = useState<RuleRow<WriteDraft>[]>(() =>
 		initial
 			? Object.entries(initial.mapping.fieldMap).map(([target, value]) =>
-					ruleRow({ target, from: value.from, writeMode: value.writeMode ?? "update" }),
+					ruleRow({
+						target,
+						from: value.from,
+						writeMode: value.writeMode ?? "update",
+						presence: value.presence ?? "any",
+					}),
 				)
 			: [ruleRow(emptyWrite())],
 	);
@@ -99,6 +115,33 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		value: field.key,
 		label: field.label || field.key,
 	}));
+
+	// 治理与目标主体都选好后,默认把数据源字段全部铺成写入行;同名的主体字段顺手对上。
+	const seededWrites = useRef(false);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 字段清单到齐后铺一次,用户改动过就不再覆盖
+	useEffect(() => {
+		if (
+			initial ||
+			seededWrites.current ||
+			!basics.pipelineId ||
+			!basics.targetSubjectType ||
+			dataOptions.length === 0
+		) {
+			return;
+		}
+		seededWrites.current = true;
+		const subjectKeys = new Set(subjectFields.map((field) => field.key));
+		setWrites(
+			dataOptions.map((option) =>
+				ruleRow({
+					from: option.value,
+					target: subjectKeys.has(option.value) ? option.value : "",
+					writeMode: "update" as const,
+					presence: "any" as const,
+				}),
+			),
+		);
+	}, [initial, basics.pipelineId, basics.targetSubjectType, dataOptions.length]);
 
 	// 从数据流程页「未配置」点进来:治理目录到齐后预填,名称也跟着补一个。
 	const prefilled = useRef(false);
@@ -153,10 +196,9 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		const fieldMap = Object.fromEntries(
 			writes.map(({ data }) => {
 				if (!dataOptions.some((option) => option.value === data.from)) throw new Error("请选择有效的数据源字段");
-				// 「没有则创建」允许不选主体字段:用数据源字段名建新字段。
-				const target =
-					data.writeMode === "create_missing" ? data.target || data.from : requiredText(data.target, "主体字段");
-				return [target, { from: data.from, writeMode: data.writeMode }];
+				// 「仅在不存在时创建」允许不选写入字段:用数据源字段名建新字段。
+				const target = data.presence === "missing" ? data.target || data.from : requiredText(data.target, "写入字段");
+				return [target, { from: data.from, writeMode: data.writeMode, presence: data.presence }];
 			}),
 		);
 		onSave({ ...basics, name, targetSubjectType, mapping: { matchStrategies, fieldMap } });
@@ -298,27 +340,34 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			<RuleGrid
 				label="写入档案"
 				itemLabel="写入字段"
-				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_9.5rem_1.5rem]"
-				header={["主体字段", "数据源字段", "写入方式"]}
+				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem_8.5rem_1.5rem]"
+				header={["数据源字段", "写入字段", "写入方式", "存在方式"]}
 				rows={writes}
 				create={emptyWrite}
 				onChange={setWrites}
+				extra={
+					<ActionButton
+						onClick={() => {
+							const subjectKeys = new Set(subjectFields.map((field) => field.key));
+							setWrites((previous) => [
+								...previous,
+								...dataOptions
+									.filter((option) => !previous.some((row) => row.data.from === option.value))
+									.map((option) =>
+										ruleRow({
+											from: option.value,
+											target: subjectKeys.has(option.value) ? option.value : "",
+											writeMode: "update" as const,
+											presence: "any" as const,
+										}),
+									),
+							]);
+						}}
+					>
+						新增全部
+					</ActionButton>
+				}
 				render={(write, set) => [
-					<RuleSelect
-						key="t"
-						label="主体字段"
-						value={write.target}
-						options={subjectOptions}
-						emptyLabel={
-							!basics.targetSubjectType
-								? "先选目标主体"
-								: write.writeMode === "create_missing"
-									? "留空则按数据源字段新建"
-									: "请选择"
-						}
-						disabled={!basics.targetSubjectType}
-						onChange={(target) => set({ ...write, target })}
-					/>,
 					<RuleSelect
 						key="f"
 						label="数据源字段"
@@ -329,12 +378,36 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 						onChange={(from) => set({ ...write, from })}
 					/>,
 					<RuleSelect
+						key="t"
+						label="写入字段"
+						value={write.target}
+						options={subjectOptions}
+						emptyLabel={
+							!basics.targetSubjectType
+								? "先选目标主体"
+								: write.presence === "missing"
+									? "留空则按数据源字段新建"
+									: "请选择"
+						}
+						disabled={!basics.targetSubjectType}
+						onChange={(target) => set({ ...write, target })}
+					/>,
+					<RuleSelect
 						key="m"
 						label="写入方式"
 						value={write.writeMode}
 						options={writeModes}
 						onChange={(writeMode) => {
 							if (writeMode) set({ ...write, writeMode });
+						}}
+					/>,
+					<RuleSelect
+						key="p"
+						label="存在方式"
+						value={write.presence}
+						options={presenceModes}
+						onChange={(presence) => {
+							if (presence) set({ ...write, presence });
 						}}
 					/>,
 				]}
@@ -393,19 +466,20 @@ function MappingDetails({ record }: { record: DataMapping }) {
 			<DetailTable
 				title="写入档案"
 				count={Object.keys(record.mapping.fieldMap).length}
-				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_6rem]"
-				header={["", "主体字段", "数据源字段", "写入方式"]}
+				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_6rem_7rem]"
+				header={["", "数据源字段", "写入字段", "写入方式", "存在方式"]}
 				rows={Object.entries(record.mapping.fieldMap).map(([target, rule], index) => ({
 					key: target,
 					cells: [
 						<RowIndex key="i" index={index} />,
-						<span key="t" className="truncate font-mono text-xs" title={target}>
-							{target}
-						</span>,
 						<span key="f" className="truncate text-muted-foreground" title={rule.from}>
 							{label(rule.from)}
 						</span>,
+						<span key="t" className="truncate font-mono text-xs" title={target}>
+							{target}
+						</span>,
 						<span key="m">{writeModeLabels[rule.writeMode ?? "update"] ?? "更新不同值"}</span>,
+						<span key="p">{presenceLabels[rule.presence ?? "any"] ?? "不存在则创建"}</span>,
 					],
 				}))}
 			/>
