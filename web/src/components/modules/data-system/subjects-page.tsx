@@ -1,7 +1,8 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Building2, FolderOpen, Home, Info, Library, MapPin, Users } from "lucide-react";
+import { ArrowLeft, Building2, FolderOpen, Home, Info, Library, MapPin, Plus, Users } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
@@ -12,6 +13,7 @@ import { Card } from "#/components/ui/card";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Tag } from "#/components/ui/tag";
+import { useHasPerm } from "#/hooks/use-perms";
 import {
 	type DataSubject,
 	type DataSubjectInput,
@@ -19,6 +21,7 @@ import {
 	type SubjectAttribute,
 	type SubjectTypeSchema,
 } from "#/lib/api/data-system";
+import { toApiError } from "#/lib/api/error";
 import { pinyinKey } from "#/lib/pinyin-key";
 import {
 	ConfigBasics,
@@ -61,7 +64,7 @@ const emptyAttribute = (): AttributeDraft => ({
 	type: "text",
 });
 
-function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataSubject, DataSubjectInput>) {
+export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataSubject, DataSubjectInput>) {
 	const { options: typeOptions, labelOf } = useSubjectTypes();
 	const [basics, setBasics] = useState(() => ({
 		subjectName: initial?.subjectName ?? "",
@@ -203,8 +206,22 @@ export function DataSubjectsPage({
 	createType?: string;
 }) {
 	const navigate = useNavigate();
+	const queryClient = useQueryClient();
 	const { types, labelOf } = useSubjectTypes();
 	const [typesOpen, setTypesOpen] = useState(false);
+	// 卡片页也要能直接建档,不然得先点进某个类型才行。
+	const canAdd = useHasPerm("sys:data_subject:add");
+	const [creating, setCreating] = useState(false);
+	const create = useMutation({
+		...dataApi.subjects.save.mutationOptions(),
+		onSuccess: () => {
+			toast.success("已保存");
+			setCreating(false);
+			void queryClient.invalidateQueries({ queryKey: dataApi.subjects.queryKey });
+			void queryClient.invalidateQueries({ queryKey: dataApi.subjectTypes.all.queryOptions().queryKey });
+		},
+		onError: (error) => toast.error(toApiError(error).message),
+	});
 	// 老链接用 `?open=` 打开弹窗,现在统一跳到档案详情页。
 	const opened = useRef<string | null>(null);
 	useEffect(() => {
@@ -214,9 +231,16 @@ export function DataSubjectsPage({
 	}, [openId, navigate]);
 
 	const basics = (
-		<Button variant="outline" size="sm" onClick={() => setTypesOpen(true)}>
-			<Info className="size-3.5" /> 基本信息
-		</Button>
+		<div className="flex items-center gap-2">
+			<Button variant="outline" size="sm" onClick={() => setTypesOpen(true)}>
+				<Info className="size-3.5" /> 基本信息
+			</Button>
+			{canAdd ? (
+				<Button size="sm" onClick={() => setCreating(true)}>
+					<Plus className="size-3.5" /> 新建档案
+				</Button>
+			) : null}
+		</div>
 	);
 	const dialogs = <SubjectTypesDialog open={typesOpen} types={types} onClose={() => setTypesOpen(false)} />;
 
@@ -237,6 +261,15 @@ export function DataSubjectsPage({
 					{types.length === 0 ? <p className="text-sm text-muted-foreground">还没有主体类型。</p> : null}
 				</PageFrame>
 				{dialogs}
+				{creating ? (
+					<SubjectEditor
+						initial={null}
+						pending={create.isPending}
+						error={create.isError ? toApiError(create.error).message : null}
+						onCancel={() => setCreating(false)}
+						onSave={(input) => create.mutate({ input })}
+					/>
+				) : null}
 			</>
 		);
 	}

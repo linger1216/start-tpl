@@ -1,9 +1,11 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, History, Network } from "lucide-react";
+import { ArrowLeft, History, Network, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
+import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
 import { ActionIconButton } from "#/components/ui/action-button";
@@ -13,6 +15,7 @@ import { DetailRow } from "#/components/ui/detail-row";
 import { Spinner } from "#/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
+import { useHasPerm } from "#/hooks/use-perms";
 import { dataApi, type SubjectProfileField } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { formatLocalDateTime } from "#/lib/time";
@@ -20,6 +23,7 @@ import { DetailTable } from "./detail-kit";
 import { fieldValueText } from "./editor-kit";
 import { FieldProvenance } from "./provenance";
 import { RelatedDataView, SubjectRelationsView } from "./subject-relations";
+import { SubjectEditor } from "./subjects-page";
 
 const SUBJECT_NAME_HISTORY = "subjectName";
 
@@ -33,8 +37,38 @@ export function SubjectDetailPage({ id }: { id: string }) {
 	const navigate = useNavigate();
 	const profile = useQuery(dataApi.subjectProfile.queryOptions(id));
 	const types = useQuery(dataApi.subjectTypes.all.queryOptions());
+	const queryClient = useQueryClient();
 	const [historyField, setHistoryField] = useState<{ key: string; label: string } | null>(null);
 	const [relationsOpen, setRelationsOpen] = useState(false);
+	const [editing, setEditing] = useState(false);
+	const [deleting, setDeleting] = useState(false);
+	const canEdit = useHasPerm("sys:data_subject:edit");
+	const canRemove = useHasPerm("sys:data_subject:remove");
+	const save = useMutation({
+		...dataApi.subjects.save.mutationOptions(),
+		onSuccess: () => {
+			toast.success("已保存");
+			setEditing(false);
+			void queryClient.invalidateQueries({ queryKey: dataApi.subjectProfile.queryOptions(id).queryKey });
+			void queryClient.invalidateQueries({ queryKey: dataApi.subjects.queryKey });
+			void queryClient.invalidateQueries({ queryKey: dataApi.subjectTypes.all.queryOptions().queryKey });
+		},
+		onError: (error) => toast.error(toApiError(error).message),
+	});
+	const remove = useMutation({
+		...dataApi.subjects.remove.mutationOptions(),
+		onSuccess: () => {
+			toast.success("已删除");
+			setDeleting(false);
+			void queryClient.invalidateQueries({ queryKey: dataApi.subjects.queryKey });
+			void queryClient.invalidateQueries({ queryKey: dataApi.subjectTypes.all.queryOptions().queryKey });
+			void navigate({
+				to: "/data-system/subjects",
+				search: data?.subject.subjectType ? { subjectType: data.subject.subjectType } : {},
+			});
+		},
+		onError: (error) => toast.error(toApiError(error).message),
+	});
 
 	const data = profile.data;
 	const typeLabel = types.data?.find((item) => item.type === data?.subject.subjectType)?.label;
@@ -68,6 +102,16 @@ export function SubjectDetailPage({ id }: { id: string }) {
 				descriptionInline
 				actions={
 					<div className="flex flex-wrap items-center gap-2">
+						{canEdit && data?.subject.canManage !== false ? (
+							<Button variant="outline" size="sm" onClick={() => setEditing(true)}>
+								<Pencil className="size-3.5" /> 编辑
+							</Button>
+						) : null}
+						{canRemove && data?.subject.canManage !== false ? (
+							<Button variant="outline" size="sm" onClick={() => setDeleting(true)}>
+								<Trash2 className="size-3.5" /> 删除
+							</Button>
+						) : null}
 						<Button
 							variant="outline"
 							size="sm"
@@ -138,6 +182,25 @@ export function SubjectDetailPage({ id }: { id: string }) {
 					<SubjectRelationsView id={id} name={data.subject.subjectName} type={data.subject.subjectType} />
 				</DetailDialog>
 			) : null}
+			{editing && data ? (
+				<SubjectEditor
+					initial={data.subject}
+					pending={save.isPending}
+					error={save.isError ? toApiError(save.error).message : null}
+					onCancel={() => setEditing(false)}
+					onSave={(input) => save.mutate({ id, input })}
+				/>
+			) : null}
+			<ConfirmDialog
+				open={deleting}
+				onOpenChange={(open) => {
+					if (!open && !remove.isPending) setDeleting(false);
+				}}
+				title={data ? `删除「${data.subject.subjectName}」？` : "删除档案"}
+				description="删除后，这份档案会退出档案清单；原始数据与历史记录不受影响。"
+				isPending={remove.isPending}
+				onConfirm={() => remove.mutate(id)}
+			/>
 		</PageFrame>
 	);
 }
