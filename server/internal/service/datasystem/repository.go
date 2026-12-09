@@ -286,7 +286,8 @@ func ListSubjectTypes(ctx context.Context) ([]SubjectTypeSchema, error) {
 		}
 		schema := index[subjectType]
 		if schema == nil {
-			schema = &SubjectTypeSchema{Type: subjectType}
+			// 每个类型最早建的那份档案当类型的显示名(如「人」「房」「企」「地点」)。
+			schema = &SubjectTypeSchema{Type: subjectType, Label: strings.TrimSpace(row.SubjectName)}
 			index[subjectType] = schema
 		}
 		if row.AttrsJson == "" {
@@ -295,10 +296,6 @@ func ListSubjectTypes(ctx context.Context) ([]SubjectTypeSchema, error) {
 		var attrs map[string]Attribute
 		if err := json.Unmarshal([]byte(row.AttrsJson), &attrs); err != nil {
 			return nil, err
-		}
-		if len(attrs) == 0 && schema.Label == "" {
-			// 空档案件当作类型的占位名(如「人」「房」),给下拉一个中文标签。
-			schema.Label = strings.TrimSpace(row.SubjectName)
 		}
 		for key, attr := range attrs {
 			merged := false

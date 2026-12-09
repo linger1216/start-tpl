@@ -190,7 +190,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 					label="目标主体"
 					value={basics.targetSubjectType}
 					options={subjectTypeOptions}
-					emptyLabel={subjectTypesQuery.isPending ? "读取主体类型…" : "请选择主体类型"}
+					emptyLabel={subjectTypesQuery.isPending ? "读取主体…" : "请选择目标主体"}
 					onChange={(targetSubjectType) => {
 						if (targetSubjectType) pickSubjectType(targetSubjectType);
 					}}
