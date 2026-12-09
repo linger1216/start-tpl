@@ -4,7 +4,6 @@ import { ArrowLeft, History, Network, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
-import { PageHeader } from "#/components/layout/page-header";
 import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
@@ -14,12 +13,13 @@ import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Spinner } from "#/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
+import { Tag } from "#/components/ui/tag";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
+import { PageTitle } from "#/components/ui/typography";
 import { useHasPerm } from "#/hooks/use-perms";
 import { dataApi, type SubjectProfileField } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { formatLocalDateTime } from "#/lib/time";
-import { DetailTable } from "./detail-kit";
 import { fieldValueText } from "./editor-kit";
 import { FieldProvenance } from "./provenance";
 import { RelatedDataView, SubjectRelationsView } from "./subject-relations";
@@ -85,81 +85,106 @@ export function SubjectDetailPage({ id }: { id: string }) {
 			].filter((group) => group.fields.length > 0)
 		: [];
 
+	const fieldCount = groups.reduce((sum, group) => sum + group.fields.length, 0);
+	const typeText = data ? (typeLabel ?? data.subject.subjectType) : "";
+	const backToList = () =>
+		void navigate({
+			to: "/data-system/subjects",
+			search: data?.subject.subjectType ? { subjectType: data.subject.subjectType } : {},
+		});
+
 	return (
 		<PageFrame>
-			<PageHeader
-				title={data?.subject.subjectName ?? "档案详情"}
-				description={
-					data
-						? [
-								`主体类型：${typeLabel ?? data.subject.subjectType}`,
-								formatLocalDateTime(data.subject.updatedAt) && `更新于 ${formatLocalDateTime(data.subject.updatedAt)}`,
-							]
-								.filter(Boolean)
-								.join(" · ")
-						: undefined
-				}
-				descriptionInline
-				actions={
-					<div className="flex flex-wrap items-center gap-2">
-						{canEdit && data?.subject.canManage !== false ? (
-							<Button variant="outline" size="sm" onClick={() => setEditing(true)}>
-								<Pencil className="size-3.5" /> 编辑
+			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-2">
+				<Button variant="ghost" size="sm" className="-ml-2 w-fit" onClick={backToList}>
+					<ArrowLeft className="size-3.5" /> 返回清单
+				</Button>
+
+				<section className="rounded-xl border border-border bg-card p-5">
+					<div className="flex flex-wrap items-start justify-between gap-4">
+						<div className="min-w-0 space-y-2">
+							<div className="flex flex-wrap items-center gap-2">
+								<Tag variant="secondary">{typeText || "未分类"}</Tag>
+								{formatLocalDateTime(data?.subject.updatedAt) ? (
+									<span className="text-xs text-muted-foreground">
+										更新于 {formatLocalDateTime(data?.subject.updatedAt)}
+									</span>
+								) : null}
+							</div>
+							<PageTitle className="whitespace-normal leading-snug">
+								{data?.subject.subjectName ?? "档案详情"}
+							</PageTitle>
+						</div>
+						<div className="flex flex-wrap items-center gap-2">
+							{canEdit && data?.subject.canManage !== false ? (
+								<Button size="sm" onClick={() => setEditing(true)}>
+									<Pencil className="size-3.5" /> 编辑
+								</Button>
+							) : null}
+							<Button variant="outline" size="sm" onClick={() => setRelationsOpen(true)}>
+								<Network className="size-3.5" /> 关系构成
 							</Button>
-						) : null}
-						{canRemove && data?.subject.canManage !== false ? (
-							<Button variant="outline" size="sm" onClick={() => setDeleting(true)}>
-								<Trash2 className="size-3.5" /> 删除
-							</Button>
-						) : null}
-						<Button
-							variant="outline"
-							size="sm"
-							onClick={() =>
-								void navigate({
-									to: "/data-system/subjects",
-									search: data?.subject.subjectType ? { subjectType: data.subject.subjectType } : {},
-								})
-							}
-						>
-							<ArrowLeft className="size-3.5" /> 返回清单
-						</Button>
-						<Button variant="outline" size="sm" onClick={() => setRelationsOpen(true)}>
-							<Network className="size-3.5" /> 关系构成
-						</Button>
+							{canRemove && data?.subject.canManage !== false ? (
+								<Button variant="outline" size="sm" onClick={() => setDeleting(true)}>
+									<Trash2 className="size-3.5" /> 删除
+								</Button>
+							) : null}
+						</div>
 					</div>
-				}
-			/>
-			{profile.isError ? <Alert variant="danger">{toApiError(profile.error).message}</Alert> : null}
-			{profile.isPending ? <Spinner className="size-4" /> : null}
-			{data ? (
-				<div className="min-h-0 flex-1 space-y-5 overflow-y-auto pb-2">
-					{groups.length ? (
-						<Tabs variant="card" defaultValue={groups[0].key}>
-							<TabsList>
-								{groups.map((group) => (
-									<TabsTrigger key={group.key} value={group.key}>
-										{group.name}
-									</TabsTrigger>
-								))}
-							</TabsList>
-							{groups.map((group) => (
-								<TabsContent key={group.key} value={group.key} className="pt-3">
-									<FieldTable
-										title={group.name}
-										fields={group.fields}
-										subjectId={id}
-										onHistory={(field) => setHistoryField(field)}
-									/>
-								</TabsContent>
-							))}
-						</Tabs>
-					) : (
-						<p className="text-sm text-muted-foreground">这份档案还没有字段,先编辑档案补上字段定义。</p>
-					)}
-					<RelatedDataView id={id} />
-				</div>
-			) : null}
+					{data ? (
+						<div className="mt-4 flex flex-wrap gap-x-10 gap-y-2 border-t border-border pt-3">
+							<Meta label="字段" value={fieldCount} />
+							<Meta label="数据来源" value={groups.filter((group) => group.key !== "common").length} />
+							<Meta label="档案类型" value={typeText} />
+						</div>
+					) : null}
+				</section>
+
+				{profile.isError ? <Alert variant="danger">{toApiError(profile.error).message}</Alert> : null}
+				{profile.isPending ? <Spinner className="size-4" /> : null}
+				{data ? (
+					<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+						<section className="min-w-0 rounded-xl border border-border bg-card p-4">
+							{groups.length ? (
+								<Tabs variant="card" defaultValue={groups[0].key}>
+									<TabsList className="flex-wrap">
+										{groups.map((group) => (
+											<TabsTrigger key={group.key} value={group.key}>
+												{group.name}
+												<span className="ml-1.5 text-[11px] text-muted-foreground tabular-nums">
+													{group.fields.length}
+												</span>
+											</TabsTrigger>
+										))}
+									</TabsList>
+									{groups.map((group) => (
+										<TabsContent key={group.key} value={group.key} className="pt-3">
+											<FieldGrid fields={group.fields} subjectId={id} onHistory={(field) => setHistoryField(field)} />
+										</TabsContent>
+									))}
+								</Tabs>
+							) : (
+								<p className="rounded-lg border border-dashed border-border-strong px-3 py-6 text-center text-sm text-muted-foreground">
+									这份档案还没有字段,导入数据后这里会出现。
+								</p>
+							)}
+						</section>
+						<aside className="space-y-4">
+							<section className="rounded-xl border border-border bg-card p-4">
+								<RelatedDataView id={id} />
+							</section>
+							<section className="rounded-xl border border-border bg-card p-4">
+								<div className="mb-2 text-xs font-medium text-muted-foreground">档案信息</div>
+								<dl className="space-y-2 text-sm">
+									<InfoRow label="主体类型" value={typeText || "—"} />
+									<InfoRow label="字段数" value={`${fieldCount} 个`} />
+									<InfoRow label="更新时间" value={formatLocalDateTime(data.subject.updatedAt) || "—"} />
+								</dl>
+							</section>
+						</aside>
+					</div>
+				) : null}
+			</div>
 			{historyField ? (
 				<FieldHistoryDialog
 					key={historyField.key}
@@ -205,54 +230,65 @@ export function SubjectDetailPage({ id }: { id: string }) {
 	);
 }
 
+function Meta({ label, value }: { label: string; value: React.ReactNode }) {
+	return (
+		<div className="flex items-baseline gap-2">
+			<span className="text-xs text-muted-foreground">{label}</span>
+			<span className="text-sm font-medium tabular-nums text-foreground">{value}</span>
+		</div>
+	);
+}
+
+function InfoRow({ label, value }: { label: string; value: string }) {
+	return (
+		<div className="flex items-start justify-between gap-3">
+			<dt className="shrink-0 text-xs text-muted-foreground">{label}</dt>
+			<dd className="min-w-0 truncate text-right text-xs text-foreground">{value}</dd>
+		</div>
+	);
+}
+
 /** 日期字段只展示到天:库里的 00:00:00 对看数据的人没有信息量。 */
 function dateText(value: string, type?: string) {
 	return type === "date" ? value.slice(0, 10) : value;
 }
 
-function FieldTable({
-	title,
+function FieldGrid({
 	fields,
 	subjectId,
 	onHistory,
 }: {
-	title: string;
 	fields: SubjectProfileField[];
 	subjectId: string;
 	onHistory: (field: { key: string; label: string }) => void;
 }) {
 	return (
-		<DetailTable
-			title={title}
-			count={fields.length}
-			countLabel="个字段"
-			template="grid-cols-[minmax(0,1fr)_minmax(0,2fr)_3.5rem]"
-			header={["字段名", "当前值", "历史"]}
-			empty="暂无字段。"
-			rows={fields.map((field) => ({
-				key: field.key,
-				cells: [
-					<span key="n" className="truncate text-foreground">
-						{field.label}
-					</span>,
-					<span key="v" className="min-w-0">
-						{field.value ? (
-							<HistoryValue subjectId={subjectId} field={field} />
-						) : (
-							<span className="text-muted-foreground">—</span>
-						)}
-					</span>,
-					<span key="h">
-						<ActionIconButton
-							label={`${field.label}历史`}
-							onClick={() => onHistory({ key: field.key, label: field.label })}
-						>
-							<History className="size-3.5" />
-						</ActionIconButton>
-					</span>,
-				],
-			}))}
-		/>
+		<div className="grid gap-1 sm:grid-cols-2">
+			{fields.map((field) => (
+				<div
+					key={field.key}
+					className="group flex min-w-0 items-start justify-between gap-3 rounded-lg px-2.5 py-2 transition-colors duration-150 hover:bg-muted/50"
+				>
+					<div className="min-w-0 space-y-0.5">
+						<div className="text-xs text-muted-foreground">{field.label}</div>
+						<div className="min-w-0 truncate text-sm font-medium text-foreground">
+							{field.value ? (
+								<HistoryValue subjectId={subjectId} field={field} />
+							) : (
+								<span className="font-normal text-muted-foreground">—</span>
+							)}
+						</div>
+					</div>
+					<ActionIconButton
+						label={`${field.label}历史`}
+						className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+						onClick={() => onHistory({ key: field.key, label: field.label })}
+					>
+						<History className="size-3.5" />
+					</ActionIconButton>
+				</div>
+			))}
+		</div>
 	);
 }
 
@@ -281,7 +317,7 @@ function HistoryValue({ subjectId, field }: { subjectId: string; field: SubjectP
 							{dateText(fieldValueText(entry.value), field.type)}
 						</span>
 						<span className="text-[11px] opacity-70">
-							{formatLocalDateTime(entry.updatedAt) || entry.updatedAt} ·{" "}
+							{formatLocalDateTime(entry.updatedAt) || entry.updatedAt} · {entry.actorName || entry.actorId} ·{" "}
 							{entry.source.sourceName || (entry.source.kind === "import" ? "导入" : "手工维护")}
 						</span>
 					</span>
@@ -332,7 +368,7 @@ function FieldHistoryDialog({
 								</span>
 								<time dateTime={entry.updatedAt}>{formatLocalDateTime(entry.updatedAt) || entry.updatedAt}</time>
 							</div>
-							<DetailRow label="操作人">{entry.actorId}</DetailRow>
+							<DetailRow label="操作人">{entry.actorName || entry.actorId}</DetailRow>
 							<DetailRow label="来源">
 								<FieldProvenance source={entry.source} />
 							</DetailRow>

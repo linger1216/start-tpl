@@ -257,7 +257,13 @@ export type FieldSource = {
 };
 
 type FieldTransition = { beforePresent: boolean; before?: FieldValue; value: FieldValue; source: FieldSource };
-export type FieldHistoryEntry = FieldTransition & { version: number; updatedAt: string; actorId: string };
+export type FieldHistoryEntry = FieldTransition & {
+	version: number;
+	updatedAt: string;
+	actorId: string;
+	/** 操作人显示名,服务端按 actorId 查出来。 */
+	actorName?: string;
+};
 type ImportChange = FieldTransition & { subjectId: string; subjectName: string; fieldKey: string };
 type ImportIssue = {
 	code: string;

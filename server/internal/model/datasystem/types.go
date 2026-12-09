@@ -508,6 +508,8 @@ type HistoryEntry struct {
 	Version       int             `json:"version"`
 	BeforePresent bool            `json:"beforePresent"`
 	Before        json.RawMessage `json:"before,omitempty"`
+	// ActorName 是操作人的显示名,读取时查出来;事件里只存 actorId。
+	ActorName string `json:"actorName,omitempty"`
 }
 
 // SubjectProfileField 是档案详情里的一个字段(只带展示需要的信息)。

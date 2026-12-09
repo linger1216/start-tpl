@@ -247,7 +247,35 @@ func FieldHistory(ctx context.Context, id, fieldKey string, page, size int) ([]H
 		}
 	}
 	rows := historyPage(events, page, size)
+	actorNames(ctx, rows)
 	return rows, len(events), nil
+}
+
+// actorNames 把历史里的操作人 ID 换成姓名:页面上不展示账号 ID。
+func actorNames(ctx context.Context, rows []HistoryEntry) {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.ActorID != "" {
+			ids = append(ids, row.ActorID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	cols := dao.SysUser.Columns()
+	records, err := dao.SysUser.Ctx(ctx).WhereIn(cols.Id, ids).Fields(cols.Id, cols.Name).All()
+	if err != nil {
+		return
+	}
+	names := make(map[string]string, len(records))
+	for _, record := range records {
+		names[record[cols.Id].String()] = record[cols.Name].String()
+	}
+	for index := range rows {
+		if name := names[rows[index].ActorID]; name != "" {
+			rows[index].ActorName = name
+		}
+	}
 }
 
 func historyPage(events []HistoryEvent, page, size int) []HistoryEntry {
