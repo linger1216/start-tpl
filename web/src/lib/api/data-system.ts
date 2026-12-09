@@ -165,7 +165,7 @@ export type DataPipelineInput = {
 };
 export type DataPipeline = DataPipelineInput & ResourceRow;
 
-type WriteMode = "update" | "fill_empty";
+type WriteMode = "update" | "fill_empty" | "create_missing" | "overwrite";
 export type MatchStrategy = { key: string; primary?: boolean; match: Record<string, string> };
 export type FieldMapping = { from: string; writeMode?: WriteMode };
 export type DataMappingInput = {
@@ -357,6 +357,9 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 	};
 }
 
+export type SubjectFieldSchema = { key: string; label?: string; type: string; lookup: boolean };
+export type SubjectTypeSchema = { type: string; fields: SubjectFieldSchema[] };
+
 export const dataApi = {
 	sources: dataResource<DataSource, DataSourceInput>("/data-sources"),
 	syncRuns: {
@@ -400,6 +403,16 @@ export const dataApi = {
 						signal,
 					}),
 			}),
+	},
+	subjectTypes: {
+		all: {
+			queryOptions: () =>
+				queryOptions({
+					queryKey: ["data-system", "/data-subject-types"],
+					queryFn: ({ signal }) => apiRequest<{ rows: SubjectTypeSchema[] }>("GET", "/data-subject-types", { signal }),
+					select: (data) => data.rows,
+				}),
+		},
 	},
 	subjectRelations: {
 		queryOptions: (id: string) =>

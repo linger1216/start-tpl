@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"sync"
 
@@ -265,6 +266,66 @@ func ListSubjects(ctx context.Context, filter ListFilter) ([]Subject, int, error
 	}
 	results, err := dataResources(rows, decodeSubject)
 	return results, total, err
+}
+
+// ListSubjectTypes 汇总每个主体类型的字段定义,给映射编辑器做主体字段下拉。
+// 同一类型下各档案的字段表应当一致;遇到先后补的字段取并集,显示名以非空为准。
+func ListSubjectTypes(ctx context.Context) ([]SubjectTypeSchema, error) {
+	var rows []entity.DataSubject
+	if err := dao.DataSubject.Ctx(ctx).
+		Fields("id, subject_type, attrs_json").
+		OrderAsc("subject_type").OrderAsc("created_at").
+		Scan(&rows); err != nil {
+		return nil, err
+	}
+	index := map[string]*SubjectTypeSchema{}
+	for _, row := range rows {
+		subjectType := strings.TrimSpace(row.SubjectType)
+		if subjectType == "" {
+			continue
+		}
+		schema := index[subjectType]
+		if schema == nil {
+			schema = &SubjectTypeSchema{Type: subjectType}
+			index[subjectType] = schema
+		}
+		if row.AttrsJson == "" {
+			continue
+		}
+		var attrs map[string]Attribute
+		if err := json.Unmarshal([]byte(row.AttrsJson), &attrs); err != nil {
+			return nil, err
+		}
+		for key, attr := range attrs {
+			merged := false
+			for position := range schema.Fields {
+				if schema.Fields[position].Key != key {
+					continue
+				}
+				if schema.Fields[position].Label == "" && attr.Label != "" {
+					schema.Fields[position].Label = attr.Label
+				}
+				merged = true
+				break
+			}
+			if !merged {
+				schema.Fields = append(schema.Fields, SubjectFieldSchema{Key: key, Label: attr.Label, Type: attr.Type, Lookup: attr.Lookup})
+			}
+		}
+	}
+	results := make([]SubjectTypeSchema, 0, len(index))
+	for _, schema := range index {
+		sort.Slice(schema.Fields, func(a, b int) bool {
+			left, right := schema.Fields[a], schema.Fields[b]
+			if left.Label != right.Label {
+				return left.Label < right.Label
+			}
+			return left.Key < right.Key
+		})
+		results = append(results, *schema)
+	}
+	sort.Slice(results, func(a, b int) bool { return results[a].Type < results[b].Type })
+	return results, nil
 }
 
 func GetSource(ctx context.Context, actor Actor, id string) (Source, error) {

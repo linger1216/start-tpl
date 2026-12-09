@@ -267,11 +267,26 @@ func ValidateMapping(output OutputSchema, mapping MappingConfig) error {
 		if !validAttributeRuleKey(key) || !fields[field.From] {
 			return fmt.Errorf("写入属性「%s」引用的治理字段无效", key)
 		}
-		if field.WriteMode != "" && field.WriteMode != "update" && field.WriteMode != "fill_empty" {
+		if field.WriteMode != "" && !writeModes[field.WriteMode] {
 			return fmt.Errorf("写入属性「%s」的写入方式无效", key)
 		}
 	}
 	return nil
+}
+
+const (
+	writeModeUpdate        = "update"
+	writeModeFillEmpty     = "fill_empty"
+	writeModeCreateMissing = "create_missing"
+	writeModeOverwrite     = "overwrite"
+)
+
+// writeModes 是写入方式白名单:值不同才写、只填空值、字段不存在才建、无条件覆盖。
+var writeModes = map[string]bool{
+	writeModeUpdate:        true,
+	writeModeFillEmpty:     true,
+	writeModeCreateMissing: true,
+	writeModeOverwrite:     true,
 }
 
 func validAttributeRuleKey(key string) bool {

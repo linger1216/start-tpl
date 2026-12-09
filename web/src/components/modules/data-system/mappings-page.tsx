@@ -16,7 +16,6 @@ import {
 	operatorsApi,
 } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
-import { pinyinKey } from "#/lib/pinyin-key";
 import { DetailTable, RowIndex } from "./detail-kit";
 import {
 	ConfigBasics,
@@ -42,7 +41,15 @@ const emptyWrite = (): WriteDraft => ({ ...emptyPair(), writeMode: "update" });
 const writeModes = [
 	{ value: "update", label: "更新不同值" },
 	{ value: "fill_empty", label: "仅填空值" },
+	{ value: "create_missing", label: "没有则创建" },
+	{ value: "overwrite", label: "覆盖（无条件写入）" },
 ] as const;
+const writeModeLabels: Record<string, string> = {
+	update: "更新不同值",
+	fill_empty: "仅填空值",
+	create_missing: "没有则创建",
+	overwrite: "覆盖",
+};
 
 function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataMapping, DataMappingInput>) {
 	const [basics, setBasics] = useState(() => ({
@@ -83,9 +90,18 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		enabled: Boolean(pipeline?.sourceId),
 	});
 	const outputLabels = outputLabelMap(pipeline, sourceQuery.data?.config.fields ?? [], operatorMap);
-	const outputOptions = (pipeline?.output.fields ?? []).map((field) => ({
+	// 右侧一律叫「数据源字段」:它就是这条治理从数据源产出的列,用户不关心「输出」这个词。
+	const dataOptions = (pipeline?.output.fields ?? []).map((field) => ({
 		value: field.key,
-		label: outputLabels.get(field.key) ?? field.key,
+		label: outputLabels.get(field.key) ?? field.label ?? field.key,
+	}));
+	const subjectTypesQuery = useQuery(dataApi.subjectTypes.all.queryOptions());
+	const subjectTypes = subjectTypesQuery.data ?? [];
+	const subjectTypeOptions = subjectTypes.map((item) => ({ value: item.type, label: item.type }));
+	const subjectFields = subjectTypes.find((item) => item.type === basics.targetSubjectType)?.fields ?? [];
+	const subjectOptions = subjectFields.map((field) => ({
+		value: field.key,
+		label: field.label || field.key,
 	}));
 
 	// 从数据流程页「未配置」点进来:治理目录到齐后预填,名称也跟着补一个。
@@ -102,6 +118,18 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		}));
 	}, [prefill, initial, pipelineQuery.data]);
 
+	/** 目标类型换了,原来选的主体字段可能不属于新类型 —— 一并清掉,避免存进无效业务键。 */
+	function pickSubjectType(targetSubjectType: string) {
+		setBasics((previous) => ({ ...previous, targetSubjectType }));
+		setStrategies((previous) =>
+			previous.map((item) => ({
+				...item,
+				data: { ...item.data, pairs: item.data.pairs.map((pair) => ({ ...pair, data: { ...pair.data, target: "" } })) },
+			})),
+		);
+		setWrites((previous) => previous.map((item) => ({ ...item, data: { ...item.data, target: "" } })));
+	}
+
 	function saveMapping() {
 		const name = requiredText(basics.name, "名称");
 		const targetSubjectType = requiredText(basics.targetSubjectType, "目标主体类型");
@@ -111,7 +139,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		function validatePairs(pairs: RuleRow<FieldPair>[]) {
 			const valid = pairs.map(({ data }) => {
 				const target = requiredText(data.target, "主体字段");
-				if (!outputOptions.some((option) => option.value === data.from)) throw new Error("请选择有效的治理输出字段");
+				if (!dataOptions.some((option) => option.value === data.from)) throw new Error("请选择有效的数据源字段");
 				return { target, from: data.from };
 			});
 			uniqueText(
@@ -143,7 +171,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑数据映射" : "新建数据映射"}
-			description="按顺序尝试查找策略，每个策略内的条件必须同时匹配。"
+			description="按顺序尝试查找策略：上一个策略匹配不到，才换下一个；同一个策略内的条件要同时满足。"
 			onSubmit={saveMapping}
 		>
 			<ConfigBasics
@@ -162,17 +190,29 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 				/>
 				{pipelineQuery.isError ? <Alert variant="danger">{toApiError(pipelineQuery.error).message}</Alert> : null}
 			</DetailRow>
-			<DetailRow label="目标主体类型" htmlFor="data-mapping-type" hint="填写档案所使用的类型编码，例如 house。">
-				<Input
-					id="data-mapping-type"
-					maxLength={36}
+			<DetailRow label="目标主体类型" hint="从已有主体类型里选；下面的主体字段就是它的字段表。">
+				<RuleSelect
+					label="目标主体类型"
 					value={basics.targetSubjectType}
-					onChange={(event) => setBasics({ ...basics, targetSubjectType: event.target.value })}
+					options={subjectTypeOptions}
+					emptyLabel={subjectTypesQuery.isPending ? "读取主体类型…" : "请选择主体类型"}
+					onChange={(targetSubjectType) => {
+						if (targetSubjectType) pickSubjectType(targetSubjectType);
+					}}
 				/>
+				{subjectTypesQuery.isError ? (
+					<Alert variant="danger">{toApiError(subjectTypesQuery.error).message}</Alert>
+				) : null}
+				{!subjectTypesQuery.isPending && subjectTypeOptions.length === 0 ? (
+					<p className="text-xs text-muted-foreground">还没有主体档案 —— 先到「主体档案」建一份，再回来配置映射。</p>
+				) : null}
 			</DetailRow>
 			<section className="space-y-2">
 				<div className="flex items-center justify-between gap-2">
-					<h3 className="text-sm font-medium">查找策略</h3>
+					<div className="min-w-0">
+						<h3 className="text-sm font-medium">查找策略</h3>
+						<p className="text-xs text-muted-foreground">按顺序尝试，命中即止；策略内的条件需同时满足。</p>
+					</div>
 					<ActionButton
 						onClick={() =>
 							setStrategies([
@@ -186,11 +226,17 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 				</div>
 				{strategies.map((row, index) => (
 					<div key={row.id} className="space-y-2 rounded-md border border-border p-2">
-						<div className="grid grid-cols-[12rem_minmax(0,1fr)_4.5rem] items-center gap-2">
+						<div className="grid grid-cols-[6rem_minmax(0,1fr)_5.5rem_auto] items-center gap-2">
+							<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+								<Tag variant="secondary" className="px-1.5 text-xs tabular-nums">
+									{index + 1}
+								</Tag>
+								策略
+							</span>
 							<Input
 								aria-label={`策略 ${index + 1} 名称`}
 								value={row.data.key}
-								placeholder="如 A"
+								placeholder="策略名称，如 A"
 								onChange={(event) =>
 									setStrategies(
 										strategies.map((item) =>
@@ -203,6 +249,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 								<Switch
 									aria-label="主标识策略"
 									checked={row.data.primary}
+									disabled={index !== 0}
 									onCheckedChange={(primary) =>
 										setStrategies((prev) =>
 											prev.map((item) =>
@@ -246,7 +293,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 							label="匹配条件"
 							itemLabel="条件"
 							template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_1.5rem]"
-							header={["主体字段", "治理输出"]}
+							header={["主体字段", "数据源字段"]}
 							rows={row.data.pairs}
 							create={emptyPair}
 							onChange={(pairs) =>
@@ -255,18 +302,22 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 								)
 							}
 							render={(pair, set) => [
-								<Input
+								<RuleSelect
 									key="t"
-									aria-label="主体字段"
+									label="主体字段"
 									value={pair.target}
-									placeholder="拼音业务键,如 fang_wu_bian_ma"
-									onChange={(event) => set({ ...pair, target: pinyinKey(event.target.value) })}
+									options={subjectOptions}
+									emptyLabel={basics.targetSubjectType ? "请选择" : "先选目标主体类型"}
+									disabled={!basics.targetSubjectType}
+									onChange={(target) => set({ ...pair, target })}
 								/>,
 								<RuleSelect
 									key="f"
-									label="治理输出"
+									label="数据源字段"
 									value={pair.from}
-									options={outputOptions}
+									options={dataOptions}
+									emptyLabel={basics.pipelineId ? "请选择" : "先选治理 Pipeline"}
+									disabled={!basics.pipelineId}
 									onChange={(from) => set({ ...pair, from })}
 								/>,
 							]}
@@ -277,24 +328,28 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			<RuleGrid
 				label="写入档案"
 				itemLabel="写入字段"
-				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem_1.5rem]"
-				header={["主体字段", "治理输出", "写入方式"]}
+				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_9.5rem_1.5rem]"
+				header={["主体字段", "数据源字段", "写入方式"]}
 				rows={writes}
 				create={emptyWrite}
 				onChange={setWrites}
 				render={(write, set) => [
-					<Input
+					<RuleSelect
 						key="t"
-						aria-label="主体字段"
+						label="主体字段"
 						value={write.target}
-						placeholder="拼音业务键,如 fang_wu_bian_ma"
-						onChange={(event) => set({ ...write, target: pinyinKey(event.target.value) })}
+						options={subjectOptions}
+						emptyLabel={basics.targetSubjectType ? "请选择" : "先选目标主体类型"}
+						disabled={!basics.targetSubjectType}
+						onChange={(target) => set({ ...write, target })}
 					/>,
 					<RuleSelect
 						key="f"
-						label="治理输出"
+						label="数据源字段"
 						value={write.from}
-						options={outputOptions}
+						options={dataOptions}
+						emptyLabel={basics.pipelineId ? "请选择" : "先选治理 Pipeline"}
+						disabled={!basics.pipelineId}
 						onChange={(from) => set({ ...write, from })}
 					/>,
 					<RuleSelect
@@ -338,7 +393,7 @@ function MappingDetails({ record }: { record: DataMapping }) {
 				title="查找策略（按策略顺序尝试）"
 				count={matches.length}
 				template="grid-cols-[2rem_6.5rem_minmax(0,1fr)_minmax(0,1fr)]"
-				header={["", "策略", "主体字段", "治理输出"]}
+				header={["", "策略", "主体字段", "数据源字段"]}
 				rows={matches.map(({ strategy, target, from }, index) => ({
 					key: `${strategy.key}-${target}`,
 					cells: [
@@ -364,7 +419,7 @@ function MappingDetails({ record }: { record: DataMapping }) {
 				title="写入档案"
 				count={Object.keys(record.mapping.fieldMap).length}
 				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_6rem]"
-				header={["", "主体字段", "治理输出", "写入方式"]}
+				header={["", "主体字段", "数据源字段", "写入方式"]}
 				rows={Object.entries(record.mapping.fieldMap).map(([target, rule], index) => ({
 					key: target,
 					cells: [
@@ -375,7 +430,7 @@ function MappingDetails({ record }: { record: DataMapping }) {
 						<span key="f" className="truncate text-muted-foreground" title={rule.from}>
 							{label(rule.from)}
 						</span>,
-						<span key="m">{rule.writeMode === "fill_empty" ? "仅填空值" : "更新不同值"}</span>,
+						<span key="m">{writeModeLabels[rule.writeMode ?? "update"] ?? "更新不同值"}</span>,
 					],
 				}))}
 			/>

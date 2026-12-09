@@ -381,6 +381,20 @@ type Attribute struct {
 	Value json.RawMessage `json:"value,omitempty"`
 }
 
+// SubjectTypeSchema 是一个主体类型的字段定义,映射编辑器用它把字段选择变成下拉。
+type SubjectTypeSchema struct {
+	Type   string               `json:"type"`
+	Fields []SubjectFieldSchema `json:"fields"`
+}
+
+// SubjectFieldSchema 是字段的业务键与显示名;业务键写进映射,显示名给用户看。
+type SubjectFieldSchema struct {
+	Key    string `json:"key"`
+	Label  string `json:"label,omitempty"`
+	Type   string `json:"type"`
+	Lookup bool   `json:"lookup"`
+}
+
 // Subject 是一份主体档案。SubjectType 决定它属于哪类主体(people/house/...),
 // Attrs 是字段表;属性值都是按 Type 校验过的 JSON 标量。
 type Subject struct {

@@ -203,6 +203,44 @@ func TestComputePreviewUsesPreImportValuesAndKeepsTypedZero(t *testing.T) {
 	}
 }
 
+func TestComputePreviewCreateMissingAndOverwrite(t *testing.T) {
+	mapping := engineTestMapping()
+	mapping.Mapping.FieldMap = map[string]FieldMap{
+		// 档案里没有「新字段」才建;已有「门牌号」则跳过不动。
+		"新字段": {From: "门牌", WriteMode: "create_missing"},
+		"门牌号": {From: "门牌", WriteMode: "create_missing"},
+		// overwrite 连相同值也写:备注当前就是 12号,仍要落一次变更。
+		"备注": {From: "门牌", WriteMode: "overwrite"},
+	}
+	subject := engineTestSubject("first", "H001", "东庭", "1")
+	subject.Attrs["门牌号"] = Attribute{Type: "text", Value: engineTestJSON("12号")}
+	subject.Attrs["备注"] = Attribute{Type: "text", Value: engineTestJSON("12号")}
+	rows := []GovernedRow{
+		{Row: 2, Values: engineTestValues(map[string]string{"编码": "\"H001\"", "门牌": "\"12号\""})},
+	}
+	changes, issues, _ := ComputePreview("房屋.xlsx", Source{}, Pipeline{}, []Mapping{mapping}, []Subject{subject}, rows)
+	created, overwritten := map[string]bool{}, map[string]bool{}
+	for _, change := range changes {
+		if change.FieldKey == "新字段" {
+			created["新字段"] = true
+		}
+		if change.FieldKey == "备注" {
+			overwritten["备注"] = true
+		}
+		if change.FieldKey == "门牌号" {
+			t.Fatalf("create_missing must not touch an existing field: %+v", changes)
+		}
+	}
+	if !created["新字段"] || !overwritten["备注"] {
+		t.Fatalf("changes=%+v", changes)
+	}
+	for _, issue := range issues {
+		if issue.Code == "same_value" {
+			t.Fatalf("overwrite must not skip equal values: %+v", issues)
+		}
+	}
+}
+
 func TestComputePreviewReportsAmbiguousMatchAndDeduplicatesSameValue(t *testing.T) {
 	mapping := engineTestMapping()
 	first := engineTestSubject("first", "H001", "东庭", "1")

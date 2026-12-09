@@ -33,6 +33,8 @@ type candidateKey struct {
 type fieldCandidate struct {
 	Change
 	valueType string
+	// writeMode 决定合并候选时是否要跳过同值覆盖(overwrite 无条件写)。
+	writeMode string
 }
 
 func ComputePreview(fileName string, source Source, pipeline Pipeline, mappings []Mapping, subjects []Subject, rows []GovernedRow) ([]Change, []Issue, []string) {
@@ -187,6 +189,10 @@ func rowCandidates(fileName string, source Source, pipeline Pipeline, compiled c
 			issues = append(issues, mappingIssue("target_filled", "档案字段已有值，跳过填充", mapping.ID, key, row.Row))
 			continue
 		}
+		if fieldMap.WriteMode == "create_missing" && exists {
+			issues = append(issues, mappingIssue("target_exists", "档案已有该字段，跳过创建", mapping.ID, key, row.Row))
+			continue
+		}
 		changes = append(changes, fieldCandidate{
 			Change: Change{
 				SubjectID: subject.ID, SubjectName: subject.SubjectName, FieldKey: key,
@@ -197,6 +203,7 @@ func rowCandidates(fileName string, source Source, pipeline Pipeline, compiled c
 				},
 			},
 			valueType: value.Type,
+			writeMode: fieldMap.WriteMode,
 		})
 	}
 	return changes, issues
@@ -224,7 +231,8 @@ func resolveCandidates(candidates map[candidateKey][]fieldCandidate) ([]Change, 
 		for _, duplicate := range group[1:] {
 			issues = append(issues, mappingIssue("duplicate_value", "已合并同一字段的相同候选值", duplicate.Source.MappingID, duplicate.FieldKey, duplicate.Source.Row))
 		}
-		if EqualValue(first.Value, first.Before) {
+		// overwrite 连相同值也写一次,其余方式保持「值没变就不写」的幂等。
+		if first.writeMode != "overwrite" && EqualValue(first.Value, first.Before) {
 			issues = append(issues, mappingIssue("same_value", "档案当前值相同，跳过写入", first.Source.MappingID, first.FieldKey, first.Source.Row))
 			continue
 		}

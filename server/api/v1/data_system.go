@@ -113,6 +113,13 @@ type PreviewPipelineStepsRes struct {
 	Rows []datasystem.StepPreviewRow `json:"rows"`
 }
 
+type ListDataSubjectTypesReq struct {
+	g.Meta `path:"/data-subject-types" method:"get" tags:"DataSystem" summary:"主体类型的字段定义"`
+}
+type ListDataSubjectTypesRes struct {
+	Rows []datasystem.SubjectTypeSchema `json:"rows"`
+}
+
 type PreviewPipelineRowsReq struct {
 	g.Meta `path:"/data-pipelines/{id}/row-previews" method:"get" tags:"DataSystem" summary:"预览治理输出数据"`
 	Id     string `json:"id" in:"path" p:"数据治理 ID" v:"required|max-length:36"`

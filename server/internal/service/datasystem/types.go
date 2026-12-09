@@ -54,6 +54,8 @@ type (
 	RelatedSubject     = datasystem.RelatedSubject
 	RelatedField       = datasystem.RelatedField
 	SubjectRelations   = datasystem.SubjectRelations
+	SubjectTypeSchema  = datasystem.SubjectTypeSchema
+	SubjectFieldSchema = datasystem.SubjectFieldSchema
 	Origin             = datasystem.Origin
 	Issue              = datasystem.Issue
 	Change             = datasystem.Change
