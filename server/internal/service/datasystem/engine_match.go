@@ -64,7 +64,10 @@ func ComputePreview(fileName string, source Source, pipeline Pipeline, mappings 
 						candidates[key] = append(candidates[key], change)
 					}
 					issues = append(issues, createdIssues...)
-					issues = append(issues, mappingIssue("subject_created", "未找到档案，将新建", mapping.mapping.ID, "", row.Row))
+					// 没有任何字段可写时不会真的建档,别报「将新建」。
+					if len(created) > 0 {
+						issues = append(issues, mappingIssue("subject_created", "未找到档案，将新建", mapping.mapping.ID, "", row.Row))
+					}
 					continue
 				}
 				issues = append(issues, *issue)
