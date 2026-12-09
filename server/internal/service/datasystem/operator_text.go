@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -134,6 +135,70 @@ func textOperators() []OperatorDef {
 			},
 			Run: func(inputs, _ map[string]string) (map[string]string, error) {
 				return map[string]string{"value": normalizeText(inputs["value"])}, nil
+			},
+		},
+		{
+			ID:      "normalize_area",
+			Name:    "面积规范",
+			Summary: "从「122 ㎡」「76平方米」「99.5 平米」里取出数值,单位统一按平方米;保留小数,千分位与空格自动去掉。",
+			Type:    "number",
+			Inputs:  []OperatorSlot{{Key: "value", Label: "面积"}},
+			Outputs: []OperatorSlot{{Key: "value", Label: "平方米"}},
+			Samples: []map[string]string{
+				{"value": "122 ㎡"},
+				{"value": "76平方米"},
+				{"value": "1,024.5 平米"},
+			},
+			Run: func(inputs, _ map[string]string) (map[string]string, error) {
+				number, err := normalizeNumberUnit(inputs["value"], []string{"平方米", "平方公尺", "平米", "㎡", "m²", "m2"}, nil)
+				if err != nil {
+					return nil, fmt.Errorf("面积「%s」不是有效数值", inputs["value"])
+				}
+				return map[string]string{"value": number}, nil
+			},
+		},
+		{
+			ID:      "normalize_count",
+			Name:    "数量规范",
+			Summary: "从「120 人」「38名」「1,234 个」里取出数值,去掉千分位和量词,保留小数。",
+			Type:    "number",
+			Inputs:  []OperatorSlot{{Key: "value", Label: "数量"}},
+			Outputs: []OperatorSlot{{Key: "value", Label: "数值"}},
+			Samples: []map[string]string{
+				{"value": "120 人"},
+				{"value": "38名"},
+				{"value": "1,234 个"},
+			},
+			Run: func(inputs, _ map[string]string) (map[string]string, error) {
+				number, err := normalizeNumberUnit(inputs["value"], []string{"人", "名", "户", "个", "台", "套", "间", "件", "条", "只"}, nil)
+				if err != nil {
+					return nil, fmt.Errorf("数量「%s」不是有效数值", inputs["value"])
+				}
+				return map[string]string{"value": number}, nil
+			},
+		},
+		{
+			ID:      "normalize_money",
+			Name:    "金额规范",
+			Summary: "从「￥1,234.50」「1200元」「3.5万元」里取出以元为单位的数值,万/亿自动换算,保留小数。",
+			Type:    "number",
+			Inputs:  []OperatorSlot{{Key: "value", Label: "金额"}},
+			Outputs: []OperatorSlot{{Key: "value", Label: "元"}},
+			Samples: []map[string]string{
+				{"value": "￥1,234.50"},
+				{"value": "1200 元"},
+				{"value": "3.5万元"},
+			},
+			Run: func(inputs, _ map[string]string) (map[string]string, error) {
+				number, err := normalizeNumberUnit(
+					inputs["value"],
+					[]string{"人民币", "亿元", "万元", "亿", "万", "元"},
+					map[string]float64{"亿元": 1e8, "亿": 1e8, "万元": 1e4, "万": 1e4},
+				)
+				if err != nil {
+					return nil, fmt.Errorf("金额「%s」不是有效数值", inputs["value"])
+				}
+				return map[string]string{"value": number}, nil
 			},
 		},
 		{
@@ -334,6 +399,31 @@ func idCardWeightSum(text string) int {
 		sum += int(text[index]-'0') * weight
 	}
 	return sum % len(idCardCheckCodes)
+}
+
+// normalizeNumberUnit 取出「数值+单位」里的数值;乘数用于万/亿这类换算。
+func normalizeNumberUnit(value string, units []string, multipliers map[string]float64) (string, error) {
+	text := strings.TrimSpace(normalizeWidth(value))
+	for _, symbol := range []string{"￥", "¥", ","} {
+		text = strings.ReplaceAll(text, symbol, "")
+	}
+	text = strings.TrimSpace(text)
+	unit := ""
+	for _, item := range units {
+		if strings.HasSuffix(text, item) {
+			unit = item
+			text = strings.TrimSpace(strings.TrimSuffix(text, item))
+			break
+		}
+	}
+	number, err := strconv.ParseFloat(text, 64)
+	if err != nil {
+		return "", err
+	}
+	if multiplier, ok := multipliers[unit]; ok {
+		number *= multiplier
+	}
+	return strconv.FormatFloat(number, 'f', -1, 64), nil
 }
 
 // normalizeText 是给脏文本用的打包算子:全角转半角、去掉不可见字符(零宽/控制符)和所有空白。

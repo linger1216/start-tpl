@@ -127,6 +127,36 @@ func TestStreetAndGenderOperators(t *testing.T) {
 	}
 }
 
+func TestNormalizeNumberUnitOperators(t *testing.T) {
+	cases := []struct{ value, want string }{
+		{"122 ㎡", "122"},
+		{"76平方米", "76"},
+		{"99.5 平米", "99.5"},
+		{"1,024.5 ㎡", "1024.5"},
+		{"120 人", "120"},
+		{"1,234 个", "1234"},
+		{"￥1,234.50", "1234.5"},
+		{"1200元", "1200"},
+		{"3.5万元", "35000"},
+		{"2亿", "200000000"},
+	}
+	for _, item := range cases {
+		got, err := normalizeNumberUnit(item.value, []string{"平方米", "平方公尺", "平米", "㎡", "m²", "m2", "人民币", "亿元", "万元", "亿", "万", "元", "人", "名", "户", "个", "台", "套", "间", "件", "条", "只"}, map[string]float64{"亿元": 1e8, "亿": 1e8, "万元": 1e4, "万": 1e4})
+		if err != nil || got != item.want {
+			t.Fatalf("normalizeNumberUnit(%q)=%q,%v want %q", item.value, got, err, item.want)
+		}
+	}
+	if _, err := normalizeNumberUnit("很大", []string{"㎡"}, nil); err == nil {
+		t.Fatal("非数值应报错")
+	}
+	// 注册表里能看到三个新算子。
+	for _, id := range []string{"normalize_area", "normalize_count", "normalize_money"} {
+		if _, ok := FindOperator(id); !ok {
+			t.Fatalf("缺少算子 %s", id)
+		}
+	}
+}
+
 func TestNormalizeTextOperator(t *testing.T) {
 	cases := map[string]string{
 		" B204 ":         "B204",
