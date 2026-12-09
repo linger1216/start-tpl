@@ -484,13 +484,16 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 			<RuleGrid
 				label="固定字段"
 				itemLabel="字段"
-				template="grid-cols-[minmax(0,1fr)_7rem_1.5rem]"
-				header={["字段名", "字段类型"]}
-				hint="固定字段默认出现在档案清单的列里,也参与搜索。移除一行只是转成扩展字段,档案里的值保留。"
+				template="grid-cols-[minmax(0,1fr)_7rem_6.5rem_1.5rem]"
+				header={["字段名", "字段类型", ""]}
+				hint="固定字段默认出现在档案清单的列里,也参与搜索。转为扩展字段后档案里的值和历史都保留,随时可以再固定回来。"
 				rows={fields}
 				create={emptyAttribute}
 				onChange={setFields}
-				canRemove={() => true}
+				canRemove={() => false}
+				rowActions={(_field, _set, id) => (
+					<ActionButton onClick={() => setFields(fields.filter((row) => row.id !== id))}>转为扩展</ActionButton>
+				)}
 				render={(field, set) => [
 					<Input
 						key="n"
