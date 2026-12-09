@@ -162,32 +162,42 @@ func findSubject(compiled compiledMapping, row GovernedRow, matched map[string]s
 	return nil, &issue
 }
 
+// subjectNameWords 是档案名的候选顺序:人看的是名字,不是手机号或证件号。
+var subjectNameWords = []string{"姓名", "名称", "地址", "编号"}
+
+func subjectNameFromRow(mapping compiledMapping, row GovernedRow) string {
+	keys := make([]string, 0, len(mapping.mapping.Mapping.FieldMap))
+	for key := range mapping.mapping.Mapping.FieldMap {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, word := range subjectNameWords {
+		for _, key := range keys {
+			field := mapping.mapping.Mapping.FieldMap[key]
+			value := row.Values[field.From]
+			if len(value.InputHeaders) == 0 || !strings.Contains(value.InputHeaders[0], word) {
+				continue
+			}
+			if text := governedText(value.Value); text != "" {
+				return text
+			}
+		}
+	}
+	for _, strategy := range mapping.strategies {
+		for _, pair := range strategy.pairs {
+			if text := governedText(row.Values[pair.output].Value); text != "" {
+				return text
+			}
+		}
+	}
+	return fmt.Sprintf("新建档案 %d", row.Row)
+}
+
 // newSubjectCandidates 把未命中的一行转成新档案的字段值。
-// 档案名取第一个能取到值的查找条件(通常是姓名/编号),取不到就用行号兜底。
+// 档案名从要写入的值里挑一个最像名字的(姓名 > 名称 > 地址 > 编号),取不到就用行号兜底 ——
+// 名称是数据本身的属性,不该在映射里再配一遍。
 func newSubjectCandidates(fileName string, source Source, pipeline Pipeline, mapping compiledMapping, row GovernedRow) ([]fieldCandidate, []Issue) {
-	name := ""
-	// 新建档案的名称优先用映射指定的字段(通常是姓名),留空才退到第一个查找条件的值。
-	if nameField := mapping.mapping.Mapping.NameField; nameField != "" {
-		if field, ok := mapping.mapping.Mapping.FieldMap[nameField]; ok {
-			name = governedText(row.Values[field.From].Value)
-		}
-	}
-	if name == "" {
-		for _, strategy := range mapping.strategies {
-			for _, pair := range strategy.pairs {
-				if text := governedText(row.Values[pair.output].Value); text != "" {
-					name = text
-					break
-				}
-			}
-			if name != "" {
-				break
-			}
-		}
-	}
-	if name == "" {
-		name = fmt.Sprintf("新建档案 %d", row.Row)
-	}
+	name := subjectNameFromRow(mapping, row)
 	// 同一个主体的多行要落进同一份新档案:按查找条件的值做组键,而不是每行一份。
 	subjectID := fmt.Sprintf("new:row:%d", row.Row)
 	for _, strategy := range mapping.strategies {

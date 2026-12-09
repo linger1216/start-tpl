@@ -380,8 +380,6 @@ type MappingConfig struct {
 	FieldMap        map[string]FieldMap `json:"fieldMap"`
 	// OnMissing 决定找不到主体档案时怎么办:空(或 skip)跳过该行,create 用未命中的行新建档案。
 	OnMissing string `json:"onMissing,omitempty"`
-	// NameField 新建档案时拿哪个主体字段的值当档案名称;留空取第一个查找条件的值。
-	NameField string `json:"nameField,omitempty"`
 }
 
 // Mapping 把一条治理映射到一种主体类型:按 MatchStrategies 找档案,按 FieldMap 写字段。

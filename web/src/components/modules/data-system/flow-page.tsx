@@ -1,10 +1,13 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
-import { ChevronRight, Database, FolderOpen, GitMerge, Table2, Workflow } from "lucide-react";
+import { ChevronRight, Database, FolderOpen, GitMerge, Play, Table2, Workflow } from "lucide-react";
+import type { ReactNode } from "react";
+import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { StatCards } from "#/components/modules/shared/stat-cards";
+import { ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { Card } from "#/components/ui/card";
 import { RefreshButton } from "#/components/ui/refresh-button";
@@ -296,6 +299,7 @@ function ChainCard({ group }: { group: FlowChain[] }) {
 										header={index === 0}
 										to="/data-system/subjects"
 										open={chain.subjectId}
+										action={<ChainRunButton sourceId={source.id} />}
 									/>
 								) : chain.subjectCount > 0 ? (
 									<StageCell
@@ -306,6 +310,7 @@ function ChainCard({ group }: { group: FlowChain[] }) {
 										to="/data-system/subjects"
 										open={chain.mapping.targetSubjectType}
 										param="subjectType"
+										action={<ChainRunButton sourceId={source.id} />}
 									/>
 								) : (
 									<StageCell
@@ -316,6 +321,7 @@ function ChainCard({ group }: { group: FlowChain[] }) {
 										to="/data-system/subjects"
 										create={chain.mapping.targetSubjectType}
 										createParam="createType"
+										action={<ChainRunButton sourceId={source.id} />}
 									/>
 								)}
 							</div>
@@ -324,6 +330,25 @@ function ChainCard({ group }: { group: FlowChain[] }) {
 				</div>
 			</div>
 		</Card>
+	);
+}
+
+/** 只跑这一条链路的源头:同一个源喂多个主体时,可以单独重跑其中一个。 */
+function ChainRunButton({ sourceId }: { sourceId: string }) {
+	const client = useQueryClient();
+	const request = useMutation({
+		...dataApi.syncRuns.request.mutationOptions(),
+		onSuccess: () => {
+			toast.success("已加入运行队列");
+			void client.invalidateQueries({ queryKey: dataApi.sources.queryKey });
+			void client.invalidateQueries({ queryKey: ["data-system", "/data-source-syncs"] });
+		},
+		onError: (error) => toast.error(toApiError(error).message),
+	});
+	return (
+		<ActionIconButton label="运行这条链路" disabled={request.isPending} onClick={() => request.mutate(sourceId)}>
+			<Play className="size-3.5" />
+		</ActionIconButton>
 	);
 }
 
@@ -345,6 +370,8 @@ type StageSpec = {
 	createParam?: "create" | "createType";
 	/** 分叉里只有第一行画列名 —— 下面的分支共用同一个表头。 */
 	header?: boolean;
+	/** 格子右下角的动作按钮(如「运行这条链路」),不放进链接里。 */
+	action?: ReactNode;
 };
 
 function StageCell(props: StageSpec) {
@@ -378,15 +405,22 @@ function StageCell(props: StageSpec) {
 					{flowStageLabels[props.stage]}
 				</span>
 			)}
-			{!props.to || !search ? (
-				<div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-dashed border-border-strong px-2.5 py-2">
-					{body}
-				</div>
-			) : (
-				<Link to={props.to} search={search} className={props.open ? nodeClass : `${nodeClass} border-dashed`}>
-					{body}
-				</Link>
-			)}
+			<div className="flex min-w-0 items-center gap-1">
+				{!props.to || !search ? (
+					<div className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg border border-dashed border-border-strong px-2.5 py-2">
+						{body}
+					</div>
+				) : (
+					<Link
+						to={props.to}
+						search={search}
+						className={`${props.open ? nodeClass : `${nodeClass} border-dashed`} flex-1`}
+					>
+						{body}
+					</Link>
+				)}
+				{props.action}
+			</div>
 		</div>
 	);
 }

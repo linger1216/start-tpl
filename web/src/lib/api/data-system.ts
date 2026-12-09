@@ -179,8 +179,6 @@ export type DataMappingInput = {
 		fieldMap: Record<string, FieldMapping>;
 		/** 找不到档案时:skip 跳过该行,create 用该行新建档案。 */
 		onMissing?: "skip" | "create";
-		/** 新建档案时用哪个写入字段的值当档案名称;留空取第一个查找条件的值。 */
-		nameField?: string;
 	};
 	status: Status;
 };

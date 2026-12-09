@@ -230,6 +230,29 @@ func TestComputePreviewCreatesSubjectWhenMissing(t *testing.T) {
 	}
 }
 
+func TestComputePreviewNamesNewSubjectAfterIdentityField(t *testing.T) {
+	mapping := Mapping{
+		ID: "m", TargetSubjectType: "people",
+		Mapping: MappingConfig{
+			MatchStrategies: []MatchStrategy{{Key: "手机", Match: map[string]string{"手机号": "手机号"}}},
+			FieldMap: map[string]FieldMap{
+				"手机号": {From: "手机号"},
+				"姓名":  {From: "姓名"},
+			},
+			OnMissing: "create",
+		},
+	}
+	rows := []GovernedRow{{Row: 2, Values: engineTestValues(map[string]string{"手机号": `"13800000000"`, "姓名": `"刘宇航"`})}}
+	changes, _, _ := ComputePreview("人员.xlsx", Source{}, Pipeline{}, []Mapping{mapping}, nil, rows)
+	if len(changes) == 0 {
+		t.Fatal("want a new subject")
+	}
+	// 名称取「姓名」这一列,不取查找条件里的手机号。
+	if changes[0].SubjectName != "刘宇航" {
+		t.Fatalf("subject name = %q", changes[0].SubjectName)
+	}
+}
+
 func TestComputePreviewPresenceAndOverwrite(t *testing.T) {
 	mapping := engineTestMapping()
 	mapping.Mapping.FieldMap = map[string]FieldMap{
