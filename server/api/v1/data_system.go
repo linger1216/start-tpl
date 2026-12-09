@@ -120,6 +120,28 @@ type ListDataSubjectTypesRes struct {
 	Rows []datasystem.SubjectTypeSchema `json:"rows"`
 }
 
+type SubjectTypeInput struct {
+	Code   string                          `json:"code" p:"类型码" v:"required|max-length:36"`
+	Name   string                          `json:"name" p:"显示名" v:"required|max-length:128"`
+	Fields []datasystem.SubjectFieldSchema `json:"fields" p:"字段定义"`
+}
+type CreateDataSubjectTypeReq struct {
+	g.Meta `path:"/data-subject-types" method:"post" tags:"DataSystem" summary:"新建主体类型"`
+	SubjectTypeInput
+}
+type CreateDataSubjectTypeRes = datasystem.SubjectTypeSchema
+type UpdateDataSubjectTypeReq struct {
+	g.Meta `path:"/data-subject-types/{id}" method:"put" tags:"DataSystem" summary:"修改主体类型"`
+	Id     string `json:"id" in:"path" p:"类型 ID" v:"required|max-length:36"`
+	SubjectTypeInput
+}
+type UpdateDataSubjectTypeRes = datasystem.SubjectTypeSchema
+type DeleteDataSubjectTypeReq struct {
+	g.Meta `path:"/data-subject-types/{id}" method:"delete" tags:"DataSystem" summary:"删除空的主体类型"`
+	Id     string `json:"id" in:"path" p:"类型 ID" v:"required|max-length:36"`
+}
+type DeleteDataSubjectTypeRes struct{}
+
 type PreviewMappingReq struct {
 	g.Meta            `path:"/data-pipelines/{id}/mapping-previews" method:"post" tags:"DataSystem" summary:"试跑一份映射"`
 	Id                string                   `json:"id" in:"path" p:"数据治理 ID" v:"required|max-length:36"`

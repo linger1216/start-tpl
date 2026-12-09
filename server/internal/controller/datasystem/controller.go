@@ -399,6 +399,41 @@ func (c *Controller) ListDataSubjectTypes(ctx context.Context, _ *v1.ListDataSub
 	return &v1.ListDataSubjectTypesRes{Rows: rows}, nil
 }
 
+func (c *Controller) CreateDataSubjectType(ctx context.Context, req *v1.CreateDataSubjectTypeReq) (*v1.CreateDataSubjectTypeRes, error) {
+	actor, err := dataActor(ctx, "sys:data_subject:add", subjectPath)
+	if err != nil {
+		return nil, err
+	}
+	item, err := service.SaveSubjectType(ctx, actor, "", req.Code, req.Name, req.Fields)
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+func (c *Controller) UpdateDataSubjectType(ctx context.Context, req *v1.UpdateDataSubjectTypeReq) (*v1.UpdateDataSubjectTypeRes, error) {
+	actor, err := dataActor(ctx, "sys:data_subject:edit", subjectPath)
+	if err != nil {
+		return nil, err
+	}
+	item, err := service.SaveSubjectType(ctx, actor, req.Id, req.Code, req.Name, req.Fields)
+	if err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
+func (c *Controller) DeleteDataSubjectType(ctx context.Context, req *v1.DeleteDataSubjectTypeReq) (*v1.DeleteDataSubjectTypeRes, error) {
+	actor, err := dataActor(ctx, "sys:data_subject:remove", subjectPath)
+	if err != nil {
+		return nil, err
+	}
+	if err := service.DeleteSubjectType(ctx, actor, req.Id); err != nil {
+		return nil, err
+	}
+	return &v1.DeleteDataSubjectTypeRes{}, nil
+}
+
 func (c *Controller) PreviewDataMapping(ctx context.Context, req *v1.PreviewMappingReq) (*v1.PreviewMappingRes, error) {
 	actor, err := dataActor(ctx, "", pipelinePath, mappingPath)
 	if err != nil {

@@ -86,12 +86,6 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 	}));
 	// 新建类型时才展开编码输入框;平时只从已有的中文类型里选。
 	const [newTypeCode, setNewTypeCode] = useState("");
-	const [attrs, setAttrs] = useState<RuleRow<AttributeDraft>[]>(() =>
-		Object.entries(initial?.attrs ?? {}).map(([key, value]) =>
-			ruleRow({ ...emptyAttribute(), ...value, key, label: value.label ?? "", original: value }),
-		),
-	);
-
 	// 从数据流程页「未配置」点进来:直接把主体类型填好。
 	const prefilled = useRef(false);
 	useEffect(() => {
@@ -106,37 +100,15 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 			basics.subjectType === NEW_TYPE
 				? requiredText(newTypeCode, "类型编码")
 				: requiredText(basics.subjectType, "主体类型");
-		const fields = attrs.map(({ data }) => {
-			// 已有字段没起中文名也能保存(显示时退回业务键);新字段必须有名字。
-			const label = data.label.trim() || (data.original ? data.key : "");
-			if (!label) throw new Error("请填写字段名");
-			// 业务键由中文名自动生成,已有字段沿用原键;界面不再让人维护它。
-			const key = data.original ? data.key : pinyinKey(label);
-			if (!key) throw new Error(`字段「${label}」无法生成业务键，请换个名称`);
-			// 档案值只从导入写入,这里只维护字段定义;不带 value 时服务端保留原值。
-			return [key, { type: data.type, label }] as const;
-		});
-		uniqueText(
-			fields.map(([key]) => key),
-			"字段名",
-		);
-		// 删掉的字段要显式告诉服务端:没出现在 attrs 里不代表要删。
-		const kept = new Set(fields.map(([key]) => key));
-		const removeAttrs = Object.keys(initial?.attrs ?? {}).filter((key) => !kept.has(key));
-		onSave({
-			...basics,
-			subjectName,
-			subjectType,
-			attrs: Object.fromEntries(fields),
-			...(removeAttrs.length ? { removeAttrs } : {}),
-		});
+		// 字段结构归类型定义管,档案这里只维护名称、类型与状态。
+		onSave({ ...basics, subjectName, subjectType, attrs: {} });
 	}
 
 	return (
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑主体档案" : "新建主体档案"}
-			description="定义这类档案有哪些字段。字段名用中文,导入的数据按字段写入。"
+			description="档案名称、所属类型与状态。字段结构在类型卡片上编辑。"
 			onSubmit={saveSubject}
 		>
 			<ConfigBasics
@@ -175,36 +147,6 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 					</div>
 				)}
 			</DetailRow>
-			<RuleGrid
-				label="档案字段"
-				itemLabel="字段"
-				template="grid-cols-[minmax(0,1fr)_7rem_1.5rem]"
-				header={["字段名", "字段类型"]}
-				hint="字段名用中文,业务键按它自动生成。档案里有没有取值,由导入的数据决定;映射里选中的字段都能参与查找。"
-				rows={attrs}
-				create={emptyAttribute}
-				onChange={setAttrs}
-				canRemove={() => true}
-				render={(field, set) => [
-					<Input
-						key="n"
-						aria-label="字段名"
-						value={field.label}
-						placeholder="如 房屋编码"
-						onChange={(event) => set({ ...field, label: event.target.value })}
-					/>,
-					<RuleSelect
-						key="t"
-						label="字段类型"
-						value={field.type}
-						options={valueTypeOptions}
-						disabled={field.original?.value !== undefined}
-						onChange={(type) => {
-							if (type) set({ ...field, type });
-						}}
-					/>,
-				]}
-			/>
 		</DataEditorDialog>
 	);
 }
@@ -330,23 +272,14 @@ const TYPE_ICONS: Record<string, typeof Users> = {
 /** 主体类型的卡片栅格:版式与「我的任务」的卡片一致 —— 卡片本身可点,按钮浮在上层。 */
 function SubjectTypeCards({ types, onOpen }: { types: SubjectTypeSchema[]; onOpen: (type: string) => void }) {
 	const queryClient = useQueryClient();
-	const [renaming, setRenaming] = useState<{ type: SubjectTypeSchema; label: string } | null>(null);
+	const [editingType, setEditingType] = useState<SubjectTypeSchema | null>(null);
 	const [removing, setRemoving] = useState<{ type: SubjectTypeSchema; count: number } | null>(null);
 	const refresh = () => {
 		void queryClient.invalidateQueries({ queryKey: dataApi.subjectTypes.all.queryOptions().queryKey });
 		void queryClient.invalidateQueries({ queryKey: dataApi.subjects.queryKey });
 	};
-	const save = useMutation({
-		...dataApi.subjects.save.mutationOptions(),
-		onSuccess: () => {
-			toast.success("已保存");
-			setRenaming(null);
-			refresh();
-		},
-		onError: (error) => toast.error(toApiError(error).message),
-	});
 	const remove = useMutation({
-		...dataApi.subjects.remove.mutationOptions(),
+		...dataApi.subjectTypes.remove.mutationOptions(),
 		onSuccess: () => {
 			toast.success("已删除");
 			setRemoving(null);
@@ -354,22 +287,6 @@ function SubjectTypeCards({ types, onOpen }: { types: SubjectTypeSchema[]; onOpe
 		},
 		onError: (error) => toast.error(toApiError(error).message),
 	});
-	// 改名写进类型定义档案;没有定义档案时补建一份(只带字段结构,不出现数据)。
-	function renameType(type: SubjectTypeSchema, label: string) {
-		const name = label.trim();
-		if (!name) return;
-		if (type.definitionId) {
-			save.mutate({
-				id: type.definitionId,
-				input: { subjectName: name, subjectType: type.type, attrs: {}, status: 0 },
-			});
-			return;
-		}
-		const attrs = Object.fromEntries(
-			type.fields.map((field) => [field.key, { type: field.type as SubjectAttribute["type"], label: field.label }]),
-		);
-		save.mutate({ input: { subjectName: name, subjectType: type.type, attrs, status: 0 } });
-	}
 	// 每个类型各查一次总数(每页 1 行),数量少,够用。
 	const counts = useQueries({
 		queries: types.map((type) => ({
@@ -415,7 +332,7 @@ function SubjectTypeCards({ types, onOpen }: { types: SubjectTypeSchema[]; onOpe
 						type={type}
 						count={counts[index]?.data ?? 0}
 						onOpen={() => onOpen(type.type)}
-						onRename={() => setRenaming({ type, label: type.label || type.type })}
+						onRename={() => setEditingType(type)}
 						onRemove={(count) => {
 							if (count > 0) {
 								toast.error(`「${type.label || type.type}」还有 ${count} 份档案，先删除档案再删类型`);
@@ -426,23 +343,7 @@ function SubjectTypeCards({ types, onOpen }: { types: SubjectTypeSchema[]; onOpe
 					/>
 				))}
 			</div>
-			{renaming ? (
-				<DataEditorDialog
-					title="修改类型名称"
-					description="类型名只影响卡片与页签上的显示,不会改动档案里的字段。"
-					pending={save.isPending}
-					error={save.isError ? toApiError(save.error).message : null}
-					onCancel={() => setRenaming(null)}
-					onSubmit={() => renameType(renaming.type, renaming.label)}
-				>
-					<Input
-						aria-label="类型名称"
-						value={renaming.label}
-						autoFocus
-						onChange={(event) => setRenaming({ ...renaming, label: event.target.value })}
-					/>
-				</DataEditorDialog>
-			) : null}
+			{editingType ? <SubjectTypeEditor type={editingType} onClose={() => setEditingType(null)} /> : null}
 			<ConfirmDialog
 				open={Boolean(removing)}
 				onOpenChange={(open) => {
@@ -508,7 +409,7 @@ function SubjectTypeCard({
 					<Users className="size-3" aria-hidden />共 {count} 份
 				</span>
 				<span className="relative z-10 flex shrink-0 items-center gap-1">
-					<ActionIconButton label={`修改${label}的类型名`} onClick={onRename}>
+					<ActionIconButton label={`编辑${label}类型`} onClick={onRename}>
 						<Pencil className="size-3.5" />
 					</ActionIconButton>
 					<ActionIconButton label={`删除类型${label}`} tone="danger" onClick={() => onRemove(count)}>
@@ -517,6 +418,94 @@ function SubjectTypeCard({
 				</span>
 			</div>
 		</Card>
+	);
+}
+
+/** 类型定义编辑:显示名 + 字段结构。档案里只存值,字段结构统一从这里维护。 */
+function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema; onClose: () => void }) {
+	const queryClient = useQueryClient();
+	const [name, setName] = useState(type.label || type.type);
+	const [fields, setFields] = useState<RuleRow<AttributeDraft>[]>(() =>
+		type.fields.map((field) =>
+			ruleRow({
+				label: field.label ?? "",
+				key: field.key,
+				type: field.type as SubjectAttribute["type"],
+				original: { type: field.type as SubjectAttribute["type"], label: field.label },
+			}),
+		),
+	);
+	const save = useMutation({
+		...dataApi.subjectTypes.save.mutationOptions(),
+		onSuccess: () => {
+			toast.success("已保存");
+			void queryClient.invalidateQueries({ queryKey: dataApi.subjectTypes.all.queryOptions().queryKey });
+			onClose();
+		},
+		onError: (error) => toast.error(toApiError(error).message),
+	});
+	function submit() {
+		const trimmed = requiredText(name, "类型名称");
+		const defs = fields.map(({ data }) => {
+			const label = data.label.trim() || data.key;
+			if (!label) throw new Error("请填写字段名");
+			return { key: data.original ? data.key : pinyinKey(label), label, type: data.type };
+		});
+		uniqueText(
+			defs.map((field) => field.key),
+			"字段名",
+		);
+		save.mutate({ id: type.definitionId, input: { code: type.type, name: trimmed, fields: defs } });
+	}
+	return (
+		<DataEditorDialog
+			title="编辑主体类型"
+			description="类型名显示在卡片与页签上;字段结构决定这类档案有哪些字段。"
+			pending={save.isPending}
+			error={save.isError ? toApiError(save.error).message : null}
+			onCancel={onClose}
+			onSubmit={submit}
+		>
+			<DetailRow label="类型名称" htmlFor="data-subject-type-name">
+				<Input
+					id="data-subject-type-name"
+					aria-label="类型名称"
+					value={name}
+					maxLength={128}
+					onChange={(event) => setName(event.target.value)}
+				/>
+			</DetailRow>
+			<RuleGrid
+				label="字段定义"
+				itemLabel="字段"
+				template="grid-cols-[minmax(0,1fr)_7rem_1.5rem]"
+				header={["字段名", "字段类型"]}
+				hint="字段名用中文,业务键按它自动生成。已有字段的业务键与类型随档案值保留,不能随手改。"
+				rows={fields}
+				create={emptyAttribute}
+				onChange={setFields}
+				canRemove={() => true}
+				render={(field, set) => [
+					<Input
+						key="n"
+						aria-label="字段名"
+						value={field.label}
+						placeholder="如 房屋编码"
+						onChange={(event) => set({ ...field, label: event.target.value })}
+					/>,
+					<RuleSelect
+						key="t"
+						label="字段类型"
+						value={field.type}
+						options={valueTypeOptions}
+						disabled={field.original !== undefined}
+						onChange={(next) => {
+							if (next) set({ ...field, type: next });
+						}}
+					/>,
+				]}
+			/>
+		</DataEditorDialog>
 	);
 }
 

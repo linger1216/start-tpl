@@ -377,6 +377,8 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 }
 
 export type SubjectFieldSchema = { key: string; label?: string; type: string };
+export type SubjectTypeInput = { code: string; name: string; fields: SubjectFieldSchema[] };
+
 export type SubjectTypeSchema = {
 	type: string;
 	label?: string;
@@ -436,6 +438,21 @@ export const dataApi = {
 					queryKey: ["data-system", "/data-subject-types"],
 					queryFn: ({ signal }) => apiRequest<{ rows: SubjectTypeSchema[] }>("GET", "/data-subject-types", { signal }),
 					select: (data) => data.rows,
+				}),
+		},
+		save: {
+			mutationOptions: () =>
+				mutationOptions({
+					mutationFn: ({ id, input }: { id?: string; input: SubjectTypeInput }) =>
+						id
+							? apiRequest<SubjectTypeSchema>("PUT", `/data-subject-types/${encodeURIComponent(id)}`, { body: input })
+							: apiRequest<SubjectTypeSchema>("POST", "/data-subject-types", { body: input }),
+				}),
+		},
+		remove: {
+			mutationOptions: () =>
+				mutationOptions({
+					mutationFn: (id: string) => apiRequest("DELETE", `/data-subject-types/${encodeURIComponent(id)}`),
 				}),
 		},
 	},
