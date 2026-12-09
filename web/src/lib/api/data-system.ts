@@ -403,7 +403,14 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 }
 
 // fixed 为真表示清单默认展示、参与搜索的固定字段;扩展字段只存在档案的属性里。
-export type SubjectFieldSchema = { key: string; label?: string; type: string; fixed?: boolean };
+export type SubjectFieldSchema = {
+	key: string;
+	label?: string;
+	type: string;
+	fixed?: boolean;
+	/** 页面上把值打码显示;导出仍给原值。 */
+	masked?: boolean;
+};
 export type SubjectFieldUsage = SubjectFieldSchema & { count: number; total: number };
 export type SubjectTypeInput = { code: string; name: string; fields: SubjectFieldSchema[] };
 

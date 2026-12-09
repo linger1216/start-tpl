@@ -421,6 +421,8 @@ type SubjectFieldSchema struct {
 	Type  string `json:"type"`
 	// Fixed 为真表示清单默认展示、参与搜索的固定字段;为假(或没在类型定义里)就是扩展字段。
 	Fixed bool `json:"fixed,omitempty"`
+	// Masked 为真表示页面上把值打码显示(如手机号、身份证);导出仍给原值。
+	Masked bool `json:"masked,omitempty"`
 }
 
 // SubjectFieldUsage 是类型里一个扩展字段的统计:多少份档案有它的值。

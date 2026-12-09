@@ -66,7 +66,7 @@ func SaveSubjectType(ctx context.Context, actor Actor, id, code, name string, fi
 		if _, ok := subjectValueTypes[field.Type]; !ok {
 			return SubjectTypeSchema{}, configError(fmt.Errorf("字段「%s」的类型无效", label))
 		}
-		cleaned = append(cleaned, SubjectFieldSchema{Key: key, Label: label, Type: field.Type, Fixed: field.Fixed})
+		cleaned = append(cleaned, SubjectFieldSchema{Key: key, Label: label, Type: field.Type, Fixed: field.Fixed, Masked: field.Masked})
 	}
 	dataWrites.Lock()
 	defer dataWrites.Unlock()

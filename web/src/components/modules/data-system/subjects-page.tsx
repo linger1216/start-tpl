@@ -19,12 +19,14 @@ import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
+import { ExcelExportButton } from "#/components/modules/shared/excel-actions";
 import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
+import { Switch } from "#/components/ui/switch";
 import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
 import {
@@ -38,6 +40,7 @@ import {
 	type SubjectTypeSchema,
 } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
+import { maskValue } from "#/lib/mask";
 import { pinyinKey } from "#/lib/pinyin-key";
 import {
 	ConfigBasics,
@@ -71,6 +74,8 @@ type AttributeDraft = {
 	type: SubjectAttribute["type"];
 	/** 值按文本编辑,保存时按类型转换。 */
 	value: string;
+	/** 类型定义里的字段:页面上打码显示,导出仍给原值。 */
+	masked?: boolean;
 	original?: SubjectAttribute;
 };
 
@@ -319,6 +324,13 @@ export function DataSubjectsPage({
 						>
 							<ArrowLeft className="size-3.5" /> 全部类型
 						</Button>
+						{subjectType ? (
+							<SubjectExportButton
+								subjectType={subjectType}
+								typeLabel={labelOf(subjectType)}
+								fields={types.find((item) => item.type === subjectType)?.fields ?? []}
+							/>
+						) : null}
 						{basics}
 					</>
 				}
@@ -326,6 +338,29 @@ export function DataSubjectsPage({
 			{dialogs}
 		</>
 	);
+}
+
+/** 导出这类档案的全部固定字段。脱敏只影响页面显示,导出给原值。 */
+function SubjectExportButton({
+	subjectType,
+	typeLabel,
+	fields,
+}: {
+	subjectType: string;
+	typeLabel: string;
+	fields: SubjectFieldSchema[];
+}) {
+	const fixed = fields.filter((field) => field.fixed);
+	const all = useQuery({ ...dataApi.subjects.all.queryOptions({ subjectType }), enabled: Boolean(subjectType) });
+	const columns = [
+		{ key: "name", label: "主体名称" },
+		...fixed.map((field) => ({ key: field.key, label: field.label || field.key })),
+	];
+	const rows = (all.data ?? []).map((row) => ({
+		name: row.subjectName,
+		...Object.fromEntries(fixed.map((field) => [field.key, row.attrs?.[field.key]?.value ?? ""])),
+	}));
+	return <ExcelExportButton columns={columns} rows={rows} fileName={`${typeLabel}档案`} />;
 }
 
 /** 固定字段直接当清单列;值是 JSON 标量,这里只做展示。 */
@@ -338,7 +373,8 @@ function fixedColumns(fields: SubjectFieldSchema[]) {
 			render: (row: DataSubject) => {
 				const value = row.attrs?.[field.key]?.value;
 				if (value === undefined || value === null || value === "") return "—";
-				return String(value);
+				const text = String(value);
+				return field.masked ? maskValue(text) : text;
 			},
 		}));
 }
@@ -531,6 +567,7 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 				key: field.key,
 				type: field.type as SubjectAttribute["type"],
 				value: "",
+				masked: field.masked,
 				original: { type: field.type as SubjectAttribute["type"], label: field.label },
 			}),
 		),
@@ -549,7 +586,13 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 		const defs = fields.map(({ data }) => {
 			const label = data.label.trim() || data.key;
 			if (!label) throw new Error("请填写字段名");
-			return { key: data.original ? data.key : pinyinKey(label), label, type: data.type, fixed: true };
+			return {
+				key: data.original ? data.key : pinyinKey(label),
+				label,
+				type: data.type,
+				fixed: true,
+				masked: Boolean(data.masked),
+			};
 		});
 		uniqueText(
 			defs.map((field) => field.key),
@@ -589,8 +632,8 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 			<RuleGrid
 				label="固定字段"
 				itemLabel="字段"
-				template="grid-cols-[minmax(0,1fr)_7rem_6.5rem_1.5rem]"
-				header={["字段名", "字段类型", ""]}
+				template="grid-cols-[minmax(0,1fr)_6.5rem_5rem_6rem_1.5rem]"
+				header={["字段名", "字段类型", "脱敏", ""]}
 				hint="固定字段默认出现在档案清单的列里,也参与搜索。转为扩展字段后档案里的值和历史都保留,随时可以再固定回来。"
 				rows={fields}
 				create={emptyAttribute}
@@ -617,6 +660,13 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 							if (next) set({ ...field, type: next });
 						}}
 					/>,
+					<span key="m" className="flex items-center justify-center">
+						<Switch
+							aria-label={`${field.label || "该字段"}脱敏`}
+							checked={Boolean(field.masked)}
+							onCheckedChange={(next) => set({ ...field, masked: next })}
+						/>
+					</span>,
 				]}
 			/>
 			{type?.id ? (

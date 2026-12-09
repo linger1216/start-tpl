@@ -19,6 +19,7 @@ import { PageTitle } from "#/components/ui/typography";
 import { useHasPerm } from "#/hooks/use-perms";
 import { dataApi, type SubjectProfileField } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
+import { maskValue } from "#/lib/mask";
 import { formatLocalDateTime } from "#/lib/time";
 import { fieldValueText } from "./editor-kit";
 import { FieldProvenance } from "./provenance";
@@ -72,6 +73,12 @@ export function SubjectDetailPage({ id }: { id: string }) {
 
 	const data = profile.data;
 	const typeLabel = types.data?.find((item) => item.type === data?.subject.subjectType)?.label;
+	// 类型定义里标记了脱敏的字段:页面显示打码,导出仍是原值。
+	const maskedKeys = new Set(
+		(types.data?.find((item) => item.type === data?.subject.subjectType)?.fields ?? [])
+			.filter((field) => field.masked)
+			.map((field) => field.key),
+	);
 	const sourceKey = (source: { sourceId?: string; sourceName: string }) => source.sourceId || source.sourceName;
 	// 公共字段和每个数据源各占一个页签;没有值的档案只显示字段定义,不伪造数据。
 	const groups = data
@@ -157,7 +164,12 @@ export function SubjectDetailPage({ id }: { id: string }) {
 									</TabsList>
 									{groups.map((group) => (
 										<TabsContent key={group.key} value={group.key} className="pt-3">
-											<FieldGrid fields={group.fields} subjectId={id} onHistory={(field) => setHistoryField(field)} />
+											<FieldGrid
+												fields={group.fields}
+												subjectId={id}
+												maskedKeys={maskedKeys}
+												onHistory={(field) => setHistoryField(field)}
+											/>
 										</TabsContent>
 									))}
 								</Tabs>
@@ -186,6 +198,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 			{historyField ? (
 				<FieldHistoryDialog
 					key={historyField.key}
+					masked={maskedKeys.has(historyField.key)}
 					subjectId={id}
 					subjectName={data?.subject.subjectName ?? ""}
 					fieldKey={historyField.key}
@@ -254,10 +267,12 @@ function dateText(value: string, type?: string) {
 function FieldGrid({
 	fields,
 	subjectId,
+	maskedKeys,
 	onHistory,
 }: {
 	fields: SubjectProfileField[];
 	subjectId: string;
+	maskedKeys: Set<string>;
 	onHistory: (field: { key: string; label: string }) => void;
 }) {
 	return (
@@ -271,7 +286,7 @@ function FieldGrid({
 						<div className="text-xs text-muted-foreground">{field.label}</div>
 						<div className="min-w-0 truncate text-sm font-medium text-foreground">
 							{field.value ? (
-								<HistoryValue subjectId={subjectId} field={field} />
+								<HistoryValue subjectId={subjectId} field={field} masked={maskedKeys.has(field.key)} />
 							) : (
 								<span className="font-normal text-muted-foreground">—</span>
 							)}
@@ -290,7 +305,16 @@ function FieldGrid({
 	);
 }
 
-function HistoryValue({ subjectId, field }: { subjectId: string; field: SubjectProfileField }) {
+function HistoryValue({
+	subjectId,
+	field,
+	masked,
+}: {
+	subjectId: string;
+	field: SubjectProfileField;
+	masked: boolean;
+}) {
+	const show = (text: string) => (masked ? maskValue(text) : text);
 	const [open, setOpen] = useState(false);
 	// 悬停才查:详情页可能几十个字段,不为每个字段预取历史。
 	const history = useQuery({ ...dataApi.fieldHistory.queryOptions(subjectId, field.key, 1, 3), enabled: open });
@@ -302,7 +326,7 @@ function HistoryValue({ subjectId, field }: { subjectId: string; field: SubjectP
 					<span className="block cursor-help truncate underline decoration-muted-foreground/40 decoration-dotted underline-offset-4" />
 				}
 			>
-				{dateText(field.value, field.type)}
+				{show(dateText(field.value, field.type))}
 			</TooltipTrigger>
 			<TooltipContent side="top" align="start" className="max-w-sm flex-col items-stretch gap-1.5">
 				<span className="text-[11px] font-medium opacity-70">最近变更</span>
@@ -311,8 +335,8 @@ function HistoryValue({ subjectId, field }: { subjectId: string; field: SubjectP
 				{rows.map((entry) => (
 					<span key={entry.version} className="flex flex-col">
 						<span>
-							{dateText(fieldValueText(entry.beforePresent ? entry.before : undefined), field.type)} →{" "}
-							{dateText(fieldValueText(entry.value), field.type)}
+							{show(dateText(fieldValueText(entry.beforePresent ? entry.before : undefined), field.type))} →{" "}
+							{show(dateText(fieldValueText(entry.value), field.type))}
 						</span>
 						<span className="text-[11px] opacity-70">
 							{formatLocalDateTime(entry.updatedAt) || entry.updatedAt} · {entry.actorName || entry.actorId} ·{" "}
@@ -332,14 +356,17 @@ function FieldHistoryDialog({
 	subjectName,
 	fieldKey,
 	fieldLabel,
+	masked,
 	onClose,
 }: {
 	subjectId: string;
 	subjectName: string;
 	fieldKey: string;
 	fieldLabel: string;
+	masked: boolean;
 	onClose: () => void;
 }) {
+	const show = (text: string) => (masked ? maskValue(text) : text);
 	const [page, setPage] = useState(1);
 	const pageSize = 20;
 	const history = useQuery(dataApi.fieldHistory.queryOptions(subjectId, fieldKey, page, pageSize));
@@ -362,7 +389,8 @@ function FieldHistoryDialog({
 						<li key={entry.version} className="rounded-md border border-border px-3 py-2">
 							<div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-xs text-muted-foreground">
 								<span className="font-medium text-foreground">
-									{fieldValueText(entry.beforePresent ? entry.before : undefined)} → {fieldValueText(entry.value)}
+									{show(fieldValueText(entry.beforePresent ? entry.before : undefined))} →{" "}
+									{show(fieldValueText(entry.value))}
 								</span>
 								<time dateTime={entry.updatedAt}>{formatLocalDateTime(entry.updatedAt) || entry.updatedAt}</time>
 							</div>
