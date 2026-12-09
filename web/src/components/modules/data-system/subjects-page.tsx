@@ -31,6 +31,7 @@ import {
 	type DataSubject,
 	type DataSubjectInput,
 	dataApi,
+	type FieldValue,
 	type SubjectAttribute,
 	type SubjectFieldSchema,
 	type SubjectFieldUsage,
@@ -64,10 +65,12 @@ function useSubjectTypes() {
 }
 
 type AttributeDraft = {
-	/** 用户写的中文名;业务键由它自动转拼音。 */
+	/** 用户写的中文名;新字段的业务键由它自动转拼音。 */
 	label: string;
 	key: string;
 	type: SubjectAttribute["type"];
+	/** 值按文本编辑,保存时按类型转换。 */
+	value: string;
 	original?: SubjectAttribute;
 };
 
@@ -75,7 +78,26 @@ const emptyAttribute = (): AttributeDraft => ({
 	label: "",
 	key: "",
 	type: "text",
+	value: "",
 });
+
+/** 把界面上的文本转成档案里的值:数字转数字,布尔转布尔,日期补全到秒。 */
+function attributeValue(label: string, type: SubjectAttribute["type"], text: string): FieldValue {
+	const trimmed = text.trim();
+	if (type === "number") {
+		if (!trimmed) return "";
+		const value = Number(trimmed);
+		if (!Number.isFinite(value)) throw new Error(`字段「${label}」的值必须是数字`);
+		return value;
+	}
+	if (type === "boolean") return text === "是";
+	if (type === "date") {
+		if (!trimmed) return "";
+		// 只写日期时补成当天零点:服务端的日期字段统一按 YYYY-MM-DD HH:MM:SS 存。
+		return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed} 00:00:00` : trimmed;
+	}
+	return text;
+}
 
 export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataSubject, DataSubjectInput>) {
 	const { options: typeOptions, labelOf } = useSubjectTypes();
@@ -84,6 +106,19 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 		subjectType: initial?.subjectType ?? "",
 		status: initial?.status ?? 1,
 	}));
+	const [fields, setFields] = useState<RuleRow<AttributeDraft>[]>(() =>
+		Object.entries(initial?.attrs ?? {})
+			.sort(([a], [b]) => a.localeCompare(b))
+			.map(([key, attr]) =>
+				ruleRow({
+					label: attr.label || key,
+					key,
+					type: attr.type,
+					value: attr.value === undefined || attr.value === null ? "" : String(attr.value),
+					original: attr,
+				}),
+			),
+	);
 	// 从数据流程页「未配置」点进来:直接把主体类型填好。
 	const prefilled = useRef(false);
 	useEffect(() => {
@@ -95,15 +130,34 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 	function saveSubject() {
 		const subjectName = requiredText(basics.subjectName, "名称");
 		const subjectType = requiredText(basics.subjectType, "主体类型");
-		// 字段结构归类型定义管,档案这里只维护名称、类型与状态。
-		onSave({ ...basics, subjectName, subjectType, attrs: {} });
+		const defs = fields.map((row) => {
+			const label = requiredText(row.data.label, "字段名");
+			const key = row.data.original ? row.data.key : pinyinKey(label);
+			const value = attributeValue(label, row.data.type, row.data.value);
+			return { label, key, value, type: row.data.type };
+		});
+		uniqueText(
+			defs.map((def) => def.key),
+			"字段名",
+		);
+		const attrs = Object.fromEntries(
+			defs.map((def) => [def.key, { type: def.type, label: def.label, value: def.value } satisfies SubjectAttribute]),
+		);
+		const removeAttrs = Object.keys(initial?.attrs ?? {}).filter((key) => !(key in attrs));
+		onSave({
+			...basics,
+			subjectName,
+			subjectType,
+			attrs,
+			...(removeAttrs.length ? { removeAttrs } : {}),
+		});
 	}
 
 	return (
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑主体档案" : "新建主体档案"}
-			description="档案名称、所属类型与状态。字段结构在类型卡片上编辑。"
+			description="档案名称、所属类型与各字段的值。字段可以随时新增、修改或删除。"
 			onSubmit={saveSubject}
 		>
 			<ConfigBasics
@@ -131,6 +185,56 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 					/>
 				)}
 			</DetailRow>
+			<RuleGrid
+				label="档案字段"
+				itemLabel="字段"
+				template="grid-cols-[minmax(0,1fr)_6rem_minmax(0,1.4fr)_1.5rem]"
+				header={["字段名", "类型", "值"]}
+				hint="字段名用中文;新字段的业务键按它自动生成。删除字段只从这份档案里去掉,源数据不受影响。"
+				rows={fields}
+				create={emptyAttribute}
+				onChange={setFields}
+				canRemove={() => true}
+				render={(field, set) => [
+					<Input
+						key="label"
+						aria-label="字段名"
+						value={field.label}
+						placeholder="如 手机号"
+						onChange={(event) => set({ ...field, label: event.target.value })}
+					/>,
+					<RuleSelect
+						key="type"
+						label="字段类型"
+						value={field.type}
+						options={valueTypeOptions}
+						disabled={field.original?.value !== undefined && field.original?.value !== ""}
+						onChange={(type) => set({ ...field, type: type as SubjectAttribute["type"] })}
+					/>,
+					field.type === "boolean" ? (
+						<RuleSelect
+							key="value"
+							label="字段值"
+							value={field.value}
+							options={[
+								{ value: "", label: "空" },
+								{ value: "是", label: "是" },
+								{ value: "否", label: "否" },
+							]}
+							onChange={(value) => set({ ...field, value })}
+						/>
+					) : (
+						<Input
+							key="value"
+							aria-label="字段值"
+							value={field.value}
+							inputMode={field.type === "number" ? "decimal" : undefined}
+							placeholder={field.type === "date" ? "YYYY-MM-DD HH:MM:SS" : "值"}
+							onChange={(event) => set({ ...field, value: event.target.value })}
+						/>
+					),
+				]}
+			/>
 		</DataEditorDialog>
 	);
 }
@@ -426,6 +530,7 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 				label: field.label ?? "",
 				key: field.key,
 				type: field.type as SubjectAttribute["type"],
+				value: "",
 				original: { type: field.type as SubjectAttribute["type"], label: field.label },
 			}),
 		),
@@ -525,6 +630,7 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 								label: field.label || field.key,
 								key: field.key,
 								type: field.type as SubjectAttribute["type"],
+								value: "",
 								original: { type: field.type as SubjectAttribute["type"], label: field.label },
 							}),
 						])
