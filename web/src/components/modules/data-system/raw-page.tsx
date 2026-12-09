@@ -16,9 +16,9 @@ import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
+import { Label } from "#/components/ui/label";
 import { Spinner } from "#/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
-import { Tag } from "#/components/ui/tag";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { usePageSize } from "#/hooks/use-para-prefs";
 import { useHasPerm } from "#/hooks/use-perms";
@@ -351,21 +351,21 @@ function RawRecordEditor({
 			description={`按「${source.name}」的有效列逐格填写，全部按原始文本保存。`}
 			onSubmit={saveRecord}
 		>
-			<div className="grid gap-2">
-				{source.config.fields.map((field) => (
-					<DetailRow key={field.key} label={field.label}>
-						<div className="flex items-center gap-2">
-							<Input
-								aria-label={field.label}
-								className="min-w-0 flex-1"
-								value={cells[field.key] ?? ""}
-								onChange={(event) => setCells((prev) => ({ ...prev, [field.key]: event.target.value }))}
-							/>
-							<Tag variant="outline" className="shrink-0 font-mono text-[11px]">
-								{field.key}
-							</Tag>
-						</div>
-					</DetailRow>
+			{/* 一列一字段的窄行会把 20 多列拉成两屏;两列网格让整张表一次看完。
+			    业务键退到悬停提示 —— 填值时用不到,摆出来只是噪音。 */}
+			<div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
+				{source.config.fields.map((field, index) => (
+					<div key={field.key} className="min-w-0 space-y-1.5" title={field.key}>
+						<Label htmlFor={`raw-cell-${field.key}`} className="block truncate text-xs leading-4 text-muted-foreground">
+							{field.label}
+						</Label>
+						<Input
+							id={`raw-cell-${field.key}`}
+							autoFocus={index === 0}
+							value={cells[field.key] ?? ""}
+							onChange={(event) => setCells((prev) => ({ ...prev, [field.key]: event.target.value }))}
+						/>
+					</div>
 				))}
 			</div>
 		</DataEditorDialog>
