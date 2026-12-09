@@ -109,6 +109,8 @@ export type SyncRun = ResourceRow & {
 	/** 这次新建了多少份档案;只报更新数时,建档轮次看起来像什么都没写。 */
 	createdSubjects: number;
 	updatedFields: number;
+	/** 因类型不符或取值冲突没写进档案的字段数。 */
+	skippedFields?: number;
 	error?: string;
 	startedAt?: string;
 	finishedAt?: string;
@@ -191,6 +193,8 @@ export type DataSubjectInput = {
 	subjectName: string;
 	subjectType: string;
 	attrs: Record<string, SubjectAttribute>;
+	/** 要删掉的字段;属性没出现在 attrs 里只表示没改它,不算删除。 */
+	removeAttrs?: string[];
 	status: Status;
 };
 export type DataSubject = DataSubjectInput & ResourceRow;

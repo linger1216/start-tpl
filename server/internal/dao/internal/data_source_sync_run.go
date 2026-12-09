@@ -29,6 +29,7 @@ type DataSourceSyncRunColumns struct {
 	UpdatedSubjects string // 本次更新的档案数
 	CreatedSubjects string // 本次新建的档案数
 	UpdatedFields   string // 本次更新的字段数
+	SkippedFields   string // 本次因类型不符或取值冲突被跳过的字段数
 	Error           string //
 	StartedAt       string //
 	FinishedAt      string //
@@ -52,6 +53,7 @@ var dataSourceSyncRunColumns = DataSourceSyncRunColumns{
 	UpdatedSubjects: "updated_subjects",
 	CreatedSubjects: "created_subjects",
 	UpdatedFields:   "updated_fields",
+	SkippedFields:   "skipped_fields",
 	Error:           "error",
 	StartedAt:       "started_at",
 	FinishedAt:      "finished_at",

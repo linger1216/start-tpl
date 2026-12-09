@@ -259,7 +259,9 @@ type DataSubjectInput struct {
 	SubjectName string          `json:"subjectName" p:"主体名称" v:"required|max-length:128"`
 	SubjectType string          `json:"subjectType" p:"主体类型" v:"required|max-length:36"`
 	Attrs       json.RawMessage `json:"attrs" p:"档案字段"`
-	Status      *int            `json:"status" p:"状态" v:"in:0,1"`
+	// RemoveAttrs 是要删掉的字段键;传入的属性表只表示要改哪些,不算删除。
+	RemoveAttrs []string `json:"removeAttrs" p:"删除的字段"`
+	Status      *int     `json:"status" p:"状态" v:"in:0,1"`
 }
 
 type ListDataSubjectsReq struct {

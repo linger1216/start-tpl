@@ -366,7 +366,7 @@ function ChainRunButton({ sourceId }: { sourceId: string }) {
 		setRunId("");
 		if (run.runStatus === "success") {
 			toast.success(
-				`运行完成 · 读取 ${run.fetchedRows} 行 · 更新 ${run.updatedSubjects} 份档案${run.createdSubjects ? ` · 新建 ${run.createdSubjects} 份` : ""} / ${run.updatedFields} 个字段`,
+				`运行完成 · 读取 ${run.fetchedRows} 行 · 更新 ${run.updatedSubjects} 份档案${run.createdSubjects ? ` · 新建 ${run.createdSubjects} 份` : ""} / ${run.updatedFields} 个字段${run.skippedFields ? ` · 跳过 ${run.skippedFields} 个` : ""}`,
 			);
 		} else if (run.runStatus === "failed") {
 			toast.error(`运行失败：${run.error || "未知错误"}`);

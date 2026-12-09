@@ -203,6 +203,8 @@ type SyncRun struct {
 	UpdatedSubjects int    `json:"updatedSubjects"`
 	CreatedSubjects int    `json:"createdSubjects"`
 	UpdatedFields   int    `json:"updatedFields"`
+	// SkippedFields 是因类型不符或取值冲突没写进档案的字段数。
+	SkippedFields int `json:"skippedFields"`
 	// DataChanged 表示这次取到的数据和上次不同,前端用来区分「没变化」。
 	DataChanged bool        `json:"dataChanged"`
 	Error       string      `json:"error,omitempty"`
@@ -425,8 +427,10 @@ type Subject struct {
 	SubjectName string               `json:"subjectName"`
 	SubjectType string               `json:"subjectType"`
 	Attrs       map[string]Attribute `json:"attrs"`
-	Status      int                  `json:"-"`
-	UpdatedAt   string               `json:"-"`
+	// RemoveAttrs 是要删掉的字段;属性没出现在 Attrs 里只表示这次没改它,不算删除。
+	RemoveAttrs []string `json:"removeAttrs,omitempty"`
+	Status      int      `json:"-"`
+	UpdatedAt   string   `json:"-"`
 }
 
 // Origin 记录一个值从哪来:哪次导入、哪份文件、文件里哪一行。

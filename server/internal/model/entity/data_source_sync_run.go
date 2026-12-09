@@ -18,6 +18,7 @@ type DataSourceSyncRun struct {
 	UpdatedSubjects int         `json:"updatedSubjects" orm:"updated_subjects" ` // 本次更新的档案数
 	CreatedSubjects int         `json:"createdSubjects" orm:"created_subjects" ` // 本次新建的档案数
 	UpdatedFields   int         `json:"updatedFields"   orm:"updated_fields"   ` // 本次更新的字段数
+	SkippedFields   int         `json:"skippedFields"   orm:"skipped_fields"   ` // 本次因类型不符或取值冲突被跳过的字段数
 	Error           string      `json:"error"           orm:"error"            ` //
 	StartedAt       *gtime.Time `json:"startedAt"       orm:"started_at"       ` //
 	FinishedAt      *gtime.Time `json:"finishedAt"      orm:"finished_at"      ` //

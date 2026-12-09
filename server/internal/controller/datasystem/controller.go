@@ -632,7 +632,7 @@ func saveDataSubject(ctx context.Context, action, id string, input v1.DataSubjec
 	}
 	item, err := service.SaveSubject(ctx, actor, service.Subject{
 		ID: id, Status: inputStatus(input.Status),
-		SubjectName: input.SubjectName, SubjectType: input.SubjectType, Attrs: attrs,
+		SubjectName: input.SubjectName, SubjectType: input.SubjectType, Attrs: attrs, RemoveAttrs: input.RemoveAttrs,
 	})
 	if err != nil {
 		return nil, err

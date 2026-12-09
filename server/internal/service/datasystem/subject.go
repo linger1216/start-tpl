@@ -52,6 +52,13 @@ func SaveSubject(ctx context.Context, actor Actor, input Subject) (Subject, erro
 		if input.SubjectType != previous.SubjectType {
 			return configError(errors.New("主体建档后不能修改主体类型"))
 		}
+		// 删字段前先看有没有映射还在写它,否则下一次同步会把它原样建回来。
+		if err = guardRemovedFields(ctx, previous, input.RemoveAttrs); err != nil {
+			return err
+		}
+		for _, key := range input.RemoveAttrs {
+			delete(previous.Attrs, key)
+		}
 		if err = applyManualSubject(previous, input, history, now, actor.ID); err != nil {
 			return err
 		}
@@ -127,6 +134,49 @@ func applyManualSubject(previous, input Subject, history subjectHistory, now, ac
 			history.appendValue(key, attr.Value, now, actorID, Origin{Kind: "manual"})
 		}
 		previous.Attrs[key] = attr
+	}
+	return nil
+}
+
+// guardRemovedFields 拒绝删除仍被数据映射引用的字段:删了也会在下次导入时被写回来。
+func guardRemovedFields(ctx context.Context, previous Subject, requested []string) error {
+	var removed []string
+	for _, key := range requested {
+		if _, exists := previous.Attrs[key]; exists {
+			removed = append(removed, key)
+		}
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	slices.Sort(removed)
+	var rows []entity.DataMapping
+	if err := dao.DataMapping.Ctx(ctx).
+		Fields("id, name, mapping_json").
+		Where("target_subject_type", previous.SubjectType).
+		Scan(&rows); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		var config MappingConfig
+		if err := json.Unmarshal([]byte(row.MappingJson), &config); err != nil {
+			continue
+		}
+		for _, key := range removed {
+			used := false
+			if _, ok := config.FieldMap[key]; ok {
+				used = true
+			}
+			for _, strategy := range config.MatchStrategies {
+				if _, ok := strategy.Match[key]; ok {
+					used = true
+					break
+				}
+			}
+			if used {
+				return configError(fmt.Errorf("字段「%s」仍被数据映射「%s」使用，请先在映射里去掉再删", key, row.Name))
+			}
+		}
 	}
 	return nil
 }

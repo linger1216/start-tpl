@@ -150,6 +150,7 @@ function RunSummary({ run }: { run: SyncRun }) {
 		<span className="text-muted-foreground">
 			取 {run.fetchedRows} 行 · 更新 {run.updatedSubjects} 份
 			{run.createdSubjects ? ` · 新建 ${run.createdSubjects} 份` : ""} / {run.updatedFields} 个字段
+			{run.skippedFields ? ` · 跳过 ${run.skippedFields} 个` : ""}
 		</span>
 	);
 }

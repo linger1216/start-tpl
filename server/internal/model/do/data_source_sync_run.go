@@ -20,6 +20,7 @@ type DataSourceSyncRun struct {
 	UpdatedSubjects any         // 本次更新的档案数
 	CreatedSubjects any         // 本次新建的档案数
 	UpdatedFields   any         // 本次更新的字段数
+	SkippedFields   any         // 本次因类型不符或取值冲突被跳过的字段数
 	Error           any         //
 	StartedAt       *gtime.Time //
 	FinishedAt      *gtime.Time //

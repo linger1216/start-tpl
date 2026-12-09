@@ -98,7 +98,16 @@ function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			fields.map(([key]) => key),
 			"字段名",
 		);
-		onSave({ ...basics, subjectName, subjectType, attrs: Object.fromEntries(fields) });
+		// 删掉的字段要显式告诉服务端:没出现在 attrs 里不代表要删。
+		const kept = new Set(fields.map(([key]) => key));
+		const removeAttrs = Object.keys(initial?.attrs ?? {}).filter((key) => !kept.has(key));
+		onSave({
+			...basics,
+			subjectName,
+			subjectType,
+			attrs: Object.fromEntries(fields),
+			...(removeAttrs.length ? { removeAttrs } : {}),
+		});
 	}
 
 	return (
@@ -153,7 +162,7 @@ function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 				rows={attrs}
 				create={emptyAttribute}
 				onChange={setAttrs}
-				canRemove={(field) => !field.original}
+				canRemove={() => true}
 				render={(field, set) => [
 					<Input
 						key="n"
