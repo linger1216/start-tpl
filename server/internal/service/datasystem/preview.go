@@ -189,3 +189,59 @@ func PreviewSchedule(mode string, intervalSeconds int, cronExpression string) ([
 	}
 	return times, nil
 }
+
+// PreviewPipelineRows 用数据源的原始数据跑整条治理,返回前 limit 行的输出值。
+// 只读预览:不写原始数据、不写档案,失败只体现在返回的错误或空行里。
+func PreviewPipelineRows(ctx context.Context, actor Actor, pipelineID string, limit int) (PipelineRowPreview, error) {
+	pipeline, err := GetPipeline(ctx, actor, pipelineID)
+	if err != nil {
+		return PipelineRowPreview{}, err
+	}
+	source, err := GetSource(ctx, actor, pipeline.SourceID)
+	if err != nil {
+		return PipelineRowPreview{}, err
+	}
+	limit = previewLimitDefault(limit, 10)
+	cells, err := previewCells(ctx, pipeline.SourceID, limit)
+	if err != nil {
+		return PipelineRowPreview{}, err
+	}
+	rows := make([]map[string]string, 0, len(cells))
+	for _, staged := range cells {
+		row := make(map[string]string, len(staged))
+		for key, cell := range staged {
+			row[key] = cell.text
+		}
+		rows = append(rows, row)
+	}
+	governed, _, err := GovernRows(source.Config, pipeline.Steps, pipeline.Output, rows)
+	if err != nil {
+		return PipelineRowPreview{}, gerror.NewCode(consts.CodeBadRequest, err.Error())
+	}
+	results := make([]map[string]string, 0, len(governed))
+	for _, item := range governed {
+		values := make(map[string]string, len(item.Values))
+		for key, value := range item.Values {
+			values[key] = governedText(value.Value)
+		}
+		results = append(results, values)
+	}
+	return PipelineRowPreview{Fields: pipeline.Output.Fields, Rows: results}, nil
+}
+
+// governedText 把治理值还原成展示文本:字符串去引号,数字与布尔按 JSON 原文。
+func governedText(value json.RawMessage) string {
+	var text string
+	if err := json.Unmarshal(value, &text); err == nil {
+		return text
+	}
+	return strings.TrimSpace(string(value))
+}
+
+// previewLimitDefault 给整条预览一个默认行数(前 10 行),上限仍走 previewLimit。
+func previewLimitDefault(limit, fallback int) int {
+	if limit <= 0 {
+		limit = fallback
+	}
+	return previewLimit(limit)
+}

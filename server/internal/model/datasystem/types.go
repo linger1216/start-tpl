@@ -317,6 +317,12 @@ type StepPreviewRow struct {
 	Error   string            `json:"error,omitempty"`
 }
 
+// PipelineRowPreview 是整条治理跑前若干行原始数据后的输出值,按输出字段 Key 取值。
+type PipelineRowPreview struct {
+	Fields []OutputField       `json:"fields"`
+	Rows   []map[string]string `json:"rows"`
+}
+
 // Pipeline 是一条数据治理配置:一组按顺序执行的步骤,产出一份输出字段。
 // 同一数据源可以有多条治理,各自映射到不同的主体类型。
 type Pipeline struct {

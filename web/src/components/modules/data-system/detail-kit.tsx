@@ -15,19 +15,27 @@ export function DetailTable({
 	count,
 	countLabel = "项",
 	template,
+	equalColumns,
 	header,
 	rows,
+	empty,
 }: {
 	title: string;
 	count?: number;
 	/** 计数单位:源里是列,其余是条目 */
 	countLabel?: string;
 	/** `grid-cols-[...]` 的列宽;列数须与 header、每行 cells 一致 */
-	template: string;
+	template?: string;
 	/** 表头单元格;直接作为 grid 子项渲染,自带样式的写 `className` 即可 */
 	header: ReactNode[];
+	/** 列数不定时用等宽列:序号列 2rem + N 列均分;动态模板 Tailwind 扫不到,必须走内联样式 */
+	equalColumns?: number;
 	rows: Array<{ key: string; cells: ReactNode[] }>;
+	/** 没有行时显示的说明文字,不传则保持空表头 */
+	empty?: ReactNode;
 }) {
+	const gridStyle = equalColumns ? { gridTemplateColumns: `2rem repeat(${equalColumns}, minmax(0, 1fr))` } : undefined;
+	const gridClass = equalColumns ? "grid" : `grid ${template ?? ""}`;
 	return (
 		<section className="space-y-1.5">
 			<div className="flex items-center justify-between gap-2">
@@ -44,7 +52,8 @@ export function DetailTable({
 				 * 所以用实色 `bg-card` + 上浮层级。
 				 */}
 				<div
-					className={`sticky top-0 z-10 grid ${template} items-center gap-2 border-b border-border bg-card px-2.5 py-1.5 text-xs font-medium tracking-[0.05em] text-muted-foreground`}
+					className={`sticky top-0 z-10 ${gridClass} items-center gap-2 border-b border-border bg-card px-2.5 py-1.5 text-xs font-medium tracking-[0.05em] text-muted-foreground`}
+					style={gridStyle}
 				>
 					{/*
 					 * 表头一律包一层 span —— 相邻文本节点在 CSS Grid 里会被合并成**一个**匿名
@@ -55,10 +64,12 @@ export function DetailTable({
 						<span className="min-w-0 truncate">{cell}</span>
 					))}
 				</div>
+				{rows.length === 0 && empty ? <p className="px-2.5 py-3 text-xs text-muted-foreground">{empty}</p> : null}
 				{rows.map((row) => (
 					<div
 						key={row.key}
-						className={`grid ${template} items-center gap-2 border-b border-border/60 px-2.5 py-1.5 text-sm transition-colors last:border-0 hover:bg-muted/40`}
+						className={`${gridClass} items-center gap-2 border-b border-border/60 px-2.5 py-1.5 text-sm transition-colors last:border-0 hover:bg-muted/40`}
+						style={gridStyle}
 					>
 						{Children.toArray(row.cells)}
 					</div>

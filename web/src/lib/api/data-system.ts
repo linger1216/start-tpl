@@ -530,6 +530,20 @@ export const previewApi = {
 				enabled: Boolean(sourceId && fieldKey),
 			}),
 	},
+	pipelineRows: {
+		queryOptions: (pipelineId: string, limit = 10) =>
+			queryOptions({
+				queryKey: ["data-system", "/data-pipelines", "row-previews", pipelineId, limit],
+				queryFn: ({ signal }) =>
+					apiRequest<{ fields: { key: string; label?: string }[]; rows: Record<string, string>[] }>(
+						"GET",
+						`/data-pipelines/${encodeURIComponent(pipelineId)}/row-previews`,
+						{ query: { limit }, signal },
+					),
+				enabled: Boolean(pipelineId),
+				retry: false,
+			}),
+	},
 	schedule: {
 		queryOptions: (schedule: SyncSchedule) =>
 			queryOptions({

@@ -113,6 +113,16 @@ type PreviewPipelineStepsRes struct {
 	Rows []datasystem.StepPreviewRow `json:"rows"`
 }
 
+type PreviewPipelineRowsReq struct {
+	g.Meta `path:"/data-pipelines/{id}/row-previews" method:"get" tags:"DataSystem" summary:"预览治理输出数据"`
+	Id     string `json:"id" in:"path" p:"数据治理 ID" v:"required|max-length:36"`
+	Limit  int    `json:"limit" in:"query" p:"条数" v:"min:1|max:50"`
+}
+type PreviewPipelineRowsRes struct {
+	Fields []datasystem.OutputField `json:"fields"`
+	Rows   []map[string]string      `json:"rows"`
+}
+
 type PreviewDataSourceScheduleReq struct {
 	g.Meta          `path:"/data-sources/schedule-previews" method:"post" tags:"DataSystem" summary:"预览调度运行时间"`
 	Mode            string `json:"mode" p:"调度方式" v:"in:manual,interval,cron"`
@@ -386,7 +396,7 @@ type RequestDataSourceSyncRes = DataSyncRun
 
 type HookDataSourceSyncReq struct {
 	g.Meta `path:"/data-source-syncs/{id}" method:"post" tags:"DataSystem" summary:"外部推送触发同步"`
-	Id string `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
+	Id     string `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
 }
 type HookDataSourceSyncRes = DataSyncRun
 

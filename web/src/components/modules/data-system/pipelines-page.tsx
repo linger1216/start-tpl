@@ -63,7 +63,6 @@ import {
 	ruleRow,
 	uniqueText,
 	valueTypeOptions,
-	valueTypes,
 } from "./editor-kit";
 import { PipelineImportDialog } from "./import-dialog";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
@@ -837,6 +836,9 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 	const operatorMap = new Map((operatorQuery.data ?? []).map((item) => [item.id, item]));
 	const steps = record.steps ?? [];
 	const labels = outputLabels(record, source.data?.config.fields ?? [], operatorMap);
+	const rowsPreview = useQuery(previewApi.pipelineRows.queryOptions(record.id, 10));
+	const previewFields = rowsPreview.data?.fields ?? record.output.fields;
+	const previewRows = rowsPreview.data?.rows ?? [];
 	return (
 		<div className="space-y-4">
 			<div>
@@ -889,27 +891,28 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 					};
 				})}
 			/>
+			{rowsPreview.isError ? <Alert variant="danger">{toApiError(rowsPreview.error).message}</Alert> : null}
 			<DetailTable
-				title="治理输出"
-				count={record.output.fields.length}
-				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1.2fr)_4rem_minmax(0,8rem)]"
-				header={["", "字段名", "业务键", "类型", "取值来源"]}
-				rows={record.output.fields.map((field, index) => ({
-					key: field.key,
+				title="治理输出（前 10 行数据）"
+				count={previewRows.length}
+				equalColumns={previewFields.length}
+				header={["", ...previewFields.map((field) => field.label ?? labels.get(field.key) ?? field.key)]}
+				rows={previewRows.map((row, index) => ({
+					key: `${index}`,
 					cells: [
 						<RowIndex key="i" index={index} />,
-						<span key="n" className="truncate" title={field.label ?? labels.get(field.key) ?? field.key}>
-							{field.label ?? labels.get(field.key) ?? "—"}
-						</span>,
-						<span key="k" className="truncate font-mono text-xs" title={field.key}>
-							{field.key}
-						</span>,
-						<span key="t">{valueTypes[field.type]}</span>,
-						<span key="s" className="truncate text-xs text-muted-foreground">
-							{field.fromRaw ? `直接读取 ${field.fromRaw}` : "治理值"}
-						</span>,
+						...previewFields.map((field) => (
+							<span key={field.key} className="truncate" title={row[field.key] ?? ""}>
+								{row[field.key] || <span className="text-muted-foreground">—</span>}
+							</span>
+						)),
 					],
 				}))}
+				empty={
+					rowsPreview.isPending
+						? "读取原始数据…"
+						: "该数据源还没有原始数据，先到「原始数据」页导入 Excel 或触发一次同步。"
+				}
 			/>
 		</div>
 	);

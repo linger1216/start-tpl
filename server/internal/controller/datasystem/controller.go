@@ -388,6 +388,18 @@ func (c *Controller) PreviewDataPipelineSteps(ctx context.Context, req *v1.Previ
 	return &v1.PreviewPipelineStepsRes{Rows: rows}, nil
 }
 
+func (c *Controller) PreviewDataPipelineRows(ctx context.Context, req *v1.PreviewPipelineRowsReq) (*v1.PreviewPipelineRowsRes, error) {
+	actor, err := dataActor(ctx, "", pipelinePath, rawPath)
+	if err != nil {
+		return nil, err
+	}
+	preview, err := service.PreviewPipelineRows(ctx, actor, req.Id, req.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.PreviewPipelineRowsRes{Fields: preview.Fields, Rows: preview.Rows}, nil
+}
+
 func (c *Controller) PreviewDataSourceSchedule(ctx context.Context, req *v1.PreviewDataSourceScheduleReq) (*v1.PreviewDataSourceScheduleRes, error) {
 	if _, err := dataActor(ctx, "", sourcePath, pipelinePath); err != nil {
 		return nil, err
