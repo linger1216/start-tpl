@@ -172,6 +172,25 @@ func TestNormalizeTextOperator(t *testing.T) {
 	}
 }
 
+func TestNormalizeDateRepairsCleanedInput(t *testing.T) {
+	operator, found := FindOperator("normalize_date")
+	if !found {
+		t.Fatal("缺少 normalize_date")
+	}
+	// 前置「通用清洗」会删掉空白和加号,日期标准化的输入因此变形。
+	cases := map[string]string{
+		"2024-11-1909:30":          "2024-11-19 09:30:00",
+		"2023-11-27T09:30:0008:00": "2023-11-27 09:30:00",
+		"2023-11-19":               "2023-11-19 00:00:00",
+	}
+	for input, want := range cases {
+		outputs, err := operator.Run(map[string]string{"value": input}, map[string]string{})
+		if err != nil || outputs["value"] != want {
+			t.Fatalf("normalize_date(%q)=%q,%v want %q", input, outputs["value"], err, want)
+		}
+	}
+}
+
 func TestNormalizeDateFormats(t *testing.T) {
 	cases := []struct{ value, format, want string }{
 		{"2024-03-05", "", "2024-03-05 00:00:00"},

@@ -2,6 +2,7 @@ package datasystem
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -146,7 +147,7 @@ func buildOperators() []OperatorDef {
 				{"value": "不是日期"},
 			},
 			Run: func(inputs, params map[string]string) (map[string]string, error) {
-				value := strings.TrimSpace(inputs["value"])
+				value := repairDateFormat(strings.TrimSpace(inputs["value"]))
 				if value == "" {
 					return map[string]string{}, nil
 				}
@@ -288,6 +289,7 @@ func normalizeDate(value string) (string, error) {
 
 // parseDateLayout 按给定布局依次尝试解析,返回时间值。
 func parseDateLayout(value string, layouts []string) (time.Time, error) {
+	value = repairDateFormat(value)
 	for _, layout := range layouts {
 		date, err := time.ParseInLocation(layout, value, time.Local)
 		if err == nil && date.Year() > 0 {
@@ -304,4 +306,22 @@ func normalizeDateLayout(value string, layouts []string) (string, error) {
 		return "", err
 	}
 	return date.Format(dateTimeLayout), nil
+}
+
+// 前置「通用清洗」会删掉空白和符号,日期因此变形:
+// `2024-11-19 09:30` → `2024-11-1909:30`,`...+08:00` → `...0008:00`。
+// 解析前把这两处补回来,链上先清洗再标准化也能用。
+var (
+	dateWithoutSpacePattern = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})(\d{2}:\d{2}(?::\d{2})?)$`)
+	dateLostOffsetPattern   = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\d{2}:\d{2})$`)
+)
+
+func repairDateFormat(value string) string {
+	if match := dateWithoutSpacePattern.FindStringSubmatch(value); match != nil {
+		value = match[1] + " " + match[2]
+	}
+	if match := dateLostOffsetPattern.FindStringSubmatch(value); match != nil {
+		value = match[1] + "+" + match[2]
+	}
+	return value
 }
