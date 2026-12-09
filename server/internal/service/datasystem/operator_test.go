@@ -207,17 +207,18 @@ func TestNormalizeDateFormats(t *testing.T) {
 		{"1996年5月", "", "1996-05-01 00:00:00"},
 	}
 	for _, item := range cases {
-		layouts := dateInputLayouts
+		var layouts []string
 		if item.format != "" {
-			layouts = append(dateParamLayouts(item.format), layouts...)
+			layouts = dateParamLayouts(item.format)
 		}
 		got, err := normalizeDateLayout(item.value, layouts)
 		if err != nil || got != item.want {
 			t.Fatalf("normalizeDateLayout(%q,%q)=%q,%v want %q", item.value, item.format, got, err, item.want)
 		}
 	}
-	if _, err := normalizeDateLayout("2024-03-05", dateParamLayouts("月/日/年")); err == nil {
-		t.Fatal("格式不匹配时不应解析成功")
+	// 显式选定的输入格式优先于自动识别:同样的月/日写法按「日/月/年」读。
+	if got, err := normalizeDateLayout("03/05/2024", dateParamLayouts("日/月/年")); err != nil || got != "2024-05-03 00:00:00" {
+		t.Fatalf("显式格式未生效: %q,%v", got, err)
 	}
 	// 输出格式参数:同一个值按用户选的粒度输出。
 	formats := map[string]string{
@@ -228,7 +229,7 @@ func TestNormalizeDateFormats(t *testing.T) {
 		if layout == "" {
 			layout = dateTimeLayout
 		}
-		date, err := parseDateLayout("2017-03-05 09:30:00", dateInputLayouts)
+		date, err := parseDateLayout("2017-03-05 09:30:00", nil)
 		if err != nil {
 			t.Fatalf("解析失败: %v", err)
 		}

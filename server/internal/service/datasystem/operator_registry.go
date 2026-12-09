@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/araddon/dateparse"
 )
 
 // 数据算子是写在 Go 代码里的规则:输入槽 + 参数 → 输出槽。
@@ -16,16 +18,8 @@ import (
 // dateTimeLayout 是「日期」类型与日期标准化算子共用的唯一格式。
 const dateTimeLayout = "2006-01-02 15:04:05"
 
-// dateInputLayouts 是日期标准化默认识别的输入写法;输出一律是 dateTimeLayout。
-// 用户也可以在算子的「输入格式」参数里按 年/月/日 自己写,见 dateParamLayouts。
-var dateInputLayouts = []string{
-	dateTimeLayout, "2006-01-02 15:04", time.DateOnly, time.RFC3339,
-	"2006/1/2 15:04:05", "2006/1/2 15:04", "2006/1/2",
-	"2006.1.2 15:04:05", "2006.1.2 15:04", "2006.1.2",
-	"20060102", "2006年1月2日 15:04:05", "2006年1月2日 15:04", "2006年1月2日",
-	// 只有年或年+月的写法:缺失的月日按 01 补齐,输出格式由参数决定。
-	"2006", "2006年", "2006-01", "2006/1", "2006.1", "2006年1月",
-}
+// 日期输入不维护格式清单:统一交给 dateparse 自动识别。
+// 算子的「输入格式」参数仍然优先,用来解决 03/05/2024 这种月日歧义,见 dateParamLayouts。
 
 // dateOutputLayouts 是「输出格式」参数到 Go 布局的映射;空值按完整日期时间。
 var dateOutputLayouts = map[string]string{
@@ -147,13 +141,13 @@ func buildOperators() []OperatorDef {
 				{"value": "不是日期"},
 			},
 			Run: func(inputs, params map[string]string) (map[string]string, error) {
-				value := repairDateFormat(strings.TrimSpace(inputs["value"]))
+				value := strings.TrimSpace(inputs["value"])
 				if value == "" {
 					return map[string]string{}, nil
 				}
-				layouts := dateInputLayouts
+				var layouts []string
 				if format := strings.TrimSpace(params["format"]); format != "" {
-					layouts = append(dateParamLayouts(format), layouts...)
+					layouts = dateParamLayouts(format)
 				}
 				date, err := parseDateLayout(value, layouts)
 				if err != nil {
@@ -284,19 +278,24 @@ func cleanText(value string) string {
 
 // normalizeDate 把日期文本统一成 dateTimeLayout;只给日期时补 00:00:00。
 func normalizeDate(value string) (string, error) {
-	return normalizeDateLayout(value, dateInputLayouts)
+	return normalizeDateLayout(value, nil)
 }
 
-// parseDateLayout 按给定布局依次尝试解析,返回时间值。
+// parseDateLayout 解析日期:显式选定的输入格式优先(解决 03/05/2024 的月日歧义),
+// 其余交给 dateparse 自动识别。
 func parseDateLayout(value string, layouts []string) (time.Time, error) {
-	value = repairDateFormat(value)
+	value = normalizeDateText(value)
 	for _, layout := range layouts {
 		date, err := time.ParseInLocation(layout, value, time.Local)
 		if err == nil && date.Year() > 0 {
 			return date, nil
 		}
 	}
-	return time.Time{}, fmt.Errorf("日期与格式 YYYY-MM-DD HH:MM:SS 不符")
+	date, err := dateparse.ParseIn(value, time.Local)
+	if err != nil || date.Year() < 1 {
+		return time.Time{}, fmt.Errorf("日期与格式 YYYY-MM-DD HH:MM:SS 不符")
+	}
+	return date, nil
 }
 
 // normalizeDateLayout 按给定布局解析,统一输出 dateTimeLayout。
@@ -314,6 +313,7 @@ func normalizeDateLayout(value string, layouts []string) (string, error) {
 var (
 	dateWithoutSpacePattern = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})(\d{2}:\d{2}(?::\d{2})?)$`)
 	dateLostOffsetPattern   = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\d{2}:\d{2})$`)
+	chineseDatePattern      = strings.NewReplacer("年", "-", "月", "-", "日", "")
 )
 
 func repairDateFormat(value string) string {
@@ -324,4 +324,12 @@ func repairDateFormat(value string) string {
 		value = match[1] + "+" + match[2]
 	}
 	return value
+}
+
+// normalizeDateText 把中文写法(`2024年3月8日`)和清洗后的变形还原成 dateparse 认得的写法。
+func normalizeDateText(value string) string {
+	if strings.ContainsAny(value, "年月日") {
+		value = strings.Trim(chineseDatePattern.Replace(value), "- ")
+	}
+	return repairDateFormat(value)
 }
