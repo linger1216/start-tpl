@@ -20,6 +20,7 @@ import (
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/library/dbtx"
+	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/library/xlsx"
 	"stacktpl/server/internal/model/entity"
 )
@@ -322,7 +323,44 @@ func commitImportChanges(ctx context.Context, tx gdb.TX, actor Actor, output Out
 			return ImportResult{}, err
 		}
 	}
-	return ImportResult{UpdatedSubjects: len(groups), UpdatedFields: len(changes)}, nil
+	// 未命中新建的档案:分组 ID 不在已有档案里,逐份建出来再补字段。
+	known := make(map[string]bool, len(subjects))
+	for _, subject := range subjects {
+		known[subject.ID] = true
+	}
+	updated := 0
+	created := 0
+	for id, updates := range groups {
+		if known[id] {
+			updated++
+			continue
+		}
+		if len(updates) == 0 {
+			continue
+		}
+		input := Subject{Status: 1, SubjectName: updates[0].SubjectName, SubjectType: updates[0].SubjectType, Attrs: map[string]Attribute{}}
+		for _, change := range updates {
+			input.Attrs[change.FieldKey] = Attribute{
+				Type: outputTypes[change.Source.OutputField], Label: outputLabels[change.Source.OutputField], Value: change.Value,
+			}
+		}
+		previous := Subject{Attrs: map[string]Attribute{}}
+		history := make(subjectHistory)
+		if err := applyManualSubject(previous, input, history, now, actor.ID); err != nil {
+			return ImportResult{}, err
+		}
+		data, err := subjectUpdate(previous.Attrs, history, actor.ID)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		data.Id, data.CreatedBy = ids.New(), actor.ID
+		data.SubjectName, data.SubjectType, data.Status = input.SubjectName, input.SubjectType, 1
+		if _, err = dao.DataSubject.Ctx(ctx).TX(tx).Data(data).Insert(); err != nil {
+			return ImportResult{}, err
+		}
+		created++
+	}
+	return ImportResult{UpdatedSubjects: updated, UpdatedFields: len(changes), CreatedSubjects: created}, nil
 }
 
 func sameImportSubject(expected, current Subject) bool {

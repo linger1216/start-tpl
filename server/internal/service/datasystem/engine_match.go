@@ -56,6 +56,17 @@ func ComputePreview(fileName string, source Source, pipeline Pipeline, mappings 
 		for _, mapping := range compiled {
 			subject, issue := findSubject(mapping, row, matched)
 			if issue != nil {
+				// 未命中且配置了「新建档案」:把这一行变成一条档案的新字段值。
+				if issue.Code == "subject_not_found" && mapping.mapping.Mapping.OnMissing == "create" {
+					created, createdIssues := newSubjectCandidates(fileName, source, pipeline, mapping, row)
+					for _, change := range created {
+						key := candidateKey{subjectID: change.SubjectID, fieldKey: change.FieldKey}
+						candidates[key] = append(candidates[key], change)
+					}
+					issues = append(issues, createdIssues...)
+					issues = append(issues, mappingIssue("subject_created", "未找到档案，将新建", mapping.mapping.ID, "", row.Row))
+					continue
+				}
 				issues = append(issues, *issue)
 				continue
 			}
@@ -147,6 +158,56 @@ func findSubject(compiled compiledMapping, row GovernedRow, matched map[string]s
 	}
 	issue := mappingIssue("subject_not_found", "未找到符合查找条件的主体档案", mapping.ID, "", row.Row)
 	return nil, &issue
+}
+
+// newSubjectCandidates 把未命中的一行转成新档案的字段值。
+// 档案名取第一个能取到值的查找条件(通常是姓名/编号),取不到就用行号兜底。
+func newSubjectCandidates(fileName string, source Source, pipeline Pipeline, mapping compiledMapping, row GovernedRow) ([]fieldCandidate, []Issue) {
+	name := ""
+	for _, strategy := range mapping.strategies {
+		for _, pair := range strategy.pairs {
+			if text := governedText(row.Values[pair.output].Value); text != "" {
+				name = text
+				break
+			}
+		}
+		if name != "" {
+			break
+		}
+	}
+	if name == "" {
+		name = fmt.Sprintf("新建档案 %d", row.Row)
+	}
+	// 每条未命中行各自一份新档案:临时 ID 让候选不跟已有档案串到一组。
+	subjectID := fmt.Sprintf("new:%d", row.Row)
+	var changes []fieldCandidate
+	var issues []Issue
+	for _, key := range mapping.fieldKeys {
+		fieldMap := mapping.mapping.Mapping.FieldMap[key]
+		normalizePresence(&fieldMap)
+		value := row.Values[fieldMap.From]
+		if EmptyValue(value.Value) {
+			issues = append(issues, mappingIssue("empty_input", "来源字段为空，跳过写入", mapping.mapping.ID, key, row.Row))
+			continue
+		}
+		if fieldMap.Presence == presenceExisting {
+			issues = append(issues, mappingIssue("field_missing", "新档案没有该字段，跳过写入", mapping.mapping.ID, key, row.Row))
+			continue
+		}
+		changes = append(changes, fieldCandidate{
+			Change: Change{
+				SubjectID: subjectID, SubjectName: name, SubjectType: mapping.mapping.TargetSubjectType, FieldKey: key,
+				Value: value.Value,
+				Source: Origin{
+					Kind: "import", SourceID: source.ID, SourceName: source.Name, PipelineID: pipeline.ID, MappingID: mapping.mapping.ID,
+					FileName: fileName, Sheet: source.Config.ExcelSpec().Sheet, Row: row.Row, InputHeaders: value.InputHeaders, OutputField: fieldMap.From,
+				},
+			},
+			valueType: value.Type,
+			writeMode: fieldMap.WriteMode,
+		})
+	}
+	return changes, issues
 }
 
 func rowCandidates(fileName string, source Source, pipeline Pipeline, compiled compiledMapping, row GovernedRow, subject *Subject) ([]fieldCandidate, []Issue) {

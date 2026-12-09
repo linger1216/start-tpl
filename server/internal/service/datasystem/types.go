@@ -37,6 +37,8 @@ type (
 	Step               = datasystem.Step
 	StepPreviewRow     = datasystem.StepPreviewRow
 	PipelineRowPreview = datasystem.PipelineRowPreview
+	MappingPreview     = datasystem.MappingPreview
+	PreviewIssueCount  = datasystem.PreviewIssueCount
 	OperatorSample     = datasystem.OperatorSample
 	RawRecord          = datasystem.RawRecord
 	RawImportResult    = datasystem.RawImportResult

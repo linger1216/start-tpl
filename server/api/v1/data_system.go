@@ -120,6 +120,18 @@ type ListDataSubjectTypesRes struct {
 	Rows []datasystem.SubjectTypeSchema `json:"rows"`
 }
 
+type PreviewMappingReq struct {
+	g.Meta            `path:"/data-pipelines/{id}/mapping-previews" method:"post" tags:"DataSystem" summary:"试跑一份映射"`
+	Id                string                   `json:"id" in:"path" p:"数据治理 ID" v:"required|max-length:36"`
+	TargetSubjectType string                   `json:"targetSubjectType" p:"目标主体" v:"required|max-length:36"`
+	Mapping           datasystem.MappingConfig `json:"mapping" v:"required"`
+	Limit             int                      `json:"limit" p:"读取行数" v:"min:1|max:200"`
+}
+
+type PreviewMappingRes struct {
+	datasystem.MappingPreview
+}
+
 type PreviewPipelineRowsReq struct {
 	g.Meta `path:"/data-pipelines/{id}/row-previews" method:"get" tags:"DataSystem" summary:"预览治理输出数据"`
 	Id     string `json:"id" in:"path" p:"数据治理 ID" v:"required|max-length:36"`

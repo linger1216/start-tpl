@@ -174,7 +174,12 @@ export type DataMappingInput = {
 	name: string;
 	pipelineId: string;
 	targetSubjectType: string;
-	mapping: { matchStrategies: MatchStrategy[]; fieldMap: Record<string, FieldMapping> };
+	mapping: {
+		matchStrategies: MatchStrategy[];
+		fieldMap: Record<string, FieldMapping>;
+		/** 找不到档案时:skip 跳过该行,create 用该行新建档案。 */
+		onMissing?: "skip" | "create";
+	};
 	status: Status;
 };
 export type DataMapping = DataMappingInput & ResourceRow;
@@ -581,6 +586,23 @@ export const previewApi = {
 					}),
 				enabled: schedule.mode === "interval" || schedule.mode === "cron",
 				retry: false,
+			}),
+	},
+	mapping: {
+		mutationOptions: (pipelineId: string) =>
+			mutationOptions({
+				mutationFn: async (input: {
+					targetSubjectType: string;
+					mapping: DataMappingInput["mapping"];
+					limit?: number;
+				}) =>
+					apiRequest<{
+						rows: number;
+						matched: number;
+						created: number;
+						changes: number;
+						issueCounts: { code: string; message: string; count: number }[];
+					}>("POST", `/data-pipelines/${encodeURIComponent(pipelineId)}/mapping-previews`, { body: input }),
 			}),
 	},
 	steps: {

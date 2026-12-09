@@ -247,6 +247,9 @@ func ValidateMapping(output OutputSchema, mapping MappingConfig) error {
 	if len(mapping.MatchStrategies) == 0 || len(mapping.FieldMap) == 0 {
 		return fmt.Errorf("至少配置一个查找策略及一个写入属性")
 	}
+	if mapping.OnMissing != "" && mapping.OnMissing != "skip" && mapping.OnMissing != "create" {
+		return fmt.Errorf("未匹配时的处理方式无效")
+	}
 	strategyKeys := make(map[string]bool, len(mapping.MatchStrategies))
 	for _, strategy := range mapping.MatchStrategies {
 		if !validRuleKey(strategy.Key) || strategyKeys[strategy.Key] || len(strategy.Match) == 0 {

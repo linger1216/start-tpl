@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -244,4 +245,79 @@ func previewLimitDefault(limit, fallback int) int {
 		limit = fallback
 	}
 	return previewLimit(limit)
+}
+
+// PreviewMapping 用数据源现有的原始数据试跑一份尚未保存的映射:
+// 治理 → 匹配 → 写字段,只统计不落库。limit 是读多少行原始数据,默认 100。
+func PreviewMapping(ctx context.Context, actor Actor, pipelineID, targetSubjectType string, config MappingConfig, limit int) (MappingPreview, error) {
+	pipeline, err := GetPipeline(ctx, actor, pipelineID)
+	if err != nil {
+		return MappingPreview{}, err
+	}
+	source, err := GetSource(ctx, actor, pipeline.SourceID)
+	if err != nil {
+		return MappingPreview{}, err
+	}
+	if err = ValidateMapping(pipeline.Output, config); err != nil {
+		return MappingPreview{}, configError(err)
+	}
+	if limit <= 0 {
+		limit = 100
+	}
+	if limit > previewScanRows {
+		limit = previewScanRows
+	}
+	cells, err := previewCells(ctx, pipeline.SourceID, limit)
+	if err != nil {
+		return MappingPreview{}, err
+	}
+	rows := make([]map[string]string, 0, len(cells))
+	for _, staged := range cells {
+		row := make(map[string]string, len(staged))
+		for key, cell := range staged {
+			row[key] = cell.text
+		}
+		rows = append(rows, row)
+	}
+	governed, issues, err := GovernRows(source.Config, pipeline.Steps, pipeline.Output, rows)
+	if err != nil {
+		return MappingPreview{}, configError(err)
+	}
+	for _, issue := range issues {
+		if issue.Blocking {
+			return MappingPreview{}, configError(fmt.Errorf("%s（第 %d 行）", issue.Message, issue.Row))
+		}
+	}
+	draft := Mapping{ID: "preview", PipelineID: pipeline.ID, Name: "预览", TargetSubjectType: targetSubjectType, Status: 1, Mapping: config}
+	subjects, err := importSubjects(ctx, nil, []Mapping{draft})
+	if err != nil {
+		return MappingPreview{}, err
+	}
+	changes, mappingIssues, matched := ComputePreview(source.Name, source, pipeline, []Mapping{draft}, subjects, governed)
+	counts := map[string]*PreviewIssueCount{}
+	for _, issue := range append(issues, mappingIssues...) {
+		item, ok := counts[issue.Code]
+		if !ok {
+			item = &PreviewIssueCount{Code: issue.Code, Message: issue.Message}
+			counts[issue.Code] = item
+		}
+		item.Count++
+	}
+	result := MappingPreview{Rows: len(governed), Matched: len(matched), Changes: len(changes)}
+	created := map[string]struct{}{}
+	for _, change := range changes {
+		if strings.HasPrefix(change.SubjectID, "new:") {
+			created[change.SubjectID] = struct{}{}
+		}
+	}
+	result.Created = len(created)
+	codes := make([]string, 0, len(counts))
+	for code := range counts {
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	for _, code := range codes {
+		result.IssueCounts = append(result.IssueCounts, *counts[code])
+	}
+	return result, nil
 }

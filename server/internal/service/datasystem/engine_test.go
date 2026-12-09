@@ -207,6 +207,29 @@ func TestComputePreviewUsesPreImportValuesAndKeepsTypedZero(t *testing.T) {
 	}
 }
 
+func TestComputePreviewCreatesSubjectWhenMissing(t *testing.T) {
+	mapping := engineTestMapping()
+	mapping.Mapping.OnMissing = "create"
+	rows := []GovernedRow{
+		{Row: 2, Values: engineTestValues(map[string]string{"编码": "\"H999\"", "门牌": "\"9号\""})},
+	}
+	changes, issues, matched := ComputePreview("房屋.xlsx", Source{}, Pipeline{}, []Mapping{mapping}, nil, rows)
+	if len(changes) != 1 || len(matched) != 0 {
+		t.Fatalf("changes=%+v matched=%v", changes, matched)
+	}
+	change := changes[0]
+	if change.SubjectName != "H999" || change.SubjectType != "house" || change.FieldKey != "门牌号" {
+		t.Fatalf("change=%+v", change)
+	}
+	codes := map[string]bool{}
+	for _, issue := range issues {
+		codes[issue.Code] = true
+	}
+	if !codes["subject_created"] || codes["subject_not_found"] {
+		t.Fatalf("issues=%+v", issues)
+	}
+}
+
 func TestComputePreviewPresenceAndOverwrite(t *testing.T) {
 	mapping := engineTestMapping()
 	mapping.Mapping.FieldMap = map[string]FieldMap{

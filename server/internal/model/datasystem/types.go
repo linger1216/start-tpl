@@ -317,6 +317,22 @@ type StepPreviewRow struct {
 	Error   string            `json:"error,omitempty"`
 }
 
+// MappingPreview 是拿现有原始数据试跑一份映射后的统计,用于保存前看效果。
+type MappingPreview struct {
+	Rows        int                 `json:"rows"`
+	Matched     int                 `json:"matched"`
+	Created     int                 `json:"created"`
+	Changes     int                 `json:"changes"`
+	IssueCounts []PreviewIssueCount `json:"issueCounts"`
+}
+
+// PreviewIssueCount 按 issue 文案归并计数,统计数字只看这个就够了。
+type PreviewIssueCount struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Count   int    `json:"count"`
+}
+
 // PipelineRowPreview 是整条治理跑前若干行原始数据后的输出值,按输出字段 Key 取值。
 type PipelineRowPreview struct {
 	Fields []OutputField       `json:"fields"`
@@ -360,6 +376,8 @@ type FieldMap struct {
 type MappingConfig struct {
 	MatchStrategies []MatchStrategy     `json:"matchStrategies"`
 	FieldMap        map[string]FieldMap `json:"fieldMap"`
+	// OnMissing 决定找不到主体档案时怎么办:空(或 skip)跳过该行,create 用未命中的行新建档案。
+	OnMissing string `json:"onMissing,omitempty"`
 }
 
 // Mapping 把一条治理映射到一种主体类型:按 MatchStrategies 找档案,按 FieldMap 写字段。
@@ -440,8 +458,10 @@ type Issue struct {
 // Change 是一条待写入的字段变更。Before 是写入前的值(没有则为空),
 // Value 是本次要写的值;Source 说明它来自哪次导入的哪一行。
 type Change struct {
-	SubjectID     string          `json:"subjectId"`
-	SubjectName   string          `json:"subjectName"`
+	SubjectID   string `json:"subjectId"`
+	SubjectName string `json:"subjectName"`
+	// SubjectType 只在未命中新建档案时填:新建需要用目标类型落库。
+	SubjectType   string          `json:"subjectType,omitempty"`
 	FieldKey      string          `json:"fieldKey"`
 	BeforePresent bool            `json:"beforePresent"`
 	Before        json.RawMessage `json:"before,omitempty"`
@@ -479,6 +499,7 @@ type HistoryEntry struct {
 type ImportResult struct {
 	UpdatedSubjects int `json:"updatedSubjects"`
 	UpdatedFields   int `json:"updatedFields"`
+	CreatedSubjects int `json:"createdSubjects"`
 }
 
 // SubjectOrigin 是一组「把字段写进这份档案」的来源:数据源 → 治理 → 映射 → 档案。

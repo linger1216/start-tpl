@@ -1,8 +1,9 @@
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Database, ListChecks, User, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
+import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { SearchSelect } from "#/components/ui/search-select";
 import {
@@ -11,6 +12,7 @@ import {
 	dataApi,
 	type FieldMapping,
 	operatorsApi,
+	previewApi,
 } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { DetailTable, RowIndex } from "./detail-kit";
@@ -60,6 +62,10 @@ const presenceLabels: Record<string, string> = {
 	existing: "只更新已有",
 	missing: "只新建缺失",
 };
+const missingModes = [
+	{ value: "skip", label: "跳过该行" },
+	{ value: "create", label: "新建档案" },
+] as const;
 
 function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataMapping, DataMappingInput>) {
 	const [basics, setBasics] = useState(() => ({
@@ -67,7 +73,10 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		pipelineId: initial?.pipelineId ?? "",
 		status: initial?.status ?? 1,
 		targetSubjectType: initial?.targetSubjectType ?? "",
+		onMissing: initial?.mapping.onMissing ?? "skip",
 	}));
+	const preview = useMutation(previewApi.mapping.mutationOptions(basics.pipelineId));
+	const [previewError, setPreviewError] = useState("");
 	const [strategies, setStrategies] = useState<RuleRow<StrategyDraft>[]>(() =>
 		initial
 			? initial.mapping.matchStrategies.map((strategy) =>
@@ -171,8 +180,8 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		setWrites((previous) => previous.map((item) => ({ ...item, data: { ...item.data, target: "" } })));
 	}
 
-	function saveMapping() {
-		const name = requiredText(basics.name, "名称");
+	/** 把编辑器当前状态拼成服务端认的映射配置,保存与预览共用。 */
+	function buildMapping(): { targetSubjectType: string; mapping: DataMappingInput["mapping"] } {
 		const targetSubjectType = requiredText(basics.targetSubjectType, "目标主体类型");
 		if (!basics.pipelineId) throw new Error("请选择治理 Pipeline");
 		if (!strategies.length) throw new Error("请配置至少一个查找策略");
@@ -203,7 +212,25 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 				return [target, { from: data.from, writeMode: data.writeMode, presence: data.presence }];
 			}),
 		);
-		onSave({ ...basics, name, targetSubjectType, mapping: { matchStrategies, fieldMap } });
+		return {
+			targetSubjectType,
+			mapping: { matchStrategies, fieldMap, onMissing: basics.onMissing === "create" ? "create" : "skip" },
+		};
+	}
+
+	function saveMapping() {
+		const name = requiredText(basics.name, "名称");
+		onSave({ ...basics, ...buildMapping(), name });
+	}
+
+	/** 预览不落库:有原始数据就按治理后的前 100 行试跑一遍。 */
+	function previewMapping() {
+		setPreviewError("");
+		try {
+			preview.mutate({ ...buildMapping(), limit: 100 });
+		} catch (error) {
+			setPreviewError(error instanceof Error ? error.message : String(error));
+		}
 	}
 
 	return (
@@ -244,6 +271,42 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 				) : null}
 				{!subjectTypesQuery.isPending && subjectTypeOptions.length === 0 ? (
 					<p className="text-xs text-muted-foreground">还没有主体档案 —— 先到「主体档案」建一份，再回来配置映射。</p>
+				) : null}
+			</DetailRow>
+			<DetailRow label="未匹配时" hint="找不到档案时：跳过这一行，或用该行的值新建一份档案。">
+				<div className="flex items-center gap-2">
+					<RuleSelect
+						label="未匹配时"
+						value={basics.onMissing}
+						options={missingModes}
+						onChange={(onMissing) => {
+							if (onMissing) setBasics({ ...basics, onMissing });
+						}}
+					/>
+					<Button
+						type="button"
+						variant="outline"
+						size="sm"
+						disabled={preview.isPending || !basics.pipelineId || !basics.targetSubjectType}
+						onClick={previewMapping}
+					>
+						{preview.isPending ? "计算中…" : "预览效果"}
+					</Button>
+				</div>
+				{previewError ? <Alert variant="danger">{previewError}</Alert> : null}
+				{preview.isError ? <Alert variant="danger">{toApiError(preview.error).message}</Alert> : null}
+				{preview.data && !preview.isPending ? (
+					<div className="space-y-1 rounded-md border border-border bg-muted/40 px-2.5 py-2 text-xs">
+						<p>
+							读取 {preview.data.rows} 行 · 命中档案 {preview.data.matched} 份 · 新建档案 {preview.data.created} 份 ·
+							写入 {preview.data.changes} 个字段
+						</p>
+						{preview.data.issueCounts.map((issue) => (
+							<p key={issue.code} className="text-muted-foreground">
+								{issue.message} × {issue.count}
+							</p>
+						))}
+					</div>
 				) : null}
 			</DetailRow>
 			<section className="space-y-2">
@@ -443,6 +506,7 @@ function MappingDetails({ record }: { record: DataMapping }) {
 				<DetailRow label="目标主体">
 					{subjectTypeLabel.get(record.targetSubjectType) ?? record.targetSubjectType}
 				</DetailRow>
+				<DetailRow label="未匹配时">{record.mapping.onMissing === "create" ? "新建档案" : "跳过该行"}</DetailRow>
 			</div>
 			<DetailTable
 				title="查找策略（按策略顺序尝试）"

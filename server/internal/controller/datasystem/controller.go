@@ -399,6 +399,18 @@ func (c *Controller) ListDataSubjectTypes(ctx context.Context, _ *v1.ListDataSub
 	return &v1.ListDataSubjectTypesRes{Rows: rows}, nil
 }
 
+func (c *Controller) PreviewDataMapping(ctx context.Context, req *v1.PreviewMappingReq) (*v1.PreviewMappingRes, error) {
+	actor, err := dataActor(ctx, "", pipelinePath, mappingPath)
+	if err != nil {
+		return nil, err
+	}
+	preview, err := service.PreviewMapping(ctx, actor, req.Id, req.TargetSubjectType, req.Mapping, req.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.PreviewMappingRes{MappingPreview: preview}, nil
+}
+
 func (c *Controller) PreviewDataPipelineRows(ctx context.Context, req *v1.PreviewPipelineRowsReq) (*v1.PreviewPipelineRowsRes, error) {
 	actor, err := dataActor(ctx, "", pipelinePath, rawPath)
 	if err != nil {
