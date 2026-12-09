@@ -167,6 +167,9 @@ type fieldRef struct{ key, label, text string }
 func relatedSubjects(subject Subject, others []Subject) []RelatedSubject {
 	index := map[string][]fieldRef{}
 	for key, attr := range subject.Attrs {
+		if !relatableField(key, attr.Label) {
+			continue
+		}
 		if text := attributeText(attr.Value); text != "" {
 			id := scalarIdentity(attr.Value)
 			index[id] = append(index[id], fieldRef{key, attr.Label, text})
@@ -181,6 +184,9 @@ func relatedSubjects(subject Subject, others []Subject) []RelatedSubject {
 		seen := map[string]bool{}
 		links := make([]SubjectLink, 0)
 		for key, attr := range other.Attrs {
+			if !relatableField(key, attr.Label) {
+				continue
+			}
 			text := attributeText(attr.Value)
 			if text == "" {
 				continue
@@ -209,6 +215,22 @@ func relatedSubjects(subject Subject, others []Subject) []RelatedSubject {
 		}
 	}
 	return related
+}
+
+// relationFieldWords 是能说明「这是同一个人/房/企业」的字段名。
+// 职业、所属街镇、面积这类低基数字段会让几乎每份档案都连在一起,不算关联。
+var relationFieldWords = []string{"编号", "编码", "地址", "手机", "电话", "身份证", "证件", "代码", "名称", "姓名", "房号"}
+
+func relatableField(key, label string) bool {
+	if label == "" {
+		label = key
+	}
+	for _, word := range relationFieldWords {
+		if strings.Contains(label, word) {
+			return true
+		}
+	}
+	return false
 }
 
 // subjectFields 取出对方档案里有值的字段,按中文名排序 —— 图上要看的是数据本身。

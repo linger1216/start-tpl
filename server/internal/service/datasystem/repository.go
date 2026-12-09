@@ -261,7 +261,8 @@ func ListMappings(ctx context.Context, actor Actor, filter ListFilter) ([]Mappin
 }
 
 func ListSubjects(ctx context.Context, filter ListFilter) ([]Subject, int, error) {
-	model := dao.DataSubject.Ctx(ctx)
+	// 只建了字段结构、没有任何值的档案是类型定义,不是数据,不进档案清单。
+	model := dao.DataSubject.Ctx(ctx).Where("LOCATE('\"value\"', attrs_json) > 0")
 	if filter.SubjectType != "" {
 		model = model.Where("subject_type", filter.SubjectType)
 	}

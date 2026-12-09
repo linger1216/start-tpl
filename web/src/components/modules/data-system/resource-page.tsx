@@ -17,6 +17,7 @@ import { Input } from "#/components/ui/input";
 import { RefreshButton } from "#/components/ui/refresh-button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Spinner } from "#/components/ui/spinner";
+import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { usePageSize } from "#/hooks/use-para-prefs";
@@ -50,9 +51,13 @@ type DataPageProps<T extends Row, TInput> = {
 	Details?: ComponentType<{ record: T }>;
 	/** 详情不复用弹窗,交给调用方跳转自己的详情页。 */
 	onDetails?: (row: T) => void;
+	/** 点整行也走详情(接 onDetails 或打开详情弹窗)。 */
+	onRowClick?: (row: T) => void;
 	subjectTypeFilter?: boolean;
 	/** 有这些选项时,类型筛选渲染成中文下拉,而不是输入编码。 */
 	subjectTypeOptions?: Array<{ value: string; label: string }>;
+	/** 类型筛选改成一排页签(主体档案按类型分页浏览)。 */
+	typeTabs?: boolean;
 	extraAction?: (row: T) => ReactNode;
 	/** 页头按钮区,渲染在「新建」之前;用于页面级动作(如导入/导出配置)。 */
 	headerActions?: ReactNode;
@@ -77,8 +82,10 @@ export function DataResourcePage<T extends Row, TInput>({
 	Editor,
 	Details,
 	onDetails,
+	onRowClick,
 	subjectTypeFilter,
 	subjectTypeOptions,
+	typeTabs,
 	extraAction,
 	headerActions,
 	openId,
@@ -236,6 +243,25 @@ export function DataResourcePage<T extends Row, TInput>({
 					},
 				]}
 			/>
+			{subjectTypeOptions && typeTabs ? (
+				<Tabs
+					variant="card"
+					value={subjectType || "all"}
+					onValueChange={(next) => {
+						setSubjectType(next === "all" ? "" : next);
+						table.setPageIndex(0);
+					}}
+				>
+					<TabsList>
+						<TabsTrigger value="all">全部</TabsTrigger>
+						{subjectTypeOptions.map((option) => (
+							<TabsTrigger key={option.value} value={option.value}>
+								{option.label}
+							</TabsTrigger>
+						))}
+					</TabsList>
+				</Tabs>
+			) : null}
 			<LedgerToolbar
 				search={keyword}
 				searchPlaceholder="搜索名称"
@@ -245,7 +271,7 @@ export function DataResourcePage<T extends Row, TInput>({
 				}}
 				actions={
 					<>
-						{subjectTypeOptions ? (
+						{subjectTypeOptions && !typeTabs ? (
 							<div className="w-40">
 								<Select
 									value={subjectTypeValues(subjectTypeOptions, subjectType)}
@@ -295,6 +321,7 @@ export function DataResourcePage<T extends Row, TInput>({
 				showSkeleton={list.isPending}
 				emptyText={list.isError ? "读取失败" : "暂无匹配记录"}
 				table={table}
+				onRowClick={onRowClick}
 			/>
 
 			{form && (!form.id || editing) ? (

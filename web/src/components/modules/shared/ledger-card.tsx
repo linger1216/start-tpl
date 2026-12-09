@@ -27,6 +27,7 @@ export function LedgerCard<TRow extends TableRowData>({
 	emptyText,
 	table,
 	rowClassName,
+	onRowClick,
 	children,
 }: {
 	/** 卡头标题(如「参数清单」) */
@@ -45,6 +46,8 @@ export function LedgerCard<TRow extends TableRowData>({
 	table: ReturnType<typeof useAppTable<TRow>>;
 	/** 逐行附加 class;目前**只有文件页**用(选中行加底色),别处不需要 */
 	rowClassName?: (row: TRow) => string | undefined;
+	/** 点整行进详情页 */
+	onRowClick?: (row: TRow) => void;
 	/** 表格正上方的批量 / 选择条(用下面的 `SelectionBar`,它自己在零选中时返回 `null`) */
 	children?: ReactNode;
 }) {
@@ -64,7 +67,7 @@ export function LedgerCard<TRow extends TableRowData>({
 			<CardContent className="flex min-h-0 flex-1 flex-col gap-3">
 				{children}
 				<TableLoadingShell fill busy={busy} showSkeleton={showSkeleton} minHeight={240}>
-					<DataTable table={table} emptyText={emptyText} rowClassName={rowClassName} />
+					<DataTable table={table} emptyText={emptyText} rowClassName={rowClassName} onRowClick={onRowClick} />
 				</TableLoadingShell>
 				<div className="shrink-0 border-t border-border pt-1">
 					<PaginationControl

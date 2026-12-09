@@ -1,11 +1,19 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Library } from "lucide-react";
+import { Info, Library } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { DetailDialog } from "#/components/modules/shared/detail-dialog";
+import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Switch } from "#/components/ui/switch";
-import { type DataSubject, type DataSubjectInput, dataApi, type SubjectAttribute } from "#/lib/api/data-system";
+import {
+	type DataSubject,
+	type DataSubjectInput,
+	dataApi,
+	type SubjectAttribute,
+	type SubjectTypeSchema,
+} from "#/lib/api/data-system";
 import { pinyinKey } from "#/lib/pinyin-key";
 import {
 	ConfigBasics,
@@ -26,6 +34,7 @@ function useSubjectTypes() {
 	const types = query.data ?? [];
 	return {
 		query,
+		types,
 		options: types.map((item) => ({ value: item.type, label: item.label || item.type })),
 		labelOf: (type: string) => types.find((item) => item.type === type)?.label || type,
 	};
@@ -187,7 +196,8 @@ export function DataSubjectsPage({
 	createType?: string;
 }) {
 	const navigate = useNavigate();
-	const { options: typeOptions, labelOf } = useSubjectTypes();
+	const { types, options: typeOptions, labelOf } = useSubjectTypes();
+	const [typesOpen, setTypesOpen] = useState(false);
 	// 老链接用 `?open=` 打开弹窗,现在统一跳到档案详情页。
 	const opened = useRef<string | null>(null);
 	useEffect(() => {
@@ -197,20 +207,71 @@ export function DataSubjectsPage({
 	}, [openId, navigate]);
 
 	return (
-		<DataResourcePage
-			initialSubjectType={subjectType}
-			createId={createType}
-			title="主体档案"
-			description="主体档案的清单。点开一份档案查看它的公共字段与各数据源写进来的扩展字段。"
-			Icon={Library}
-			permission="data_subject"
-			resource={dataApi.subjects}
-			getName={(row) => row.subjectName}
-			columns={[{ key: "type", label: "主体类型", render: (row) => labelOf(row.subjectType) }]}
-			Editor={SubjectEditor}
-			onDetails={(row) => void navigate({ to: "/data-system/subjects/$id", params: { id: row.id } })}
-			subjectTypeFilter
-			subjectTypeOptions={typeOptions}
-		/>
+		<>
+			<DataResourcePage
+				initialSubjectType={subjectType}
+				createId={createType}
+				title="主体档案"
+				description="主体档案的清单。点开一份档案查看它的公共字段与各数据源写进来的扩展字段。"
+				Icon={Library}
+				permission="data_subject"
+				resource={dataApi.subjects}
+				getName={(row) => row.subjectName}
+				columns={[{ key: "type", label: "主体类型", render: (row) => labelOf(row.subjectType) }]}
+				Editor={SubjectEditor}
+				onDetails={(row) => void navigate({ to: "/data-system/subjects/$id", params: { id: row.id } })}
+				onRowClick={(row) => void navigate({ to: "/data-system/subjects/$id", params: { id: row.id } })}
+				subjectTypeFilter
+				subjectTypeOptions={typeOptions}
+				typeTabs
+				headerActions={
+					<Button variant="outline" size="sm" onClick={() => setTypesOpen(true)}>
+						<Info className="size-3.5" /> 基本信息
+					</Button>
+				}
+			/>
+			<SubjectTypesDialog open={typesOpen} types={types} onClose={() => setTypesOpen(false)} />
+		</>
+	);
+}
+
+/** 基本信息 = 每种主体类型有哪些字段。类型本身不是档案,数据都在下面的页签清单里。 */
+function SubjectTypesDialog({
+	open,
+	types,
+	onClose,
+}: {
+	open: boolean;
+	types: SubjectTypeSchema[];
+	onClose: () => void;
+}) {
+	return (
+		<DetailDialog
+			open={open}
+			onOpenChange={(next) => (next ? null : onClose())}
+			title="主体类型"
+			sizeClass="sm:max-w-2xl"
+		>
+			{types.length === 0 ? <p className="text-sm text-muted-foreground">还没有主体类型。</p> : null}
+			<div className="space-y-4">
+				{types.map((type) => (
+					<div key={type.type} className="space-y-1.5">
+						<div className="text-sm font-medium">{type.label || type.type}</div>
+						<ul className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs text-muted-foreground sm:grid-cols-3">
+							{type.fields.map((field) => (
+								<li key={field.key} className="truncate">
+									{field.label || field.key}
+									{field.type !== "text" ? (
+										<span className="ml-1 opacity-60">
+											{valueTypeOptions.find((option) => option.value === field.type)?.label || field.type}
+										</span>
+									) : null}
+								</li>
+							))}
+						</ul>
+					</div>
+				))}
+			</div>
+		</DetailDialog>
 	);
 }

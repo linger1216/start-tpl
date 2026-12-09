@@ -1,12 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Network } from "lucide-react";
+import { ArrowLeft, History, Network } from "lucide-react";
 import { useState } from "react";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
-import { ActionButton } from "#/components/ui/action-button";
+import { ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
@@ -175,12 +175,12 @@ function FieldTable({
 						)}
 					</span>,
 					<span key="h">
-						<ActionButton
-							aria-label={`${field.label}历史`}
+						<ActionIconButton
+							label={`${field.label}历史`}
 							onClick={() => onHistory({ key: field.key, label: field.label })}
 						>
-							历史
-						</ActionButton>
+							<History className="size-3.5" />
+						</ActionIconButton>
 					</span>,
 				],
 			}))}

@@ -36,12 +36,15 @@ export function DataTable<TRow extends TableRowData>({
 	emptyText = "暂无数据",
 	className,
 	rowClassName,
+	onRowClick,
 }: {
 	table: ReturnType<typeof useAppTable<TRow>>;
 	emptyText?: string;
 	className?: string;
 	/** 每行的附加 class(典型用法:选中行高亮)。拿到原始行数据,由调用方自己算 */
 	rowClassName?: (row: TRow) => string | undefined;
+	/** 点整行进详情;行内的按钮要自己 stopPropagation。 */
+	onRowClick?: (row: TRow) => void;
 }) {
 	// 空态那一行要跨**可见**列 —— 用 getAllLeafColumns 会把隐藏列也算进去,跨列多一格
 	const colSpan = table.getVisibleLeafColumns().length;
@@ -89,7 +92,19 @@ export function DataTable<TRow extends TableRowData>({
 					</TableRow>
 				) : (
 					rows.map((row) => (
-						<TableRow key={row.id} className={rowClassName?.(row.original)}>
+						<TableRow
+							key={row.id}
+							className={`${onRowClick ? "cursor-pointer" : ""} ${rowClassName?.(row.original) ?? ""}`}
+							onClick={
+								onRowClick
+									? (event) => {
+											// 行内按钮/链接自己处理点击,别把「进详情」也触发一遍。
+											if ((event.target as HTMLElement).closest("button, a")) return;
+											onRowClick(row.original);
+										}
+									: undefined
+							}
+						>
 							{/*
 							 * ⚠️ 必须是 `getVisibleCells()`:表头走 `getHeaderGroups()` 自己会跳过隐藏列,
 							 * 而 `getAllCells()` 会把**隐藏列的 cell 也渲染出来** —— 症状就是"取消勾选某列,

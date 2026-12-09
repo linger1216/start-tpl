@@ -3,6 +3,7 @@ import { Link } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import { ChevronRight, Database, FolderOpen, GitMerge, Table2, Workflow } from "lucide-react";
 import { Spinner } from "#/components/ui/spinner";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import {
 	dataApi,
@@ -71,44 +72,49 @@ export function RelatedDataView({ id }: { id: string }) {
 					{data.related.length} 份
 				</Tag>
 			</div>
-			{groups.map(([type, items]) => (
-				<div key={type} className="overflow-hidden rounded-lg border border-border">
-					<div className="flex items-center gap-2 border-b border-border bg-muted/40 px-2.5 py-1">
-						<FolderOpen className="size-3.5 shrink-0 text-hue-emerald-fg" aria-hidden="true" />
-						<span className="text-xs font-medium">{typeLabel(type)}</span>
-						<span className="text-[11px] text-muted-foreground tabular-nums">{items.length} 份</span>
-					</div>
-					<ul className="divide-y divide-border/60">
-						{items.map((item) => (
-							<li key={item.id} className="px-2.5 py-1.5">
-								<Link
-									to="/data-system/subjects/$id"
-									params={{ id: item.id }}
-									className="text-xs font-medium hover:text-primary hover:underline"
-								>
-									{item.subjectName}
-								</Link>
-								<span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
-									{item.fields.map((field) => {
-										const linked = item.links.some((link) => link.targetFieldKey === field.key);
-										return (
-											<span key={field.key} className="inline-flex min-w-0 items-baseline gap-1 text-[11px]">
-												<span className="shrink-0 text-muted-foreground">{field.label}</span>
-												<span
-													className={cn("max-w-48 truncate", linked ? "font-medium text-primary" : "text-foreground")}
-													title={field.value}
-												>
-													{field.type === "date" ? field.value.slice(0, 10) : field.value}
+			<Tabs variant="card" defaultValue={groups[0][0]}>
+				<TabsList>
+					{groups.map(([type, items]) => (
+						<TabsTrigger key={type} value={type}>
+							{typeLabel(type)}
+							<span className="ml-1 text-[11px] opacity-60 tabular-nums">{items.length}</span>
+						</TabsTrigger>
+					))}
+				</TabsList>
+				{groups.map(([type, items]) => (
+					<TabsContent key={type} value={type} className="pt-2">
+						<ul className="divide-y divide-border rounded-lg border border-border">
+							{items.map((item) => (
+								<li key={item.id} className="px-2.5 py-1.5">
+									<Link
+										to="/data-system/subjects/$id"
+										params={{ id: item.id }}
+										className="text-xs font-medium hover:text-primary hover:underline"
+									>
+										{item.subjectName}
+									</Link>
+									<span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+										{item.fields.map((field) => {
+											const linked = item.links.some((link) => link.targetFieldKey === field.key);
+											return (
+												<span key={field.key} className="inline-flex min-w-0 items-baseline gap-1 text-[11px]">
+													<span className="shrink-0 text-muted-foreground">{field.label}</span>
+													<span
+														className={cn("max-w-48 truncate", linked ? "font-medium text-primary" : "text-foreground")}
+														title={field.value}
+													>
+														{field.type === "date" ? field.value.slice(0, 10) : field.value}
+													</span>
 												</span>
-											</span>
-										);
-									})}
-								</span>
-							</li>
-						))}
-					</ul>
-				</div>
-			))}
+											);
+										})}
+									</span>
+								</li>
+							))}
+						</ul>
+					</TabsContent>
+				))}
+			</Tabs>
 			<p className="flex items-center gap-1 text-[11px] text-muted-foreground">
 				<Table2 className="size-3 shrink-0" aria-hidden="true" />
 				高亮的值是和这份档案相同的取值。
