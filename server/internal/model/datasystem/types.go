@@ -407,9 +407,11 @@ type Attribute struct {
 // SubjectTypeSchema 是一个主体类型的字段定义,映射编辑器用它把字段选择变成下拉。
 // Label 是类型的中文名,取自没有字段值的占位档案(如「人」「房」);没有占位时为空。
 type SubjectTypeSchema struct {
-	Type   string               `json:"type"`
-	Label  string               `json:"label,omitempty"`
-	Fields []SubjectFieldSchema `json:"fields"`
+	Type  string `json:"type"`
+	Label string `json:"label,omitempty"`
+	// DefinitionID 是停用的「类型定义」档案 id:它只承载字段结构与类型名,不在清单里出现。
+	DefinitionID string               `json:"definitionId,omitempty"`
+	Fields       []SubjectFieldSchema `json:"fields"`
 }
 
 // SubjectFieldSchema 是字段的业务键与显示名;业务键写进映射,显示名给用户看。

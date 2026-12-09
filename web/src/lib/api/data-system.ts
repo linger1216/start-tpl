@@ -377,7 +377,13 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 }
 
 export type SubjectFieldSchema = { key: string; label?: string; type: string };
-export type SubjectTypeSchema = { type: string; label?: string; fields: SubjectFieldSchema[] };
+export type SubjectTypeSchema = {
+	type: string;
+	label?: string;
+	/** 停用的「类型定义」档案 id:改类型名、删空类型都动它。 */
+	definitionId?: string;
+	fields: SubjectFieldSchema[];
+};
 
 export const dataApi = {
 	sources: dataResource<DataSource, DataSourceInput>("/data-sources"),

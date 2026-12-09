@@ -281,7 +281,7 @@ func ListSubjects(ctx context.Context, filter ListFilter) ([]Subject, int, error
 func ListSubjectTypes(ctx context.Context) ([]SubjectTypeSchema, error) {
 	var rows []entity.DataSubject
 	if err := dao.DataSubject.Ctx(ctx).
-		Fields("id, subject_name, subject_type, attrs_json").
+		Fields("id, subject_name, subject_type, status, attrs_json").
 		OrderAsc("subject_type").OrderAsc("created_at").
 		Scan(&rows); err != nil {
 		return nil, err
@@ -294,9 +294,16 @@ func ListSubjectTypes(ctx context.Context) ([]SubjectTypeSchema, error) {
 		}
 		schema := index[subjectType]
 		if schema == nil {
-			// 每个类型最早建的那份档案当类型的显示名(如「人」「房」「企」「地点」)。
-			schema = &SubjectTypeSchema{Type: subjectType, Label: strings.TrimSpace(row.SubjectName), Fields: []SubjectFieldSchema{}}
+			// 类型名优先用停用的「类型定义」档案;没有时退回最早建的那份档案(如「人」「房」)。
+			schema = &SubjectTypeSchema{Type: subjectType, Fields: []SubjectFieldSchema{}}
 			index[subjectType] = schema
+		}
+		if row.Status == 0 && !strings.Contains(row.AttrsJson, `"value"`) {
+			// 类型定义档案(停用且没有任何值):名字就是类型名,id 用来改名与删除。
+			schema.Label = strings.TrimSpace(row.SubjectName)
+			schema.DefinitionID = row.Id
+		} else if schema.Label == "" && schema.DefinitionID == "" {
+			schema.Label = strings.TrimSpace(row.SubjectName)
 		}
 		if row.AttrsJson == "" {
 			continue

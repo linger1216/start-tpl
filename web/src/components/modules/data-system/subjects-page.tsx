@@ -1,13 +1,26 @@
 import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowLeft, Building2, FolderOpen, Home, Info, Library, MapPin, Plus, Users } from "lucide-react";
+import {
+	ArrowLeft,
+	Building2,
+	FolderOpen,
+	Home,
+	Info,
+	Library,
+	MapPin,
+	Pencil,
+	Plus,
+	Trash2,
+	Users,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
+import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
 import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
-import { ActionButton } from "#/components/ui/action-button";
+import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { DetailRow } from "#/components/ui/detail-row";
@@ -316,6 +329,47 @@ const TYPE_ICONS: Record<string, typeof Users> = {
 
 /** 主体类型的卡片栅格:版式与「我的任务」的卡片一致 —— 卡片本身可点,按钮浮在上层。 */
 function SubjectTypeCards({ types, onOpen }: { types: SubjectTypeSchema[]; onOpen: (type: string) => void }) {
+	const queryClient = useQueryClient();
+	const [renaming, setRenaming] = useState<{ type: SubjectTypeSchema; label: string } | null>(null);
+	const [removing, setRemoving] = useState<{ type: SubjectTypeSchema; count: number } | null>(null);
+	const refresh = () => {
+		void queryClient.invalidateQueries({ queryKey: dataApi.subjectTypes.all.queryOptions().queryKey });
+		void queryClient.invalidateQueries({ queryKey: dataApi.subjects.queryKey });
+	};
+	const save = useMutation({
+		...dataApi.subjects.save.mutationOptions(),
+		onSuccess: () => {
+			toast.success("已保存");
+			setRenaming(null);
+			refresh();
+		},
+		onError: (error) => toast.error(toApiError(error).message),
+	});
+	const remove = useMutation({
+		...dataApi.subjects.remove.mutationOptions(),
+		onSuccess: () => {
+			toast.success("已删除");
+			setRemoving(null);
+			refresh();
+		},
+		onError: (error) => toast.error(toApiError(error).message),
+	});
+	// 改名写进类型定义档案;没有定义档案时补建一份(只带字段结构,不出现数据)。
+	function renameType(type: SubjectTypeSchema, label: string) {
+		const name = label.trim();
+		if (!name) return;
+		if (type.definitionId) {
+			save.mutate({
+				id: type.definitionId,
+				input: { subjectName: name, subjectType: type.type, attrs: {}, status: 0 },
+			});
+			return;
+		}
+		const attrs = Object.fromEntries(
+			type.fields.map((field) => [field.key, { type: field.type as SubjectAttribute["type"], label: field.label }]),
+		);
+		save.mutate({ input: { subjectName: name, subjectType: type.type, attrs, status: 0 } });
+	}
 	// 每个类型各查一次总数(每页 1 行),数量少,够用。
 	const counts = useQueries({
 		queries: types.map((type) => ({
@@ -361,14 +415,65 @@ function SubjectTypeCards({ types, onOpen }: { types: SubjectTypeSchema[]; onOpe
 						type={type}
 						count={counts[index]?.data ?? 0}
 						onOpen={() => onOpen(type.type)}
+						onRename={() => setRenaming({ type, label: type.label || type.type })}
+						onRemove={(count) => {
+							if (count > 0) {
+								toast.error(`「${type.label || type.type}」还有 ${count} 份档案，先删除档案再删类型`);
+								return;
+							}
+							setRemoving({ type, count });
+						}}
 					/>
 				))}
 			</div>
+			{renaming ? (
+				<DataEditorDialog
+					title="修改类型名称"
+					description="类型名只影响卡片与页签上的显示,不会改动档案里的字段。"
+					pending={save.isPending}
+					error={save.isError ? toApiError(save.error).message : null}
+					onCancel={() => setRenaming(null)}
+					onSubmit={() => renameType(renaming.type, renaming.label)}
+				>
+					<Input
+						aria-label="类型名称"
+						value={renaming.label}
+						autoFocus
+						onChange={(event) => setRenaming({ ...renaming, label: event.target.value })}
+					/>
+				</DataEditorDialog>
+			) : null}
+			<ConfirmDialog
+				open={Boolean(removing)}
+				onOpenChange={(open) => {
+					if (!open && !remove.isPending) setRemoving(null);
+				}}
+				title={removing ? `删除类型「${removing.type.label || removing.type.type}」？` : "删除类型"}
+				description="只会删除类型定义,不会删除任何档案。"
+				isPending={remove.isPending}
+				confirmText="删除"
+				onConfirm={() => {
+					if (removing?.type.definitionId) remove.mutate(removing.type.definitionId);
+					else setRemoving(null);
+				}}
+			/>
 		</>
 	);
 }
 
-function SubjectTypeCard({ type, count, onOpen }: { type: SubjectTypeSchema; count: number; onOpen: () => void }) {
+function SubjectTypeCard({
+	type,
+	count,
+	onOpen,
+	onRename,
+	onRemove,
+}: {
+	type: SubjectTypeSchema;
+	count: number;
+	onOpen: () => void;
+	onRename: () => void;
+	onRemove: (count: number) => void;
+}) {
 	const fields = type.fields ?? [];
 	const Icon = TYPE_ICONS[type.type] ?? FolderOpen;
 	const label = type.label || type.type;
@@ -401,6 +506,14 @@ function SubjectTypeCard({ type, count, onOpen }: { type: SubjectTypeSchema; cou
 				<span>{fields.length} 个字段</span>
 				<span className="ml-auto inline-flex items-center gap-1">
 					<Users className="size-3" aria-hidden />共 {count} 份
+				</span>
+				<span className="relative z-10 flex shrink-0 items-center gap-1">
+					<ActionIconButton label={`修改${label}的类型名`} onClick={onRename}>
+						<Pencil className="size-3.5" />
+					</ActionIconButton>
+					<ActionIconButton label={`删除类型${label}`} tone="danger" onClick={() => onRemove(count)}>
+						<Trash2 className="size-3.5" />
+					</ActionIconButton>
 				</span>
 			</div>
 		</Card>
