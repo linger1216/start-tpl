@@ -215,6 +215,8 @@ const (
 	SyncTriggerHook     = "hook"
 	SyncTriggerSchedule = "schedule"
 	SyncTriggerManual   = "manual"
+	// SyncTriggerImport 是原始数据导入完成后顺带触发的建档。
+	SyncTriggerImport = "import"
 
 	SyncStatusPending = "pending"
 	SyncStatusRunning = "running"

@@ -1017,22 +1017,19 @@ function SourceDetails({ record }: { record: DataSource }) {
 					</span>
 				</DetailRow>
 				{record.lastSyncError ? <DetailRow label="同步失败">{record.lastSyncError}</DetailRow> : null}
-				{type !== "excel" ? (
-					<DetailRow label="同步动作">
-						<Button variant="outline" size="sm" onClick={() => setSyncOpen(true)}>
-							<RefreshCw className="size-3.5" /> 同步记录与推送地址
-						</Button>
-					</DetailRow>
-				) : null}
+				<DetailRow label={type === "excel" ? "建档动作" : "同步动作"}>
+					<Button variant="outline" size="sm" onClick={() => setSyncOpen(true)}>
+						<RefreshCw className="size-3.5" /> {type === "excel" ? "建档记录" : "同步记录与推送地址"}
+					</Button>
+				</DetailRow>
 			</div>
-			{type !== "excel" ? (
-				<SourceSyncDialog
-					open={syncOpen}
-					sourceId={record.id}
-					sourceName={record.name}
-					onClose={() => setSyncOpen(false)}
-				/>
-			) : null}
+			<SourceSyncDialog
+				open={syncOpen}
+				sourceId={record.id}
+				sourceName={record.name}
+				excel={type === "excel"}
+				onClose={() => setSyncOpen(false)}
+			/>
 			<DetailTable
 				title={`有效列（按${headerLabel}顺序）`}
 				count={fields.length}
@@ -1098,9 +1095,7 @@ export function DataSourcesPage({ openId }: { openId?: string }) {
 					key: "sync",
 					label: "最近同步",
 					render: (row) =>
-						row.sourceType === "excel" ? (
-							<span className="text-xs text-muted-foreground/60">—</span>
-						) : row.lastSyncStatus ? (
+						row.lastSyncStatus ? (
 							<span className="flex items-center gap-1.5">
 								<SyncStatusTag status={row.lastSyncStatus} />
 								{row.lastSyncedAt ? <span className="text-xs text-muted-foreground">{row.lastSyncedAt}</span> : null}
@@ -1113,13 +1108,13 @@ export function DataSourcesPage({ openId }: { openId?: string }) {
 			]}
 			Editor={SourceEditor}
 			Details={SourceDetails}
-			extraAction={(row) => (row.sourceType === "excel" ? null : <SyncNowButton sourceId={row.id} />)}
+			extraAction={(row) => <SyncNowButton sourceId={row.id} label={row.sourceType === "excel" ? "建档" : "同步"} />}
 		/>
 	);
 }
 
 /** 行内「立即同步」:入队后由后台 worker 执行,关闭后刷新列表看到最新状态。 */
-function SyncNowButton({ sourceId }: { sourceId: string }) {
+function SyncNowButton({ sourceId, label }: { sourceId: string; label: string }) {
 	const client = useQueryClient();
 	const request = useMutation({
 		...dataApi.syncRuns.request.mutationOptions(),
@@ -1131,8 +1126,8 @@ function SyncNowButton({ sourceId }: { sourceId: string }) {
 		onError: (error) => toast.error(toApiError(error).message),
 	});
 	return (
-		<ActionButton aria-label="立即同步" disabled={request.isPending} onClick={() => request.mutate(sourceId)}>
-			{request.isPending ? "同步中…" : "同步"}
+		<ActionButton aria-label={`立即${label}`} disabled={request.isPending} onClick={() => request.mutate(sourceId)}>
+			{request.isPending ? "排队中…" : label}
 		</ActionButton>
 	);
 }

@@ -24,6 +24,7 @@ export const TRIGGER_LABELS: Record<string, string> = {
 	hook: "接口推送",
 	schedule: "定时",
 	manual: "手动",
+	import: "导入",
 };
 
 /**
@@ -32,7 +33,16 @@ export const TRIGGER_LABELS: Record<string, string> = {
  * 推送地址由「页面地址 + 数据源 id」拼出来,口令只在生成时显示一次 —— 服务端存的是原文,
  * 但读接口一律打码,所以复制只能靠刚生成的那一次。
  */
-export function SourceSyncPanel({ sourceId, sourceName }: { sourceId: string; sourceName: string }) {
+export function SourceSyncPanel({
+	sourceId,
+	sourceName,
+	excel = false,
+}: {
+	sourceId: string;
+	sourceName: string;
+	/** Excel 源没有外部拉取,只有「用已导入的原始行建档」。 */
+	excel?: boolean;
+}) {
 	const client = useQueryClient();
 	const canSync = useHasPerm("sys:data_source:sync");
 	const canEdit = useHasPerm("sys:data_source:edit");
@@ -72,7 +82,7 @@ export function SourceSyncPanel({ sourceId, sourceName }: { sourceId: string; so
 					</Button>
 					{canSync ? (
 						<Button size="sm" disabled={request.isPending} onClick={() => request.mutate(sourceId)}>
-							{request.isPending ? "提交中…" : "立即同步"}
+							{request.isPending ? "提交中…" : excel ? "立即建档" : "立即同步"}
 						</Button>
 					) : null}
 				</div>
@@ -80,7 +90,11 @@ export function SourceSyncPanel({ sourceId, sourceName }: { sourceId: string; so
 			{runs.isPending ? <Spinner className="size-4" /> : null}
 			{runs.isError ? <p className="text-xs text-destructive">{toApiError(runs.error).message}</p> : null}
 			{!runs.isPending && rows.length === 0 ? (
-				<p className="text-xs text-muted-foreground">还没有同步记录 —— 点「立即同步」或等定时调度触发。</p>
+				<p className="text-xs text-muted-foreground">
+					{excel
+						? "还没有建档记录 —— 导入原始数据会自动跑一次，也可以点「立即建档」。"
+						: "还没有同步记录 —— 点「立即同步」或等定时调度触发。"}
+				</p>
 			) : null}
 			{rows.length > 0 ? (
 				<div className="grid gap-1">
@@ -108,7 +122,7 @@ export function SourceSyncPanel({ sourceId, sourceName }: { sourceId: string; so
 				</div>
 			) : null}
 
-			{canEdit ? (
+			{canEdit && !excel ? (
 				<div className="grid gap-2 rounded-md border border-border/60 p-3">
 					<div className="flex flex-wrap items-center justify-between gap-2">
 						<div>
@@ -189,22 +203,30 @@ export function SourceSyncDialog({
 	open,
 	sourceId,
 	sourceName,
+	excel = false,
 	onClose,
 }: {
 	open: boolean;
 	sourceId: string;
 	sourceName: string;
+	excel?: boolean;
 	onClose: () => void;
 }) {
 	return (
 		<Dialog open={open} onOpenChange={(next) => !next && onClose()}>
 			<DialogContent className="sm:max-w-3xl">
 				<DialogHeader>
-					<DialogTitle>同步 · {sourceName}</DialogTitle>
-					<DialogDescription>手动触发一次同步，查看运行记录与外部推送地址。</DialogDescription>
+					<DialogTitle>
+						{excel ? "建档" : "同步"} · {sourceName}
+					</DialogTitle>
+					<DialogDescription>
+						{excel
+							? "用已导入的原始数据跑一次建档，并查看运行记录。"
+							: "手动触发一次同步，查看运行记录与外部推送地址。"}
+					</DialogDescription>
 				</DialogHeader>
 				<DialogBody>
-					<SourceSyncPanel sourceId={sourceId} sourceName={sourceName} />
+					<SourceSyncPanel sourceId={sourceId} sourceName={sourceName} excel={excel} />
 				</DialogBody>
 				<DialogFooter>
 					<Button variant="outline" onClick={onClose}>

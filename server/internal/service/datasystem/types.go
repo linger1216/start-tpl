@@ -12,6 +12,7 @@ const (
 	SyncTriggerHook     = datasystem.SyncTriggerHook
 	SyncTriggerSchedule = datasystem.SyncTriggerSchedule
 	SyncTriggerManual   = datasystem.SyncTriggerManual
+	SyncTriggerImport   = datasystem.SyncTriggerImport
 
 	SyncStatusPending = datasystem.SyncStatusPending
 	SyncStatusRunning = datasystem.SyncStatusRunning

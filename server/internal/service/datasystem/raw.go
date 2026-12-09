@@ -139,38 +139,45 @@ func ImportRawRecords(ctx context.Context, actor Actor, sourceID, fileName, cont
 		return RawImportResult{}, gerror.NewCode(consts.CodeBadRequest, issues[0].Message)
 	}
 
-	dataWrites.Lock()
-	defer dataWrites.Unlock()
 	result := RawImportResult{}
-	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-		if replace {
-			count, err := dao.DataRawRecord.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Count()
-			if err != nil {
-				return err
+	// 锁只包住写库;后面入队同步也要拿这把锁,不能和它一起持有。
+	err = func() error {
+		dataWrites.Lock()
+		defer dataWrites.Unlock()
+		return dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+			if replace {
+				count, err := dao.DataRawRecord.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Count()
+				if err != nil {
+					return err
+				}
+				result.Replaced = count
+				if _, err = dao.DataRawRecord.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Delete(); err != nil {
+					return err
+				}
 			}
-			result.Replaced = count
-			if _, err = dao.DataRawRecord.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Delete(); err != nil {
-				return err
+			for _, row := range rows {
+				cells, err := json.Marshal(row.cells)
+				if err != nil {
+					return err
+				}
+				_, err = dao.DataRawRecord.Ctx(ctx).TX(tx).Data(do.DataRawRecord{
+					Id: ids.New(), SourceId: sourceID, CellsJson: string(cells),
+					Status: 1, CreatedBy: actor.ID, UpdatedBy: actor.ID,
+				}).Insert()
+				if err != nil {
+					return err
+				}
+				result.Inserted++
 			}
-		}
-		for _, row := range rows {
-			cells, err := json.Marshal(row.cells)
-			if err != nil {
-				return err
-			}
-			_, err = dao.DataRawRecord.Ctx(ctx).TX(tx).Data(do.DataRawRecord{
-				Id: ids.New(), SourceId: sourceID, CellsJson: string(cells),
-				Status: 1, CreatedBy: actor.ID, UpdatedBy: actor.ID,
-			}).Insert()
-			if err != nil {
-				return err
-			}
-			result.Inserted++
-		}
-		return nil
-	})
+			return nil
+		})
+	}()
 	if err != nil {
 		return RawImportResult{}, err
+	}
+	// 导入就是 Excel 源的触发契机:排一次建档,失败不影响导入结果(可能还没配治理)。
+	if _, err := RequestSync(ctx, actor, sourceID, SyncTriggerImport); err != nil {
+		_ = err
 	}
 	return result, nil
 }

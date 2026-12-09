@@ -42,7 +42,14 @@ func RequestSync(ctx context.Context, actor Actor, sourceID, trigger string) (Sy
 		return SyncRun{}, err
 	}
 	if source.SourceType == SourceTypeExcel {
-		return SyncRun{}, gerror.NewCode(consts.CodeBadRequest, "Excel 数据源请通过导入文件写入原始数据")
+		// Excel 不拉取,直接用已经导入的原始行建档;行还没导就先提示。
+		hasRows, err := dao.DataRawRecord.Ctx(ctx).Where("source_id", sourceID).WhereNull("deleted_at").Count()
+		if err != nil {
+			return SyncRun{}, err
+		}
+		if hasRows == 0 {
+			return SyncRun{}, gerror.NewCode(consts.CodeBadRequest, "请先在「原始数据」页导入 Excel")
+		}
 	}
 	if err = ValidateSource(source.SourceType, source.Config); err != nil {
 		return SyncRun{}, configError(err)
@@ -284,7 +291,16 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	}
 
 	win := sourceWindow(source, started)
-	rows, truncated, issues, err := FetchRows(ctx, source, win)
+	var rows []windowRow
+	var truncated bool
+	var issues []Issue
+	if source.SourceType == SourceTypeExcel {
+		// Excel 源的契机就是「导入」:不取数,直接把库里现有原始行跑一遍建档。
+		rows, err = existingRawRows(ctx, source.ID)
+		win = nil
+	} else {
+		rows, truncated, issues, err = FetchRows(ctx, source, win)
+	}
 	if err != nil {
 		return finishSync(ctx, runID, started, 0, 0, 0, false, err)
 	}
@@ -319,10 +335,13 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 		return finishSync(ctx, runID, started, len(rows), 0, 0, false, nil)
 	}
 
-	if err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-		return replaceRawRows(ctx, tx, source, actor, rows, win)
-	}); err != nil {
-		return finishSync(ctx, runID, started, len(rows), 0, 0, false, err)
+	// Excel 的原始行就是本次的数据,不用重写;其它源按窗口/全量替换。
+	if source.SourceType != SourceTypeExcel {
+		if err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+			return replaceRawRows(ctx, tx, source, actor, rows, win)
+		}); err != nil {
+			return finishSync(ctx, runID, started, len(rows), 0, 0, false, err)
+		}
 	}
 
 	cells := make([]map[string]string, 0, len(rows))
@@ -560,4 +579,22 @@ func rowsFingerprint(rows []windowRow) string {
 	sort.Strings(lines)
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\x1d")))
 	return hex.EncodeToString(sum[:])
+}
+
+// existingRawRows 读出库里已导入的原始行,供 Excel 源「导入即建档」使用。
+func existingRawRows(ctx context.Context, sourceID string) ([]windowRow, error) {
+	var records []entity.DataRawRecord
+	if err := dao.DataRawRecord.Ctx(ctx).Where("source_id", sourceID).
+		OrderAsc("created_at").OrderAsc("id").Scan(&records); err != nil {
+		return nil, err
+	}
+	rows := make([]windowRow, 0, len(records))
+	for _, record := range records {
+		cells := map[string]string{}
+		if err := json.Unmarshal([]byte(record.CellsJson), &cells); err != nil {
+			return nil, err
+		}
+		rows = append(rows, windowRow{Cells: cells})
+	}
+	return rows, nil
 }
