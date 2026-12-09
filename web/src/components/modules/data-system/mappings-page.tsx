@@ -43,10 +43,11 @@ const writeModes = [
 	{ value: "fill_empty", label: "仅填空值" },
 	{ value: "overwrite", label: "覆盖（无条件写入）" },
 ] as const;
+// 三种存在方式用「更新 / 新建」两个动词区分,避免前两版措辞太像。
 const presenceModes = [
-	{ value: "any", label: "不存在则创建" },
-	{ value: "existing", label: "仅写入已有字段" },
-	{ value: "missing", label: "仅在不存在时创建" },
+	{ value: "any", label: "更新或新建" },
+	{ value: "existing", label: "只更新已有" },
+	{ value: "missing", label: "只新建缺失" },
 ] as const;
 const writeModeLabels: Record<string, string> = {
 	update: "更新不同值",
@@ -54,9 +55,9 @@ const writeModeLabels: Record<string, string> = {
 	overwrite: "覆盖",
 };
 const presenceLabels: Record<string, string> = {
-	any: "不存在则创建",
-	existing: "仅写入已有字段",
-	missing: "仅在不存在时创建",
+	any: "更新或新建",
+	existing: "只更新已有",
+	missing: "只新建缺失",
 };
 
 function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataMapping, DataMappingInput>) {
@@ -196,7 +197,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		const fieldMap = Object.fromEntries(
 			writes.map(({ data }) => {
 				if (!dataOptions.some((option) => option.value === data.from)) throw new Error("请选择有效的数据源字段");
-				// 「仅在不存在时创建」允许不选写入字段:用数据源字段名建新字段。
+				// 「只新建缺失」允许不选写入字段:用数据源字段名建新字段。
 				const target = data.presence === "missing" ? data.target || data.from : requiredText(data.target, "写入字段");
 				return [target, { from: data.from, writeMode: data.writeMode, presence: data.presence }];
 			}),
@@ -479,7 +480,7 @@ function MappingDetails({ record }: { record: DataMapping }) {
 							{target}
 						</span>,
 						<span key="m">{writeModeLabels[rule.writeMode ?? "update"] ?? "更新不同值"}</span>,
-						<span key="p">{presenceLabels[rule.presence ?? "any"] ?? "不存在则创建"}</span>,
+						<span key="p">{presenceLabels[rule.presence ?? "any"] ?? "更新或新建"}</span>,
 					],
 				}))}
 			/>

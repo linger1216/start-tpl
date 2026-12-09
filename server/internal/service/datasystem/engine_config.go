@@ -294,7 +294,7 @@ var writeModes = map[string]bool{
 	writeModeOverwrite: true,
 }
 
-// presences 决定字段不存在时怎么办:都不限(空/any)、只写已有字段、只在不存在时创建。
+// presences 决定字段不存在时怎么办:更新或新建(空/any)、只更新已有、只新建缺失。
 var presences = map[string]bool{
 	"":               true,
 	presenceAny:      true,
