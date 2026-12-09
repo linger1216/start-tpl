@@ -248,12 +248,9 @@ func ValidateMapping(output OutputSchema, mapping MappingConfig) error {
 		return fmt.Errorf("至少配置一个查找策略及一个写入属性")
 	}
 	strategyKeys := make(map[string]bool, len(mapping.MatchStrategies))
-	for index, strategy := range mapping.MatchStrategies {
+	for _, strategy := range mapping.MatchStrategies {
 		if !validRuleKey(strategy.Key) || strategyKeys[strategy.Key] || len(strategy.Match) == 0 {
 			return fmt.Errorf("查找策略名称不能重复，每个策略至少需要一个条件")
-		}
-		if strategy.Primary && index != 0 {
-			return fmt.Errorf("主查找策略需要排在首位")
 		}
 		strategyKeys[strategy.Key] = true
 		for _, fieldKey := range sortedRuleKeys(strategy.Match) {

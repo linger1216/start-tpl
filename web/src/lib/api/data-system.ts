@@ -166,7 +166,7 @@ export type DataPipelineInput = {
 export type DataPipeline = DataPipelineInput & ResourceRow;
 
 type WriteMode = "update" | "fill_empty" | "create_missing" | "overwrite";
-export type MatchStrategy = { key: string; primary?: boolean; match: Record<string, string> };
+export type MatchStrategy = { key: string; match: Record<string, string> };
 export type FieldMapping = { from: string; writeMode?: WriteMode };
 export type DataMappingInput = {
 	name: string;

@@ -127,7 +127,7 @@ func rowSignature(pairs []matchPair, fields map[string]GovernedValue) (string, b
 
 func findSubject(compiled compiledMapping, row GovernedRow, matched map[string]struct{}) (*Subject, *Issue) {
 	mapping := compiled.mapping
-	for index, strategy := range compiled.strategies {
+	for _, strategy := range compiled.strategies {
 		signature, complete := rowSignature(strategy.pairs, row.Values)
 		if !complete {
 			continue
@@ -143,26 +143,10 @@ func findSubject(compiled compiledMapping, row GovernedRow, matched map[string]s
 			issue := mappingIssue("ambiguous_subject", fmt.Sprintf("策略「%s」命中 %d 条档案", strategy.key, len(hits)), mapping.ID, "", row.Row)
 			return nil, &issue
 		}
-		subject := hits[0]
-		if index > 0 && mapping.Mapping.MatchStrategies[0].Primary && conflictsWithPrimary(compiled.strategies[0].pairs, subject, row) {
-			issue := mappingIssue("primary_conflict", fmt.Sprintf("策略「%s」匹配的档案与主标识不一致", strategy.key), mapping.ID, "", row.Row)
-			return nil, &issue
-		}
-		return subject, nil
+		return hits[0], nil
 	}
 	issue := mappingIssue("subject_not_found", "未找到符合查找条件的主体档案", mapping.ID, "", row.Row)
 	return nil, &issue
-}
-
-func conflictsWithPrimary(pairs []matchPair, subject *Subject, row GovernedRow) bool {
-	for _, pair := range pairs {
-		field := row.Values[pair.output]
-		attr := subject.Attrs[pair.attribute]
-		if !EmptyValue(field.Value) && !EmptyValue(attr.Value) && (field.Type != attr.Type || !EqualValue(field.Value, attr.Value)) {
-			return true
-		}
-	}
-	return false
 }
 
 func rowCandidates(fileName string, source Source, pipeline Pipeline, compiled compiledMapping, row GovernedRow, subject *Subject) ([]fieldCandidate, []Issue) {

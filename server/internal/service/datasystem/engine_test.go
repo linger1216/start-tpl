@@ -156,7 +156,7 @@ func TestConfigurationReferencesRespectGovernanceOrder(t *testing.T) {
 	}
 }
 
-func TestComputePreviewMatchesFallbackAndGuardsPrimary(t *testing.T) {
+func TestComputePreviewFallsBackToLaterStrategy(t *testing.T) {
 	mapping := engineTestMapping()
 	first := engineTestSubject("first", "H001", "东庭", "1")
 	second := engineTestSubject("second", "H002", "西庭", "1")
@@ -166,11 +166,15 @@ func TestComputePreviewMatchesFallbackAndGuardsPrimary(t *testing.T) {
 		{Row: 4, Values: engineTestValues(map[string]string{"片区": "\"西庭\"", "幢": "\"1\"", "门牌": "\"14号\""})},
 	}
 	changes, issues, matched := ComputePreview("房屋.xlsx", Source{ID: "src", Name: "房屋台账", Config: SourceConfig{Excel: &ExcelSource{Sheet: "房屋"}}}, Pipeline{ID: "p"}, []Mapping{mapping}, []Subject{second, first}, rows)
-	if len(changes) != 2 || changes[0].SubjectID != "first" || changes[0].Source.Row != 2 || changes[0].Source.OutputField != "门牌" || changes[1].SubjectID != "second" || changes[1].Source.Row != 4 {
+	// 第 3 行主策略没命中,退到地址策略命中 second;第 3、4 行都要写同一个字段,冲突后都丢弃。
+	if len(changes) != 1 || changes[0].SubjectID != "first" || changes[0].Source.Row != 2 || changes[0].Source.OutputField != "门牌" {
 		t.Fatalf("changes=%+v", changes)
 	}
-	if len(matched) != 2 || matched[0] != "first" || matched[1] != "second" || len(issues) != 1 || issues[0].Code != "primary_conflict" || issues[0].Row != 3 {
-		t.Fatalf("issues=%+v matched=%v", issues, matched)
+	if len(matched) != 2 || matched[0] != "first" || matched[1] != "second" {
+		t.Fatalf("matched=%v", matched)
+	}
+	if len(issues) != 2 || issues[0].Code != "field_conflict" || issues[1].Code != "field_conflict" {
+		t.Fatalf("issues=%+v", issues)
 	}
 }
 
@@ -279,7 +283,7 @@ func engineTestMapping() Mapping {
 		ID: "m", TargetSubjectType: "house",
 		Mapping: MappingConfig{
 			MatchStrategies: []MatchStrategy{
-				{Key: "A", Primary: true, Match: map[string]string{"编码": "编码"}},
+				{Key: "A", Match: map[string]string{"编码": "编码"}},
 				{Key: "B", Match: map[string]string{"地址": "标准地址"}},
 				{Key: "C", Match: map[string]string{"地址": "片区", "楼号": "幢"}},
 			},

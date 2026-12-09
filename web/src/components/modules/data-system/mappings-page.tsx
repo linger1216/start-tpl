@@ -6,7 +6,6 @@ import { Alert } from "#/components/ui/alert";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { SearchSelect } from "#/components/ui/search-select";
-import { Switch } from "#/components/ui/switch";
 import { Tag } from "#/components/ui/tag";
 import {
 	type DataMapping,
@@ -32,11 +31,11 @@ import {
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
 
 type FieldPair = { target: string; from: string };
-type StrategyDraft = { key: string; primary: boolean; pairs: RuleRow<FieldPair>[] };
+type StrategyDraft = { key: string; pairs: RuleRow<FieldPair>[] };
 type WriteDraft = FieldPair & { writeMode: NonNullable<FieldMapping["writeMode"]> };
 
 const emptyPair = (): FieldPair => ({ target: "", from: "" });
-const emptyStrategy = (): StrategyDraft => ({ key: "", primary: false, pairs: [ruleRow(emptyPair())] });
+const emptyStrategy = (): StrategyDraft => ({ key: "", pairs: [ruleRow(emptyPair())] });
 const emptyWrite = (): WriteDraft => ({ ...emptyPair(), writeMode: "update" });
 const writeModes = [
 	{ value: "update", label: "更新不同值" },
@@ -63,7 +62,6 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			? initial.mapping.matchStrategies.map((strategy) =>
 					ruleRow({
 						key: strategy.key,
-						primary: strategy.primary ?? false,
 						pairs: Object.entries(strategy.match).map(([target, from]) => ruleRow({ target, from })),
 					}),
 				)
@@ -152,7 +150,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			const key = requiredText(data.key, "策略名称");
 			if (!data.pairs.length) throw new Error(`策略「${key}」需要至少一个匹配条件`);
 			const match = Object.fromEntries(validatePairs(data.pairs).map(({ target, from }) => [target, from]));
-			return { key, primary: data.primary, match };
+			return { key, match };
 		});
 		uniqueText(
 			matchStrategies.map((strategy) => strategy.key),
@@ -226,7 +224,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 				</div>
 				{strategies.map((row, index) => (
 					<div key={row.id} className="space-y-2 rounded-md border border-border p-2">
-						<div className="grid grid-cols-[6rem_minmax(0,1fr)_5.5rem_auto] items-center gap-2">
+						<div className="grid grid-cols-[6rem_minmax(0,1fr)_auto] items-center gap-2">
 							<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
 								<Tag variant="secondary" className="px-1.5 text-xs tabular-nums">
 									{index + 1}
@@ -245,25 +243,6 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 									)
 								}
 							/>
-							<span className="flex items-center justify-end gap-1.5 text-xs text-muted-foreground">
-								<Switch
-									aria-label="主标识策略"
-									checked={row.data.primary}
-									disabled={index !== 0}
-									onCheckedChange={(primary) =>
-										setStrategies((prev) =>
-											prev.map((item) =>
-												item.id === row.id
-													? { ...item, data: { ...item.data, primary } }
-													: primary
-														? { ...item, data: { ...item.data, primary: false } }
-														: item,
-											),
-										)
-									}
-								/>
-								主标识
-							</span>
 							<span className="flex items-center justify-end gap-1">
 								<ActionIconButton
 									label={`上移策略 ${index + 1}`}
@@ -400,11 +379,6 @@ function MappingDetails({ record }: { record: DataMapping }) {
 						<RowIndex key="i" index={index} />,
 						<span key="s" className="flex items-center gap-1.5">
 							<span className="truncate">{strategy.key}</span>
-							{strategy.primary ? (
-								<Tag variant="outline" className="px-1.5 text-xs">
-									主标识
-								</Tag>
-							) : null}
 						</span>,
 						<span key="t" className="truncate font-mono text-xs" title={target}>
 							{target}

@@ -339,11 +339,10 @@ type Pipeline struct {
 
 // MatchStrategy 是一条定位档案的策略。
 // Match 的键是主体档案属性(业务键),值是本治理的输出字段 Key —— 方向不能反。
-// 多条策略里 Primary 为真的那条必须排在最前,它决定歧义时用哪组值。
+// 多条策略按顺序尝试,先命中先用。
 type MatchStrategy struct {
-	Key     string            `json:"key"`
-	Primary bool              `json:"primary,omitempty"`
-	Match   map[string]string `json:"match"`
+	Key   string            `json:"key"`
+	Match map[string]string `json:"match"`
 }
 
 // FieldMap 是一条写入规则。From 是治理输出字段 Key;
