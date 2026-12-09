@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { Library } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
 import { ActionButton } from "#/components/ui/action-button";
@@ -56,7 +56,7 @@ const emptyAttribute = (): AttributeDraft => ({
 	lookup: false,
 });
 
-function SubjectEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSubject, DataSubjectInput>) {
+function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataSubject, DataSubjectInput>) {
 	// 已有类型给下拉参考:手填新编码仍然允许,但多数情况是从已有类型里选。
 	const known = useQuery({ ...dataApi.subjects.all.queryOptions({}), select: (rows) => uniqueTypes(rows) });
 	const knownTypes = known.data ?? [];
@@ -70,6 +70,14 @@ function SubjectEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSubje
 			ruleRow({ ...emptyAttribute(), key, keyEdited: true, label: value.label ?? "", ...value, original: value }),
 		),
 	);
+
+	// 从数据流程页「未配置」点进来:直接把主体类型填好。
+	const prefilled = useRef(false);
+	useEffect(() => {
+		if (!prefill || initial || prefilled.current) return;
+		prefilled.current = true;
+		setBasics((previous) => ({ ...previous, subjectType: previous.subjectType || prefill }));
+	}, [prefill, initial]);
 
 	function saveSubject() {
 		const subjectName = requiredText(basics.subjectName, "名称");
@@ -291,11 +299,20 @@ function SubjectDetails({ record }: { record: DataSubject }) {
 	);
 }
 
-export function DataSubjectsPage({ openId, subjectType }: { openId?: string; subjectType?: string }) {
+export function DataSubjectsPage({
+	openId,
+	subjectType,
+	createType,
+}: {
+	openId?: string;
+	subjectType?: string;
+	createType?: string;
+}) {
 	return (
 		<DataResourcePage
 			openId={openId}
 			initialSubjectType={subjectType}
+			createId={createType}
 			title="主体档案"
 			description="手工建立主体，维护档案字段和查找标识，查看每个字段的变更来源。"
 			Icon={Library}

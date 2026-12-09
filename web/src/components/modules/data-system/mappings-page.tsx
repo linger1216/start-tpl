@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, ListChecks, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { DetailRow } from "#/components/ui/detail-row";
@@ -44,7 +44,7 @@ const writeModes = [
 	{ value: "fill_empty", label: "仅填空值" },
 ] as const;
 
-function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMapping, DataMappingInput>) {
+function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataMapping, DataMappingInput>) {
 	const [basics, setBasics] = useState(() => ({
 		name: initial?.name ?? "",
 		pipelineId: initial?.pipelineId ?? "",
@@ -87,6 +87,20 @@ function MappingEditor({ initial, onSave, ...dialog }: DataEditorProps<DataMappi
 		value: field.key,
 		label: outputLabels.get(field.key) ?? field.key,
 	}));
+
+	// 从数据流程页「未配置」点进来:治理目录到齐后预填,名称也跟着补一个。
+	const prefilled = useRef(false);
+	useEffect(() => {
+		if (!prefill || initial || prefilled.current || !pipelineQuery.data) return;
+		prefilled.current = true;
+		const picked = pipelineQuery.data.find((item) => item.id === prefill);
+		if (!picked) return;
+		setBasics((previous) => ({
+			...previous,
+			pipelineId: picked.id,
+			name: previous.name.trim() || `${picked.name}-映射`,
+		}));
+	}, [prefill, initial, pipelineQuery.data]);
 
 	function saveMapping() {
 		const name = requiredText(basics.name, "名称");
@@ -369,10 +383,11 @@ function MappingDetails({ record }: { record: DataMapping }) {
 	);
 }
 
-export function DataMappingsPage({ openId }: { openId?: string }) {
+export function DataMappingsPage({ openId, createId }: { openId?: string; createId?: string }) {
 	return (
 		<DataResourcePage
 			openId={openId}
+			createId={createId}
 			title="数据映射"
 			description="定义如何查找已有主体，以及用哪些治理字段更新档案。"
 			Icon={ListChecks}

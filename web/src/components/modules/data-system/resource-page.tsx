@@ -1,7 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { CheckCircle2, CirclePause, type LucideIcon, Plus } from "lucide-react";
-import { type ComponentType, type ReactNode, useDeferredValue, useState } from "react";
+import { type ComponentType, type ReactNode, useDeferredValue, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
@@ -28,6 +28,8 @@ type Row = { id: string; status: 0 | 1; canManage?: boolean; updatedAt?: string 
 
 export type DataEditorProps<T, TInput> = {
 	initial: T | null;
+	/** 新建时带过来的预填值(如数据源/治理的 id),由数据流程页的「未配置」节点传入。 */
+	prefill?: string;
 	pending: boolean;
 	error: string | null;
 	onCancel: () => void;
@@ -52,6 +54,8 @@ type DataPageProps<T extends Row, TInput> = {
 	openId?: string;
 	/** 清单的初始筛选(如 `?subjectType=person`),与工具条里的输入框同步。 */
 	initialSubjectType?: string;
+	/** 从 `?create=` 进来时直接打开新建弹窗,并把 id 作为预填值交给编辑器。 */
+	createId?: string;
 	/** 详情弹窗的更宽一档(含关系图等宽内容时用)。 */
 	detailSizeClass?: string;
 };
@@ -71,6 +75,7 @@ export function DataResourcePage<T extends Row, TInput>({
 	headerActions,
 	openId,
 	initialSubjectType,
+	createId,
 	detailSizeClass,
 }: DataPageProps<T, TInput>) {
 	const client = useQueryClient();
@@ -85,6 +90,16 @@ export function DataResourcePage<T extends Row, TInput>({
 	const [form, setForm] = useState<{ id?: string } | null>(null);
 	const [viewing, setViewing] = useState<T | null>(null);
 	const [deleting, setDeleting] = useState<T | null>(null);
+	// 数据流程页点「未配置」节点会带 `?create=<id>` 进来,直接打开新建弹窗。
+	const [createConsumed, setCreateConsumed] = useState(false);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 一次性动作,createConsumed 已经防重
+	useEffect(() => {
+		if (!createId || createConsumed || !canAdd) return;
+		setCreateConsumed(true);
+		save.reset();
+		setViewing(null);
+		setForm({});
+	}, [createId, createConsumed, canAdd]);
 	const list = useQuery({
 		...resource.list.queryOptions({
 			page: pagination.pageIndex + 1,
@@ -249,9 +264,13 @@ export function DataResourcePage<T extends Row, TInput>({
 				<Editor
 					key={form.id ?? "new"}
 					initial={editing ?? null}
+					prefill={createId}
 					pending={save.isPending}
 					error={save.isError ? toApiError(save.error).message : null}
-					onCancel={() => setForm(null)}
+					onCancel={() => {
+						setForm(null);
+						if (createId) void navigate({ to: ".", search: {}, replace: true });
+					}}
 					onSave={(input) => save.mutate({ id: form.id, input })}
 				/>
 			) : null}

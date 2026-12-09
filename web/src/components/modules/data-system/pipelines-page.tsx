@@ -303,7 +303,7 @@ function StepPreviewPanel({
 	);
 }
 
-function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipeline, DataPipelineInput>) {
+function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataPipeline, DataPipelineInput>) {
 	const operatorQuery = useQuery(operatorsApi.list.all.queryOptions());
 	const operators = operatorQuery.data ?? [];
 	const operatorMap = useMemo(() => new Map(operators.map((item) => [item.id, item])), [operators]);
@@ -341,6 +341,28 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 	const operatorOptions = operators.map((item) => ({ value: item.id, label: item.name }));
 	const sourceFields = source?.config.fields ?? [];
 	const rawKeys = new Set(sourceFields.map((field) => field.key));
+
+	/** 选数据源:补默认名称,新建时把源字段铺成步骤行(数据流程页断点预填也走这里)。 */
+	function pickSource(sourceId: string) {
+		const pickedSource = sources.find((item) => item.id === sourceId);
+		setBasics((previous) => {
+			// 用户没写过名称时,用「数据源名-治理」兜底,省得每次手打。
+			const autoName = !initial && !previous.name.trim() && pickedSource ? `${pickedSource.name}-治理` : previous.name;
+			return { ...previous, sourceId, name: autoName };
+		});
+		if (!initial && pickedSource?.config.fields.length) {
+			setSteps(pickedSource.config.fields.map((field) => ruleRow({ ...newStepDraft(), field: field.key })));
+		}
+	}
+
+	// 从数据流程页「未配置」点进来:源列表到齐后自动填好。
+	const prefilled = useRef(false);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 只在源列表到齐后填一次,prefilled 已经防重
+	useEffect(() => {
+		if (!prefill || initial || prefilled.current || !sourceQuery.data) return;
+		prefilled.current = true;
+		if (sourceQuery.data.some((item) => item.id === prefill)) pickSource(prefill);
+	}, [prefill, initial, sourceQuery.data]);
 
 	function savePipeline() {
 		const name = requiredText(basics.name, "名称");
@@ -417,19 +439,7 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 					value={basics.sourceId || undefined}
 					options={sourceOptions}
 					loading={sourceQuery.isPending}
-					onValueChange={(sourceId) => {
-						const pickedSource = sources.find((item) => item.id === sourceId);
-						setBasics((previous) => {
-							// 用户没写过名称时,用「数据源名-治理」兜底,省得每次手打。
-							const autoName =
-								!initial && !previous.name.trim() && pickedSource ? `${pickedSource.name}-治理` : previous.name;
-							return { ...previous, sourceId, name: autoName };
-						});
-						// 新建时把源字段直接铺成步骤行:用户只要挨个挑算子,不用一列列手加。
-						if (!initial && pickedSource?.config.fields.length) {
-							setSteps(pickedSource.config.fields.map((field) => ruleRow({ ...newStepDraft(), field: field.key })));
-						}
-					}}
+					onValueChange={pickSource}
 				/>
 				{sourceQuery.isError ? <Alert variant="danger">{toApiError(sourceQuery.error).message}</Alert> : null}
 			</DetailRow>
@@ -918,7 +928,7 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 	);
 }
 
-export function DataPipelinesPage({ openId }: { openId?: string }) {
+export function DataPipelinesPage({ openId, createId }: { openId?: string; createId?: string }) {
 	const [importing, setImporting] = useState<DataPipeline | null>(null);
 	const [backup, setBackup] = useState<"export" | "import" | null>(null);
 	const canImport = useHasPerm("sys:data_pipeline:import");
@@ -929,6 +939,7 @@ export function DataPipelinesPage({ openId }: { openId?: string }) {
 		<>
 			<DataResourcePage
 				openId={openId}
+				createId={createId}
 				title="数据治理"
 				description="引用数据算子，把原始列标准化为可用于匹配主体和写入档案的字段。"
 				Icon={Workflow}

@@ -247,7 +247,13 @@ function ChainCard({ group }: { group: FlowChain[] }) {
 							open={pipeline.id}
 						/>
 					) : (
-						<StageCell stage="pipeline" label="未配置" detail="还没有数据治理" />
+						<StageCell
+							stage="pipeline"
+							label="未配置"
+							detail="点这里新建数据治理"
+							to="/data-system/pipelines"
+							create={source.id}
+						/>
 					)}
 					<Connector solid={connected} />
 					{/* 映射分叉:列表左对齐竖排,每条分支自带「映射 → 档案」。 */}
@@ -267,8 +273,17 @@ function ChainCard({ group }: { group: FlowChain[] }) {
 										to="/data-system/mappings"
 										open={chain.mapping.id}
 									/>
+								) : pipeline ? (
+									<StageCell
+										stage="mapping"
+										label="未配置"
+										detail="点这里新建数据映射"
+										header={index === 0}
+										to="/data-system/mappings"
+										create={pipeline.id}
+									/>
 								) : (
-									<StageCell stage="mapping" label="未配置" detail="还没有数据映射" header={index === 0} />
+									<StageCell stage="mapping" label="未配置" detail="先配置数据治理" header={index === 0} />
 								)}
 								<Connector solid={Boolean(chain.mapping) && chain.subjectCount > 0} />
 								{!chain.mapping ? (
@@ -282,15 +297,25 @@ function ChainCard({ group }: { group: FlowChain[] }) {
 										to="/data-system/subjects"
 										open={chain.subjectId}
 									/>
-								) : (
+								) : chain.subjectCount > 0 ? (
 									<StageCell
 										stage="subject"
 										label={chain.mapping.targetSubjectType}
-										detail={chain.subjectCount > 0 ? `${chain.subjectCount} 条档案` : "还没有档案"}
+										detail={`${chain.subjectCount} 条档案`}
 										header={index === 0}
 										to="/data-system/subjects"
 										open={chain.mapping.targetSubjectType}
 										param="subjectType"
+									/>
+								) : (
+									<StageCell
+										stage="subject"
+										label={chain.mapping.targetSubjectType}
+										detail="还没有档案，点这里新建"
+										header={index === 0}
+										to="/data-system/subjects"
+										create={chain.mapping.targetSubjectType}
+										createParam="createType"
 									/>
 								)}
 							</div>
@@ -315,12 +340,20 @@ type StageSpec = {
 		| "/data-system/subjects";
 	open?: string;
 	param?: "open" | "source" | "subjectType";
+	/** 未配置时点了直接打开新建弹窗,值是预填的 id/类型。 */
+	create?: string;
+	createParam?: "create" | "createType";
 	/** 分叉里只有第一行画列名 —— 下面的分支共用同一个表头。 */
 	header?: boolean;
 };
 
 function StageCell(props: StageSpec) {
 	const Icon = STAGE_ICONS[props.stage];
+	const search: Record<string, string> | null = props.open
+		? { [props.param ?? "open"]: props.open }
+		: props.create
+			? { [props.createParam ?? "create"]: props.create }
+			: null;
 	const body = (
 		<>
 			<span className="flex min-w-0 items-center gap-1.5">
@@ -345,12 +378,12 @@ function StageCell(props: StageSpec) {
 					{flowStageLabels[props.stage]}
 				</span>
 			)}
-			{!props.to || !props.open ? (
+			{!props.to || !search ? (
 				<div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-dashed border-border-strong px-2.5 py-2">
 					{body}
 				</div>
 			) : (
-				<Link to={props.to} search={{ [props.param ?? "open"]: props.open }} className={nodeClass}>
+				<Link to={props.to} search={search} className={props.open ? nodeClass : `${nodeClass} border-dashed`}>
 					{body}
 				</Link>
 			)}
