@@ -93,22 +93,25 @@ export function RelatedDataView({ id }: { id: string }) {
 									>
 										{item.subjectName}
 									</Link>
-									<span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+									<dl className="mt-1 space-y-0.5">
 										{item.fields.map((field) => {
 											const linked = item.links.some((link) => link.targetFieldKey === field.key);
 											return (
-												<span key={field.key} className="inline-flex min-w-0 items-baseline gap-1 text-[11px]">
-													<span className="shrink-0 text-muted-foreground">{field.label}</span>
-													<span
-														className={cn("max-w-48 truncate", linked ? "font-medium text-primary" : "text-foreground")}
+												<div key={field.key} className="flex min-w-0 items-baseline gap-2 text-[11px]">
+													<dt className="w-16 shrink-0 truncate text-muted-foreground">{field.label}</dt>
+													<dd
+														className={cn(
+															"min-w-0 flex-1 truncate",
+															linked ? "font-medium text-primary" : "text-foreground",
+														)}
 														title={field.value}
 													>
 														{field.type === "date" ? field.value.slice(0, 10) : field.value}
-													</span>
-												</span>
+													</dd>
+												</div>
 											);
 										})}
-									</span>
+									</dl>
 								</li>
 							))}
 						</ul>
