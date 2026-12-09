@@ -388,6 +388,17 @@ func (c *Controller) PreviewDataPipelineSteps(ctx context.Context, req *v1.Previ
 	return &v1.PreviewPipelineStepsRes{Rows: rows}, nil
 }
 
+func (c *Controller) PreviewDataSourceSchedule(ctx context.Context, req *v1.PreviewDataSourceScheduleReq) (*v1.PreviewDataSourceScheduleRes, error) {
+	if _, err := dataActor(ctx, "", sourcePath, pipelinePath); err != nil {
+		return nil, err
+	}
+	times, err := service.PreviewSchedule(req.Mode, req.IntervalSeconds, req.Cron)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.PreviewDataSourceScheduleRes{Times: times}, nil
+}
+
 func dataPipeline(item service.Pipeline) v1.DataPipeline {
 	return v1.DataPipeline{
 		CommonDto: v1.NewCommon(item.ID, item.Status, item.CreatedBy, item.UpdatedBy, item.CreatedAt, item.Metadata.UpdatedAt),

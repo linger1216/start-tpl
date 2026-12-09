@@ -122,6 +122,21 @@ func textOperators() []OperatorDef {
 			},
 		},
 		{
+			ID:      "normalize_text",
+			Name:    "通用清洗",
+			Summary: "一次做完全角转半角、去掉不可见字符（零宽、控制符）和所有空白。编码、地址、姓名这类脏字段用它一个就够；标点保留，需要连标点一起去掉再用「去除脏字符」。",
+			Inputs:  []OperatorSlot{{Key: "value", Label: "文本"}},
+			Outputs: []OperatorSlot{{Key: "value", Label: "文本"}},
+			Samples: []map[string]string{
+				{"value": " B204 "},
+				{"value": "江川路街道兰坪路２８ 号"},
+				{"value": "张\u200b三\u3000"},
+			},
+			Run: func(inputs, _ map[string]string) (map[string]string, error) {
+				return map[string]string{"value": normalizeText(inputs["value"])}, nil
+			},
+		},
+		{
 			ID:      "normalize_width",
 			Name:    "全半角统一",
 			Summary: "把全角字母、数字、标点和全角空格转成半角;其他的原样保留。",
@@ -319,6 +334,26 @@ func idCardWeightSum(text string) int {
 		sum += int(text[index]-'0') * weight
 	}
 	return sum % len(idCardCheckCodes)
+}
+
+// normalizeText 是给脏文本用的打包算子:全角转半角、去掉不可见字符(零宽/控制符)和所有空白。
+// 标点保留 —— 编码里的「-」和地址里的「号」都还要用;要连标点一起去掉的用 cleanText。
+func normalizeText(value string) string {
+	var b strings.Builder
+	b.Grow(len(value))
+	for _, r := range normalizeWidth(value) {
+		// 空白与不可见字符(零宽空格/连接符、BOM)一律丢掉;可见标点保留。
+		switch r {
+		case '\u200b', '\u200c', '\u200d', '\ufeff':
+			continue
+		}
+		// 空格、控制符、零宽字符,以及 ㎡ / ¥ 这类符号(脏单位)都丢掉;字母数字与标点保留。
+		if unicode.IsSpace(r) || unicode.IsControl(r) || unicode.IsSymbol(r) {
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
 }
 
 // normalizeWidth 把全角 ASCII(！~)与全角空格转成半角,其余字符不动。

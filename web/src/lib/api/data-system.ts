@@ -523,6 +523,30 @@ export const previewApi = {
 				enabled: Boolean(sourceId && fieldKey),
 			}),
 	},
+	schedule: {
+		queryOptions: (schedule: SyncSchedule) =>
+			queryOptions({
+				queryKey: [
+					"data-system",
+					"/data-sources",
+					"schedule-previews",
+					schedule.mode,
+					schedule.intervalSeconds ?? 0,
+					schedule.cron ?? "",
+				],
+				queryFn: ({ signal }) =>
+					apiRequest<{ times: string[] }>("POST", "/data-sources/schedule-previews", {
+						body: {
+							mode: schedule.mode,
+							intervalSeconds: schedule.intervalSeconds ?? 0,
+							cron: schedule.cron ?? "",
+						},
+						signal,
+					}),
+				enabled: schedule.mode === "interval" || schedule.mode === "cron",
+				retry: false,
+			}),
+	},
 	steps: {
 		mutationOptions: (sourceId: string) =>
 			mutationOptions({

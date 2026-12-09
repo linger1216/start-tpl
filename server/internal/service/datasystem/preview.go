@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/gogf/gf/v2/errors/gerror"
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/model/entity"
+	schedulersvc "stacktpl/server/internal/service/scheduler"
 )
 
 const (
@@ -161,4 +163,29 @@ func sourceHasColumn(config SourceConfig, key string) bool {
 		}
 	}
 	return false
+}
+
+// previewScheduleCount 是调度预览给出的运行时间条数。
+const previewScheduleCount = 5
+
+// PreviewSchedule 按调度配置算出接下来几次运行时间;manual 返回空。
+func PreviewSchedule(mode string, intervalSeconds int, cronExpression string) ([]string, error) {
+	if mode == "" || mode == "manual" {
+		return []string{}, nil
+	}
+	parsed, err := schedulersvc.ParseSchedule(mode, intervalSeconds, cronExpression, sourceTimezone)
+	if err != nil {
+		return nil, gerror.NewCode(consts.CodeBadRequest, err.Error())
+	}
+	times := make([]string, 0, previewScheduleCount)
+	at := time.Now()
+	for range previewScheduleCount {
+		next, err := schedulersvc.NextRun(parsed, at)
+		if err != nil {
+			return nil, gerror.NewCode(consts.CodeBadRequest, err.Error())
+		}
+		times = append(times, next.Format("2006-01-02 15:04:05"))
+		at = next
+	}
+	return times, nil
 }

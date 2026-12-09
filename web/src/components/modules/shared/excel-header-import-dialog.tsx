@@ -18,6 +18,8 @@ type SheetPreview = { name: string; rows: string[][] };
 
 /** 从 Excel 读到的表头信息:工作表名 + 表头所在行(1 起) + 列名。 */
 export type ExcelHeaderResult = {
+	/** 选中的文件名,调用方可用来给数据源起默认名称 */
+	fileName: string;
 	/** 工作表名 */
 	sheet: string;
 	/** 文件里所有非空工作表,供调用方把「工作表」做成下拉 */
@@ -117,7 +119,13 @@ export function ExcelHeaderImportDialog({
 	}
 
 	function importFields() {
-		onImport({ sheet: sheetName, sheets: sheets.map((sheet) => sheet.name), headerRow: headerIndex + 1, headers });
+		onImport({
+			fileName,
+			sheet: sheetName,
+			sheets: sheets.map((sheet) => sheet.name),
+			headerRow: headerIndex + 1,
+			headers,
+		});
 		onOpenChange(false);
 	}
 

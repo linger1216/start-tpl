@@ -418,14 +418,19 @@ function PipelineEditor({ initial, onSave, ...dialog }: DataEditorProps<DataPipe
 					value={basics.sourceId || undefined}
 					options={sourceOptions}
 					loading={sourceQuery.isPending}
-					onValueChange={(sourceId) =>
+					onValueChange={(sourceId) => {
+						const pickedSource = sources.find((item) => item.id === sourceId);
 						setBasics((previous) => {
-							const picked = sources.find((item) => item.id === sourceId)?.name ?? "";
 							// 用户没写过名称时,用「数据源名-治理」兜底,省得每次手打。
-							const autoName = !initial && !previous.name.trim() && picked ? `${picked}-治理` : previous.name;
+							const autoName =
+								!initial && !previous.name.trim() && pickedSource ? `${pickedSource.name}-治理` : previous.name;
 							return { ...previous, sourceId, name: autoName };
-						})
-					}
+						});
+						// 新建时把源字段直接铺成步骤行:用户只要挨个挑算子,不用一列列手加。
+						if (!initial && pickedSource?.config.fields.length) {
+							setSteps(pickedSource.config.fields.map((field) => ruleRow({ ...newStepDraft(), field: field.key })));
+						}
+					}}
 				/>
 				{sourceQuery.isError ? <Alert variant="danger">{toApiError(sourceQuery.error).message}</Alert> : null}
 			</DetailRow>

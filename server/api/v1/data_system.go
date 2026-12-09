@@ -113,6 +113,16 @@ type PreviewPipelineStepsRes struct {
 	Rows []datasystem.StepPreviewRow `json:"rows"`
 }
 
+type PreviewDataSourceScheduleReq struct {
+	g.Meta          `path:"/data-sources/schedule-previews" method:"post" tags:"DataSystem" summary:"预览调度运行时间"`
+	Mode            string `json:"mode" p:"调度方式" v:"in:manual,interval,cron"`
+	IntervalSeconds int    `json:"intervalSeconds" p:"间隔秒数"`
+	Cron            string `json:"cron" p:"Cron 表达式" v:"max-length:128"`
+}
+type PreviewDataSourceScheduleRes struct {
+	Times []string `json:"times"`
+}
+
 type DataPipeline struct {
 	CommonDto
 	datasystem.Pipeline

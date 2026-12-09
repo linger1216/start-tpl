@@ -127,6 +127,39 @@ func TestStreetAndGenderOperators(t *testing.T) {
 	}
 }
 
+func TestNormalizeTextOperator(t *testing.T) {
+	cases := map[string]string{
+		" B204 ":         "B204",
+		"江川路街道兰坪路２８ 号":   "江川路街道兰坪路28号",
+		"张\u200b三\u3000": "张三",
+		"A-001\t":        "A-001",
+		"上海市 闵行区 江川路":    "上海市闵行区江川路",
+	}
+	for input, want := range cases {
+		if got := normalizeText(input); got != want {
+			t.Fatalf("normalizeText(%q)=%q, want %q", input, got, want)
+		}
+	}
+}
+
+func TestPreviewScheduleTimes(t *testing.T) {
+	times, err := PreviewSchedule("interval", 3600, "")
+	if err != nil || len(times) != previewScheduleCount {
+		t.Fatalf("间隔调度应给出 %d 次时间: %v %v", previewScheduleCount, times, err)
+	}
+	for index := 1; index < len(times); index++ {
+		if times[index] <= times[index-1] {
+			t.Fatalf("运行时间应递增: %v", times)
+		}
+	}
+	if _, err := PreviewSchedule("cron", 0, "not a cron"); err == nil {
+		t.Fatal("非法 Cron 应报错")
+	}
+	if times, err := PreviewSchedule("manual", 0, ""); err != nil || len(times) != 0 {
+		t.Fatalf("手动调度没有运行时间: %v %v", times, err)
+	}
+}
+
 func TestCleanTextOperator(t *testing.T) {
 	cases := map[string]string{
 		"张 三　":            "张三",

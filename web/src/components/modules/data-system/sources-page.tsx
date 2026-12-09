@@ -1,6 +1,6 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, FileSpreadsheet, Plug, RefreshCw, Upload } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { ExcelHeaderResult } from "#/components/modules/shared/excel-header-import-dialog";
 import { ActionButton } from "#/components/ui/action-button";
@@ -17,6 +17,7 @@ import {
 	type DataSourceInput,
 	dataApi,
 	type HTTPSource,
+	previewApi,
 	type SourceField,
 	type SourceType,
 	type SyncSchedule,
@@ -55,6 +56,13 @@ const SOURCE_TYPES: Array<{ value: SourceType; label: string; hint: string; Icon
 ];
 
 /** 有效列的表头列名随对接方式变:同一个 `label` 字段在三种源里含义不同。 */
+/** 由上传文件名推一个数据源名称:去掉扩展名,没有「台账」后缀就补上。 */
+function sourceNameFromFile(fileName: string): string {
+	const base = fileName.replace(/\.[^.]+$/, "").trim();
+	if (!base) return "";
+	return base.endsWith("台账") ? base : `${base}台账`;
+}
+
 const HEADER_LABELS: Record<SourceType, string> = {
 	excel: "Excel 表头",
 	http: "JSON 字段",
@@ -119,6 +127,13 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		(initial?.config.database?.conditions ?? []).map((item) => ruleRow(item)),
 	);
 	const [headerImportOpen, setHeaderImportOpen] = useState(false);
+	/** 调度预览要防抖:手打 Cron 表达式时别每敲一个字就发一次请求。 */
+	const [scheduleDraft, setScheduleDraft] = useState(config.schedule);
+	useEffect(() => {
+		const timer = setTimeout(() => setScheduleDraft(config.schedule), 400);
+		return () => clearTimeout(timer);
+	}, [config.schedule]);
+	const schedulePreview = useQuery(previewApi.schedule.queryOptions(scheduleDraft));
 	/** 从 Excel 识别出的工作簿里有哪些工作表;没识别过就为空,工作表退回手填。 */
 	const [sheetNames, setSheetNames] = useState<string[]>([]);
 	const type = config.sourceType;
@@ -196,6 +211,8 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		setFields([...detected.map(ruleRow), ...kept]);
 		setConfig((current) => ({
 			...current,
+			// 名称留空时用「文件名 + 台账」兜底;文件名已经带「台账」就不重复加。
+			name: current.name.trim() || sourceNameFromFile(result.fileName),
 			sheet: result.sheet,
 			headerRow: result.headerRow,
 			dataStartRow: Math.max(current.dataStartRow, result.headerRow + 1),
@@ -785,8 +802,8 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 
 			<section className="grid gap-2">
 				<h3 className="text-sm font-medium">同步</h3>
-				<div className="grid gap-2 sm:grid-cols-[7rem_minmax(0,1fr)]">
-					<Label htmlFor="data-source-sync-mode" className="grid gap-1 text-xs font-normal text-muted-foreground">
+				<div className="grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)]">
+					<Label htmlFor="data-source-sync-mode" className="grid gap-1.5 text-xs font-normal text-muted-foreground">
 						调度
 						<Select
 							value={config.schedule.mode}
@@ -837,6 +854,20 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 						</Label>
 					) : null}
 				</div>
+				{type !== "excel" && config.schedule.mode !== "manual" ? (
+					<p className="text-xs text-muted-foreground">
+						{schedulePreview.isError ? (
+							<span className="text-destructive">{toApiError(schedulePreview.error).message}</span>
+						) : schedulePreview.data?.times?.length ? (
+							<>
+								接下来 5 次：
+								<span className="font-mono">{schedulePreview.data.times.join(" · ")}</span>
+							</>
+						) : (
+							"计算运行时间…"
+						)}
+					</p>
+				) : null}
 				<p className="text-xs text-muted-foreground">
 					{type === "excel"
 						? "Excel 数据源由人工导入工作簿，不参与自动同步。"
