@@ -27,6 +27,7 @@ type DataSourceSyncRunColumns struct {
 	RunStatus       string // pending / running / success / failed
 	FetchedRows     string // 从外部取到的行数
 	UpdatedSubjects string // 本次更新的档案数
+	CreatedSubjects string // 本次新建的档案数
 	UpdatedFields   string // 本次更新的字段数
 	Error           string //
 	StartedAt       string //
@@ -49,6 +50,7 @@ var dataSourceSyncRunColumns = DataSourceSyncRunColumns{
 	RunStatus:       "run_status",
 	FetchedRows:     "fetched_rows",
 	UpdatedSubjects: "updated_subjects",
+	CreatedSubjects: "created_subjects",
 	UpdatedFields:   "updated_fields",
 	Error:           "error",
 	StartedAt:       "started_at",

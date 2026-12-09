@@ -106,6 +106,8 @@ export type SyncRun = ResourceRow & {
 	/** 这次取到的数据和上次不同;false 表示内容没变,跳过了重写。 */
 	dataChanged: boolean;
 	updatedSubjects: number;
+	/** 这次新建了多少份档案;只报更新数时,建档轮次看起来像什么都没写。 */
+	createdSubjects: number;
 	updatedFields: number;
 	error?: string;
 	startedAt?: string;
@@ -268,7 +270,7 @@ export type ImportPreview = {
 	issues: ImportIssue[];
 	rowCount: number;
 };
-type ImportResult = { updatedSubjects: number; updatedFields: number };
+type ImportResult = { updatedSubjects: number; createdSubjects: number; updatedFields: number };
 async function encodeWorkbook(file: File) {
 	const bytes = new Uint8Array(await file.arrayBuffer());
 	let binary = "";

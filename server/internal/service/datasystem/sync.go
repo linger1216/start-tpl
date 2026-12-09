@@ -171,6 +171,7 @@ func decodeSyncRun(row entity.DataSourceSyncRun) SyncRun {
 		RunStatus:       row.RunStatus,
 		FetchedRows:     row.FetchedRows,
 		UpdatedSubjects: row.UpdatedSubjects,
+		CreatedSubjects: row.CreatedSubjects,
 		UpdatedFields:   row.UpdatedFields,
 		DataChanged:     row.DataChanged == 1,
 		Error:           row.Error,
@@ -273,7 +274,7 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	started := time.Now()
 	row, err := dataRecord[entity.DataSource](dao.DataSource.Ctx(ctx).Where("id", sourceID), "数据源")
 	if err != nil {
-		return finishSync(ctx, runID, started, 0, 0, 0, false, err)
+		return finishSync(ctx, runID, started, 0, 0, 0, 0, false, err)
 	}
 	// 调度没有登录会话,用数据源创建者身份并授予管理员可见性(可信内部调用)。
 	actor := Actor{ID: row.CreatedBy, Admin: true}
@@ -283,11 +284,11 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 
 	source, err := decodeSource(row, actor)
 	if err != nil {
-		return finishSync(ctx, runID, started, 0, 0, 0, false, err)
+		return finishSync(ctx, runID, started, 0, 0, 0, 0, false, err)
 	}
 	// decodeSource 会把口令/密码打码;真去连源必须用原始配置。
 	if err = decodeSourceConfig(row.ConfigJson, &source.Config); err != nil {
-		return finishSync(ctx, runID, started, 0, 0, 0, false, err)
+		return finishSync(ctx, runID, started, 0, 0, 0, 0, false, err)
 	}
 
 	win := sourceWindow(source, started)
@@ -302,27 +303,27 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 		rows, truncated, issues, err = FetchRows(ctx, source, win)
 	}
 	if err != nil {
-		return finishSync(ctx, runID, started, 0, 0, 0, false, err)
+		return finishSync(ctx, runID, started, 0, 0, 0, 0, false, err)
 	}
 	for _, issue := range issues {
 		if issue.Blocking {
-			return finishSync(ctx, runID, started, len(rows), 0, 0, false, errors.New(issue.Message))
+			return finishSync(ctx, runID, started, len(rows), 0, 0, 0, false, errors.New(issue.Message))
 		}
 	}
 	if win != nil {
 		// 没取全就不能判「源里删了」,整轮不写。
 		if truncated {
-			return finishSync(ctx, runID, started, len(rows), 0, 0, false, errors.New("窗口内数据超过单次上限,本次未写入;请缩短同步窗口"))
+			return finishSync(ctx, runID, started, len(rows), 0, 0, 0, false, errors.New("窗口内数据超过单次上限,本次未写入;请缩短同步窗口"))
 		}
 		// 窗口内没有数据时保持原样:接口抖动返回空不等于源里全删。
 		if len(rows) == 0 {
 			if err := advanceNextSyncFromSource(ctx, source); err != nil {
 				_ = err
 			}
-			return finishSync(ctx, runID, started, 0, 0, 0, false, nil)
+			return finishSync(ctx, runID, started, 0, 0, 0, 0, false, nil)
 		}
 	} else if len(rows) == 0 {
-		return finishSync(ctx, runID, started, 0, 0, 0, false, errors.New("接口没有返回数据"))
+		return finishSync(ctx, runID, started, 0, 0, 0, 0, false, errors.New("接口没有返回数据"))
 	}
 
 	// 内容没变就到此为止:原始行和档案都保持现状,只推进下次时间。
@@ -332,7 +333,7 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 		if err := advanceNextSyncFromSource(ctx, source); err != nil {
 			_ = err
 		}
-		return finishSync(ctx, runID, started, len(rows), 0, 0, false, nil)
+		return finishSync(ctx, runID, started, len(rows), 0, 0, 0, false, nil)
 	}
 
 	// Excel 的原始行就是本次的数据,不用重写;其它源按窗口/全量替换。
@@ -340,7 +341,7 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 		if err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 			return replaceRawRows(ctx, tx, source, actor, rows, win)
 		}); err != nil {
-			return finishSync(ctx, runID, started, len(rows), 0, 0, false, err)
+			return finishSync(ctx, runID, started, len(rows), 0, 0, 0, false, err)
 		}
 	}
 
@@ -348,9 +349,9 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	for _, item := range rows {
 		cells = append(cells, item.Cells)
 	}
-	subjects, fields, err := syncGovernedRows(ctx, actor, source, cells)
+	subjects, created, fields, err := syncGovernedRows(ctx, actor, source, cells)
 	if err != nil {
-		return finishSync(ctx, runID, started, len(rows), 0, 0, false, err)
+		return finishSync(ctx, runID, started, len(rows), 0, 0, 0, false, err)
 	}
 	// 记下这次的数据指纹,下一轮内容相同就跳过重写。
 	if _, err = dao.DataSource.Ctx(ctx).Where("id", source.ID).Data(do.DataSource{LastSyncHash: fingerprint}).Update(); err != nil {
@@ -360,7 +361,7 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 		// 推进下次时间失败不该抹掉这次同步的成功结果。
 		_ = err
 	}
-	return finishSync(ctx, runID, started, len(rows), subjects, fields, true, nil)
+	return finishSync(ctx, runID, started, len(rows), subjects, created, fields, true, nil)
 }
 
 // replaceRawRows 用本次取到的行替换原始数据。全量模式清空整源;窗口模式只动窗口内、
@@ -411,12 +412,12 @@ func replaceRawRows(ctx context.Context, tx gdb.TX, source Source, actor Actor, 
 }
 
 // syncGovernedRows 对数据源下每个启用的治理配置跑一遍治理并写档案。
-func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []map[string]string) (int, int, error) {
+func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []map[string]string) (int, int, int, error) {
 	pipelines, _, err := ListPipelines(ctx, actor, ListFilter{ParentID: source.ID, PageSize: 100})
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
-	totalSubjects, totalFields := 0, 0
+	totalSubjects, totalCreated, totalFields := 0, 0, 0
 	governedAny := false
 	var firstErr error
 	for _, pipeline := range pipelines {
@@ -450,7 +451,7 @@ func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []ma
 			}
 			continue
 		}
-		subjects, fields, err := commitGoverned(ctx, actor, config, governed, source.Name)
+		subjects, created, fields, err := commitGoverned(ctx, actor, config, governed, source.Name)
 		if err != nil {
 			if firstErr == nil {
 				firstErr = err
@@ -458,19 +459,20 @@ func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []ma
 			continue
 		}
 		totalSubjects += subjects
+		totalCreated += created
 		totalFields += fields
 	}
 	if !governedAny && firstErr == nil {
 		firstErr = gerror.NewCode(consts.CodeConflict, "请先为该数据源建立并启用数据治理配置与数据映射")
 	}
 	if firstErr != nil && totalFields == 0 {
-		return 0, 0, firstErr
+		return 0, 0, 0, firstErr
 	}
-	return totalSubjects, totalFields, nil
+	return totalSubjects, totalCreated, totalFields, nil
 }
 
 // commitGoverned 在一个事务内算出变更并写档案,与人工导入走同一套落库逻辑。
-func commitGoverned(ctx context.Context, actor Actor, config importConfig, rows []GovernedRow, fileName string) (int, int, error) {
+func commitGoverned(ctx context.Context, actor Actor, config importConfig, rows []GovernedRow, fileName string) (int, int, int, error) {
 	var result ImportResult
 	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		subjects, err := importSubjects(ctx, tx, config.mappings)
@@ -490,9 +492,9 @@ func commitGoverned(ctx context.Context, actor Actor, config importConfig, rows 
 		return err
 	})
 	if err != nil {
-		return 0, 0, err
+		return 0, 0, 0, err
 	}
-	return result.UpdatedSubjects, result.UpdatedFields, nil
+	return result.UpdatedSubjects, result.CreatedSubjects, result.UpdatedFields, nil
 }
 
 func advanceNextSyncFromSource(ctx context.Context, source Source) error {
@@ -505,7 +507,7 @@ func advanceNextSyncFromSource(ctx context.Context, source Source) error {
 }
 
 // finishSync 回写运行记录。changed 表示这次同步的数据与上次不同。
-func finishSync(ctx context.Context, runID string, started time.Time, fetched, subjects, fields int, changed bool, runErr error) error {
+func finishSync(ctx context.Context, runID string, started time.Time, fetched, subjects, created, fields int, changed bool, runErr error) error {
 	now := gtime.Now()
 	status, message := SyncStatusSuccess, ""
 	if runErr != nil {
@@ -518,7 +520,7 @@ func finishSync(ctx context.Context, runID string, started time.Time, fetched, s
 	}
 	_, updateErr := dao.DataSourceSyncRun.Ctx(ctx).Where("id", runID).Data(do.DataSourceSyncRun{
 		RunStatus: status, FetchedRows: fetched,
-		UpdatedSubjects: subjects, UpdatedFields: fields, Error: message,
+		UpdatedSubjects: subjects, CreatedSubjects: created, UpdatedFields: fields, Error: message,
 		DataChanged: dataChanged,
 		FinishedAt:  now, DurationMs: int(time.Since(started).Milliseconds()),
 	}).Update()

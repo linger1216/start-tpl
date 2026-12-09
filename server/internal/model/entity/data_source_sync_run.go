@@ -16,6 +16,7 @@ type DataSourceSyncRun struct {
 	RunStatus       string      `json:"runStatus"       orm:"run_status"       ` // pending / running / success / failed
 	FetchedRows     int         `json:"fetchedRows"     orm:"fetched_rows"     ` // 从外部取到的行数
 	UpdatedSubjects int         `json:"updatedSubjects" orm:"updated_subjects" ` // 本次更新的档案数
+	CreatedSubjects int         `json:"createdSubjects" orm:"created_subjects" ` // 本次新建的档案数
 	UpdatedFields   int         `json:"updatedFields"   orm:"updated_fields"   ` // 本次更新的字段数
 	Error           string      `json:"error"           orm:"error"            ` //
 	StartedAt       *gtime.Time `json:"startedAt"       orm:"started_at"       ` //

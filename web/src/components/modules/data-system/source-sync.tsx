@@ -111,7 +111,7 @@ export function SourceSyncPanel({
 								) : run.runStatus === "success" && !run.dataChanged ? (
 									`取 ${run.fetchedRows} 行 · 数据无变化`
 								) : (
-									`取 ${run.fetchedRows} 行 · 更新 ${run.updatedSubjects} 份档案 / ${run.updatedFields} 个字段`
+									`取 ${run.fetchedRows} 行 · 更新 ${run.updatedSubjects} 份档案${run.createdSubjects ? ` · 新建 ${run.createdSubjects} 份` : ""} / ${run.updatedFields} 个字段`
 								)}
 							</span>
 							<span className="text-right text-muted-foreground">

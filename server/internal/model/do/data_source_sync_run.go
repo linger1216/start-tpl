@@ -18,6 +18,7 @@ type DataSourceSyncRun struct {
 	RunStatus       any         // pending / running / success / failed
 	FetchedRows     any         // 从外部取到的行数
 	UpdatedSubjects any         // 本次更新的档案数
+	CreatedSubjects any         // 本次新建的档案数
 	UpdatedFields   any         // 本次更新的字段数
 	Error           any         //
 	StartedAt       *gtime.Time //

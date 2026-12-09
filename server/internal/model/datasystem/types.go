@@ -201,6 +201,7 @@ type SyncRun struct {
 	RunStatus       string `json:"runStatus"`   // pending | running | success | failed
 	FetchedRows     int    `json:"fetchedRows"`
 	UpdatedSubjects int    `json:"updatedSubjects"`
+	CreatedSubjects int    `json:"createdSubjects"`
 	UpdatedFields   int    `json:"updatedFields"`
 	// DataChanged 表示这次取到的数据和上次不同,前端用来区分「没变化」。
 	DataChanged bool        `json:"dataChanged"`
