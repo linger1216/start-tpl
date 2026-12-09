@@ -38,10 +38,11 @@ type WriteDraft = FieldPair & {
 const emptyPair = (): FieldPair => ({ target: "", from: "" });
 const emptyStrategy = (): StrategyDraft => ({ key: "", pairs: [ruleRow(emptyPair())] });
 const emptyWrite = (): WriteDraft => ({ ...emptyPair(), writeMode: "update", presence: "any" });
+// 写入方式也用互斥动词:只动该动的 / 只补空的 / 全部覆盖。
 const writeModes = [
-	{ value: "update", label: "更新不同值" },
-	{ value: "fill_empty", label: "仅填空值" },
-	{ value: "overwrite", label: "覆盖（无条件写入）" },
+	{ value: "update", label: "仅更新不同值" },
+	{ value: "fill_empty", label: "仅填充空值" },
+	{ value: "overwrite", label: "无条件覆盖" },
 ] as const;
 // 三种存在方式用「更新 / 新建」两个动词区分,避免前两版措辞太像。
 const presenceModes = [
@@ -50,9 +51,9 @@ const presenceModes = [
 	{ value: "missing", label: "只新建缺失" },
 ] as const;
 const writeModeLabels: Record<string, string> = {
-	update: "更新不同值",
-	fill_empty: "仅填空值",
-	overwrite: "覆盖",
+	update: "仅更新不同值",
+	fill_empty: "仅填充空值",
+	overwrite: "无条件覆盖",
 };
 const presenceLabels: Record<string, string> = {
 	any: "更新或新建",
@@ -197,8 +198,8 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		const fieldMap = Object.fromEntries(
 			writes.map(({ data }) => {
 				if (!dataOptions.some((option) => option.value === data.from)) throw new Error("请选择有效的数据源字段");
-				// 「只新建缺失」允许不选写入字段:用数据源字段名建新字段。
-				const target = data.presence === "missing" ? data.target || data.from : requiredText(data.target, "写入字段");
+				// 只有「只更新已有」必须选写入字段;会新建时留空就照搬数据源字段的键与值。
+				const target = data.presence === "existing" ? requiredText(data.target, "写入字段") : data.target || data.from;
 				return [target, { from: data.from, writeMode: data.writeMode, presence: data.presence }];
 			}),
 		);
@@ -386,9 +387,9 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 						emptyLabel={
 							!basics.targetSubjectType
 								? "先选目标主体"
-								: write.presence === "missing"
-									? "留空则按数据源字段新建"
-									: "请选择"
+								: write.presence === "existing"
+									? "请选择"
+									: "留空则按数据源字段新建"
 						}
 						disabled={!basics.targetSubjectType}
 						onChange={(target) => set({ ...write, target })}
@@ -479,7 +480,7 @@ function MappingDetails({ record }: { record: DataMapping }) {
 						<span key="t" className="truncate font-mono text-xs" title={target}>
 							{target}
 						</span>,
-						<span key="m">{writeModeLabels[rule.writeMode ?? "update"] ?? "更新不同值"}</span>,
+						<span key="m">{writeModeLabels[rule.writeMode ?? "update"] ?? "仅更新不同值"}</span>,
 						<span key="p">{presenceLabels[rule.presence ?? "any"] ?? "更新或新建"}</span>,
 					],
 				}))}
