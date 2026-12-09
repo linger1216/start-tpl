@@ -1,12 +1,10 @@
 import { useQuery } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, ListChecks, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Database, ListChecks, User, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { DetailRow } from "#/components/ui/detail-row";
-import { Input } from "#/components/ui/input";
 import { SearchSelect } from "#/components/ui/search-select";
-import { Tag } from "#/components/ui/tag";
 import {
 	type DataMapping,
 	type DataMappingInput,
@@ -95,7 +93,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 	}));
 	const subjectTypesQuery = useQuery(dataApi.subjectTypes.all.queryOptions());
 	const subjectTypes = subjectTypesQuery.data ?? [];
-	const subjectTypeOptions = subjectTypes.map((item) => ({ value: item.type, label: item.type }));
+	const subjectTypeOptions = subjectTypes.map((item) => ({ value: item.type, label: item.label || item.type }));
 	const subjectFields = subjectTypes.find((item) => item.type === basics.targetSubjectType)?.fields ?? [];
 	const subjectOptions = subjectFields.map((field) => ({
 		value: field.key,
@@ -146,21 +144,20 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			);
 			return valid;
 		}
-		const matchStrategies = strategies.map(({ data }) => {
-			const key = requiredText(data.key, "策略名称");
-			if (!data.pairs.length) throw new Error(`策略「${key}」需要至少一个匹配条件`);
+		const matchStrategies = strategies.map(({ data }, index) => {
+			if (!data.pairs.length) throw new Error(`策略 ${index + 1} 需要至少一个匹配条件`);
 			const match = Object.fromEntries(validatePairs(data.pairs).map(({ target, from }) => [target, from]));
-			return { key, match };
+			// 策略名只做内部标识,按顺序自动编号,用户不用起名。
+			return { key: `策略${index + 1}`, match };
 		});
-		uniqueText(
-			matchStrategies.map((strategy) => strategy.key),
-			"策略名称",
-		);
 		const fieldMap = Object.fromEntries(
-			validatePairs(writes).map(({ target, from }, index) => [
-				target,
-				{ from, writeMode: writes[index].data.writeMode },
-			]),
+			writes.map(({ data }) => {
+				if (!dataOptions.some((option) => option.value === data.from)) throw new Error("请选择有效的数据源字段");
+				// 「没有则创建」允许不选主体字段:用数据源字段名建新字段。
+				const target =
+					data.writeMode === "create_missing" ? data.target || data.from : requiredText(data.target, "主体字段");
+				return [target, { from: data.from, writeMode: data.writeMode }];
+			}),
 		);
 		onSave({ ...basics, name, targetSubjectType, mapping: { matchStrategies, fieldMap } });
 	}
@@ -188,9 +185,9 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 				/>
 				{pipelineQuery.isError ? <Alert variant="danger">{toApiError(pipelineQuery.error).message}</Alert> : null}
 			</DetailRow>
-			<DetailRow label="目标主体类型" hint="从已有主体类型里选；下面的主体字段就是它的字段表。">
+			<DetailRow label="目标主体" hint="选一个已有主体；下面的主体字段就是它的字段表。">
 				<RuleSelect
-					label="目标主体类型"
+					label="目标主体"
 					value={basics.targetSubjectType}
 					options={subjectTypeOptions}
 					emptyLabel={subjectTypesQuery.isPending ? "读取主体类型…" : "请选择主体类型"}
@@ -209,7 +206,9 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 				<div className="flex items-center justify-between gap-2">
 					<div className="min-w-0">
 						<h3 className="text-sm font-medium">查找策略</h3>
-						<p className="text-xs text-muted-foreground">按顺序尝试，命中即止；策略内的条件需同时满足。</p>
+						<p className="text-xs text-muted-foreground">
+							按顺序尝试，命中即止。条件都是「数据源字段 = 主体字段」的取值相等，同一策略内要全部满足。
+						</p>
 					</div>
 					<ActionButton
 						onClick={() =>
@@ -223,27 +222,10 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 					</ActionButton>
 				</div>
 				{strategies.map((row, index) => (
-					<div key={row.id} className="space-y-2 rounded-md border border-border p-2">
-						<div className="grid grid-cols-[6rem_minmax(0,1fr)_auto] items-center gap-2">
-							<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
-								<Tag variant="secondary" className="px-1.5 text-xs tabular-nums">
-									{index + 1}
-								</Tag>
-								策略
-							</span>
-							<Input
-								aria-label={`策略 ${index + 1} 名称`}
-								value={row.data.key}
-								placeholder="策略名称，如 A"
-								onChange={(event) =>
-									setStrategies(
-										strategies.map((item) =>
-											item.id === row.id ? { ...item, data: { ...item.data, key: event.target.value } } : item,
-										),
-									)
-								}
-							/>
-							<span className="flex items-center justify-end gap-1">
+					<div key={row.id} className="space-y-1.5 rounded-md border border-border px-2 py-1.5">
+						<div className="flex items-center justify-between gap-2">
+							<span className="text-xs text-muted-foreground">策略 {index + 1}</span>
+							<span className="flex items-center gap-0.5">
 								<ActionIconButton
 									label={`上移策略 ${index + 1}`}
 									disabled={index === 0}
@@ -272,7 +254,16 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 							label="匹配条件"
 							itemLabel="条件"
 							template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_1.5rem]"
-							header={["主体字段", "数据源字段"]}
+							header={[
+								<span key="source" className="flex items-center gap-1">
+									<Database className="size-3" aria-hidden="true" />
+									数据源字段
+								</span>,
+								<span key="subject" className="flex items-center gap-1">
+									<User className="size-3" aria-hidden="true" />
+									主体字段
+								</span>,
+							]}
 							rows={row.data.pairs}
 							create={emptyPair}
 							onChange={(pairs) =>
@@ -282,15 +273,6 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 							}
 							render={(pair, set) => [
 								<RuleSelect
-									key="t"
-									label="主体字段"
-									value={pair.target}
-									options={subjectOptions}
-									emptyLabel={basics.targetSubjectType ? "请选择" : "先选目标主体类型"}
-									disabled={!basics.targetSubjectType}
-									onChange={(target) => set({ ...pair, target })}
-								/>,
-								<RuleSelect
 									key="f"
 									label="数据源字段"
 									value={pair.from}
@@ -298,6 +280,15 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 									emptyLabel={basics.pipelineId ? "请选择" : "先选治理 Pipeline"}
 									disabled={!basics.pipelineId}
 									onChange={(from) => set({ ...pair, from })}
+								/>,
+								<RuleSelect
+									key="t"
+									label="主体字段"
+									value={pair.target}
+									options={subjectOptions}
+									emptyLabel={basics.targetSubjectType ? "请选择" : "先选目标主体"}
+									disabled={!basics.targetSubjectType}
+									onChange={(target) => set({ ...pair, target })}
 								/>,
 							]}
 						/>
@@ -318,7 +309,13 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 						label="主体字段"
 						value={write.target}
 						options={subjectOptions}
-						emptyLabel={basics.targetSubjectType ? "请选择" : "先选目标主体类型"}
+						emptyLabel={
+							!basics.targetSubjectType
+								? "先选目标主体"
+								: write.writeMode === "create_missing"
+									? "留空则按数据源字段新建"
+									: "请选择"
+						}
 						disabled={!basics.targetSubjectType}
 						onChange={(target) => set({ ...write, target })}
 					/>,
@@ -347,6 +344,8 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 }
 
 function MappingDetails({ record }: { record: DataMapping }) {
+	const subjectTypes = useQuery(dataApi.subjectTypes.all.queryOptions());
+	const subjectTypeLabel = new Map((subjectTypes.data ?? []).map((item) => [item.type, item.label || item.type]));
 	const pipeline = useQuery(dataApi.pipelines.detail.queryOptions(record.pipelineId));
 	const operatorQuery = useQuery(operatorsApi.list.all.queryOptions());
 	const operatorMap = new Map((operatorQuery.data ?? []).map((item) => [item.id, item]));
@@ -366,7 +365,9 @@ function MappingDetails({ record }: { record: DataMapping }) {
 		<div className="space-y-4">
 			<div>
 				<DetailRow label="治理 Pipeline">{pipeline.data?.name ?? record.pipelineId}</DetailRow>
-				<DetailRow label="目标主体类型">{record.targetSubjectType}</DetailRow>
+				<DetailRow label="目标主体">
+					{subjectTypeLabel.get(record.targetSubjectType) ?? record.targetSubjectType}
+				</DetailRow>
 			</div>
 			<DetailTable
 				title="查找策略（按策略顺序尝试）"
@@ -413,6 +414,8 @@ function MappingDetails({ record }: { record: DataMapping }) {
 }
 
 export function DataMappingsPage({ openId, createId }: { openId?: string; createId?: string }) {
+	const subjectTypes = useQuery(dataApi.subjectTypes.all.queryOptions());
+	const subjectTypeLabel = new Map((subjectTypes.data ?? []).map((item) => [item.type, item.label || item.type]));
 	return (
 		<DataResourcePage
 			openId={openId}
@@ -424,7 +427,11 @@ export function DataMappingsPage({ openId, createId }: { openId?: string; create
 			resource={dataApi.mappings}
 			getName={(row) => row.name}
 			columns={[
-				{ key: "target", label: "目标主体类型", render: (row) => row.targetSubjectType },
+				{
+					key: "target",
+					label: "目标主体",
+					render: (row) => subjectTypeLabel.get(row.targetSubjectType) ?? row.targetSubjectType,
+				},
 				{ key: "matches", label: "查找策略", render: (row) => row.mapping.matchStrategies.length },
 				{ key: "writes", label: "写入字段", render: (row) => Object.keys(row.mapping.fieldMap).length },
 			]}

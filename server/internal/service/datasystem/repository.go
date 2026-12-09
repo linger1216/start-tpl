@@ -273,7 +273,7 @@ func ListSubjects(ctx context.Context, filter ListFilter) ([]Subject, int, error
 func ListSubjectTypes(ctx context.Context) ([]SubjectTypeSchema, error) {
 	var rows []entity.DataSubject
 	if err := dao.DataSubject.Ctx(ctx).
-		Fields("id, subject_type, attrs_json").
+		Fields("id, subject_name, subject_type, attrs_json").
 		OrderAsc("subject_type").OrderAsc("created_at").
 		Scan(&rows); err != nil {
 		return nil, err
@@ -295,6 +295,10 @@ func ListSubjectTypes(ctx context.Context) ([]SubjectTypeSchema, error) {
 		var attrs map[string]Attribute
 		if err := json.Unmarshal([]byte(row.AttrsJson), &attrs); err != nil {
 			return nil, err
+		}
+		if len(attrs) == 0 && schema.Label == "" {
+			// 空档案件当作类型的占位名(如「人」「房」),给下拉一个中文标签。
+			schema.Label = strings.TrimSpace(row.SubjectName)
 		}
 		for key, attr := range attrs {
 			merged := false

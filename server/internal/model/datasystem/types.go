@@ -381,8 +381,10 @@ type Attribute struct {
 }
 
 // SubjectTypeSchema 是一个主体类型的字段定义,映射编辑器用它把字段选择变成下拉。
+// Label 是类型的中文名,取自没有字段值的占位档案(如「人」「房」);没有占位时为空。
 type SubjectTypeSchema struct {
 	Type   string               `json:"type"`
+	Label  string               `json:"label,omitempty"`
 	Fields []SubjectFieldSchema `json:"fields"`
 }
 

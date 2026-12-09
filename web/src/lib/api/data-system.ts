@@ -358,7 +358,7 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 }
 
 export type SubjectFieldSchema = { key: string; label?: string; type: string; lookup: boolean };
-export type SubjectTypeSchema = { type: string; fields: SubjectFieldSchema[] };
+export type SubjectTypeSchema = { type: string; label?: string; fields: SubjectFieldSchema[] };
 
 export const dataApi = {
 	sources: dataResource<DataSource, DataSourceInput>("/data-sources"),
