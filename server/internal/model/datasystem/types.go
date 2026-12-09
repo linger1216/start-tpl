@@ -529,9 +529,11 @@ type SubjectProfileSource struct {
 
 // SubjectProfile 把档案字段按来源拆开:人工维护进公共字段,导入的按数据源分组。
 type SubjectProfile struct {
-	Subject Subject                `json:"subject"`
-	Common  []SubjectProfileField  `json:"common"`
-	Sources []SubjectProfileSource `json:"sources"`
+	Subject Subject `json:"subject"`
+	// UpdatedAt 是这份档案最后被写入的时间:Subject 的 Metadata 不出 JSON,单独提一个展示字段。
+	UpdatedAt string                 `json:"updatedAt,omitempty"`
+	Common    []SubjectProfileField  `json:"common"`
+	Sources   []SubjectProfileSource `json:"sources"`
 }
 
 // ImportResult 是一次导入实际写入的量。

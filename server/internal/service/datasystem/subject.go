@@ -316,9 +316,10 @@ func GetSubjectProfile(ctx context.Context, id string) (SubjectProfile, error) {
 		}
 	}
 	profile := SubjectProfile{
-		Subject: subject,
-		Common:  []ProfileField{},
-		Sources: []ProfileSource{},
+		Subject:   subject,
+		UpdatedAt: subject.UpdatedAt,
+		Common:    []ProfileField{},
+		Sources:   []ProfileSource{},
 	}
 	groups := make(map[string]int)
 	for _, key := range slices.Sorted(maps.Keys(subject.Attrs)) {

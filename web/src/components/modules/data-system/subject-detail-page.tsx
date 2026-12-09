@@ -105,10 +105,8 @@ export function SubjectDetailPage({ id }: { id: string }) {
 						<div className="min-w-0 space-y-2">
 							<div className="flex flex-wrap items-center gap-2">
 								<Tag variant="secondary">{typeText || "未分类"}</Tag>
-								{formatLocalDateTime(data?.subject.updatedAt) ? (
-									<span className="text-xs text-muted-foreground">
-										更新于 {formatLocalDateTime(data?.subject.updatedAt)}
-									</span>
+								{formatLocalDateTime(data?.updatedAt) ? (
+									<span className="text-xs text-muted-foreground">更新于 {formatLocalDateTime(data?.updatedAt)}</span>
 								) : null}
 							</div>
 							<PageTitle className="whitespace-normal leading-snug">
@@ -143,7 +141,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 				{profile.isError ? <Alert variant="danger">{toApiError(profile.error).message}</Alert> : null}
 				{profile.isPending ? <Spinner className="size-4" /> : null}
 				{data ? (
-					<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_20rem]">
+					<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
 						<section className="min-w-0 rounded-xl border border-border bg-card p-4">
 							{groups.length ? (
 								<Tabs variant="card" defaultValue={groups[0].key}>
@@ -178,7 +176,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 								<dl className="space-y-2 text-sm">
 									<InfoRow label="主体类型" value={typeText || "—"} />
 									<InfoRow label="字段数" value={`${fieldCount} 个`} />
-									<InfoRow label="更新时间" value={formatLocalDateTime(data.subject.updatedAt) || "—"} />
+									<InfoRow label="更新时间" value={formatLocalDateTime(data.updatedAt) || "—"} />
 								</dl>
 							</section>
 						</aside>

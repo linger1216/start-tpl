@@ -241,7 +241,13 @@ export type SubjectRelations = { origins: SubjectOrigin[]; related: RelatedSubje
 export type SubjectProfileField = { key: string; label: string; type: ValueType; value: string };
 /** 某个数据源写进这份档案的扩展字段。 */
 export type SubjectProfileSource = { sourceId?: string; sourceName: string; fields: SubjectProfileField[] };
-export type SubjectProfile = { subject: DataSubject; common: SubjectProfileField[]; sources: SubjectProfileSource[] };
+export type SubjectProfile = {
+	subject: DataSubject;
+	/** 最后写入时间;subject 的元信息不出 JSON,走这个字段。 */
+	updatedAt?: string;
+	common: SubjectProfileField[];
+	sources: SubjectProfileSource[];
+};
 
 export type FieldSource = {
 	kind: "manual" | "import";
