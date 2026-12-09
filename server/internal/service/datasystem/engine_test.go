@@ -348,9 +348,9 @@ func engineTestMapping() Mapping {
 
 func engineTestSubject(id, code, address, building string) Subject {
 	return Subject{ID: id, SubjectName: "房屋 " + id, SubjectType: "house", Status: 1, Attrs: map[string]Attribute{
-		"编码": {Type: "text", Lookup: true, Value: engineTestJSON(code)},
-		"地址": {Type: "text", Lookup: true, Value: engineTestJSON(address)},
-		"楼号": {Type: "text", Lookup: true, Value: engineTestJSON(building)},
+		"编码": {Type: "text", Value: engineTestJSON(code)},
+		"地址": {Type: "text", Value: engineTestJSON(address)},
+		"楼号": {Type: "text", Value: engineTestJSON(building)},
 	}}
 }
 

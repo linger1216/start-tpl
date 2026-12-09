@@ -6,7 +6,6 @@ import { DetailDialog } from "#/components/modules/shared/detail-dialog";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
-import { Switch } from "#/components/ui/switch";
 import {
 	type DataSubject,
 	type DataSubjectInput,
@@ -47,7 +46,6 @@ type AttributeDraft = {
 	label: string;
 	key: string;
 	type: SubjectAttribute["type"];
-	lookup: boolean;
 	original?: SubjectAttribute;
 };
 
@@ -55,7 +53,6 @@ const emptyAttribute = (): AttributeDraft => ({
 	label: "",
 	key: "",
 	type: "text",
-	lookup: false,
 });
 
 function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataSubject, DataSubjectInput>) {
@@ -95,7 +92,7 @@ function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			const key = data.original ? data.key : pinyinKey(label);
 			if (!key) throw new Error(`字段「${label}」无法生成业务键，请换个名称`);
 			// 档案值只从导入写入,这里只维护字段定义;不带 value 时服务端保留原值。
-			return [key, { type: data.type, lookup: data.lookup, label }] as const;
+			return [key, { type: data.type, label }] as const;
 		});
 		uniqueText(
 			fields.map(([key]) => key),
@@ -108,7 +105,7 @@ function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑主体档案" : "新建主体档案"}
-			description="为当前主体定义档案字段和参与查找的标识。"
+			description="定义这类档案有哪些字段。字段名用中文,导入的数据按字段写入。"
 			onSubmit={saveSubject}
 		>
 			<ConfigBasics
@@ -150,8 +147,9 @@ function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			<RuleGrid
 				label="档案字段"
 				itemLabel="字段"
-				template="grid-cols-[minmax(0,1fr)_6rem_3.5rem_1.5rem]"
-				header={["字段名", "字段类型", "查找"]}
+				template="grid-cols-[minmax(0,1fr)_7rem_1.5rem]"
+				header={["字段名", "字段类型"]}
+				hint="字段名用中文,业务键按它自动生成。档案里有没有取值,由导入的数据决定;映射里选中的字段都能参与查找。"
 				rows={attrs}
 				create={emptyAttribute}
 				onChange={setAttrs}
@@ -173,12 +171,6 @@ function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 						onChange={(type) => {
 							if (type) set({ ...field, type });
 						}}
-					/>,
-					<Switch
-						key="l"
-						aria-label="参与主体查找"
-						checked={field.lookup}
-						onCheckedChange={(lookup) => set({ ...field, lookup })}
 					/>,
 				]}
 			/>

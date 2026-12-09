@@ -395,10 +395,8 @@ type Mapping struct {
 }
 
 // Attribute 是档案里的一个字段。map 的键是对外业务键(拼音)。
-// Lookup 为真表示这是用于定位档案的字段:导入只读不写,值由人工维护。
 type Attribute struct {
-	Type   string `json:"type"` // text | date | number | boolean
-	Lookup bool   `json:"lookup"`
+	Type string `json:"type"` // text | date | number | boolean
 	// Label 是用户写的中文名,map 的 key 仍然是对外的业务键(拼音)。
 	Label string          `json:"label,omitempty"`
 	Value json.RawMessage `json:"value,omitempty"`
@@ -414,10 +412,9 @@ type SubjectTypeSchema struct {
 
 // SubjectFieldSchema 是字段的业务键与显示名;业务键写进映射,显示名给用户看。
 type SubjectFieldSchema struct {
-	Key    string `json:"key"`
-	Label  string `json:"label,omitempty"`
-	Type   string `json:"type"`
-	Lookup bool   `json:"lookup"`
+	Key   string `json:"key"`
+	Label string `json:"label,omitempty"`
+	Type  string `json:"type"`
 }
 
 // Subject 是一份主体档案。SubjectType 决定它属于哪类主体(people/house/...),

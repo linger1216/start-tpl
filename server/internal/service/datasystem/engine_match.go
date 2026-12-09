@@ -252,10 +252,6 @@ func rowCandidates(fileName string, source Source, pipeline Pipeline, compiled c
 			continue
 		}
 		attr, exists := subject.Attrs[key]
-		if exists && attr.Lookup {
-			issues = append(issues, mappingIssue("lookup_field", "查找字段由人工维护，跳过写入", mapping.ID, key, row.Row))
-			continue
-		}
 		if exists && attr.Type != value.Type {
 			issues = append(issues, mappingIssue("type_mismatch", fmt.Sprintf("治理输出类型为 %s，档案属性类型为 %s", value.Type, attr.Type), mapping.ID, key, row.Row))
 			continue

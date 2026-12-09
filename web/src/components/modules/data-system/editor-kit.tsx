@@ -318,6 +318,7 @@ export function RuleGrid<T>({
 	boxed = true,
 	showIndex = false,
 	extra,
+	hint,
 }: {
 	label: string;
 	itemLabel: string;
@@ -341,6 +342,8 @@ export function RuleGrid<T>({
 	showIndex?: boolean;
 	/** 标题行右侧的额外按钮(如「从 Excel 识别」) */
 	extra?: ReactNode;
+	/** 标题下方的一句说明 */
+	hint?: string;
 }) {
 	return (
 		<section className="space-y-2">
@@ -351,6 +354,7 @@ export function RuleGrid<T>({
 					<ActionButton onClick={() => onChange([...rows, ruleRow(create())])}>{`新增${itemLabel}`}</ActionButton>
 				</div>
 			</div>
+			{hint ? <p className="text-xs text-muted-foreground">{hint}</p> : null}
 			<div className={cn("grid gap-y-1", boxed && "rounded-md border border-border p-2")}>
 				<div
 					className={`grid ${template} items-center gap-2 px-1 text-xs font-medium tracking-[0.05em] text-muted-foreground`}

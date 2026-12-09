@@ -379,7 +379,7 @@ func sameImportSubject(expected, current Subject) bool {
 	}
 	for key, field := range expected.Attrs {
 		actual, exists := current.Attrs[key]
-		if !exists || field.Type != actual.Type || field.Lookup != actual.Lookup || field.Label != actual.Label ||
+		if !exists || field.Type != actual.Type || field.Label != actual.Label ||
 			(field.Value == nil) != (actual.Value == nil) || !EqualValue(field.Value, actual.Value) {
 			return false
 		}

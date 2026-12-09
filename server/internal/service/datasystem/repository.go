@@ -317,7 +317,7 @@ func ListSubjectTypes(ctx context.Context) ([]SubjectTypeSchema, error) {
 				break
 			}
 			if !merged {
-				schema.Fields = append(schema.Fields, SubjectFieldSchema{Key: key, Label: attr.Label, Type: attr.Type, Lookup: attr.Lookup})
+				schema.Fields = append(schema.Fields, SubjectFieldSchema{Key: key, Label: attr.Label, Type: attr.Type})
 			}
 		}
 	}

@@ -186,7 +186,7 @@ export type DataMappingInput = {
 };
 export type DataMapping = DataMappingInput & ResourceRow;
 
-export type SubjectAttribute = { type: ValueType; lookup: boolean; label?: string; value?: FieldValue };
+export type SubjectAttribute = { type: ValueType; label?: string; value?: FieldValue };
 export type DataSubjectInput = {
 	subjectName: string;
 	subjectType: string;
@@ -372,7 +372,7 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 	};
 }
 
-export type SubjectFieldSchema = { key: string; label?: string; type: string; lookup: boolean };
+export type SubjectFieldSchema = { key: string; label?: string; type: string };
 export type SubjectTypeSchema = { type: string; label?: string; fields: SubjectFieldSchema[] };
 
 export const dataApi = {
