@@ -45,6 +45,7 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 	const pipelines = useQuery(dataApi.pipelines.all.queryOptions({}));
 	const mappings = useQuery(dataApi.mappings.all.queryOptions({}));
 	const subjects = useQuery(dataApi.subjects.all.queryOptions({}));
+	const subjectTypeQuery = useQuery(dataApi.subjectTypes.all.queryOptions());
 	const sourceRows = sources.data ?? [];
 
 	// 原始行数只有按数据源查询的接口,所以一个源一次请求(pageSize=1 只取 total)。
@@ -66,6 +67,9 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 		filter: { subjectType },
 	});
 	const selectedType = subjectTypes.find((item) => item.type === subjectType);
+	// 类型码(people/house)是程序里的东西,页面上只显示中文类型名。
+	const typeLabels = subjectTypeQuery.data ?? [];
+	const labelOf = (type: string) => typeLabels.find((item) => item.type === type)?.label || type;
 
 	const errors = [sources, pipelines, mappings, subjects]
 		.filter((query) => query.isError)
@@ -92,7 +96,7 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 						>
 							<SelectTrigger aria-label="按主体类型过滤" className="h-8 w-52" size="sm">
 								<SelectValue>
-									{selectedType ? `${selectedType.type} · ${selectedType.subjects} 条档案` : "全部主体类型"}
+									{selectedType ? `${labelOf(selectedType.type)} · ${selectedType.subjects} 条档案` : "全部主体类型"}
 								</SelectValue>
 							</SelectTrigger>
 							<SelectContent alignItemWithTrigger={false} align="end">
@@ -151,7 +155,7 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 			{pending ? <Spinner className="size-4" /> : null}
 			{subjectType ? (
 				<p className="text-xs text-muted-foreground">
-					只看「{subjectType}」：{chains.length} 条链路、{stats.subjects} 条档案。
+					只看「{labelOf(subjectType)}」：{chains.length} 条链路、{stats.subjects} 条档案。
 					{chains.length === 0 ? " 还没有映射写出这类档案 —— 切回「全部主体类型」能看到完整链路。" : ""}
 				</p>
 			) : null}
@@ -168,7 +172,7 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 				<ol className="flex flex-col gap-3">
 					{groupChains(chains).map((group) => (
 						<li key={group[0].key}>
-							<ChainCard group={group} />
+							<ChainCard group={group} labelOf={labelOf} />
 						</li>
 					))}
 				</ol>
@@ -198,7 +202,7 @@ function groupChains(chains: FlowChain[]): FlowChain[][] {
 	return Array.from(groups.values());
 }
 
-function ChainCard({ group }: { group: FlowChain[] }) {
+function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: string) => string }) {
 	const { source, pipeline } = group[0];
 	const lead = group.find((chain) => !chain.breakAt);
 	const connected = group.length > 0 && group.some((chain) => chain.mapping);
@@ -294,7 +298,7 @@ function ChainCard({ group }: { group: FlowChain[] }) {
 								) : chain.subjectId ? (
 									<StageCell
 										stage="subject"
-										label={chain.mapping.targetSubjectType}
+										label={labelOf(chain.mapping.targetSubjectType)}
 										detail={`${chain.subjectCount} 条档案`}
 										header={index === 0}
 										to="/data-system/subjects"
@@ -304,22 +308,22 @@ function ChainCard({ group }: { group: FlowChain[] }) {
 								) : chain.subjectCount > 0 ? (
 									<StageCell
 										stage="subject"
-										label={chain.mapping.targetSubjectType}
+										label={labelOf(chain.mapping.targetSubjectType)}
 										detail={`${chain.subjectCount} 条档案`}
 										header={index === 0}
 										to="/data-system/subjects"
-										open={chain.mapping.targetSubjectType}
+										open={labelOf(chain.mapping.targetSubjectType)}
 										param="subjectType"
 										action={<ChainRunButton sourceId={source.id} />}
 									/>
 								) : (
 									<StageCell
 										stage="subject"
-										label={chain.mapping.targetSubjectType}
+										label={labelOf(chain.mapping.targetSubjectType)}
 										detail="还没有档案，点这里新建"
 										header={index === 0}
 										to="/data-system/subjects"
-										create={chain.mapping.targetSubjectType}
+										create={labelOf(chain.mapping.targetSubjectType)}
 										createParam="createType"
 										action={<ChainRunButton sourceId={source.id} />}
 									/>
@@ -405,21 +409,22 @@ function StageCell(props: StageSpec) {
 					{flowStageLabels[props.stage]}
 				</span>
 			)}
-			<div className="flex min-w-0 items-center gap-1">
+			<div className="relative min-w-0">
 				{!props.to || !search ? (
-					<div className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg border border-dashed border-border-strong px-2.5 py-2">
+					<div className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-dashed border-border-strong px-2.5 py-2">
 						{body}
 					</div>
 				) : (
 					<Link
 						to={props.to}
 						search={search}
-						className={`${props.open ? nodeClass : `${nodeClass} border-dashed`} flex-1`}
+						className={`${props.open ? nodeClass : `${nodeClass} border-dashed`} ${props.action ? "pr-8" : ""}`}
 					>
 						{body}
 					</Link>
 				)}
-				{props.action}
+				{/* 动作按钮压在格子右上角,不占布局宽度。 */}
+				{props.action ? <span className="absolute top-1 right-1">{props.action}</span> : null}
 			</div>
 		</div>
 	);
