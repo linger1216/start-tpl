@@ -225,6 +225,10 @@ func relatableField(key, label string) bool {
 	if label == "" {
 		label = key
 	}
+	// 「小区名称」这类分组字段人人相同,只说明住在同一小区,不算档案之间的关联。
+	if strings.Contains(label, "小区") {
+		return false
+	}
 	for _, word := range relationFieldWords {
 		if strings.Contains(label, word) {
 			return true
@@ -258,16 +262,10 @@ func subjectFields(subject Subject) []RelatedField {
 
 // matchField 先认业务键相同,再退到中文名相同 —— 同名优先,免得「房屋编码」和「房号」互相误认。
 func matchField(refs []fieldRef, key, label string) (fieldRef, bool) {
+	// 只认同名业务键:按中文名猜(如「小区名称」对「安装小区」)会把同一小区的
+	// 所有人、所有设备连成一片,看着像关联其实没关系。
 	for _, ref := range refs {
 		if ref.key == key {
-			return ref, true
-		}
-	}
-	if label == "" {
-		return fieldRef{}, false
-	}
-	for _, ref := range refs {
-		if ref.label == label {
 			return ref, true
 		}
 	}

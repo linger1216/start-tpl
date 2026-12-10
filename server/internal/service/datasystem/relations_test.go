@@ -25,9 +25,13 @@ func TestRelatedSubjectsMatchesSameFieldAndValue(t *testing.T) {
 		{ID: "p1", SubjectName: "张三", SubjectType: "people", Attrs: map[string]Attribute{
 			"fang_wu_bian_ma": {Type: "text", Label: "房屋编码", Value: raw("A102")},
 		}},
-		// 业务键不同但中文名相同,也算关联。
+		// 业务键不同,中文名相同也不连:按名字猜会把无关档案连成一片。
 		{ID: "p2", SubjectName: "李四", SubjectType: "people", Attrs: map[string]Attribute{
 			"house_code": {Type: "text", Label: "房屋编码", Value: raw("A102")},
+		}},
+		// 小区名称人人相同,不连。
+		{ID: "p5", SubjectName: "某小区", SubjectType: "community", Attrs: map[string]Attribute{
+			"xiao_qu_ming_cheng": {Type: "text", Label: "小区名称", Value: raw("A102")},
 		}},
 		// 值不同,不连。
 		{ID: "p3", SubjectName: "王五", SubjectType: "people", Attrs: map[string]Attribute{
@@ -40,14 +44,11 @@ func TestRelatedSubjectsMatchesSameFieldAndValue(t *testing.T) {
 	}
 
 	related := relatedSubjects(house, others)
-	if len(related) != 2 {
-		t.Fatalf("want 2 related, got %d: %+v", len(related), related)
+	if len(related) != 1 {
+		t.Fatalf("want 1 related, got %d: %+v", len(related), related)
 	}
 	if related[0].ID != "p1" || related[0].Links[0].Value != "A102" || related[0].Links[0].FieldKey != "fang_wu_bian_ma" {
 		t.Fatalf("p1 link: %+v", related[0])
-	}
-	if related[1].ID != "p2" || related[1].Links[0].TargetFieldKey != "house_code" {
-		t.Fatalf("p2 must match by label: %+v", related[1])
 	}
 }
 
