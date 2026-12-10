@@ -93,7 +93,11 @@ export function SourceSyncPanel({
 						: "还没有同步记录 —— 点「立即同步」或等定时调度触发。"}
 				</p>
 			) : null}
-			{rows.length > 0 ? <SyncRunList runs={rows} /> : null}
+			{rows.length > 0 ? (
+				<div className="max-h-60 overflow-y-auto rounded-md border border-border/60 px-2">
+					<SyncRunList runs={rows} />
+				</div>
+			) : null}
 			{total > pageSize ? (
 				<div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
 					<span>
