@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/url"
 	"sort"
@@ -68,7 +69,7 @@ func ProbeHTTPSource(ctx context.Context, config *HTTPSource) (HTTPProbe, error)
 		win = &timeWindow{From: now.Add(-time.Duration(effective.WindowMinutes) * time.Minute), To: now}
 	}
 	result.URL = requestURL(&effective, page, pageSize, win)
-	status, body, elapsed, err := doHTTP(ctx, &effective, result.URL)
+	status, body, elapsed, records, rowsPath, found, err := probeFetch(ctx, &effective, page, pageSize, win)
 	result.Status = status
 	result.ElapsedMS = elapsed.Milliseconds()
 	result.Body = truncateRunes(string(body), probeBodyChars)
@@ -76,18 +77,23 @@ func ProbeHTTPSource(ctx context.Context, config *HTTPSource) (HTTPProbe, error)
 		result.Error = err.Error()
 		return result, nil
 	}
-	if status < 200 || status >= 300 {
-		result.Error = fmt.Sprintf("接口返回 HTTP %d", status)
-		return result, nil
+	// 地址里自带的时间参数可能把范围收窄到 0 行;去掉它们再取第一页,只为把结构认出来。
+	if (!found || len(records) == 0) && (result.StartTimeParam != "" || result.EndTimeParam != "") {
+		retry := effective
+		retry.URL = stripQueryParams(effective.URL, result.StartTimeParam, result.EndTimeParam)
+		retry.StartTimeParam, retry.EndTimeParam = "", ""
+		retryPage := 0
+		if strings.TrimSpace(retry.PageParam) != "" {
+			retryPage = 1
+		}
+		status, body, elapsed, retryRecords, retryPath, retryFound, retryErr := probeFetch(ctx, &retry, retryPage, pageSize, nil)
+		if retryErr == nil && retryFound && len(retryRecords) > 0 {
+			records, rowsPath, found = retryRecords, retryPath, true
+			result.URL = requestURL(&retry, retryPage, pageSize, nil)
+			result.Status, result.ElapsedMS = status, elapsed.Milliseconds()
+			result.Body = truncateRunes(string(body), probeBodyChars)
+		}
 	}
-	var payload any
-	decoder := json.NewDecoder(bytes.NewReader(body))
-	decoder.UseNumber()
-	if err = decoder.Decode(&payload); err != nil {
-		result.Error = "响应不是合法 JSON"
-		return result, nil
-	}
-	records, rowsPath, found := probeRecords(payload, config.RowsPath)
 	if !found {
 		result.Error = "响应里找不到数据行,请填写数据路径"
 		return result, nil
@@ -100,6 +106,43 @@ func ProbeHTTPSource(ctx context.Context, config *HTTPSource) (HTTPProbe, error)
 	result.KeyColumn = detectKeyColumn(result.Fields)
 	return result, nil
 }
+
+// probeFetch 请求一次并解析出数据行;status/body 始终回填,方便直接把对方响应摆出来。
+func probeFetch(ctx context.Context, config *HTTPSource, page, pageSize int, win *timeWindow) (int, []byte, time.Duration, []any, string, bool, error) {
+	status, body, elapsed, err := doHTTP(ctx, config, requestURL(config, page, pageSize, win))
+	if err != nil {
+		return status, body, elapsed, nil, "", false, err
+	}
+	if status < 200 || status >= 300 {
+		return status, body, elapsed, nil, "", false, fmt.Errorf("接口返回 HTTP %d", status)
+	}
+	var payload any
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.UseNumber()
+	if err = decoder.Decode(&payload); err != nil {
+		return status, body, elapsed, nil, "", false, errProbeJSON
+	}
+	records, rowsPath, found := probeRecords(payload, config.RowsPath)
+	return status, body, elapsed, records, rowsPath, found, nil
+}
+
+// stripQueryParams 去掉地址里的指定查询参数;参数名可能为空,忽略即可。
+func stripQueryParams(rawURL string, keys ...string) string {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil {
+		return rawURL
+	}
+	query := parsed.Query()
+	for _, key := range keys {
+		if key != "" {
+			query.Del(key)
+		}
+	}
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
+}
+
+var errProbeJSON = errors.New("响应不是合法 JSON")
 
 // probeRecords 先按用户给的数据路径取;没给或取不到时在响应里自己找。
 func probeRecords(payload any, rowsPath string) ([]any, string, bool) {

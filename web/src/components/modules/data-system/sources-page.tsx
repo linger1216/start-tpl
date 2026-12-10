@@ -129,6 +129,49 @@ function httpRequestPreview(http: HTTPSource): string {
 	return `${parsed.origin}${parsed.pathname}${pairs.length ? `?${pairs.join("&")}` : ""}`;
 }
 
+/** 从粘进来的地址里认参数名与示例值:先认每页条数,否则 pageSize 会被当成 page。 */
+function detectURLParams(raw: string) {
+	const hints = { pageParam: "", pageSizeParam: "", startTimeParam: "", endTimeParam: "", pageStart: 0, pageSize: 0 };
+	let parsed: URL;
+	try {
+		parsed = new URL(raw.trim());
+	} catch {
+		return hints;
+	}
+	const sizeNames = new Set(["size", "pagesize", "page_size", "per_page", "perpage", "limit", "count"]);
+	const pageNames = new Set(["page", "pagenum", "page_no", "pageno", "pageindex", "current", "curpage", "currentpage"]);
+	for (const [key, value] of parsed.searchParams) {
+		const lower = key.toLowerCase();
+		const hasTimeWord = /time|date|stamp/.test(lower);
+		if (!hints.pageSizeParam && sizeNames.has(lower)) {
+			hints.pageSizeParam = key;
+			const size = Number(value);
+			if (Number.isFinite(size) && size > 0) hints.pageSize = size;
+			continue;
+		}
+		if (!hints.pageParam && (pageNames.has(lower) || lower.includes("page"))) {
+			hints.pageParam = key;
+			const start = Number(value);
+			if (Number.isFinite(start) && start >= 0) hints.pageStart = start;
+			continue;
+		}
+		if (
+			!hints.startTimeParam &&
+			(["start", "begin", "from", "st"].includes(lower) || (hasTimeWord && /start|begin|from/.test(lower)))
+		) {
+			hints.startTimeParam = key;
+			continue;
+		}
+		if (
+			!hints.endTimeParam &&
+			(["end", "finish", "to", "et"].includes(lower) || (hasTimeWord && /end|finish|to/.test(lower)))
+		) {
+			hints.endTimeParam = key;
+		}
+	}
+	return hints;
+}
+
 /** 试调结果:一行状态 + 字段名 + 对方响应原文。 */
 function HTTPProbePanel({ result }: { result: HTTPProbeResult }) {
 	return (
@@ -298,6 +341,22 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 				? `已按 Excel 表头重建 ${detected.length} 个有效列，保留 ${kept.length} 个手工列。`
 				: `已按 Excel 表头生成 ${detected.length} 个有效列。`,
 		);
+	}
+
+	/** 地址一粘进来就按查询串回填参数名与示例页码,不用等试调。 */
+	function updateHTTPURL(value: string) {
+		const hints = detectURLParams(value);
+		const next: HTTPSource = { ...config.http, url: value };
+		const fill = (key: "pageParam" | "pageSizeParam" | "startTimeParam" | "endTimeParam", hint: string) => {
+			if (!next[key]?.trim() && hint) next[key] = hint;
+		};
+		fill("pageParam", hints.pageParam);
+		fill("pageSizeParam", hints.pageSizeParam);
+		fill("startTimeParam", hints.startTimeParam);
+		fill("endTimeParam", hints.endTimeParam);
+		if (hints.pageStart > 0) next.pageStart = hints.pageStart;
+		if (hints.pageSize > 0) next.pageSize = hints.pageSize;
+		setConfig({ ...config, http: next });
 	}
 
 	/** 试调一次接口:只往空字段里回填,已经填过的一律不动。 */
@@ -508,7 +567,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 											className="min-w-0 flex-1"
 											placeholder="https://example.com/api/rows"
 											value={config.http.url}
-											onChange={(event) => setConfig({ ...config, http: { ...config.http, url: event.target.value } })}
+											onChange={(event) => updateHTTPURL(event.target.value)}
 										/>
 										<Button
 											type="button"

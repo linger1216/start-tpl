@@ -108,3 +108,33 @@ func TestProbeHTTPSourceRequiresURL(t *testing.T) {
 		t.Fatal("want error for empty url")
 	}
 }
+
+func TestProbeHTTPSourceRetriesWithoutPastedWindow(t *testing.T) {
+	var queries []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.RawQuery)
+		// 带窗口参数时一行没有;去掉后才能拿到数据。
+		if r.URL.Query().Get("startTime") != "" {
+			_, _ = w.Write([]byte(`{"data":{"rows":[]}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":{"rows":[{"id":1,"updated_at":"2026-12-01 09:00:00"}]}}`))
+	}))
+	defer server.Close()
+
+	probe, err := ProbeHTTPSource(context.Background(), &HTTPSource{
+		URL: server.URL + "/?page=1&pageSize=200&startTime=2026-12-10%2013:18:46&endTime=2026-12-10",
+	})
+	if err != nil {
+		t.Fatalf("probe: %v", err)
+	}
+	if probe.Error != "" || probe.RowCount != 1 || probe.RowsPath != "data.rows" {
+		t.Fatalf("err=%q rows=%d path=%q", probe.Error, probe.RowCount, probe.RowsPath)
+	}
+	if len(queries) != 2 || strings.Contains(queries[1], "startTime") || strings.Contains(queries[1], "endTime") {
+		t.Fatalf("queries=%v", queries)
+	}
+	if strings.Contains(probe.URL, "startTime") {
+		t.Fatalf("url=%q", probe.URL)
+	}
+}
