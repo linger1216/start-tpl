@@ -400,7 +400,7 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	for _, item := range rows {
 		cells = append(cells, item.Cells)
 	}
-	subjects, created, fields, skipped, err := syncGovernedRows(ctx, actor, source, cells)
+	subjects, created, fields, skipped, err := syncGovernedRows(ctx, actor, source, cells, rows)
 	if err != nil {
 		return finishSync(ctx, runID, started, len(rows), 0, 0, 0, 0, false, err)
 	}
@@ -442,32 +442,38 @@ func replaceRawRows(ctx context.Context, tx gdb.TX, source Source, actor Actor, 
 			}
 		}
 	}
-	for _, item := range rows {
-		cells, err := encodeCells(source.Config, item.Cells)
+	for index := range rows {
+		cells, err := encodeCells(source.Config, rows[index].Cells)
 		if err != nil {
 			return err
 		}
+		rawID := ids.New()
 		data := do.DataRawRecord{
-			Id: ids.New(), SourceId: source.ID, CellsJson: string(cells),
+			Id: rawID, SourceId: source.ID, CellsJson: string(cells),
 			Status: 1, CreatedBy: actor.ID, UpdatedBy: actor.ID,
 		}
 		if win != nil || fullInit {
-			data.SourceKey = item.Key
-			data.SourceTime = gtime.NewFromTime(item.At)
+			data.SourceKey = rows[index].Key
+			data.SourceTime = gtime.NewFromTime(rows[index].At)
 		}
 		if _, err = dao.DataRawRecord.Ctx(ctx).TX(tx).Data(data).Insert(); err != nil {
 			return err
 		}
+		// 回填主键:治理结束后要按它写这一行的入档结果。
+		rows[index].ID = rawID
 	}
 	return nil
 }
 
-// syncGovernedRows 对数据源下每个启用的治理配置跑一遍治理并写档案。
-func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []map[string]string) (int, int, int, int, error) {
+// syncGovernedRows 对数据源下每个启用的治理配置跑一遍治理并写档案,
+// 同时把每一行原始数据的入档结果记回 data_raw_record。
+func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []map[string]string, rawRows []windowRow) (int, int, int, int, error) {
 	pipelines, _, err := ListPipelines(ctx, actor, ListFilter{ParentID: source.ID, PageSize: 100})
 	if err != nil {
+		markIngestFailed(rawStates(len(rows)), err.Error())
 		return 0, 0, 0, 0, err
 	}
+	states := make([]rowIngest, len(rows))
 	totalSubjects, totalCreated, totalFields, totalSkipped := 0, 0, 0, 0
 	governedAny := false
 	var firstErr error
@@ -477,6 +483,7 @@ func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []ma
 		}
 		config, err := getImportConfig(ctx, actor, pipeline.ID)
 		if err != nil {
+			markIngestFailed(states, err.Error())
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -484,7 +491,9 @@ func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []ma
 		}
 		governedAny = true
 		governed, issues, err := GovernRows(source.Config, pipeline.Steps, pipeline.Output, rows)
+		applyIngestIssues(states, issues)
 		if err != nil {
+			markIngestFailed(states, err.Error())
 			if firstErr == nil {
 				firstErr = err
 			}
@@ -497,17 +506,25 @@ func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []ma
 			}
 		}
 		if blocking != "" {
+			markIngestFailed(states, blocking)
 			if firstErr == nil {
 				firstErr = errors.New(blocking)
 			}
 			continue
 		}
-		subjects, created, fields, skipped, err := commitGoverned(ctx, actor, config, governed, source.Name)
+		subjects, created, fields, skipped, previewIssues, written, err := commitGoverned(ctx, actor, config, governed, source.Name)
+		applyIngestIssues(states, previewIssues)
 		if err != nil {
+			markIngestFailed(states, err.Error())
 			if firstErr == nil {
 				firstErr = err
 			}
 			continue
+		}
+		for row, count := range written {
+			if row >= 1 && row <= len(states) {
+				states[row-1].Written += count
+			}
 		}
 		totalSubjects += subjects
 		totalCreated += created
@@ -517,6 +534,7 @@ func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []ma
 	if !governedAny && firstErr == nil {
 		firstErr = gerror.NewCode(consts.CodeConflict, "请先为该数据源建立并启用数据治理配置与数据映射")
 	}
+	updateIngestStates(ctx, rawRows, states, governedAny)
 	if firstErr != nil && totalFields == 0 {
 		return 0, 0, 0, 0, firstErr
 	}
@@ -524,15 +542,19 @@ func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []ma
 }
 
 // commitGoverned 在一个事务内算出变更并写档案,与人工导入走同一套落库逻辑。
-func commitGoverned(ctx context.Context, actor Actor, config importConfig, rows []GovernedRow, fileName string) (int, int, int, int, error) {
+// 返回的 issues 用于判定每一行原始数据的入档结果,written 是每行实际写入的字段数。
+func commitGoverned(ctx context.Context, actor Actor, config importConfig, rows []GovernedRow, fileName string) (int, int, int, int, []Issue, map[int]int, error) {
 	var result ImportResult
 	skipped := 0
+	var previewIssues []Issue
+	written := map[int]int{}
 	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		subjects, err := importSubjects(ctx, tx, config.mappings)
 		if err != nil {
 			return err
 		}
 		changes, issues, _ := ComputePreview(fileName, config.source, config.pipeline, config.mappings, subjects, rows)
+		previewIssues = issues
 		for _, issue := range issues {
 			if issue.Blocking {
 				return errors.New(issue.Message)
@@ -542,6 +564,9 @@ func commitGoverned(ctx context.Context, actor Actor, config importConfig, rows 
 				skipped++
 			}
 		}
+		for _, change := range changes {
+			written[change.Source.Row]++
+		}
 		if len(changes) == 0 {
 			return nil
 		}
@@ -549,9 +574,154 @@ func commitGoverned(ctx context.Context, actor Actor, config importConfig, rows 
 		return err
 	})
 	if err != nil {
-		return 0, 0, 0, 0, err
+		return 0, 0, 0, 0, nil, nil, err
 	}
-	return result.UpdatedSubjects, result.CreatedSubjects, result.UpdatedFields, skipped, nil
+	return result.UpdatedSubjects, result.CreatedSubjects, result.UpdatedFields, skipped, previewIssues, written, nil
+}
+
+// 入档状态只回答「这条数据在不在档案里」;为什么没进去由 reason/message 说明。
+const (
+	ingestDone    = "done"
+	ingestPartial = "partial"
+	ingestSkipped = "skipped"
+	ingestFailed  = "failed"
+	ingestPending = "pending"
+)
+
+// rowIngest 是某一行原始数据在本次同步里的结果汇总。
+type rowIngest struct {
+	Written int
+	Failed  string
+	Notes   []Issue
+}
+
+func rawStates(size int) []rowIngest {
+	return make([]rowIngest, size)
+}
+
+func applyIngestIssues(states []rowIngest, issues []Issue) {
+	for _, issue := range issues {
+		if issue.Row < 1 || issue.Row > len(states) || issue.Blocking {
+			continue
+		}
+		states[issue.Row-1].Notes = append(states[issue.Row-1].Notes, issue)
+	}
+}
+
+func markIngestFailed(states []rowIngest, message string) {
+	for index := range states {
+		if states[index].Failed == "" {
+			states[index].Failed = message
+		}
+	}
+}
+
+// ingestPartialCodes 是会让「已入档」变成「部分入档」的字段级问题。
+var ingestPartialCodes = map[string]bool{
+	"empty_input": true, "type_mismatch": true, "field_missing": true,
+	"target_exists": true, "target_filled": true, "field_conflict": true,
+}
+
+// ingestNoteOrder 决定多条原因里先显示哪一条:越靠前越能解释「为什么没写」。
+var ingestNoteOrder = []string{
+	"subject_not_found", "ambiguous_subject", "empty_input", "type_mismatch",
+	"field_missing", "target_exists", "target_filled", "field_conflict",
+}
+
+func ingestReasonOf(issue Issue) (string, string) {
+	switch issue.Code {
+	case "subject_not_found":
+		return "no_match", "未匹配到档案"
+	case "ambiguous_subject":
+		return "multi_match", "匹配到多份档案，无法确定写哪份"
+	case "empty_input":
+		return "no_value", "来源字段为空"
+	case "type_mismatch":
+		return "type_mismatch", "字段类型与档案不符"
+	case "field_missing", "target_exists", "target_filled":
+		return "field_missing", "档案里没有可写的字段"
+	case "field_conflict":
+		return "value_conflict", "同一字段有多个不同取值"
+	default:
+		return "other", issue.Message
+	}
+}
+
+// bestIngestNote 按固定顺序挑一条最能解释原因的问题。
+func bestIngestNote(notes []Issue, onlyPartial bool) (Issue, bool) {
+	for _, code := range ingestNoteOrder {
+		for _, note := range notes {
+			if note.Code != code {
+				continue
+			}
+			if onlyPartial && !ingestPartialCodes[code] {
+				continue
+			}
+			return note, true
+		}
+	}
+	return Issue{}, false
+}
+
+func (state rowIngest) outcome(hasPipeline bool) (string, string, string) {
+	if state.Written > 0 {
+		if note, ok := bestIngestNote(state.Notes, true); ok {
+			reason, message := ingestReasonOf(note)
+			return ingestPartial, reason, message
+		}
+		if state.Failed != "" {
+			return ingestPartial, "run_error", state.Failed
+		}
+		return ingestDone, "", ""
+	}
+	if state.Failed != "" {
+		return ingestFailed, "run_error", state.Failed
+	}
+	if !hasPipeline {
+		return ingestPending, "no_config", "没有启用的治理或映射"
+	}
+	if note, ok := bestIngestNote(state.Notes, false); ok {
+		reason, message := ingestReasonOf(note)
+		return ingestSkipped, reason, message
+	}
+	for _, note := range state.Notes {
+		if note.Code == "same_value" {
+			return ingestDone, "", "本次无变化"
+		}
+	}
+	return ingestSkipped, "no_value", "没有写入任何字段"
+}
+
+type ingestStateKey struct {
+	status  string
+	reason  string
+	message string
+}
+
+// updateIngestStates 把入档结果按状态分组写回原始数据行。
+func updateIngestStates(ctx context.Context, rows []windowRow, states []rowIngest, hasPipeline bool) {
+	if len(rows) == 0 || len(rows) != len(states) {
+		return
+	}
+	groups := map[ingestStateKey][]string{}
+	for index := range rows {
+		if rows[index].ID == "" {
+			continue
+		}
+		status, reason, message := states[index].outcome(hasPipeline)
+		key := ingestStateKey{status: status, reason: reason, message: truncateRunes(message, 255)}
+		groups[key] = append(groups[key], rows[index].ID)
+	}
+	now := gtime.Now()
+	for key, ids := range groups {
+		for start := 0; start < len(ids); start += 500 {
+			end := min(start+500, len(ids))
+			_, _ = dao.DataRawRecord.Ctx(ctx).WhereIn("id", ids[start:end]).Data(g.Map{
+				"ingest_status": key.status, "ingest_reason": key.reason,
+				"ingest_message": key.message, "ingest_at": now,
+			}).Update()
+		}
+	}
 }
 
 func advanceNextSyncFromSource(ctx context.Context, source Source) error {
@@ -654,7 +824,7 @@ func existingRawRows(ctx context.Context, sourceID string) ([]windowRow, error) 
 		if err := json.Unmarshal([]byte(record.CellsJson), &cells); err != nil {
 			return nil, err
 		}
-		rows = append(rows, windowRow{Cells: cells})
+		rows = append(rows, windowRow{ID: record.Id, Cells: cells})
 	}
 	return rows, nil
 }

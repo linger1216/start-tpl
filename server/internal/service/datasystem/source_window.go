@@ -17,6 +17,8 @@ import (
 
 // windowRow 是窗口增量取回的一行:唯一键、业务键 → 文本,以及该行在源侧时间列上的取值。
 type windowRow struct {
+	// ID 是这条行落在 data_raw_record 里的主键;入库后回填,用于写入入档结果。
+	ID    string
 	Key   string
 	Cells map[string]string
 	At    time.Time

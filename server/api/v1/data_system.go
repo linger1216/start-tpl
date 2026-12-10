@@ -360,7 +360,8 @@ type DataRawRecordInput struct {
 type ListDataRawRecordsReq struct {
 	g.Meta `path:"/data-raw-records" method:"get" tags:"DataSystem" summary:"原始数据列表"`
 	DataPageReq
-	SourceId string `json:"sourceId" p:"数据源 ID" v:"required|max-length:36"`
+	SourceId     string `json:"sourceId" p:"数据源 ID" v:"required|max-length:36"`
+	IngestStatus string `json:"ingestStatus" p:"入档结果" v:"in:done,partial,skipped,failed,pending"`
 }
 type ListDataRawRecordsRes struct {
 	Rows  []DataRawRecord `json:"rows"`

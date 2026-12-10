@@ -186,7 +186,15 @@ export type GovernanceStep = {
 	group?: string;
 };
 
-export type RawRecord = { sourceId: string; cells: Record<string, string> };
+export type RawRecord = {
+	sourceId: string;
+	cells: Record<string, string>;
+	/** 最近一次同步的入档结果:done/partial/skipped/failed/pending。 */
+	ingestStatus?: string;
+	ingestReason?: string;
+	ingestMessage?: string;
+	ingestAt?: string;
+};
 export type RawRecordRow = RawRecord & ResourceRow;
 export type RawImportResult = { inserted: number; replaced: number; skipped: number };
 
@@ -334,6 +342,7 @@ type ListQuery = {
 	sourceId?: string;
 	pipelineId?: string;
 	subjectType?: string;
+	ingestStatus?: string;
 };
 type Page<T> = { rows: T[]; total: number };
 

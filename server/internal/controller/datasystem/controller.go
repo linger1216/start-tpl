@@ -253,7 +253,9 @@ func (c *Controller) ListDataRawRecords(ctx context.Context, req *v1.ListDataRaw
 	if err != nil {
 		return nil, err
 	}
-	items, total, err := service.ListRawRecords(ctx, actor, req.SourceId, dataListFilter(req.DataPageReq, "", ""))
+	filter := dataListFilter(req.DataPageReq, "", "")
+	filter.IngestStatus = req.IngestStatus
+	items, total, err := service.ListRawRecords(ctx, actor, req.SourceId, filter)
 	if err != nil {
 		return nil, err
 	}

@@ -17,8 +17,10 @@ import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Spinner } from "#/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
+import { Tag } from "#/components/ui/tag";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { usePageSize } from "#/hooks/use-para-prefs";
 import { useHasPerm } from "#/hooks/use-perms";
@@ -34,6 +36,36 @@ import { RawImportDialog } from "./raw-import-dialog";
  * 页签内的表格是数据源有效列的直接投影:表头用 Excel 表头名(cells 的键是业务键),
  * 关键字在整行 cells 里匹配。增删改查与 Excel 导入都挂在当前页签的数据源上。
  */
+
+/** 入档结果的显示口径:状态只回答「在不在档案里」,原因在悬停里。 */
+const INGEST_LABELS: Record<string, string> = {
+	done: "已入档",
+	partial: "部分入档",
+	skipped: "未入档",
+	failed: "出错",
+	pending: "未处理",
+};
+
+const INGEST_CLASSES: Record<string, string> = {
+	done: "bg-hue-teal-soft text-hue-teal-fg",
+	partial: "bg-hue-amber-soft text-hue-amber-fg",
+	skipped: "bg-muted text-muted-foreground",
+	failed: "bg-destructive/10 text-destructive",
+	pending: "border-dashed border-border-strong text-muted-foreground",
+};
+
+function IngestBadge({ row }: { row: RawRecordRow }) {
+	const status = row.ingestStatus || "pending";
+	const label = INGEST_LABELS[status] ?? status;
+	return (
+		<span title={row.ingestMessage || label}>
+			<Tag variant="outline" className={INGEST_CLASSES[status] ?? INGEST_CLASSES.pending}>
+				{label}
+			</Tag>
+		</span>
+	);
+}
+
 export function DataRawPage({ initialSourceId }: { initialSourceId?: string }) {
 	const sources = useQuery(dataApi.sources.options.queryOptions());
 	const rows = sources.data ?? [];
@@ -80,6 +112,7 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 	const defaultPageSize = usePageSize();
 	const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: defaultPageSize });
 	const [keyword, setKeyword] = useState("");
+	const [ingestStatus, setIngestStatus] = useState("");
 	const [form, setForm] = useState<{ id?: string } | null>(null);
 	const [viewing, setViewing] = useState<RawRecordRow | null>(null);
 	const [deleting, setDeleting] = useState<RawRecordRow | null>(null);
@@ -91,6 +124,7 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 			page: pagination.pageIndex + 1,
 			pageSize: pagination.pageSize,
 			keyword: keyword.trim(),
+			...(ingestStatus ? { ingestStatus } : {}),
 		}),
 		enabled: active,
 		placeholderData: keepPreviousData,
@@ -148,6 +182,11 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 					),
 				}),
 			),
+			col.display({
+				id: "ingestStatus",
+				header: "入档结果",
+				cell: ({ row }) => <IngestBadge row={row.original} />,
+			}),
 			col.display({
 				id: "actions",
 				header: "操作",
@@ -238,6 +277,25 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 				}}
 				actions={
 					<>
+						<Select
+							value={ingestStatus || "all"}
+							onValueChange={(value) => {
+								setIngestStatus(value === "all" ? "" : (value ?? ""));
+								setPagination((prev) => ({ ...prev, pageIndex: 0 }));
+							}}
+						>
+							<SelectTrigger className="h-8 w-32" aria-label="入档结果">
+								<SelectValue>{INGEST_LABELS[ingestStatus] ?? "全部结果"}</SelectValue>
+							</SelectTrigger>
+							<SelectContent alignItemWithTrigger={false} align="start">
+								<SelectItem value="all">全部结果</SelectItem>
+								<SelectItem value="done">已入档</SelectItem>
+								<SelectItem value="partial">部分入档</SelectItem>
+								<SelectItem value="skipped">未入档</SelectItem>
+								<SelectItem value="failed">出错</SelectItem>
+								<SelectItem value="pending">未处理</SelectItem>
+							</SelectContent>
+						</Select>
 						<ColumnToggle table={table} onPersist={persistColumns} />
 						<ExcelExportButton
 							columns={excelColumns}

@@ -45,6 +45,9 @@ func ListRawRecords(ctx context.Context, actor Actor, sourceID string, filter Li
 	if filter.Status != nil {
 		model = model.Where("status", *filter.Status)
 	}
+	if status := strings.TrimSpace(filter.IngestStatus); status != "" {
+		model = model.Where("ingest_status", status)
+	}
 	total, err := model.Count()
 	if err != nil {
 		return nil, 0, err
@@ -56,7 +59,50 @@ func ListRawRecords(ctx context.Context, actor Actor, sourceID string, filter Li
 			OrderAsc("created_at").OrderAsc("id").Page(page, size).Scan(&rows)
 	}
 	results, err := dataResources(rows, decodeRawRecord)
-	return results, total, err
+	if err != nil {
+		return results, total, err
+	}
+	attachIngestStates(ctx, results)
+	return results, total, nil
+}
+
+// attachIngestStates 把入档结果补到列表行上。查询列不扩 entity,单独按 ID 取一次。
+func attachIngestStates(ctx context.Context, rows []RawRecord) {
+	ids := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.ID != "" {
+			ids = append(ids, row.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+	records, err := dao.DataRawRecord.Ctx(ctx).
+		Fields("id, ingest_status, ingest_reason, ingest_message, ingest_at").
+		WhereIn("id", ids).All()
+	if err != nil {
+		return
+	}
+	type state struct {
+		status, reason, message, at string
+	}
+	states := make(map[string]state, len(records))
+	for _, record := range records {
+		states[record["id"].String()] = state{
+			status:  record["ingest_status"].String(),
+			reason:  record["ingest_reason"].String(),
+			message: record["ingest_message"].String(),
+			at:      record["ingest_at"].String(),
+		}
+	}
+	for index := range rows {
+		if item, ok := states[rows[index].ID]; ok {
+			rows[index].IngestStatus = item.status
+			rows[index].IngestReason = item.reason
+			rows[index].IngestMessage = item.message
+			rows[index].IngestAt = item.at
+		}
+	}
 }
 
 func GetRawRecord(ctx context.Context, actor Actor, id string) (RawRecord, error) {

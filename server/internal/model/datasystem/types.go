@@ -305,6 +305,12 @@ type RawRecord struct {
 	SourceID string            `json:"sourceId"`
 	Cells    map[string]string `json:"cells"`
 	Status   int               `json:"-"`
+	// IngestStatus 是这条原始数据最近一次同步的入档结果:
+	// done 已入档 / partial 部分入档 / skipped 未入档 / failed 出错 / pending 未处理。
+	IngestStatus  string `json:"ingestStatus"`
+	IngestReason  string `json:"ingestReason,omitempty"`
+	IngestMessage string `json:"ingestMessage,omitempty"`
+	IngestAt      string `json:"ingestAt,omitempty"`
 }
 
 // RawImportResult 是写入原始数据的统计。覆盖导入时 Replaced 是覆盖前的行数。

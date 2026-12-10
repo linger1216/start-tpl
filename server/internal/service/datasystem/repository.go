@@ -27,6 +27,7 @@ type ListFilter struct {
 	Status         *int
 	ParentID       string
 	SubjectType    string
+	IngestStatus   string
 }
 
 func pageBounds(page, size int) (int, int) {
