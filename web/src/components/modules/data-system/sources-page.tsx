@@ -1338,49 +1338,10 @@ function SourceDetails({ record }: { record: DataSource }) {
 					</DetailRow>
 				) : null}
 				{type !== "excel" ? (
-					<DetailRow label="增量">
-						{(() => {
-							const minutes =
-								type === "http" ? record.config.http?.windowMinutes : record.config.database?.windowMinutes;
-							if (!minutes) {
-								return <span className="text-xs text-muted-foreground">全量重灌</span>;
-							}
-							return (
-								<span className="flex flex-wrap items-center gap-x-2 text-xs">
-									<Tag variant="outline" className="text-xs">
-										最近 {Math.round(minutes / 60)} 小时
-									</Tag>
-									<span className="font-mono text-muted-foreground">
-										{type === "http"
-											? `${record.config.http?.windowColumn} · 唯一列 ${record.config.http?.keyColumn}`
-											: `${record.config.database?.windowColumn} · 唯一列 ${record.config.database?.keyColumn}`}
-									</span>
-								</span>
-							);
-						})()}
+					<DetailRow label="增量同步">
+						<WindowSummary record={record} />
 					</DetailRow>
 				) : null}
-				{(() => {
-					const windowMinutes =
-						type === "http" ? (record.config.http?.windowMinutes ?? 0) : (record.config.database?.windowMinutes ?? 0);
-					if (!windowMinutes) return null;
-					const column =
-						type === "http" ? (record.config.http?.windowColumn ?? "") : (record.config.database?.windowColumn ?? "");
-					const key =
-						type === "http" ? (record.config.http?.keyColumn ?? "") : (record.config.database?.keyColumn ?? "");
-					return (
-						<DetailRow label="增量同步">
-							<span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-								<Tag variant="outline" className="text-xs">
-									最近 {windowMinutes >= 1440 ? `${Math.round(windowMinutes / 1440)} 天` : `${windowMinutes} 分钟`}
-								</Tag>
-								<span className="text-muted-foreground">
-									时间列 <span className="font-mono">{column}</span> · 唯一列 <span className="font-mono">{key}</span>
-								</span>
-							</span>
-						</DetailRow>
-					);
-				})()}
 				<SourceSetupSteps source={record} />
 				<DetailRow label="同步">
 					<span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
@@ -1454,6 +1415,30 @@ function SourceDetails({ record }: { record: DataSource }) {
 				</div>
 			</DetailRow>
 		</>
+	);
+}
+
+/** 增量同步的一句话摘要:没配窗口就是全量重灌,接口源再补一句首次同步起点。 */
+function WindowSummary({ record }: { record: DataSource }) {
+	const config = record.sourceType === "http" ? record.config.http : record.config.database;
+	const minutes = config?.windowMinutes ?? 0;
+	const fullStart = record.sourceType === "http" ? record.config.http?.fullStart : "";
+	if (!minutes) {
+		return (
+			<span className="text-xs text-muted-foreground">全量重灌{fullStart ? `，首次同步自 ${fullStart}` : ""}</span>
+		);
+	}
+	return (
+		<span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+			<Tag variant="outline" className="text-xs">
+				最近 {minutes >= 1440 ? `${Math.round(minutes / 1440)} 天` : `${minutes} 分钟`}
+			</Tag>
+			<span className="text-muted-foreground">
+				时间列 <span className="font-mono">{config?.windowColumn}</span> · 唯一列{" "}
+				<span className="font-mono">{config?.keyColumn}</span>
+			</span>
+			{fullStart ? <span className="text-muted-foreground">首次同步自 {fullStart}</span> : null}
+		</span>
 	);
 }
 
