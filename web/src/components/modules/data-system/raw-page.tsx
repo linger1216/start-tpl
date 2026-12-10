@@ -252,21 +252,23 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 							? `接口 ${source.config.http?.url ?? ""}${source.config.http?.rowsPath ? ` · 数据路径 ${source.config.http.rowsPath}` : ""}`
 							: `数据库表 ${source.config.database?.name ?? ""}.${source.config.database?.table ?? ""}`}
 				</p>
-				{source.sourceType === "excel" && canImport ? (
-					<Button variant="outline" size="sm" onClick={() => setImporting(true)}>
-						<Upload className="size-3.5" /> 导入 Excel
-					</Button>
-				) : null}
-				{source.sourceType !== "excel" && canSync ? (
-					<Button variant="outline" size="sm" disabled={requesting} onClick={() => requestSync.mutate(source.id)}>
-						<RefreshCw className="size-3.5" /> {requesting ? "同步中…" : "同步"}
-					</Button>
-				) : null}
-				{canAdd ? (
-					<Button size="sm" onClick={() => setForm({})}>
-						<Plus className="size-3.5" /> 新增行
-					</Button>
-				) : null}
+				<div className="flex items-center gap-2">
+					{source.sourceType === "excel" && canImport ? (
+						<Button variant="outline" size="sm" onClick={() => setImporting(true)}>
+							<Upload className="size-3.5" /> 导入 Excel
+						</Button>
+					) : null}
+					{source.sourceType !== "excel" && canSync ? (
+						<Button variant="outline" size="sm" disabled={requesting} onClick={() => requestSync.mutate(source.id)}>
+							<RefreshCw className="size-3.5" /> {requesting ? "同步中…" : "同步"}
+						</Button>
+					) : null}
+					{canAdd ? (
+						<Button size="sm" onClick={() => setForm({})}>
+							<Plus className="size-3.5" /> 新增行
+						</Button>
+					) : null}
+				</div>
 			</div>
 			<LedgerToolbar
 				search={keyword}
