@@ -1,6 +1,27 @@
+import { Tag } from "#/components/ui/tag";
 import type { SyncRun } from "#/lib/api/data-system";
 import { formatLocalMinute } from "#/lib/time";
-import { SyncStatusTag } from "./sources-page";
+
+const SYNC_STATUS_LABELS: Record<string, string> = {
+	pending: "排队中",
+	running: "同步中",
+	success: "同步成功",
+	failed: "同步失败",
+};
+
+/** 同步状态标签:清单、详情与日志页共用。 */
+export function SyncStatusTag({ status }: { status: string }) {
+	return (
+		<Tag
+			variant="outline"
+			className={`px-1.5 text-xs ${
+				status === "success" ? "text-hue-teal-fg" : status === "failed" ? "text-destructive" : "text-muted-foreground"
+			}`}
+		>
+			{SYNC_STATUS_LABELS[status] ?? status}
+		</Tag>
+	);
+}
 
 export const TRIGGER_LABELS: Record<string, string> = {
 	hook: "接口推送",

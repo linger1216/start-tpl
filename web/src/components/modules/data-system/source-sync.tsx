@@ -17,9 +17,7 @@ import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
 import { dataApi } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
-import { SyncRunList, TRIGGER_LABELS } from "./sync-run-list";
-
-export { TRIGGER_LABELS };
+import { SyncRunList } from "./sync-run-list";
 
 /**
  * 同步面板:立即同步 / 同步记录 / 外部推送地址。

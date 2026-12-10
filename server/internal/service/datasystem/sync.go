@@ -739,7 +739,7 @@ func finishSync(ctx context.Context, runID string, started time.Time, fetched, s
 	status, message := SyncStatusSuccess, ""
 	if runErr != nil {
 		status = SyncStatusFailed
-		message = truncateText(runErr.Error(), 1000)
+		message = truncateRunes(runErr.Error(), 1000)
 	}
 	dataChanged := 0
 	if changed {
@@ -765,13 +765,6 @@ func clearSyncFingerprint(ctx context.Context, sourceID string) {
 		return
 	}
 	_, _ = dao.DataSource.Ctx(ctx).Where("id", sourceID).Update(g.Map{"last_sync_hash": nil})
-}
-
-func truncateText(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-	return text[:limit]
 }
 
 // encodeCells 只保留数据源有效列,空值也写入(原始数据是落地层,保留形状)。

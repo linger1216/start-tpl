@@ -37,7 +37,7 @@ import {
 } from "./editor-kit";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
 import { SourceSyncDialog } from "./source-sync";
-import { syncRunSummary, TRIGGER_LABELS } from "./sync-run-list";
+import { SyncStatusTag, syncRunSummary, TRIGGER_LABELS } from "./sync-run-list";
 
 const ExcelHeaderImportDialog = lazy(() =>
 	import("#/components/modules/shared/excel-header-import-dialog").then((module) => ({
@@ -192,23 +192,44 @@ function databaseURL(database: DatabaseSource): string {
 }
 
 /** 连接测试结果:状态 + 表里的列。 */
-function DatabaseProbePanel({ result }: { result: DatabaseProbeResult }) {
+/** 试调/测试连接的结果面板:一行结论、若干列名,可选的响应原文。 */
+function ProbePanel({
+	error,
+	message,
+	hint,
+	chips,
+	body,
+}: {
+	error?: string;
+	message: string;
+	hint?: string;
+	chips: string[];
+	body?: string;
+}) {
 	return (
 		<div className="mt-1 space-y-2 rounded-md border border-border bg-muted/40 p-2">
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-				<span className={result.error ? "font-medium text-destructive" : "font-medium"}>
-					{result.error ?? `连接成功 · ${result.elapsedMs} ms · ${result.columns.length} 列`}
-				</span>
-				{result.table ? <span className="text-muted-foreground">表 {result.table}</span> : null}
+				<span className={error ? "font-medium text-destructive" : "font-medium"}>{error || message}</span>
+				{hint ? <span className="text-muted-foreground">{hint}</span> : null}
 			</div>
-			{result.columns.length ? (
+			{chips.length ? (
 				<div className="flex flex-wrap gap-1">
-					{result.columns.map((column) => (
-						<Tag key={column} variant="outline" className="font-mono text-xs">
-							{column}
+					{chips.slice(0, 12).map((chip) => (
+						<Tag key={chip} variant="outline" className="font-mono text-xs">
+							{chip}
 						</Tag>
 					))}
+					{chips.length > 12 ? (
+						<Tag variant="outline" className="text-xs">
+							+{chips.length - 12}
+						</Tag>
+					) : null}
 				</div>
+			) : null}
+			{body ? (
+				<pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2 font-mono text-[11px] leading-4">
+					{body}
+				</pre>
 			) : null}
 		</div>
 	);
@@ -265,36 +286,6 @@ function databaseSQL(database: DatabaseSource, fields: RuleRow<SourceFieldDraft>
 }
 
 /** 试调结果:一行状态 + 字段名 + 对方响应原文。 */
-function HTTPProbePanel({ result }: { result: HTTPProbeResult }) {
-	return (
-		<div className="mt-1 space-y-2 rounded-md border border-border bg-muted/40 p-2">
-			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-				<span className={result.error ? "font-medium text-destructive" : "font-medium"}>
-					{result.error ?? `HTTP ${result.status} · ${result.elapsedMs} ms · 取到 ${result.rowCount} 行`}
-				</span>
-				{result.rowsPath ? <span className="text-muted-foreground">数据路径 {result.rowsPath}</span> : null}
-			</div>
-			{result.fields.length ? (
-				<div className="flex flex-wrap gap-1">
-					{result.fields.slice(0, 12).map((field) => (
-						<Tag key={field} variant="outline" className="font-mono text-xs">
-							{field}
-						</Tag>
-					))}
-					{result.fields.length > 12 ? (
-						<Tag variant="outline" className="text-xs">
-							+{result.fields.length - 12}
-						</Tag>
-					) : null}
-				</div>
-			) : null}
-			<pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2 font-mono text-[11px] leading-4">
-				{result.body}
-			</pre>
-		</div>
-	);
-}
-
 const emptyDatabase = (): DatabaseSource => ({
 	type: "mysql",
 	host: "127.0.0.1",
@@ -744,7 +735,15 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 									{config.http.method || "GET"} {httpRequestPreview(config.http)}
 								</p>
 							) : null}
-							{probe ? <HTTPProbePanel result={probe} /> : null}
+							{probe ? (
+								<ProbePanel
+									error={probe.error}
+									message={`HTTP ${probe.status} · ${probe.elapsedMs} ms · 取到 ${probe.rowCount} 行`}
+									hint={probe.rowsPath ? `数据路径 ${probe.rowsPath}` : undefined}
+									chips={probe.fields}
+									body={probe.body}
+								/>
+							) : null}
 						</div>
 					</DetailRow>
 					<DetailRow label="分页" hint="页码参数留空表示不分页；起始页为 0 还是 1 由对方接口决定。">
@@ -1021,7 +1020,14 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 									{databaseURL(config.database)}
 								</p>
 							) : null}
-							{dbProbe ? <DatabaseProbePanel result={dbProbe} /> : null}
+							{dbProbe ? (
+								<ProbePanel
+									error={dbProbe.error}
+									message={`连接成功 · ${dbProbe.elapsedMs} ms · ${dbProbe.columns.length} 列`}
+									hint={dbProbe.table ? `表 ${dbProbe.table}` : undefined}
+									chips={dbProbe.columns}
+								/>
+							) : null}
 						</div>
 					</DetailRow>
 					<DetailRow
@@ -1561,27 +1567,6 @@ function SourceSetupSteps({ source }: { source: DataSource }) {
 		</DetailRow>
 	);
 }
-
-export function SyncStatusTag({ status }: { status: string }) {
-	const label = SYNC_STATUS_LABELS[status] ?? status;
-	return (
-		<Tag
-			variant="outline"
-			className={`px-1.5 text-xs ${
-				status === "success" ? "text-hue-teal-fg" : status === "failed" ? "text-destructive" : "text-muted-foreground"
-			}`}
-		>
-			{label}
-		</Tag>
-	);
-}
-
-const SYNC_STATUS_LABELS: Record<string, string> = {
-	pending: "排队中",
-	running: "同步中",
-	success: "同步成功",
-	failed: "同步失败",
-};
 
 export function DataSourcesPage({ openId }: { openId?: string }) {
 	return (

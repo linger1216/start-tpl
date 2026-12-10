@@ -12,8 +12,7 @@ import { dataApi, type SyncRun } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { createAppColumnHelper } from "#/lib/table";
 import { formatLocalMinute } from "#/lib/time";
-import { TRIGGER_LABELS } from "./source-sync";
-import { SyncStatusTag } from "./sources-page";
+import { SyncStatusTag, TRIGGER_LABELS } from "./sync-run-list";
 
 const col = createAppColumnHelper<SyncRun>();
 
