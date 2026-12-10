@@ -105,14 +105,15 @@ func fetchHTTP(ctx context.Context, source Source, win *timeWindow) ([]windowRow
 				continue
 			}
 			item := windowRow{Cells: cells}
-			if win != nil {
+			// 配了窗口就带上时间和唯一列:首轮全量也要用它们记下窗口归属,下一轮增量才接得上。
+			if win != nil || config.WindowMinutes > 0 {
 				at, ok := recordWindowTime(record, config)
-				if !ok {
+				if !ok && win != nil {
 					issues = append(issues, Issue{Code: "invalid_row", Message: fmt.Sprintf("时间列「%s」无法解析,该行已跳过", config.WindowColumn), Row: index + 1})
 					continue
 				}
 				key, ok := recordKey(record, config.KeyColumn)
-				if !ok {
+				if !ok && win != nil {
 					issues = append(issues, Issue{Code: "invalid_row", Message: fmt.Sprintf("唯一列「%s」为空,该行已跳过", config.KeyColumn), Row: index + 1})
 					continue
 				}

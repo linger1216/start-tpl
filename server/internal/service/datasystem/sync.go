@@ -335,8 +335,8 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 
 	win := sourceWindow(source, started)
 	fullInit := false
-	if win != nil && source.SourceType == SourceTypeDatabase {
-		// 库表源第一次成功取到数据前先全量,之后才按窗口增量:
+	if win != nil {
+		// 配了窗口的源第一次成功取到数据前先全量,之后才按窗口增量:
 		// 否则首轮只拿到最近一段,历史行永远补不回来。
 		hasRaw, countErr := dao.DataRawRecord.Ctx(ctx).Where("source_id", source.ID).Count()
 		if countErr == nil && hasRaw == 0 {

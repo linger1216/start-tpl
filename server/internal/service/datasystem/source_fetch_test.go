@@ -190,6 +190,35 @@ func TestHTTPWindowPagination(t *testing.T) {
 	}
 }
 
+func TestFetchHTTPFullInitKeepsWindowMeta(t *testing.T) {
+	var queries []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries = append(queries, r.URL.RawQuery)
+		_ = json.NewEncoder(w).Encode(map[string]any{"rows": []map[string]any{{"id": 7, "ts": "2026-12-01 10:00:00", "name": "甲"}}})
+	}))
+	defer server.Close()
+
+	source := Source{SourceType: SourceTypeHTTP, Config: SourceConfig{
+		HTTP: &HTTPSource{
+			URL: server.URL, RowsPath: "rows", TimeFormat: "datetime",
+			StartTimeParam: "start", EndTimeParam: "end",
+			WindowColumn: "ts", KeyColumn: "id", WindowMinutes: 60,
+		},
+		Fields: []SourceField{{Key: "name", Label: "姓名"}},
+	}}
+	rows, truncated, issues, err := FetchRows(context.Background(), source, nil)
+	if err != nil || len(issues) != 0 || truncated || len(rows) != 1 {
+		t.Fatalf("rows=%d issues=%v truncated=%v err=%v", len(rows), issues, truncated, err)
+	}
+	// 全量首轮不带窗口参数,但仍要记下时间和唯一键,下一轮增量才能接上。
+	if len(queries) == 0 || strings.Contains(queries[0], "start=") {
+		t.Fatalf("full fetch should not send window: %v", queries)
+	}
+	if rows[0].Key != "7" || rows[0].At.Hour() != 10 {
+		t.Fatalf("meta lost: %+v", rows[0])
+	}
+}
+
 func TestParseWindowTime(t *testing.T) {
 	if _, ok := parseWindowTime("2026-12-01 10:00:00", "datetime"); !ok {
 		t.Fatal("datetime should parse")
