@@ -300,6 +300,15 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	}
 
 	win := sourceWindow(source, started)
+	fullInit := false
+	if win != nil && source.SourceType == SourceTypeDatabase {
+		// 库表源第一次成功取到数据前先全量,之后才按窗口增量:
+		// 否则首轮只拿到最近一段,历史行永远补不回来。
+		hasRaw, countErr := dao.DataRawRecord.Ctx(ctx).Where("source_id", source.ID).Count()
+		if countErr == nil && hasRaw == 0 {
+			win, fullInit = nil, true
+		}
+	}
 	var rows []windowRow
 	var truncated bool
 	var issues []Issue
@@ -312,6 +321,16 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	}
 	if err != nil {
 		return finishSync(ctx, runID, started, 0, 0, 0, 0, 0, false, err)
+	}
+	if fullInit {
+		// 全量首轮也要带时间和唯一列,下一轮窗口才能只动最近的行、保住历史。
+		for index := range rows {
+			config := source.Config.Database
+			if at, ok := parseWindowTime(rows[index].Cells[config.WindowColumn], "datetime"); ok {
+				rows[index].At = at
+			}
+			rows[index].Key = rows[index].Cells[config.KeyColumn]
+		}
 	}
 	for _, issue := range issues {
 		if issue.Blocking {
@@ -347,7 +366,7 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	// Excel 的原始行就是本次的数据,不用重写;其它源按窗口/全量替换。
 	if source.SourceType != SourceTypeExcel {
 		if err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-			return replaceRawRows(ctx, tx, source, actor, rows, win)
+			return replaceRawRows(ctx, tx, source, actor, rows, win, fullInit)
 		}); err != nil {
 			return finishSync(ctx, runID, started, len(rows), 0, 0, 0, 0, false, err)
 		}
@@ -374,7 +393,7 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 
 // replaceRawRows 用本次取到的行替换原始数据。全量模式清空整源;窗口模式只动窗口内、
 // 按唯一列命中的行,以及切窗口之前的全量遗留行。
-func replaceRawRows(ctx context.Context, tx gdb.TX, source Source, actor Actor, rows []windowRow, win *timeWindow) error {
+func replaceRawRows(ctx context.Context, tx gdb.TX, source Source, actor Actor, rows []windowRow, win *timeWindow, fullInit bool) error {
 	query := dao.DataRawRecord.Ctx(ctx).TX(tx).Where("source_id", source.ID)
 	if win == nil {
 		_, err := query.Unscoped().Delete()
@@ -408,7 +427,7 @@ func replaceRawRows(ctx context.Context, tx gdb.TX, source Source, actor Actor, 
 			Id: ids.New(), SourceId: source.ID, CellsJson: string(cells),
 			Status: 1, CreatedBy: actor.ID, UpdatedBy: actor.ID,
 		}
-		if win != nil {
+		if win != nil || fullInit {
 			data.SourceKey = item.Key
 			data.SourceTime = gtime.NewFromTime(item.At)
 		}
