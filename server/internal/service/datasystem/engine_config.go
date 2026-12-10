@@ -128,9 +128,6 @@ func validateDatabaseSource(config *DatabaseSource) error {
 			return fmt.Errorf("筛选运算符「%s」需要一个值", condition.Operator)
 		}
 	}
-	if config.Limit < 0 || config.Limit > maxDBFetchRows {
-		return fmt.Errorf("每次取数上限应在 1 至 %d 行", maxDBFetchRows)
-	}
 	// 排序同样是白名单:只允许「列 [asc|desc]」,不接收任意 SQL 片段。
 	if order := strings.TrimSpace(config.OrderBy); order != "" && !orderByPattern.MatchString(order) {
 		return fmt.Errorf("排序规则只能填写列名,可带 asc 或 desc")

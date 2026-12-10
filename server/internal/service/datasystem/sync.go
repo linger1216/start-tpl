@@ -322,16 +322,6 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	if err != nil {
 		return finishSync(ctx, runID, started, 0, 0, 0, 0, 0, false, err)
 	}
-	if fullInit {
-		// 全量首轮也要带时间和唯一列,下一轮窗口才能只动最近的行、保住历史。
-		for index := range rows {
-			config := source.Config.Database
-			if at, ok := parseWindowTime(rows[index].Cells[config.WindowColumn], "datetime"); ok {
-				rows[index].At = at
-			}
-			rows[index].Key = rows[index].Cells[config.KeyColumn]
-		}
-	}
 	for _, issue := range issues {
 		if issue.Blocking {
 			return finishSync(ctx, runID, started, len(rows), 0, 0, 0, 0, false, errors.New(issue.Message))

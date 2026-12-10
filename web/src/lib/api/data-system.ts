@@ -86,7 +86,6 @@ export type DatabaseSource = {
 	conditions?: DatabaseCondition[];
 	match?: "and" | "or";
 	orderBy?: string;
-	limit?: number;
 
 	/** 时间窗口增量:只取最近 N 分钟内变更的行,按唯一列去重。三项缺一即退回全量。 */
 	windowColumn?: string;

@@ -13,10 +13,7 @@ import (
 )
 
 const (
-	maxDBConditions = 10
-	// maxDBFetchRows 是单次同步从业务库拉取的行数上限,防止一个源把进程内存吃满。
-	maxDBFetchRows   = 50000
-	defaultDBLimit   = 20000
+	maxDBConditions  = 10
 	maxHTTPBodyBytes = 32 << 20
 	maxHTTPRows      = 50000
 	maxHTTPHeaderKey = 20

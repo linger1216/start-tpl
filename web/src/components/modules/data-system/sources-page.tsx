@@ -256,7 +256,6 @@ const emptyDatabase = (): DatabaseSource => ({
 	conditions: [],
 	match: "and",
 	orderBy: "",
-	limit: 2000,
 	windowColumn: "",
 	keyColumn: "",
 	windowMinutes: 0,
@@ -958,7 +957,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 					</DetailRow>
 					<DetailRow
 						label="取数"
-						hint="每轮同步只查一次表，LIMIT 到「每轮最多取行数」为止，不做分页；留空或 0 用默认 20000，最大 50000。"
+						hint="库表源不设行数上限，按唯一列分页把表读全；配了同步窗口则首轮全量、之后只取最近一段。"
 					>
 						<div className="grid gap-2 sm:grid-cols-3">
 							<Label htmlFor="data-source-db-table" className="grid gap-1 text-xs font-normal text-muted-foreground">
@@ -979,20 +978,6 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 									value={config.database.orderBy ?? ""}
 									onChange={(event) =>
 										setConfig({ ...config, database: { ...config.database, orderBy: event.target.value } })
-									}
-								/>
-							</Label>
-							<Label htmlFor="data-source-db-limit" className="grid gap-1 text-xs font-normal text-muted-foreground">
-								每轮最多取行数
-								<Input
-									id="data-source-db-limit"
-									type="number"
-									min={0}
-									max={50000}
-									placeholder="默认 20000"
-									value={config.database.limit || ""}
-									onChange={(event) =>
-										setConfig({ ...config, database: { ...config.database, limit: Number(event.target.value) } })
 									}
 								/>
 							</Label>

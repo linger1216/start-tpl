@@ -127,6 +127,9 @@ func fetchHTTP(ctx context.Context, source Source, win *timeWindow) ([]windowRow
 	return rows, true, issues, nil
 }
 
+// dbFetchPageSize 是全量取库时的每页行数:分页只为把大表读完,不再限制总量。
+const dbFetchPageSize = 2000
+
 func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windowRow, bool, []Issue, error) {
 	config := source.Config.Database
 	if err := validateDatabaseSource(config); err != nil {
@@ -152,44 +155,56 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 		columns = append(columns, name)
 		seen[name] = true
 	}
-	if win != nil {
+	// 配了窗口就带上时间列和唯一列:首轮全量也要用它们记下窗口归属,下一轮增量才接得上。
+	if config.WindowMinutes > 0 {
 		for _, column := range []string{windowColumn, keyColumn} {
-			if !seen[column] {
+			if column != "" && !seen[column] {
 				columns = append(columns, column)
 				seen[column] = true
 			}
 		}
 	}
-	model := db.Model(strings.TrimSpace(config.Table)).Ctx(ctx).Fields(columns...)
-	for _, condition := range config.Conditions {
-		model = applyCondition(model, condition)
+	build := func() *gdb.Model {
+		model := db.Model(strings.TrimSpace(config.Table)).Ctx(ctx).Fields(columns...)
+		for _, condition := range config.Conditions {
+			model = applyCondition(model, condition)
+		}
+		if win != nil {
+			// 传字符串而不是 time.Time:驱动按连接时区格式化 time.Time,会和库里的本地时间错位。
+			model = model.WhereGTE(windowColumn, formatWindowTime(win.From, "datetime")).
+				WhereLT(windowColumn, formatWindowTime(win.To, "datetime"))
+		}
+		return model
 	}
 	order := strings.TrimSpace(config.OrderBy)
 	if win != nil {
-		// 传字符串而不是 time.Time:驱动按连接时区格式化 time.Time,会和库里的本地时间错位。
-		model = model.WhereGTE(windowColumn, formatWindowTime(win.From, "datetime")).
-			WhereLT(windowColumn, formatWindowTime(win.To, "datetime"))
 		if order == "" {
 			order = windowColumn + " asc"
 		}
+	} else if order == "" && keyColumn != "" {
+		// 首轮全量要分页读全表,按唯一列排序保证每页不重不漏。
+		order = keyColumn + " asc"
 	}
-	limit := config.Limit
-	if limit <= 0 {
-		limit = defaultDBLimit
-	}
-	limit = min(limit, maxDBFetchRows)
-	if order != "" {
-		model = model.Order(order)
-	}
-	records, err := model.Limit(limit).All()
-	if err != nil {
-		return nil, false, nil, fmt.Errorf("查询数据库失败: %w", err)
+	records := make(gdb.Result, 0, dbFetchPageSize)
+	if order == "" {
+		// 没有唯一列也没有排序:只能一次读完。
+		if records, err = build().All(); err != nil {
+			return nil, false, nil, fmt.Errorf("查询数据库失败: %w", err)
+		}
+	} else {
+		for offset := 0; ; {
+			page, pageErr := build().Order(order).Limit(dbFetchPageSize).Offset(offset).All()
+			if pageErr != nil {
+				return nil, false, nil, fmt.Errorf("查询数据库失败: %w", pageErr)
+			}
+			records = append(records, page...)
+			if len(page) < dbFetchPageSize {
+				break
+			}
+			offset += len(page)
+		}
 	}
 	rows := make([]windowRow, 0, len(records))
-	issues := make([]Issue, 0)
-	if len(records) >= limit {
-		issues = append(issues, Issue{Code: "row_limit", Message: fmt.Sprintf("达到单次上限 %d 行,其余没有拉取", limit)})
-	}
 	for _, record := range records {
 		cells := make(map[string]string, len(source.Config.Fields))
 		for _, field := range source.Config.Fields {
@@ -200,16 +215,21 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 			cells[field.Key] = text
 		}
 		item := windowRow{Cells: cells}
-		if win != nil {
+		if config.WindowMinutes > 0 {
 			at := record[windowColumn].GTime()
+			// 窗口里时间读不出来的行没法判断归属,跳过;首轮全量则保留,不能因此丢数据。
 			if at == nil {
-				continue
+				if win != nil {
+					continue
+				}
+			} else {
+				item.At = at.Time
 			}
-			item.At, item.Key = at.Time, strings.TrimSpace(record[keyColumn].String())
+			item.Key = strings.TrimSpace(record[keyColumn].String())
 		}
 		rows = append(rows, item)
 	}
-	return rows, len(records) >= limit, issues, nil
+	return rows, false, nil, nil
 }
 
 // requestHTTPPage 发一次取数请求。page 为 0 表示不加分页参数;win 非空时带上窗口起止。
