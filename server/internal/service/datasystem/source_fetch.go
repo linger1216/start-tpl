@@ -13,7 +13,6 @@ import (
 const (
 	maxHTTPBodyBytes = 32 << 20
 	maxHTTPRows      = 50000
-	maxHTTPHeaderKey = 20
 	defaultTimeout   = 30 * time.Second
 	// 接口分页与时间窗口的默认值。
 	defaultHTTPPageSize = 200
@@ -42,22 +41,6 @@ func validateFetchURL(raw string) error {
 	}
 	if parsed.Host == "" {
 		return fmt.Errorf("请填写有效的接口地址")
-	}
-	return nil
-}
-
-func validateHeaderMap(headers map[string]string) error {
-	if len(headers) > maxHTTPHeaderKey {
-		return fmt.Errorf("请求头最多 %d 个", maxHTTPHeaderKey)
-	}
-	for key, value := range headers {
-		name := strings.TrimSpace(key)
-		if name == "" {
-			return fmt.Errorf("请求头名称不能为空")
-		}
-		if strings.ContainsAny(name+value, "\r\n") {
-			return fmt.Errorf("请求头「%s」不能包含换行", name)
-		}
 	}
 	return nil
 }

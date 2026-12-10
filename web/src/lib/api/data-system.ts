@@ -18,7 +18,6 @@ export type SourceType = "excel" | "http" | "database";
 export type HTTPSource = {
 	method: string;
 	url: string;
-	headers?: Record<string, string>;
 	/** 读取时被服务端打码;留原值表示不修改。 */
 	token?: string;
 	/** 数据所在字段路径,如 data.rows;为空表示响应本身是数组。 */

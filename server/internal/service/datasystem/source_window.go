@@ -298,9 +298,6 @@ func doHTTP(ctx context.Context, config *HTTPSource, target string) (int, []byte
 	if err != nil {
 		return 0, nil, 0, configError(err)
 	}
-	for key, value := range config.Headers {
-		request.Header.Set(strings.TrimSpace(key), value)
-	}
 	if config.Token != "" && request.Header.Get("Authorization") == "" {
 		request.Header.Set("Authorization", "Bearer "+config.Token)
 	}

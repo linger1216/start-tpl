@@ -71,9 +71,6 @@ func validateHTTPSource(config *HTTPSource) error {
 	if config.TimeoutSeconds < 0 || config.TimeoutSeconds > 300 {
 		return fmt.Errorf("接口超时应在 1 至 300 秒")
 	}
-	if err := validateHeaderMap(config.Headers); err != nil {
-		return err
-	}
 	if config.PageSize < 0 || config.PageSize > 1000 {
 		return fmt.Errorf("每页条数应在 1 至 1000")
 	}

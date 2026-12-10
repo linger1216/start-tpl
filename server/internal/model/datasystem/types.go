@@ -43,7 +43,7 @@ const (
 // source_window.go 的 fetchHTTP,按顺序是:
 //
 //  1. 组装 URL:保留原地址已有的查询串,再追加分页参数与时间窗口起止;
-//  2. 发请求:Headers 原样带上,没手写 Authorization 时用 Token 走 Bearer;
+//  2. 发请求:配了口令就用 Token 走 Bearer;
 //     响应体上限 32MB,超时按 TimeoutSeconds;
 //  3. 解析 JSON:按 RowsPath 点路径下钻到数组,空路径表示响应本身就是数组;
 //  4. 逐行取值:每行按 Fields[].Label 取字段(支持 a.b 点路径),空值不写;
@@ -54,8 +54,6 @@ const (
 type HTTPSource struct {
 	Method string `json:"method,omitempty"` // GET 或 POST,空值按 GET
 	URL    string `json:"url,omitempty"`    // 只允许 http/https
-	// Headers 是请求头;Authorization 已手写时不再用 Token 覆盖。
-	Headers map[string]string `json:"headers,omitempty"`
 	// Token 会以 Authorization: Bearer 发送;读取配置时由服务端打码,保存时收到掩码表示沿用原值。
 	Token          string `json:"token,omitempty"`
 	RowsPath       string `json:"rowsPath,omitempty"`       // 如 data.rows;空表示响应本身是数组
