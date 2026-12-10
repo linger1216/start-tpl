@@ -59,6 +59,14 @@ func main() {
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rows": count})
 	})
 	mux.HandleFunc("/people", peopleHandler(db))
+	// 根路径也返回同一批数据:数据源地址只填到端口也能试调。
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			http.NotFound(w, r)
+			return
+		}
+		peopleHandler(db)(w, r)
+	})
 	mux.HandleFunc("/admin/tick", func(w http.ResponseWriter, r *http.Request) {
 		count, _ := strconv.Atoi(r.URL.Query().Get("count"))
 		if count < 1 || count > 100 {

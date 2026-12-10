@@ -87,7 +87,16 @@ const emptyHTTP = (): HTTPSource => ({
 	timeFormat: "datetime",
 });
 
-/** 按当前配置拼一个请求示例:覆盖地址里原有的同名参数,窗口时间只写占位。 */
+/** 窗口时间示例:按当前配置的时间格式给出可用值,方便直接打开链接看返回。 */
+function previewTime(millis: number, format: HTTPSource["timeFormat"]): string {
+	const date = new Date(millis);
+	if (format === "unix") return String(Math.floor(millis / 1000));
+	if (format === "unix_ms") return String(millis);
+	const pad = (value: number) => String(value).padStart(2, "0");
+	return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
+}
+
+/** 按当前配置拼一个请求示例:覆盖地址里原有的同名参数。 */
 function httpRequestPreview(http: HTTPSource): string {
 	const base = http.url.trim();
 	if (!base) return "";
@@ -110,9 +119,12 @@ function httpRequestPreview(http: HTTPSource): string {
 		pairs.push(`${pageParam}=${http.pageStart && http.pageStart > 0 ? http.pageStart : 1}`);
 		if (sizeParam) pairs.push(`${sizeParam}=${http.pageSize || 200}`);
 	}
-	if ((http.windowMinutes ?? 0) > 0) {
-		if (startParam) pairs.push(`${startParam}={窗口开始}`);
-		if (endParam) pairs.push(`${endParam}={窗口结束}`);
+	const windowMinutes = http.windowMinutes ?? 0;
+	if (windowMinutes > 0) {
+		const end = Date.now();
+		const start = end - windowMinutes * 60_000;
+		if (startParam) pairs.push(`${startParam}=${previewTime(start, http.timeFormat)}`);
+		if (endParam) pairs.push(`${endParam}=${previewTime(end, http.timeFormat)}`);
 	}
 	return `${parsed.origin}${parsed.pathname}${pairs.length ? `?${pairs.join("&")}` : ""}`;
 }
