@@ -163,7 +163,10 @@ func buildOperators() []OperatorDef {
 	}
 	// 文本类算子单独放在 operator_text.go,保持本文件只放通用算子。
 	defs = append(defs, textOperators()...)
-	sort.Slice(defs, func(i, j int) bool { return defs[i].ID < defs[j].ID })
+	defs = append(defs, addressOperators()...)
+	sort.Slice(defs, func(i, j int) bool {
+		return defs[i].ID < defs[j].ID
+	})
 	return defs
 }
 
