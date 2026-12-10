@@ -1299,7 +1299,11 @@ function SourceDetails({ record }: { record: DataSource }) {
 							{SCHEDULE_LABELS[record.config.schedule?.mode ?? "manual"]}
 						</Tag>
 						<span className="text-muted-foreground">
-							{record.nextSyncAt ? `下次 ${formatLocalMinute(record.nextSyncAt)}` : "仅手动或推送触发"}
+							{record.status !== 1
+								? "已停用，不再定时同步"
+								: record.nextSyncAt
+									? `下次 ${formatLocalMinute(record.nextSyncAt)}`
+									: "仅手动或推送触发"}
 						</span>
 						{record.lastSyncStatus ? <SyncStatusTag status={record.lastSyncStatus} /> : null}
 						{record.lastSyncedAt ? (
@@ -1492,7 +1496,16 @@ export function DataSourcesPage({ openId }: { openId?: string }) {
 					render: (row) => TYPE_LABELS[row.sourceType] ?? row.sourceType,
 				},
 				{ key: "fields", label: "有效列", render: (row) => row.config.fields.length },
-				{ key: "nextSync", label: "下次同步", render: (row) => <SyncCountdown at={row.nextSyncAt} /> },
+				{
+					key: "nextSync",
+					label: "下次同步",
+					render: (row) =>
+						row.status === 1 ? (
+							<SyncCountdown at={row.nextSyncAt} />
+						) : (
+							<span className="text-xs text-muted-foreground">已停用</span>
+						),
+				},
 				{
 					key: "sync",
 					label: "最近同步",
@@ -1510,13 +1523,19 @@ export function DataSourcesPage({ openId }: { openId?: string }) {
 			]}
 			Editor={SourceEditor}
 			Details={SourceDetails}
-			extraAction={(row) => <SyncNowButton sourceId={row.id} label={row.sourceType === "excel" ? "建档" : "同步"} />}
+			extraAction={(row) => (
+				<SyncNowButton
+					sourceId={row.id}
+					label={row.sourceType === "excel" ? "建档" : "同步"}
+					disabled={row.status !== 1}
+				/>
+			)}
 		/>
 	);
 }
 
 /** 行内「立即同步」:入队后由后台 worker 执行,关闭后刷新列表看到最新状态。 */
-function SyncNowButton({ sourceId, label }: { sourceId: string; label: string }) {
+function SyncNowButton({ sourceId, label, disabled }: { sourceId: string; label: string; disabled?: boolean }) {
 	const client = useQueryClient();
 	const request = useMutation({
 		...dataApi.syncRuns.request.mutationOptions(),
@@ -1528,7 +1547,11 @@ function SyncNowButton({ sourceId, label }: { sourceId: string; label: string })
 		onError: (error) => toast.error(toApiError(error).message),
 	});
 	return (
-		<ActionButton aria-label={`立即${label}`} disabled={request.isPending} onClick={() => request.mutate(sourceId)}>
+		<ActionButton
+			aria-label={`立即${label}`}
+			disabled={disabled || request.isPending}
+			onClick={() => request.mutate(sourceId)}
+		>
 			{request.isPending ? "排队中…" : label}
 		</ActionButton>
 	);

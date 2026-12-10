@@ -41,6 +41,9 @@ func RequestSync(ctx context.Context, actor Actor, sourceID, trigger string) (Sy
 	if err != nil {
 		return SyncRun{}, err
 	}
+	if source.Status != 1 {
+		return SyncRun{}, gerror.NewCode(consts.CodeBadRequest, "数据源已停用,请先启用再同步")
+	}
 	if source.SourceType == SourceTypeExcel {
 		// Excel 不拉取,直接用已经导入的原始行建档;行还没导就先提示。
 		hasRows, err := dao.DataRawRecord.Ctx(ctx).Where("source_id", sourceID).WhereNull("deleted_at").Count()
@@ -276,6 +279,10 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	row, err := dataRecord[entity.DataSource](dao.DataSource.Ctx(ctx).Where("id", sourceID), "数据源")
 	if err != nil {
 		return finishSync(ctx, runID, started, 0, 0, 0, 0, 0, false, err)
+	}
+	// 停用后,停用前就已排队的那一轮也不再执行。
+	if row.Status != 1 {
+		return finishSync(ctx, runID, started, 0, 0, 0, 0, 0, false, errors.New("数据源已停用,本次同步未执行"))
 	}
 	// 调度没有登录会话,用数据源创建者身份并授予管理员可见性(可信内部调用)。
 	actor := Actor{ID: row.CreatedBy, Admin: true}

@@ -62,6 +62,10 @@ func SaveSource(ctx context.Context, actor Actor, item Source) (Source, error) {
 	if err != nil {
 		return Source{}, err
 	}
+	// 停用的源不参与定时:下次同步时间留空,清单里的倒计时也随之停。
+	if item.Status != 1 {
+		nextSync = nil
+	}
 	data := do.DataSource{
 		Name: item.Name, SourceType: item.SourceType, ConfigJson: string(document),
 		Share: item.Share, Status: item.Status, UpdatedBy: actor.ID, NextSyncAt: nextSync,
@@ -80,6 +84,12 @@ func SaveSource(ctx context.Context, actor Actor, item Source) (Source, error) {
 	}
 	if err != nil {
 		return Source{}, err
+	}
+	if item.ID != "" && item.Status != 1 {
+		// 结构体更新会跳过空字段,清空 next_sync_at 必须显式写 NULL。
+		if _, err = dao.DataSource.Ctx(ctx).Where("id", item.ID).Data(map[string]any{"next_sync_at": gdb.Raw("NULL")}).Update(); err != nil {
+			return Source{}, err
+		}
 	}
 	clearSyncFingerprint(ctx, item.ID)
 	return GetSource(ctx, actor, item.ID)
