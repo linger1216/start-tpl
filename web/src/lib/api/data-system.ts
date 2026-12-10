@@ -41,6 +41,27 @@ export type HTTPSource = {
 	windowMinutes?: number;
 };
 
+/** 一次接口试调的结果:真实请求一次,顺带推断能确定的参数(推断不出的为空)。 */
+export type HTTPProbeResult = {
+	/** 实际请求的地址,已按分页与窗口参数拼好。 */
+	url: string;
+	status: number;
+	elapsedMs: number;
+	/** 只表示请求或解析失败;此时 status / body 仍尽量回填。 */
+	error?: string;
+	rowsPath?: string;
+	rowCount: number;
+	fields: string[];
+	rows: Record<string, string>[];
+	body: string;
+	pageParam?: string;
+	pageSizeParam?: string;
+	startTimeParam?: string;
+	endTimeParam?: string;
+	windowColumn?: string;
+	keyColumn?: string;
+};
+
 /** 结构化筛选条件:列 + 运算符 + 值,不接收裸 SQL。 */
 export type DatabaseCondition = { column: string; operator: string; value?: string };
 
@@ -631,6 +652,13 @@ export type StepPreviewRow = {
  * 样例数据来自该数据源已导入的原始数据;没导入原始数据时返回空。
  */
 export const previewApi = {
+	httpProbe: {
+		mutationOptions: () =>
+			mutationOptions({
+				mutationFn: (http: HTTPSource) =>
+					apiRequest<HTTPProbeResult>("POST", "/data-sources/http-previews", { body: { http } }),
+			}),
+	},
 	fieldValues: {
 		queryOptions: (sourceId: string, fieldKey: string, limit = 5) =>
 			queryOptions({

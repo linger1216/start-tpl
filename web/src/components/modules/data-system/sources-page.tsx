@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Database, FileSpreadsheet, Plug, RefreshCw, Upload } from "lucide-react";
+import { Database, FileSpreadsheet, Play, Plug, RefreshCw, Upload } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { ExcelHeaderResult } from "#/components/modules/shared/excel-header-import-dialog";
@@ -16,6 +16,7 @@ import {
 	type DataSource,
 	type DataSourceInput,
 	dataApi,
+	type HTTPProbeResult,
 	type HTTPSource,
 	previewApi,
 	type SourceField,
@@ -86,6 +87,67 @@ const emptyHTTP = (): HTTPSource => ({
 	timeFormat: "datetime",
 });
 
+/** 按当前配置拼一个请求示例:覆盖地址里原有的同名参数,窗口时间只写占位。 */
+function httpRequestPreview(http: HTTPSource): string {
+	const base = http.url.trim();
+	if (!base) return "";
+	let parsed: URL;
+	try {
+		parsed = new URL(base);
+	} catch {
+		return base;
+	}
+	const pageParam = http.pageParam?.trim();
+	const sizeParam = http.pageSizeParam?.trim();
+	const startParam = http.startTimeParam?.trim();
+	const endParam = http.endTimeParam?.trim();
+	const replaced = new Set([pageParam, sizeParam, startParam, endParam].filter(Boolean));
+	const pairs: string[] = [];
+	for (const [key, value] of new URLSearchParams(parsed.search)) {
+		if (!replaced.has(key)) pairs.push(`${key}=${value}`);
+	}
+	if (pageParam) {
+		pairs.push(`${pageParam}=${http.pageStart && http.pageStart > 0 ? http.pageStart : 1}`);
+		if (sizeParam) pairs.push(`${sizeParam}=${http.pageSize || 200}`);
+	}
+	if ((http.windowMinutes ?? 0) > 0) {
+		if (startParam) pairs.push(`${startParam}={窗口开始}`);
+		if (endParam) pairs.push(`${endParam}={窗口结束}`);
+	}
+	return `${parsed.origin}${parsed.pathname}${pairs.length ? `?${pairs.join("&")}` : ""}`;
+}
+
+/** 试调结果:一行状态 + 字段名 + 对方响应原文。 */
+function HTTPProbePanel({ result }: { result: HTTPProbeResult }) {
+	return (
+		<div className="mt-1 space-y-2 rounded-md border border-border bg-muted/40 p-2">
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+				<span className={result.error ? "font-medium text-destructive" : "font-medium"}>
+					{result.error ?? `HTTP ${result.status} · ${result.elapsedMs} ms · 取到 ${result.rowCount} 行`}
+				</span>
+				{result.rowsPath ? <span className="text-muted-foreground">数据路径 {result.rowsPath}</span> : null}
+			</div>
+			{result.fields.length ? (
+				<div className="flex flex-wrap gap-1">
+					{result.fields.slice(0, 12).map((field) => (
+						<Tag key={field} variant="outline" className="font-mono text-xs">
+							{field}
+						</Tag>
+					))}
+					{result.fields.length > 12 ? (
+						<Tag variant="outline" className="text-xs">
+							+{result.fields.length - 12}
+						</Tag>
+					) : null}
+				</div>
+			) : null}
+			<pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2 font-mono text-[11px] leading-4">
+				{result.body}
+			</pre>
+		</div>
+	);
+}
+
 const emptyDatabase = (): DatabaseSource => ({
 	type: "mysql",
 	host: "127.0.0.1",
@@ -127,6 +189,9 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		(initial?.config.database?.conditions ?? []).map((item) => ruleRow(item)),
 	);
 	const [headerImportOpen, setHeaderImportOpen] = useState(false);
+	/** 最近一次试调结果;只用于展示与回填,不参与保存。 */
+	const [probe, setProbe] = useState<HTTPProbeResult | null>(null);
+	const probeMutation = useMutation(previewApi.httpProbe.mutationOptions());
 	/** 调度预览要防抖:手打 Cron 表达式时别每敲一个字就发一次请求。 */
 	const [scheduleDraft, setScheduleDraft] = useState(config.schedule);
 	useEffect(() => {
@@ -221,6 +286,64 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 				? `已按 Excel 表头重建 ${detected.length} 个有效列，保留 ${kept.length} 个手工列。`
 				: `已按 Excel 表头生成 ${detected.length} 个有效列。`,
 		);
+	}
+
+	/** 试调一次接口:只往空字段里回填,已经填过的一律不动。 */
+	async function probeHTTP() {
+		try {
+			const result = await probeMutation.mutateAsync(config.http);
+			setProbe(result);
+			const next: HTTPSource = { ...config.http };
+			let filled = 0;
+			const fill = (
+				key:
+					| "rowsPath"
+					| "pageParam"
+					| "pageSizeParam"
+					| "startTimeParam"
+					| "endTimeParam"
+					| "windowColumn"
+					| "keyColumn",
+				value?: string,
+			) => {
+				if (!value || next[key]?.trim()) return;
+				next[key] = value;
+				filled += 1;
+			};
+			fill("rowsPath", result.rowsPath);
+			fill("pageParam", result.pageParam);
+			fill("pageSizeParam", result.pageSizeParam);
+			fill("startTimeParam", result.startTimeParam);
+			fill("endTimeParam", result.endTimeParam);
+			fill("windowColumn", result.windowColumn);
+			fill("keyColumn", result.keyColumn);
+			let addedFields = 0;
+			if (!fields.length && result.fields.length) {
+				const used = new Set<string>();
+				const detected = result.fields.map((field) => {
+					const base = pinyinKey(field) || "field";
+					let key = base;
+					for (let index = 2; used.has(key); index += 1) key = `${base}_${index}`;
+					used.add(key);
+					return ruleRow<SourceFieldDraft>({ key, label: field, keyEdited: false });
+				});
+				setFields(detected);
+				addedFields = detected.length;
+			}
+			setConfig({ ...config, http: next });
+			if (result.error) {
+				toast.error(result.error);
+			} else {
+				const parts = [`已回填 ${filled} 项参数`];
+				if (addedFields) parts.push(`按返回生成 ${addedFields} 个有效列`);
+				toast.success(`${parts.join("，")}。`);
+			}
+			if (result.rowsPath && config.http.rowsPath?.trim() && result.rowsPath !== config.http.rowsPath) {
+				toast.warning(`当前数据路径取不到数据，已按返回内容推断为「${result.rowsPath}」。`);
+			}
+		} catch (error) {
+			toast.error(toApiError(error).message);
+		}
 	}
 
 	return (
@@ -338,205 +461,264 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 			) : null}
 
 			{type === "http" ? (
-				<DetailRow label="接口" hint="服务端按调度或推送触发时拉取；响应是 JSON 数组，或按数据路径取到数组。">
-					<div className="grid gap-2 sm:grid-cols-[5.5rem_minmax(0,1fr)]">
-						<Label htmlFor="data-source-method" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							方法
-							<Select
-								value={config.http.method}
-								onValueChange={(value) => setConfig({ ...config, http: { ...config.http, method: value ?? "GET" } })}
+				<>
+					<DetailRow
+						label="接口"
+						hint="服务端按调度或推送触发时拉取；可以先「试调接口」，按地址与返回把能确定的参数回填。"
+					>
+						<div className="grid gap-2">
+							<div className="grid gap-2 sm:grid-cols-[5.5rem_minmax(0,1fr)]">
+								<Label htmlFor="data-source-method" className="grid gap-1 text-xs font-normal text-muted-foreground">
+									方法
+									<Select
+										value={config.http.method}
+										onValueChange={(value) =>
+											setConfig({ ...config, http: { ...config.http, method: value ?? "GET" } })
+										}
+									>
+										<SelectTrigger id="data-source-method" aria-label="方法" className="w-full min-w-0">
+											<SelectValue>{config.http.method}</SelectValue>
+										</SelectTrigger>
+										<SelectContent alignItemWithTrigger={false} align="start">
+											<SelectItem value="GET">GET</SelectItem>
+											<SelectItem value="POST">POST</SelectItem>
+										</SelectContent>
+									</Select>
+								</Label>
+								<Label
+									htmlFor="data-source-url"
+									className="grid min-w-0 gap-1 text-xs font-normal text-muted-foreground"
+								>
+									地址
+									<div className="flex gap-2">
+										<Input
+											id="data-source-url"
+											className="min-w-0 flex-1"
+											placeholder="https://example.com/api/rows"
+											value={config.http.url}
+											onChange={(event) => setConfig({ ...config, http: { ...config.http, url: event.target.value } })}
+										/>
+										<Button
+											type="button"
+											variant="outline"
+											size="sm"
+											disabled={probeMutation.isPending}
+											onClick={probeHTTP}
+										>
+											<Play className="size-3.5" />
+											{probeMutation.isPending ? "调用中…" : "试调接口"}
+										</Button>
+									</div>
+								</Label>
+							</div>
+							<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem]">
+								<Label htmlFor="data-source-rows-path" className="grid gap-1 text-xs font-normal text-muted-foreground">
+									数据路径
+									<Input
+										id="data-source-rows-path"
+										placeholder="data.rows，留空表示响应本身是数组"
+										value={config.http.rowsPath ?? ""}
+										onChange={(event) =>
+											setConfig({ ...config, http: { ...config.http, rowsPath: event.target.value } })
+										}
+									/>
+								</Label>
+								<Label htmlFor="data-source-token" className="grid gap-1 text-xs font-normal text-muted-foreground">
+									访问口令
+									<Input
+										id="data-source-token"
+										type="password"
+										autoComplete="off"
+										placeholder={initial?.config.http?.token ? "已保存，留空不修改" : "可选，按 Bearer 发送"}
+										value={config.http.token ?? ""}
+										onChange={(event) => setConfig({ ...config, http: { ...config.http, token: event.target.value } })}
+									/>
+								</Label>
+								<Label htmlFor="data-source-timeout" className="grid gap-1 text-xs font-normal text-muted-foreground">
+									超时（秒）
+									<Input
+										id="data-source-timeout"
+										type="number"
+										min={1}
+										max={300}
+										value={config.http.timeoutSeconds ?? 30}
+										onChange={(event) =>
+											setConfig({ ...config, http: { ...config.http, timeoutSeconds: Number(event.target.value) } })
+										}
+									/>
+								</Label>
+							</div>
+							{httpRequestPreview(config.http) ? (
+								<p className="wrap-break-word font-mono text-[11px] leading-4 text-muted-foreground">
+									{config.http.method || "GET"} {httpRequestPreview(config.http)}
+								</p>
+							) : null}
+							{probe ? <HTTPProbePanel result={probe} /> : null}
+						</div>
+					</DetailRow>
+					<DetailRow label="分页" hint="页码参数留空表示不分页；起始页为 0 还是 1 由对方接口决定。">
+						<div className="grid gap-2 sm:grid-cols-3">
+							<Label htmlFor="data-source-page-param" className="grid gap-1 text-xs font-normal text-muted-foreground">
+								页码参数
+								<Input
+									id="data-source-page-param"
+									placeholder="如 page"
+									value={config.http.pageParam ?? ""}
+									onChange={(event) =>
+										setConfig({ ...config, http: { ...config.http, pageParam: event.target.value } })
+									}
+								/>
+							</Label>
+							<Label
+								htmlFor="data-source-page-size-param"
+								className="grid gap-1 text-xs font-normal text-muted-foreground"
 							>
-								<SelectTrigger id="data-source-method" aria-label="方法" className="w-full min-w-0">
-									<SelectValue>{config.http.method}</SelectValue>
-								</SelectTrigger>
-								<SelectContent alignItemWithTrigger={false} align="start">
-									<SelectItem value="GET">GET</SelectItem>
-									<SelectItem value="POST">POST</SelectItem>
-								</SelectContent>
-							</Select>
-						</Label>
-						<Label htmlFor="data-source-url" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							地址
-							<Input
-								id="data-source-url"
-								placeholder="https://example.com/api/rows"
-								value={config.http.url}
-								onChange={(event) => setConfig({ ...config, http: { ...config.http, url: event.target.value } })}
-							/>
-						</Label>
-						<Label htmlFor="data-source-rows-path" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							数据路径
-							<Input
-								id="data-source-rows-path"
-								placeholder="data.rows，留空表示响应本身是数组"
-								value={config.http.rowsPath ?? ""}
-								onChange={(event) => setConfig({ ...config, http: { ...config.http, rowsPath: event.target.value } })}
-							/>
-						</Label>
-						<Label htmlFor="data-source-token" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							访问口令
-							<Input
-								id="data-source-token"
-								type="password"
-								autoComplete="off"
-								placeholder={initial?.config.http?.token ? "已保存，留空不修改" : "可选，按 Bearer 发送"}
-								value={config.http.token ?? ""}
-								onChange={(event) => setConfig({ ...config, http: { ...config.http, token: event.target.value } })}
-							/>
-						</Label>
-						<Label htmlFor="data-source-timeout" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							超时（秒）
-							<Input
-								id="data-source-timeout"
-								type="number"
-								min={1}
-								max={300}
-								value={config.http.timeoutSeconds ?? 30}
-								onChange={(event) =>
-									setConfig({ ...config, http: { ...config.http, timeoutSeconds: Number(event.target.value) } })
-								}
-							/>
-						</Label>
-						<Label htmlFor="data-source-page-param" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							页码参数
-							<Input
-								id="data-source-page-param"
-								placeholder="如 page，留空表示不分页"
-								value={config.http.pageParam ?? ""}
-								onChange={(event) => setConfig({ ...config, http: { ...config.http, pageParam: event.target.value } })}
-							/>
-						</Label>
-						<Label
-							htmlFor="data-source-page-size-param"
-							className="grid gap-1 text-xs font-normal text-muted-foreground"
-						>
-							每页条数参数
-							<Input
-								id="data-source-page-size-param"
-								placeholder="如 pageSize"
-								value={config.http.pageSizeParam ?? ""}
-								onChange={(event) =>
-									setConfig({ ...config, http: { ...config.http, pageSizeParam: event.target.value } })
-								}
-							/>
-						</Label>
-						<Label htmlFor="data-source-page-size" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							每页条数
-							<Input
-								id="data-source-page-size"
-								type="number"
-								min={1}
-								max={1000}
-								value={config.http.pageSize ?? 200}
-								onChange={(event) =>
-									setConfig({ ...config, http: { ...config.http, pageSize: Number(event.target.value) } })
-								}
-							/>
-						</Label>
-						<Label htmlFor="data-source-max-pages" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							最多页数
-							<Input
-								id="data-source-max-pages"
-								type="number"
-								min={1}
-								max={500}
-								value={config.http.maxPages ?? 50}
-								onChange={(event) =>
-									setConfig({ ...config, http: { ...config.http, maxPages: Number(event.target.value) } })
-								}
-							/>
-						</Label>
-						<Label htmlFor="data-source-start-param" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							开始时间参数
-							<Input
-								id="data-source-start-param"
-								placeholder="如 startTime"
-								value={config.http.startTimeParam ?? ""}
-								onChange={(event) =>
-									setConfig({ ...config, http: { ...config.http, startTimeParam: event.target.value } })
-								}
-							/>
-						</Label>
-						<Label htmlFor="data-source-end-param" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							结束时间参数
-							<Input
-								id="data-source-end-param"
-								placeholder="如 endTime"
-								value={config.http.endTimeParam ?? ""}
-								onChange={(event) =>
-									setConfig({ ...config, http: { ...config.http, endTimeParam: event.target.value } })
-								}
-							/>
-						</Label>
-						<Label
-							htmlFor="data-source-http-time-format"
-							className="grid gap-1 text-xs font-normal text-muted-foreground"
-						>
-							时间格式
-							<Select
-								value={config.http.timeFormat ?? "datetime"}
-								onValueChange={(value) =>
-									setConfig({
-										...config,
-										http: { ...config.http, timeFormat: value as "datetime" | "unix" | "unix_ms" },
-									})
-								}
+								每页条数参数
+								<Input
+									id="data-source-page-size-param"
+									placeholder="如 pageSize"
+									value={config.http.pageSizeParam ?? ""}
+									onChange={(event) =>
+										setConfig({ ...config, http: { ...config.http, pageSizeParam: event.target.value } })
+									}
+								/>
+							</Label>
+							<Label htmlFor="data-source-page-start" className="grid gap-1 text-xs font-normal text-muted-foreground">
+								起始页码
+								<Input
+									id="data-source-page-start"
+									type="number"
+									min={0}
+									value={config.http.pageStart ?? 1}
+									onChange={(event) =>
+										setConfig({ ...config, http: { ...config.http, pageStart: Number(event.target.value) } })
+									}
+								/>
+							</Label>
+							<Label htmlFor="data-source-page-size" className="grid gap-1 text-xs font-normal text-muted-foreground">
+								每页条数
+								<Input
+									id="data-source-page-size"
+									type="number"
+									min={1}
+									max={1000}
+									value={config.http.pageSize ?? 200}
+									onChange={(event) =>
+										setConfig({ ...config, http: { ...config.http, pageSize: Number(event.target.value) } })
+									}
+								/>
+							</Label>
+							<Label htmlFor="data-source-max-pages" className="grid gap-1 text-xs font-normal text-muted-foreground">
+								最多页数
+								<Input
+									id="data-source-max-pages"
+									type="number"
+									min={1}
+									max={500}
+									value={config.http.maxPages ?? 50}
+									onChange={(event) =>
+										setConfig({ ...config, http: { ...config.http, maxPages: Number(event.target.value) } })
+									}
+								/>
+							</Label>
+						</div>
+					</DetailRow>
+					<DetailRow label="增量同步" hint="窗口大于 0 时只取最近 N 分钟；时间字段和唯一字段用于去重与判断哪一行被删。">
+						<div className="grid gap-2 sm:grid-cols-3">
+							<Label htmlFor="data-source-start-param" className="grid gap-1 text-xs font-normal text-muted-foreground">
+								开始时间参数
+								<Input
+									id="data-source-start-param"
+									placeholder="如 startTime"
+									value={config.http.startTimeParam ?? ""}
+									onChange={(event) =>
+										setConfig({ ...config, http: { ...config.http, startTimeParam: event.target.value } })
+									}
+								/>
+							</Label>
+							<Label htmlFor="data-source-end-param" className="grid gap-1 text-xs font-normal text-muted-foreground">
+								结束时间参数
+								<Input
+									id="data-source-end-param"
+									placeholder="如 endTime"
+									value={config.http.endTimeParam ?? ""}
+									onChange={(event) =>
+										setConfig({ ...config, http: { ...config.http, endTimeParam: event.target.value } })
+									}
+								/>
+							</Label>
+							<Label
+								htmlFor="data-source-http-time-format"
+								className="grid gap-1 text-xs font-normal text-muted-foreground"
 							>
-								<SelectTrigger id="data-source-http-time-format" aria-label="时间格式" className="w-full min-w-0">
-									<SelectValue>{TIME_FORMAT_LABELS[config.http.timeFormat ?? "datetime"]}</SelectValue>
-								</SelectTrigger>
-								<SelectContent alignItemWithTrigger={false} align="start">
-									<SelectItem value="datetime">日期时间</SelectItem>
-									<SelectItem value="unix">秒级时间戳</SelectItem>
-									<SelectItem value="unix_ms">毫秒时间戳</SelectItem>
-								</SelectContent>
-							</Select>
-						</Label>
-						<Label
-							htmlFor="data-source-http-window-column"
-							className="grid gap-1 text-xs font-normal text-muted-foreground"
-						>
-							时间字段
-							<Input
-								id="data-source-http-window-column"
-								placeholder="如 updatedAt"
-								value={config.http.windowColumn ?? ""}
-								onChange={(event) =>
-									setConfig({ ...config, http: { ...config.http, windowColumn: event.target.value } })
-								}
-							/>
-						</Label>
-						<Label
-							htmlFor="data-source-http-key-column"
-							className="grid gap-1 text-xs font-normal text-muted-foreground"
-						>
-							唯一字段
-							<Input
-								id="data-source-http-key-column"
-								placeholder="如 id"
-								value={config.http.keyColumn ?? ""}
-								onChange={(event) => setConfig({ ...config, http: { ...config.http, keyColumn: event.target.value } })}
-							/>
-						</Label>
-						<Label
-							htmlFor="data-source-http-window-minutes"
-							className="grid gap-1 text-xs font-normal text-muted-foreground"
-						>
-							同步窗口（分钟）
-							<Input
-								id="data-source-http-window-minutes"
-								type="number"
-								min={0}
-								max={43200}
-								placeholder="0 表示全量"
-								value={config.http.windowMinutes || ""}
-								onChange={(event) =>
-									setConfig({ ...config, http: { ...config.http, windowMinutes: Number(event.target.value) } })
-								}
-							/>
-						</Label>
-					</div>
-				</DetailRow>
+								时间格式
+								<Select
+									value={config.http.timeFormat ?? "datetime"}
+									onValueChange={(value) =>
+										setConfig({
+											...config,
+											http: { ...config.http, timeFormat: value as "datetime" | "unix" | "unix_ms" },
+										})
+									}
+								>
+									<SelectTrigger id="data-source-http-time-format" aria-label="时间格式" className="w-full min-w-0">
+										<SelectValue>{TIME_FORMAT_LABELS[config.http.timeFormat ?? "datetime"]}</SelectValue>
+									</SelectTrigger>
+									<SelectContent alignItemWithTrigger={false} align="start">
+										<SelectItem value="datetime">日期时间</SelectItem>
+										<SelectItem value="unix">秒级时间戳</SelectItem>
+										<SelectItem value="unix_ms">毫秒时间戳</SelectItem>
+									</SelectContent>
+								</Select>
+							</Label>
+							<Label
+								htmlFor="data-source-http-window-column"
+								className="grid gap-1 text-xs font-normal text-muted-foreground"
+							>
+								时间字段
+								<Input
+									id="data-source-http-window-column"
+									placeholder="如 updated_at"
+									value={config.http.windowColumn ?? ""}
+									onChange={(event) =>
+										setConfig({ ...config, http: { ...config.http, windowColumn: event.target.value } })
+									}
+								/>
+							</Label>
+							<Label
+								htmlFor="data-source-http-key-column"
+								className="grid gap-1 text-xs font-normal text-muted-foreground"
+							>
+								唯一字段
+								<Input
+									id="data-source-http-key-column"
+									placeholder="如 id"
+									value={config.http.keyColumn ?? ""}
+									onChange={(event) =>
+										setConfig({ ...config, http: { ...config.http, keyColumn: event.target.value } })
+									}
+								/>
+							</Label>
+							<Label
+								htmlFor="data-source-http-window-minutes"
+								className="grid gap-1 text-xs font-normal text-muted-foreground"
+							>
+								同步窗口（分钟）
+								<Input
+									id="data-source-http-window-minutes"
+									type="number"
+									min={0}
+									max={43200}
+									placeholder="0 表示全量"
+									value={config.http.windowMinutes || ""}
+									onChange={(event) =>
+										setConfig({ ...config, http: { ...config.http, windowMinutes: Number(event.target.value) } })
+									}
+								/>
+							</Label>
+						</div>
+					</DetailRow>
+				</>
 			) : null}
 
 			{type === "database" ? (

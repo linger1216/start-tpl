@@ -183,6 +183,14 @@ type PreviewDataSourceScheduleRes struct {
 	Times []string `json:"times"`
 }
 
+type PreviewHTTPSourceReq struct {
+	g.Meta `path:"/data-sources/http-previews" method:"post" tags:"DataSystem" summary:"试调接口并推断参数"`
+	HTTP   *datasystem.HTTPSource `json:"http" p:"接口配置" v:"required"`
+}
+type PreviewHTTPSourceRes struct {
+	datasystem.HTTPProbe
+}
+
 type DataPipeline struct {
 	CommonDto
 	datasystem.Pipeline

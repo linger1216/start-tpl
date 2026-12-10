@@ -208,62 +208,12 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 
 // requestHTTPPage 发一次取数请求。page 为 0 表示不加分页参数;win 非空时带上窗口起止。
 func requestHTTPPage(ctx context.Context, config *HTTPSource, page, pageSize int, win *timeWindow) ([]any, error) {
-	method := strings.ToUpper(strings.TrimSpace(config.Method))
-	if method == "" {
-		method = http.MethodGet
-	}
-	target := strings.TrimSpace(config.URL)
-	query := make([]string, 0, 4)
-	if page > 0 {
-		query = append(query, url.QueryEscape(config.PageParam)+"="+strconv.Itoa(page))
-		if param := strings.TrimSpace(config.PageSizeParam); param != "" {
-			query = append(query, url.QueryEscape(param)+"="+strconv.Itoa(pageSize))
-		}
-	}
-	if win != nil {
-		if param := strings.TrimSpace(config.StartTimeParam); param != "" {
-			query = append(query, url.QueryEscape(param)+"="+url.QueryEscape(formatWindowTime(win.From, config.TimeFormat)))
-		}
-		if param := strings.TrimSpace(config.EndTimeParam); param != "" {
-			query = append(query, url.QueryEscape(param)+"="+url.QueryEscape(formatWindowTime(win.To, config.TimeFormat)))
-		}
-	}
-	if len(query) > 0 {
-		separator := "?"
-		if strings.Contains(target, "?") {
-			separator = "&"
-		}
-		target += separator + strings.Join(query, "&")
-	}
-	timeout := defaultTimeout
-	if config.TimeoutSeconds > 0 {
-		timeout = time.Duration(config.TimeoutSeconds) * time.Second
-	}
-	request, err := http.NewRequestWithContext(ctx, method, target, nil)
+	status, body, _, err := doHTTP(ctx, config, requestURL(config, page, pageSize, win))
 	if err != nil {
-		return nil, configError(err)
+		return nil, err
 	}
-	for key, value := range config.Headers {
-		request.Header.Set(strings.TrimSpace(key), value)
-	}
-	if config.Token != "" && request.Header.Get("Authorization") == "" {
-		request.Header.Set("Authorization", "Bearer "+config.Token)
-	}
-	client := &http.Client{Timeout: timeout}
-	response, err := client.Do(request)
-	if err != nil {
-		return nil, fmt.Errorf("请求接口失败: %w", err)
-	}
-	defer response.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxHTTPBodyBytes+1))
-	if err != nil {
-		return nil, fmt.Errorf("读取接口响应失败: %w", err)
-	}
-	if int64(len(body)) > maxHTTPBodyBytes {
-		return nil, fmt.Errorf("接口响应超过 %d MB", maxHTTPBodyBytes>>20)
-	}
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil, fmt.Errorf("接口返回 HTTP %d", response.StatusCode)
+	if status < 200 || status >= 300 {
+		return nil, fmt.Errorf("接口返回 HTTP %d", status)
 	}
 	var payload any
 	decoder := json.NewDecoder(bytes.NewReader(body))
@@ -272,6 +222,71 @@ func requestHTTPPage(ctx context.Context, config *HTTPSource, page, pageSize int
 		return nil, fmt.Errorf("接口响应不是合法 JSON: %w", err)
 	}
 	return locateRows(payload, config.RowsPath)
+}
+
+// requestURL 按分页与窗口配置拼出一次请求地址;page 为 0 表示不加分页参数。
+// 用 Query.Set 覆盖而不是追加:用户粘进来的地址往往已带分页示例值。
+func requestURL(config *HTTPSource, page, pageSize int, win *timeWindow) string {
+	target := strings.TrimSpace(config.URL)
+	parsed, err := url.Parse(target)
+	if err != nil {
+		return target
+	}
+	query := parsed.Query()
+	if page > 0 {
+		query.Set(strings.TrimSpace(config.PageParam), strconv.Itoa(page))
+		if param := strings.TrimSpace(config.PageSizeParam); param != "" {
+			query.Set(param, strconv.Itoa(pageSize))
+		}
+	}
+	if win != nil {
+		if param := strings.TrimSpace(config.StartTimeParam); param != "" {
+			query.Set(param, formatWindowTime(win.From, config.TimeFormat))
+		}
+		if param := strings.TrimSpace(config.EndTimeParam); param != "" {
+			query.Set(param, formatWindowTime(win.To, config.TimeFormat))
+		}
+	}
+	parsed.RawQuery = query.Encode()
+	return parsed.String()
+}
+
+// doHTTP 发一次请求并读回响应体,不判状态码也不解析:由调用方决定怎么报告。
+func doHTTP(ctx context.Context, config *HTTPSource, target string) (int, []byte, time.Duration, error) {
+	method := strings.ToUpper(strings.TrimSpace(config.Method))
+	if method == "" {
+		method = http.MethodGet
+	}
+	timeout := defaultTimeout
+	if config.TimeoutSeconds > 0 {
+		timeout = time.Duration(config.TimeoutSeconds) * time.Second
+	}
+	request, err := http.NewRequestWithContext(ctx, method, target, nil)
+	if err != nil {
+		return 0, nil, 0, configError(err)
+	}
+	for key, value := range config.Headers {
+		request.Header.Set(strings.TrimSpace(key), value)
+	}
+	if config.Token != "" && request.Header.Get("Authorization") == "" {
+		request.Header.Set("Authorization", "Bearer "+config.Token)
+	}
+	client := &http.Client{Timeout: timeout}
+	started := time.Now()
+	response, err := client.Do(request)
+	if err != nil {
+		return 0, nil, time.Since(started), fmt.Errorf("请求接口失败: %w", err)
+	}
+	defer response.Body.Close()
+	body, err := io.ReadAll(io.LimitReader(response.Body, maxHTTPBodyBytes+1))
+	elapsed := time.Since(started)
+	if err != nil {
+		return response.StatusCode, nil, elapsed, fmt.Errorf("读取接口响应失败: %w", err)
+	}
+	if int64(len(body)) > maxHTTPBodyBytes {
+		return response.StatusCode, nil, elapsed, fmt.Errorf("接口响应超过 %d MB", maxHTTPBodyBytes>>20)
+	}
+	return response.StatusCode, body, elapsed, nil
 }
 
 // formatWindowTime 按配置把时间点转成查询参数里的字符串。

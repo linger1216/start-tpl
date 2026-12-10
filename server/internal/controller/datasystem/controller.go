@@ -480,6 +480,17 @@ func (c *Controller) PreviewDataSourceSchedule(ctx context.Context, req *v1.Prev
 	return &v1.PreviewDataSourceScheduleRes{Times: times}, nil
 }
 
+func (c *Controller) PreviewHTTPSource(ctx context.Context, req *v1.PreviewHTTPSourceReq) (*v1.PreviewHTTPSourceRes, error) {
+	if _, err := dataActor(ctx, "", sourcePath, pipelinePath); err != nil {
+		return nil, err
+	}
+	probe, err := service.ProbeHTTPSource(ctx, req.HTTP)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.PreviewHTTPSourceRes{HTTPProbe: probe}, nil
+}
+
 func dataPipeline(item service.Pipeline) v1.DataPipeline {
 	return v1.DataPipeline{
 		CommonDto: v1.NewCommon(item.ID, item.Status, item.CreatedBy, item.UpdatedBy, item.CreatedAt, item.Metadata.UpdatedAt),

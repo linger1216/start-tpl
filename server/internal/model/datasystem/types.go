@@ -79,6 +79,29 @@ type HTTPSource struct {
 	WindowMinutes  int    `json:"windowMinutes,omitempty"`  // 窗口长度,5..43200 分钟;0=全量
 }
 
+// HTTPProbe 是一次「试调接口」的结果:按当前配置真实请求一次,
+// 顺带把地址与响应里能推断出的参数回填给表单(推断不出的留空,由人决定)。
+// Error 只表示这次请求或解析失败;此时 Status/Body 仍尽量回填,方便直接看对方返回了什么。
+type HTTPProbe struct {
+	URL       string `json:"url"`   // 实际请求的地址(含分页与窗口参数)
+	Status    int    `json:"status"`
+	ElapsedMS int64  `json:"elapsedMs"`
+	Error     string `json:"error,omitempty"`
+	// RowsPath 是推断出的数据路径;根就是数组时为空。
+	RowsPath string              `json:"rowsPath,omitempty"`
+	RowCount int                 `json:"rowCount"`
+	Fields   []string            `json:"fields"`
+	Rows     []map[string]string `json:"rows"` // 前几行,键同 Fields
+	Body     string              `json:"body"` // 响应原文截断,便于直接看返回
+
+	PageParam      string `json:"pageParam,omitempty"`
+	PageSizeParam  string `json:"pageSizeParam,omitempty"`
+	StartTimeParam string `json:"startTimeParam,omitempty"`
+	EndTimeParam   string `json:"endTimeParam,omitempty"`
+	WindowColumn   string `json:"windowColumn,omitempty"`
+	KeyColumn      string `json:"keyColumn,omitempty"`
+}
+
 // DatabaseCondition 是数据库取数的一个筛选条件。只做「列 运算符 值」,
 // 不拼裸 SQL:条件可校验、可推导,也构造不出注入。
 type DatabaseCondition struct {

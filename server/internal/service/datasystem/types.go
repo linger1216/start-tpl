@@ -27,6 +27,7 @@ type (
 	SourceConfig       = datasystem.SourceConfig
 	ExcelSource        = datasystem.ExcelSource
 	HTTPSource         = datasystem.HTTPSource
+	HTTPProbe          = datasystem.HTTPProbe
 	DatabaseSource     = datasystem.DatabaseSource
 	DatabaseCondition  = datasystem.DatabaseCondition
 	SyncSchedule       = datasystem.SyncSchedule
