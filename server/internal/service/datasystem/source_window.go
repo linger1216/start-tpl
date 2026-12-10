@@ -89,8 +89,15 @@ func fetchHTTP(ctx context.Context, source Source, win *timeWindow) ([]windowRow
 	for index, field := range source.Config.Fields {
 		fields[index] = SourceField{Key: field.Key, Label: field.Key}
 	}
+	// 首轮全量时按配置的起点圈一段固定范围;没配就不带时间参数,由对方默认。
+	requestWin := win
+	if requestWin == nil {
+		if from, ok := parseWindowTime(config.FullStart, config.TimeFormat); ok {
+			requestWin = &timeWindow{From: from, To: time.Now()}
+		}
+	}
 	for page := start; page < start+maxPages; page++ {
-		records, err := requestHTTPPage(ctx, config, page, pageSize, win)
+		records, err := requestHTTPPage(ctx, config, page, pageSize, requestWin)
 		if err != nil {
 			return nil, false, nil, err
 		}

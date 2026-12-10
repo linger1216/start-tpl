@@ -814,7 +814,10 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 							</Label>
 						</div>
 					</DetailRow>
-					<DetailRow label="增量同步" hint="窗口大于 0 时只取最近 N 分钟；时间字段和唯一字段用于去重与判断哪一行被删。">
+					<DetailRow
+						label="增量同步"
+						hint="首次同步按「首次同步」时间到当前时刻取全量，之后只取最近 N 分钟；起止时间用下面的开始/结束时间参数传给对方。"
+					>
 						<div className="grid gap-2 sm:grid-cols-3">
 							<Label htmlFor="data-source-start-param" className="grid gap-1 text-xs font-normal text-muted-foreground">
 								开始时间参数
@@ -887,6 +890,20 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 									value={config.http.keyColumn ?? ""}
 									onChange={(event) =>
 										setConfig({ ...config, http: { ...config.http, keyColumn: event.target.value } })
+									}
+								/>
+							</Label>
+							<Label
+								htmlFor="data-source-http-full-start"
+								className="grid gap-1 text-xs font-normal text-muted-foreground"
+							>
+								首次同步
+								<Input
+									id="data-source-http-full-start"
+									placeholder="可选，如 2020-01-01 00:00:00；留空不带时间参数"
+									value={config.http.fullStart ?? ""}
+									onChange={(event) =>
+										setConfig({ ...config, http: { ...config.http, fullStart: event.target.value } })
 									}
 								/>
 							</Label>

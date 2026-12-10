@@ -77,6 +77,10 @@ type HTTPSource struct {
 	WindowColumn   string `json:"windowColumn,omitempty"`   // 每行里表示时间的字段,如 updated_at
 	KeyColumn      string `json:"keyColumn,omitempty"`      // 每行里唯一标识一行的字段,如 id
 	WindowMinutes  int    `json:"windowMinutes,omitempty"`  // 窗口长度,5..43200 分钟;0=全量
+
+	// FullStart 是「首次同步」的起点(按 TimeFormat 写),起止分别用 StartTimeParam/EndTimeParam。
+	// 留空表示不带时间参数,由对方接口自己决定给多少;对方默认只返回最近一段时就必须填。
+	FullStart string `json:"fullStart,omitempty"`
 }
 
 // HTTPProbe 是一次「试调接口」的结果:按当前配置真实请求一次,

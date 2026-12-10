@@ -39,6 +39,8 @@ export type HTTPSource = {
 	windowColumn?: string;
 	keyColumn?: string;
 	windowMinutes?: number;
+	/** 「首次同步」的起点(按时间格式写);留空表示不带时间参数。 */
+	fullStart?: string;
 };
 
 /** 一次数据库连接测试的结果:连上后列出目标表的列。 */

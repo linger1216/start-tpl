@@ -86,6 +86,14 @@ func validateHTTPSource(config *HTTPSource) error {
 	if err := validateWindowMinutes(config.WindowMinutes); err != nil {
 		return err
 	}
+	if start := strings.TrimSpace(config.FullStart); start != "" {
+		if strings.TrimSpace(config.StartTimeParam) == "" {
+			return fmt.Errorf("设置了首次同步时间就要填开始时间参数")
+		}
+		if _, ok := parseWindowTime(start, config.TimeFormat); !ok {
+			return fmt.Errorf("首次同步时间与时间格式不符")
+		}
+	}
 	if config.WindowMinutes > 0 && (strings.TrimSpace(config.WindowColumn) == "" || strings.TrimSpace(config.StartTimeParam) == "" || strings.TrimSpace(config.KeyColumn) == "") {
 		return fmt.Errorf("启用同步窗口需要填写时间列、开始时间参数和唯一列")
 	}

@@ -219,6 +219,31 @@ func TestFetchHTTPFullInitKeepsWindowMeta(t *testing.T) {
 	}
 }
 
+func TestFetchHTTPFullStartRange(t *testing.T) {
+	var query string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		query = r.URL.RawQuery
+		_ = json.NewEncoder(w).Encode(map[string]any{"rows": []map[string]any{{"id": 1, "ts": "2026-12-01 10:00:00"}}})
+	}))
+	defer server.Close()
+
+	source := Source{SourceType: SourceTypeHTTP, Config: SourceConfig{
+		HTTP: &HTTPSource{
+			URL: server.URL, RowsPath: "rows", TimeFormat: "datetime",
+			StartTimeParam: "start", EndTimeParam: "end",
+			WindowColumn: "ts", KeyColumn: "id", WindowMinutes: 60,
+			FullStart: "2020-01-01 00:00:00",
+		},
+		Fields: []SourceField{{Key: "ts", Label: "时间"}},
+	}}
+	if _, _, _, err := FetchRows(context.Background(), source, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(query, "start=2020-01-01") {
+		t.Fatalf("full start not sent: %s", query)
+	}
+}
+
 func TestParseWindowTime(t *testing.T) {
 	if _, ok := parseWindowTime("2026-12-01 10:00:00", "datetime"); !ok {
 		t.Fatal("datetime should parse")
