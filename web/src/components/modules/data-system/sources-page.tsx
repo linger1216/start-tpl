@@ -285,16 +285,24 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		// 空值的行号必须比查重先报 —— 空串会成片"重复",报出来只会误导。
 		const sourceFields = fields.map(({ data }, index) => {
 			const n = index + 1;
+			if (type === "http") {
+				// 接口字段名本身就是业务键,不能按中文名转拼音;中文名只用于界面展示,可以留空。
+				const key = data.key.trim();
+				if (!key) throw new Error(`第 ${n} 个字段的 JSON 字段不能为空`);
+				return { key, label: data.label.trim() || key };
+			}
 			if (!data.label.trim()) throw new Error(`第 ${n} 个字段的${headerLabel}不能为空`);
 			// 业务键由字段名自动转拼音,界面不再让人维护它。
 			const key = data.key.trim() || pinyinKey(data.label.trim());
 			if (!key) throw new Error(`第 ${n} 个字段的名称无法生成业务键`);
 			return { key, label: data.label.trim() };
 		});
-		uniqueText(
-			sourceFields.map(({ label }) => label),
-			headerLabel,
-		);
+		if (type !== "http") {
+			uniqueText(
+				sourceFields.map(({ label }) => label),
+				headerLabel,
+			);
+		}
 		uniqueText(
 			sourceFields.map(({ key }) => key),
 			"字段名",
@@ -407,11 +415,10 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 			if (!fields.length && result.fields.length) {
 				const used = new Set<string>();
 				const detected = result.fields.map((field) => {
-					const base = pinyinKey(field) || "field";
-					let key = base;
-					for (let index = 2; used.has(key); index += 1) key = `${base}_${index}`;
+					let key = field;
+					for (let index = 2; used.has(key); index += 1) key = `${field}_${index}`;
 					used.add(key);
-					return ruleRow<SourceFieldDraft>({ key, label: field, keyEdited: false });
+					return ruleRow<SourceFieldDraft>({ key, label: "", keyEdited: true });
 				});
 				setFields(detected);
 				addedFields = detected.length;
@@ -1024,8 +1031,12 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 				<RuleGrid
 					label="有效列"
 					itemLabel="字段"
-					template="grid-cols-[1.5rem_minmax(0,1fr)_1.5rem]"
-					header={[headerLabel]}
+					template={
+						type === "http"
+							? "grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1fr)_1.5rem]"
+							: "grid-cols-[1.5rem_minmax(0,1fr)_1.5rem]"
+					}
+					header={type === "http" ? ["JSON 字段", "中文名"] : [headerLabel]}
 					showIndex
 					rows={fields}
 					create={emptyField}
@@ -1039,11 +1050,31 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 					}
 					render={(field, set, _id, index) => {
 						const n = index + 1;
+						if (type === "http") {
+							return [
+								<Input
+									key="k"
+									aria-label={`字段 ${n} JSON 字段`}
+									placeholder="接口返回里的属性名，如 name 或 meta.floor"
+									className="h-8 font-mono"
+									value={field.key}
+									onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
+								/>,
+								<Input
+									key="l"
+									aria-label={`字段 ${n} 中文名`}
+									placeholder="可选，如 姓名"
+									className="h-8"
+									value={field.label}
+									onChange={(event) => set({ ...field, label: event.target.value })}
+								/>,
+							];
+						}
 						return [
 							<Input
 								key="h"
 								aria-label={`字段 ${n} ${headerLabel}`}
-								placeholder={type === "http" ? "如 data.name 或 name" : type === "database" ? "如 name" : "如 房屋编码"}
+								placeholder={type === "database" ? "如 name" : "如 房屋编码"}
 								className="h-8"
 								value={field.label}
 								onChange={(event) => {
@@ -1054,7 +1085,11 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 						];
 					}}
 				/>
-				<p className="text-xs text-muted-foreground">字段名就是导入后显示的名字,程序里的字段键按它自动转拼音生成。</p>
+				<p className="text-xs text-muted-foreground">
+					{type === "http"
+						? "JSON 字段要照接口返回的属性名写，嵌套用点号；中文名只用于界面展示，留空就显示字段名。"
+						: "字段名就是导入后显示的名字,程序里的字段键按它自动转拼音生成。"}
+				</p>
 			</section>
 
 			<section className="grid gap-2">
