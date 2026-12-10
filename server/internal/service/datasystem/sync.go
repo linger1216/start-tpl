@@ -7,9 +7,9 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gogf/gf/v2/database/gdb"
@@ -194,14 +194,47 @@ func ProcessDueSyncs(ctx context.Context) error {
 	return enqueueDueSources(ctx)
 }
 
+// lockSource 按源加锁:不同数据源的同步互不阻塞,同一个源仍然只有一个写者。
+// 跨实例的互斥靠 run 状态抢占(pending→running),这把锁只管单进程内的并发。
+var (
+	sourceLocksMu sync.Mutex
+	sourceLocks   = map[string]*sync.Mutex{}
+)
+
+func lockSource(id string) func() {
+	sourceLocksMu.Lock()
+	lock := sourceLocks[id]
+	if lock == nil {
+		lock = &sync.Mutex{}
+		sourceLocks[id] = lock
+	}
+	sourceLocksMu.Unlock()
+	lock.Lock()
+	return lock.Unlock
+}
+
+// staleSyncAfter 之后还卡在 running 的记录视为进程中断:置失败,别让之后每轮都复用它。
+const staleSyncAfter = 6 * time.Hour
+
+func failStaleSyncs(ctx context.Context) {
+	_, _ = dao.DataSourceSyncRun.Ctx(ctx).
+		Where("run_status", SyncStatusRunning).
+		WhereLT("started_at", gtime.Now().Add(-staleSyncAfter)).
+		Data(do.DataSourceSyncRun{
+			RunStatus:  SyncStatusFailed,
+			Error:      "同步进程中断,本次未正常结束",
+			FinishedAt: gtime.Now(),
+		}).Update()
+}
+
 func drainSyncQueue(ctx context.Context) error {
+	failStaleSyncs(ctx)
 	var pending []entity.DataSourceSyncRun
 	if err := dao.DataSourceSyncRun.Ctx(ctx).
 		Where("run_status", SyncStatusPending).
 		OrderAsc("created_at").Limit(syncBatch).Scan(&pending); err != nil {
 		return err
 	}
-	var failures int
 	for _, row := range pending {
 		// 抢占:只有把 pending 改成 running 成功的那个 worker 才执行。
 		affected, err := dao.DataSourceSyncRun.Ctx(ctx).
@@ -210,12 +243,12 @@ func drainSyncQueue(ctx context.Context) error {
 		if err != nil || affected == 0 {
 			continue
 		}
-		if err = runSync(ctx, row.Id, row.SourceId); err != nil {
-			failures++
-		}
-	}
-	if failures > 0 {
-		return fmt.Errorf("%d 个数据源同步失败", failures)
+		// 取数与建档可能很久,不能挂在调度任务的 300 秒超时上:
+		// 领取后交给独立协程跑完,调度只负责排队。
+		go func(runID, sourceID string) {
+			// 锁由 runSync 自己按源加,这里不要再套一层(不可重入)。
+			_ = runSync(context.WithoutCancel(ctx), runID, sourceID)
+		}(row.Id, row.SourceId)
 	}
 	return nil
 }
@@ -287,8 +320,9 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	// 调度没有登录会话,用数据源创建者身份并授予管理员可见性(可信内部调用)。
 	actor := Actor{ID: row.CreatedBy, Admin: true}
 
-	dataWrites.Lock()
-	defer dataWrites.Unlock()
+	// 只锁当前源:大表同步不该挡住其它数据源和配置保存。
+	unlock := lockSource(sourceID)
+	defer unlock()
 
 	source, err := decodeSource(row, actor)
 	if err != nil {
@@ -541,7 +575,8 @@ func finishSync(ctx context.Context, runID string, started time.Time, fetched, s
 	if changed {
 		dataChanged = 1
 	}
-	_, updateErr := dao.DataSourceSyncRun.Ctx(ctx).Where("id", runID).Data(do.DataSourceSyncRun{
+	// 即使调用方 context 已取消,也要把结果落库,别让任务卡在 running。
+	_, updateErr := dao.DataSourceSyncRun.Ctx(context.WithoutCancel(ctx)).Where("id", runID).Data(do.DataSourceSyncRun{
 		RunStatus: status, FetchedRows: fetched,
 		UpdatedSubjects: subjects, CreatedSubjects: created, UpdatedFields: fields, SkippedFields: skipped, Error: message,
 		DataChanged: dataChanged,
