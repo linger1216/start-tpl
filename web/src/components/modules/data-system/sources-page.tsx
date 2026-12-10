@@ -129,6 +129,18 @@ function httpRequestPreview(http: HTTPSource): string {
 	return `${parsed.origin}${parsed.pathname}${pairs.length ? `?${pairs.join("&")}` : ""}`;
 }
 
+/** 去掉地址里的几个查询参数;解析失败就原样返回。 */
+function stripURLParams(raw: string, keys: string[]): string {
+	if (!keys.length) return raw;
+	try {
+		const parsed = new URL(raw.trim());
+		for (const key of keys) parsed.searchParams.delete(key);
+		return parsed.toString();
+	} catch {
+		return raw;
+	}
+}
+
 /** 从粘进来的地址里认参数名与示例值:先认每页条数,否则 pageSize 会被当成 page。 */
 function detectURLParams(raw: string) {
 	const hints = { pageParam: "", pageSizeParam: "", startTimeParam: "", endTimeParam: "", pageStart: 0, pageSize: 0 };
@@ -356,6 +368,9 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		fill("endTimeParam", hints.endTimeParam);
 		if (hints.pageStart > 0) next.pageStart = hints.pageStart;
 		if (hints.pageSize > 0) next.pageSize = hints.pageSize;
+		// 示例值已经落进上面的输入框,地址里就不再保留,避免同步时把过期窗口原样发出去。
+		const consumed = [hints.pageParam, hints.pageSizeParam, hints.startTimeParam, hints.endTimeParam];
+		next.url = stripURLParams(value, consumed.filter(Boolean));
 		setConfig({ ...config, http: next });
 	}
 
