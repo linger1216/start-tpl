@@ -312,10 +312,11 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		// 空值的行号必须比查重先报 —— 空串会成片"重复",报出来只会误导。
 		const sourceFields = fields.map(({ data }, index) => {
 			const n = index + 1;
-			if (type === "http") {
-				// 接口字段名本身就是业务键,不能按中文名转拼音;中文名只用于界面展示,可以留空。
+			if (type === "http" || type === "database") {
+				// 接口属性名 / 数据库列名本身就是业务键与取数路径,不能按中文名转拼音;
+				// 中文名只用于界面展示,可以留空。
 				const key = data.key.trim();
-				if (!key) throw new Error(`第 ${n} 个字段的 JSON 字段不能为空`);
+				if (!key) throw new Error(`第 ${n} 个字段的${headerLabel}不能为空`);
 				return { key, label: data.label.trim() || key };
 			}
 			if (!data.label.trim()) throw new Error(`第 ${n} 个字段的${headerLabel}不能为空`);
@@ -324,7 +325,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 			if (!key) throw new Error(`第 ${n} 个字段的名称无法生成业务键`);
 			return { key, label: data.label.trim() };
 		});
-		if (type !== "http") {
+		if (type === "excel") {
 			uniqueText(
 				sourceFields.map(({ label }) => label),
 				headerLabel,
@@ -481,7 +482,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 					let key = base;
 					for (let index = 2; used.has(key); index += 1) key = `${base}_${index}`;
 					used.add(key);
-					return ruleRow<SourceFieldDraft>({ key, label: column, keyEdited: false });
+					return ruleRow<SourceFieldDraft>({ key: column, label: "", keyEdited: true });
 				});
 				setFields(detected);
 				added = detected.length;
@@ -1053,11 +1054,11 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 					label="有效列"
 					itemLabel="字段"
 					template={
-						type === "http"
-							? "grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1fr)_1.5rem]"
-							: "grid-cols-[1.5rem_minmax(0,1fr)_1.5rem]"
+						type === "excel"
+							? "grid-cols-[1.5rem_minmax(0,1fr)_1.5rem]"
+							: "grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1fr)_1.5rem]"
 					}
-					header={type === "http" ? ["JSON 字段", "中文名"] : [headerLabel]}
+					header={type === "excel" ? [headerLabel] : [headerLabel, "中文名"]}
 					showIndex
 					rows={fields}
 					create={emptyField}
@@ -1071,12 +1072,12 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 					}
 					render={(field, set, _id, index) => {
 						const n = index + 1;
-						if (type === "http") {
+						if (type === "http" || type === "database") {
 							return [
 								<Input
 									key="k"
-									aria-label={`字段 ${n} JSON 字段`}
-									placeholder="接口返回里的属性名，如 name 或 meta.floor"
+									aria-label={`字段 ${n} ${headerLabel}`}
+									placeholder={type === "http" ? "属性名，如 name 或 meta.floor" : "列名，如 name"}
 									className="h-8 font-mono"
 									value={field.key}
 									onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
@@ -1095,7 +1096,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 							<Input
 								key="h"
 								aria-label={`字段 ${n} ${headerLabel}`}
-								placeholder={type === "database" ? "如 name" : "如 房屋编码"}
+								placeholder="如 房屋编码"
 								className="h-8"
 								value={field.label}
 								onChange={(event) => {
@@ -1109,7 +1110,9 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 				<p className="text-xs text-muted-foreground">
 					{type === "http"
 						? "JSON 字段要照接口返回的属性名写，嵌套用点号；中文名只用于界面展示，留空就显示字段名。"
-						: "字段名就是导入后显示的名字,程序里的字段键按它自动转拼音生成。"}
+						: type === "database"
+							? "列名要照数据库里的列写；中文名只用于界面展示，留空就显示列名。"
+							: "字段名就是导入后显示的名字,程序里的字段键按它自动转拼音生成。"}
 				</p>
 			</section>
 

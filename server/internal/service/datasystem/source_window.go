@@ -146,8 +146,9 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 	keyColumn := strings.TrimSpace(config.KeyColumn)
 	columns := make([]any, 0, len(source.Config.Fields)+2)
 	seen := make(map[string]bool, len(source.Config.Fields)+2)
+	// 列名就是业务键:Label 只是给人看的中文名,不能拿去查数据库列。
 	for _, field := range source.Config.Fields {
-		name := strings.TrimSpace(field.Label)
+		name := strings.TrimSpace(field.Key)
 		columns = append(columns, name)
 		seen[name] = true
 	}
@@ -192,7 +193,7 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 	for _, record := range records {
 		cells := make(map[string]string, len(source.Config.Fields))
 		for _, field := range source.Config.Fields {
-			text := strings.TrimSpace(record[strings.TrimSpace(field.Label)].String())
+			text := strings.TrimSpace(record[strings.TrimSpace(field.Key)].String())
 			if text == "" {
 				continue
 			}
