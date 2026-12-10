@@ -41,6 +41,15 @@ export type HTTPSource = {
 	windowMinutes?: number;
 };
 
+/** 一次数据库连接测试的结果:连上后列出目标表的列。 */
+export type DatabaseProbeResult = {
+	elapsedMs: number;
+	table?: string;
+	columns: string[];
+	/** 只表示连接或列结构查询失败;此时 columns 为空。 */
+	error?: string;
+};
+
 /** 一次接口试调的结果:真实请求一次,顺带推断能确定的参数(推断不出的为空)。 */
 export type HTTPProbeResult = {
 	/** 实际请求的地址,已按分页与窗口参数拼好。 */
@@ -657,6 +666,13 @@ export const previewApi = {
 			mutationOptions({
 				mutationFn: (http: HTTPSource) =>
 					apiRequest<HTTPProbeResult>("POST", "/data-sources/http-previews", { body: { http } }),
+			}),
+	},
+	databaseProbe: {
+		mutationOptions: () =>
+			mutationOptions({
+				mutationFn: (database: DatabaseSource) =>
+					apiRequest<DatabaseProbeResult>("POST", "/data-sources/database-previews", { body: { database } }),
 			}),
 	},
 	fieldValues: {

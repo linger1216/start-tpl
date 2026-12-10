@@ -187,7 +187,7 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 	rows := make([]windowRow, 0, len(records))
 	issues := make([]Issue, 0)
 	if len(records) >= limit {
-		issues = append(issues, Issue{Code: "row_limit", Message: fmt.Sprintf("单次最多取 %d 行,其余已忽略", maxDBFetchRows)})
+		issues = append(issues, Issue{Code: "row_limit", Message: fmt.Sprintf("达到单次上限 %d 行,其余没有拉取", limit)})
 	}
 	for _, record := range records {
 		cells := make(map[string]string, len(source.Config.Fields))

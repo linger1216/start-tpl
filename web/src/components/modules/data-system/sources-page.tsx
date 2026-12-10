@@ -11,7 +11,7 @@ import { Label } from "#/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Tag } from "#/components/ui/tag";
 import {
-	type DatabaseCondition,
+	type DatabaseProbeResult,
 	type DatabaseSource,
 	type DataSource,
 	type DataSourceInput,
@@ -184,6 +184,36 @@ function detectURLParams(raw: string) {
 	return hints;
 }
 
+/** 连接串预览:密码永远只是 ***,不把已保存的口令回显出来。 */
+function databaseURL(database: DatabaseSource): string {
+	if (!database.host.trim()) return "";
+	const user = database.user.trim() ? `${encodeURIComponent(database.user.trim())}:***@` : "";
+	return `mysql://${user}${database.host.trim()}:${database.port || 3306}/${database.name.trim()}`;
+}
+
+/** 连接测试结果:状态 + 表里的列。 */
+function DatabaseProbePanel({ result }: { result: DatabaseProbeResult }) {
+	return (
+		<div className="mt-1 space-y-2 rounded-md border border-border bg-muted/40 p-2">
+			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+				<span className={result.error ? "font-medium text-destructive" : "font-medium"}>
+					{result.error ?? `连接成功 · ${result.elapsedMs} ms · ${result.columns.length} 列`}
+				</span>
+				{result.table ? <span className="text-muted-foreground">表 {result.table}</span> : null}
+			</div>
+			{result.columns.length ? (
+				<div className="flex flex-wrap gap-1">
+					{result.columns.map((column) => (
+						<Tag key={column} variant="outline" className="font-mono text-xs">
+							{column}
+						</Tag>
+					))}
+				</div>
+			) : null}
+		</div>
+	);
+}
+
 /** 试调结果:一行状态 + 字段名 + 对方响应原文。 */
 function HTTPProbePanel({ result }: { result: HTTPProbeResult }) {
 	return (
@@ -234,8 +264,6 @@ const emptyDatabase = (): DatabaseSource => ({
 
 const emptySchedule = (): SyncSchedule => ({ mode: "manual", intervalSeconds: 300 });
 
-const emptyCondition = (): DatabaseCondition => ({ column: "", operator: "=", value: "" });
-
 function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource, DataSourceInput>) {
 	const [config, setConfig] = useState(() => ({
 		name: initial?.name ?? "",
@@ -252,13 +280,12 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 	const [fields, setFields] = useState<RuleRow<SourceFieldDraft>[]>(() =>
 		(initial?.config.fields ?? []).map((field) => ruleRow({ ...field, keyEdited: Boolean(field.key) })),
 	);
-	const [conditions, setConditions] = useState<RuleRow<DatabaseCondition>[]>(() =>
-		(initial?.config.database?.conditions ?? []).map((item) => ruleRow(item)),
-	);
 	const [headerImportOpen, setHeaderImportOpen] = useState(false);
 	/** 最近一次试调结果;只用于展示与回填,不参与保存。 */
 	const [probe, setProbe] = useState<HTTPProbeResult | null>(null);
 	const probeMutation = useMutation(previewApi.httpProbe.mutationOptions());
+	const [dbProbe, setDbProbe] = useState<DatabaseProbeResult | null>(null);
+	const databaseProbe = useMutation(previewApi.databaseProbe.mutationOptions());
 	/** 调度预览要防抖:手打 Cron 表达式时别每敲一个字就发一次请求。 */
 	const [scheduleDraft, setScheduleDraft] = useState(config.schedule);
 	useEffect(() => {
@@ -320,9 +347,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 					? { excel: { sheet: config.sheet, headerRow: config.headerRow, dataStartRow: config.dataStartRow } }
 					: {}),
 				...(type === "http" ? { http: config.http } : {}),
-				...(type === "database"
-					? { database: { ...config.database, conditions: conditions.map(({ data }) => data) } }
-					: {}),
+				...(type === "database" ? { database: { ...config.database, conditions: [] } } : {}),
 			},
 		});
 	}
@@ -434,6 +459,34 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 			if (result.rowsPath && config.http.rowsPath?.trim() && result.rowsPath !== config.http.rowsPath) {
 				toast.warning(`当前数据路径取不到数据，已按返回内容推断为「${result.rowsPath}」。`);
 			}
+		} catch (error) {
+			toast.error(toApiError(error).message);
+		}
+	}
+
+	/** 测试数据库连接;通过后按列生成有效列(键仍自动转拼音,列名留在中文名列)。 */
+	async function probeDatabase() {
+		try {
+			const result = await databaseProbe.mutateAsync(config.database);
+			setDbProbe(result);
+			if (result.error) {
+				toast.error(result.error);
+				return;
+			}
+			let added = 0;
+			if (!fields.length && result.columns.length) {
+				const used = new Set<string>();
+				const detected = result.columns.map((column) => {
+					const base = pinyinKey(column) || "field";
+					let key = base;
+					for (let index = 2; used.has(key); index += 1) key = `${base}_${index}`;
+					used.add(key);
+					return ruleRow<SourceFieldDraft>({ key, label: column, keyEdited: false });
+				});
+				setFields(detected);
+				added = detected.length;
+			}
+			toast.success(added ? `连接成功，已按列生成 ${added} 个有效列。` : "连接成功。");
 		} catch (error) {
 			toast.error(toApiError(error).message);
 		}
@@ -815,216 +868,184 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 			) : null}
 
 			{type === "database" ? (
-				<DetailRow label="数据库" hint="只读拉取一张表；筛选条件按列组合，不接收裸 SQL。">
-					<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)]">
-						<Label htmlFor="data-source-db-host" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							主机
-							<Input
-								id="data-source-db-host"
-								value={config.database.host}
-								onChange={(event) =>
-									setConfig({ ...config, database: { ...config.database, host: event.target.value } })
-								}
-							/>
-						</Label>
-						<Label htmlFor="data-source-db-port" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							端口
-							<Input
-								id="data-source-db-port"
-								type="number"
-								min={1}
-								max={65535}
-								value={config.database.port || ""}
-								onChange={(event) =>
-									setConfig({ ...config, database: { ...config.database, port: Number(event.target.value) } })
-								}
-							/>
-						</Label>
-						<Label htmlFor="data-source-db-name" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							库名
-							<Input
-								id="data-source-db-name"
-								value={config.database.name}
-								onChange={(event) =>
-									setConfig({ ...config, database: { ...config.database, name: event.target.value } })
-								}
-							/>
-						</Label>
-						<Label htmlFor="data-source-db-user" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							用户
-							<Input
-								id="data-source-db-user"
-								autoComplete="off"
-								value={config.database.user}
-								onChange={(event) =>
-									setConfig({ ...config, database: { ...config.database, user: event.target.value } })
-								}
-							/>
-						</Label>
-						<Label htmlFor="data-source-db-password" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							密码
-							<Input
-								id="data-source-db-password"
-								type="password"
-								autoComplete="off"
-								placeholder={initial?.config.database?.password ? "已保存，留空不修改" : ""}
-								value={config.database.password ?? ""}
-								onChange={(event) =>
-									setConfig({ ...config, database: { ...config.database, password: event.target.value } })
-								}
-							/>
-						</Label>
-						<Label htmlFor="data-source-db-table" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							表名
-							<Input
-								id="data-source-db-table"
-								value={config.database.table}
-								onChange={(event) =>
-									setConfig({ ...config, database: { ...config.database, table: event.target.value } })
-								}
-							/>
-						</Label>
-						<Label htmlFor="data-source-db-order" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							排序
-							<Input
-								id="data-source-db-order"
-								placeholder="如 updated_at desc"
-								value={config.database.orderBy ?? ""}
-								onChange={(event) =>
-									setConfig({ ...config, database: { ...config.database, orderBy: event.target.value } })
-								}
-							/>
-						</Label>
-						<Label htmlFor="data-source-db-limit" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							最多取行数
-							<Input
-								id="data-source-db-limit"
-								type="number"
-								min={1}
-								max={50000}
-								value={config.database.limit || ""}
-								onChange={(event) =>
-									setConfig({ ...config, database: { ...config.database, limit: Number(event.target.value) } })
-								}
-							/>
-						</Label>
-						<Label
-							htmlFor="data-source-db-window-column"
-							className="grid gap-1 text-xs font-normal text-muted-foreground"
-						>
-							时间列
-							<Input
-								id="data-source-db-window-column"
-								placeholder="如 updated_at"
-								value={config.database.windowColumn ?? ""}
-								onChange={(event) =>
-									setConfig({ ...config, database: { ...config.database, windowColumn: event.target.value } })
-								}
-							/>
-						</Label>
-						<Label htmlFor="data-source-db-key-column" className="grid gap-1 text-xs font-normal text-muted-foreground">
-							唯一列
-							<Input
-								id="data-source-db-key-column"
-								placeholder="如 id"
-								value={config.database.keyColumn ?? ""}
-								onChange={(event) =>
-									setConfig({ ...config, database: { ...config.database, keyColumn: event.target.value } })
-								}
-							/>
-						</Label>
-						<Label
-							htmlFor="data-source-db-window-minutes"
-							className="grid gap-1 text-xs font-normal text-muted-foreground"
-						>
-							同步窗口（分钟）
-							<Input
-								id="data-source-db-window-minutes"
-								type="number"
-								min={0}
-								max={43200}
-								placeholder="0 表示全量"
-								value={config.database.windowMinutes || ""}
-								onChange={(event) =>
-									setConfig({ ...config, database: { ...config.database, windowMinutes: Number(event.target.value) } })
-								}
-							/>
-						</Label>
-					</div>
-				</DetailRow>
-			) : null}
-
-			{type === "database" ? (
-				<section className="grid gap-2">
-					<RuleGrid
-						label="筛选条件"
-						itemLabel="条件"
-						template="grid-cols-[minmax(0,1fr)_6.5rem_minmax(0,1fr)_1.5rem]"
-						header={["列名", "运算符", "值", ""]}
-						rows={conditions}
-						create={emptyCondition}
-						onChange={setConditions}
-						render={(condition, set, _id, index) => {
-							const n = index + 1;
-							const operandFree = condition.operator === "is_null" || condition.operator === "is_not_null";
-							return [
-								<Input
-									key="c"
-									aria-label={`条件 ${n} 列名`}
-									placeholder="如 status"
-									className="h-8 font-mono text-xs"
-									value={condition.column}
-									onChange={(event) => set({ ...condition, column: event.target.value })}
-								/>,
-								<Select
-									key="o"
-									value={condition.operator}
-									onValueChange={(value) => set({ ...condition, operator: value ?? "=" })}
-								>
-									<SelectTrigger aria-label={`条件 ${n} 运算符`} className="w-full min-w-0" size="sm">
-										<SelectValue>{condition.operator}</SelectValue>
-									</SelectTrigger>
-									<SelectContent alignItemWithTrigger={false} align="start">
-										{CONDITION_OPERATORS.map((operator) => (
-											<SelectItem key={operator} value={operator}>
-												{operator}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>,
-								<Input
-									key="v"
-									aria-label={`条件 ${n} 值`}
-									placeholder={operandFree ? "不需要值" : "多个值用逗号分隔"}
-									className="h-8"
-									disabled={operandFree}
-									value={operandFree ? "" : (condition.value ?? "")}
-									onChange={(event) => set({ ...condition, value: event.target.value })}
-								/>,
-								<span key="t" />,
-							];
-						}}
-						extra={
-							<div className="flex items-center gap-2 text-xs text-muted-foreground">
-								<span>条件关系</span>
-								<Select
-									value={config.database.match ?? "and"}
-									onValueChange={(value) =>
-										setConfig({ ...config, database: { ...config.database, match: value as "and" | "or" } })
-									}
-								>
-									<SelectTrigger aria-label="条件关系" className="w-24 min-w-0" size="sm">
-										<SelectValue>{(config.database.match ?? "and") === "or" ? "任一满足" : "全部满足"}</SelectValue>
-									</SelectTrigger>
-									<SelectContent alignItemWithTrigger={false} align="start">
-										<SelectItem value="and">全部满足</SelectItem>
-										<SelectItem value="or">任一满足</SelectItem>
-									</SelectContent>
-								</Select>
+				<>
+					<DetailRow label="连接" hint="只读账号即可；连接信息与取数设置分开填。">
+						<div className="grid gap-2">
+							<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)]">
+								<Label htmlFor="data-source-db-host" className="grid gap-1 text-xs font-normal text-muted-foreground">
+									主机
+									<Input
+										id="data-source-db-host"
+										value={config.database.host}
+										onChange={(event) =>
+											setConfig({ ...config, database: { ...config.database, host: event.target.value } })
+										}
+									/>
+								</Label>
+								<Label htmlFor="data-source-db-port" className="grid gap-1 text-xs font-normal text-muted-foreground">
+									端口
+									<Input
+										id="data-source-db-port"
+										type="number"
+										min={1}
+										max={65535}
+										value={config.database.port || ""}
+										onChange={(event) =>
+											setConfig({ ...config, database: { ...config.database, port: Number(event.target.value) } })
+										}
+									/>
+								</Label>
+								<Label htmlFor="data-source-db-name" className="grid gap-1 text-xs font-normal text-muted-foreground">
+									库名
+									<Input
+										id="data-source-db-name"
+										value={config.database.name}
+										onChange={(event) =>
+											setConfig({ ...config, database: { ...config.database, name: event.target.value } })
+										}
+									/>
+								</Label>
 							</div>
-						}
-					/>
-				</section>
+							<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+								<Label htmlFor="data-source-db-user" className="grid gap-1 text-xs font-normal text-muted-foreground">
+									用户
+									<Input
+										id="data-source-db-user"
+										autoComplete="off"
+										value={config.database.user}
+										onChange={(event) =>
+											setConfig({ ...config, database: { ...config.database, user: event.target.value } })
+										}
+									/>
+								</Label>
+								<Label
+									htmlFor="data-source-db-password"
+									className="grid gap-1 text-xs font-normal text-muted-foreground"
+								>
+									密码
+									<Input
+										id="data-source-db-password"
+										type="password"
+										autoComplete="off"
+										placeholder={initial?.config.database?.password ? "已保存，留空不修改" : ""}
+										value={config.database.password ?? ""}
+										onChange={(event) =>
+											setConfig({ ...config, database: { ...config.database, password: event.target.value } })
+										}
+									/>
+								</Label>
+								<div className="flex items-end">
+									<Button
+										type="button"
+										variant="outline"
+										size="sm"
+										disabled={databaseProbe.isPending}
+										onClick={probeDatabase}
+									>
+										<Plug className="size-3.5" />
+										{databaseProbe.isPending ? "连接中…" : "测试连接"}
+									</Button>
+								</div>
+							</div>
+							{databaseURL(config.database) ? (
+								<p className="wrap-break-word font-mono text-[11px] leading-4 text-muted-foreground">
+									{databaseURL(config.database)}
+								</p>
+							) : null}
+							{dbProbe ? <DatabaseProbePanel result={dbProbe} /> : null}
+						</div>
+					</DetailRow>
+					<DetailRow
+						label="取数"
+						hint="每次同步直接查一次表，LIMIT 到「每次最多取行数」为止，不做分页；超出部分不会拉取。"
+					>
+						<div className="grid gap-2 sm:grid-cols-3">
+							<Label htmlFor="data-source-db-table" className="grid gap-1 text-xs font-normal text-muted-foreground">
+								表名
+								<Input
+									id="data-source-db-table"
+									value={config.database.table}
+									onChange={(event) =>
+										setConfig({ ...config, database: { ...config.database, table: event.target.value } })
+									}
+								/>
+							</Label>
+							<Label htmlFor="data-source-db-order" className="grid gap-1 text-xs font-normal text-muted-foreground">
+								排序
+								<Input
+									id="data-source-db-order"
+									placeholder="如 updated_at desc"
+									value={config.database.orderBy ?? ""}
+									onChange={(event) =>
+										setConfig({ ...config, database: { ...config.database, orderBy: event.target.value } })
+									}
+								/>
+							</Label>
+							<Label htmlFor="data-source-db-limit" className="grid gap-1 text-xs font-normal text-muted-foreground">
+								每次最多取行数
+								<Input
+									id="data-source-db-limit"
+									type="number"
+									min={1}
+									max={50000}
+									placeholder="如 2000"
+									value={config.database.limit || ""}
+									onChange={(event) =>
+										setConfig({ ...config, database: { ...config.database, limit: Number(event.target.value) } })
+									}
+								/>
+							</Label>
+							<Label
+								htmlFor="data-source-db-window-column"
+								className="grid gap-1 text-xs font-normal text-muted-foreground"
+							>
+								时间列
+								<Input
+									id="data-source-db-window-column"
+									placeholder="如 updated_at"
+									value={config.database.windowColumn ?? ""}
+									onChange={(event) =>
+										setConfig({ ...config, database: { ...config.database, windowColumn: event.target.value } })
+									}
+								/>
+							</Label>
+							<Label
+								htmlFor="data-source-db-key-column"
+								className="grid gap-1 text-xs font-normal text-muted-foreground"
+							>
+								唯一列
+								<Input
+									id="data-source-db-key-column"
+									placeholder="如 id"
+									value={config.database.keyColumn ?? ""}
+									onChange={(event) =>
+										setConfig({ ...config, database: { ...config.database, keyColumn: event.target.value } })
+									}
+								/>
+							</Label>
+							<Label
+								htmlFor="data-source-db-window-minutes"
+								className="grid gap-1 text-xs font-normal text-muted-foreground"
+							>
+								同步窗口（分钟）
+								<Input
+									id="data-source-db-window-minutes"
+									type="number"
+									min={0}
+									max={43200}
+									placeholder="0 表示全量"
+									value={config.database.windowMinutes || ""}
+									onChange={(event) =>
+										setConfig({
+											...config,
+											database: { ...config.database, windowMinutes: Number(event.target.value) },
+										})
+									}
+								/>
+							</Label>
+						</div>
+					</DetailRow>
+				</>
 			) : null}
 
 			<section className="grid gap-2">
@@ -1170,8 +1191,6 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 	);
 }
 
-const CONDITION_OPERATORS = ["=", "!=", ">", ">=", "<", "<=", "in", "not_in", "like", "is_null", "is_not_null"];
-
 const SCHEDULE_LABELS: Record<SyncSchedule["mode"], string> = {
 	manual: "手动 / 推送",
 	interval: "按间隔",
@@ -1240,11 +1259,6 @@ function SourceDetails({ record }: { record: DataSource }) {
 							<Tag variant="outline" className="font-mono text-xs">
 								{record.config.database.table}
 							</Tag>
-							{record.config.database.conditions?.length ? (
-								<span className="text-xs text-muted-foreground">
-									{record.config.database.conditions.length} 个筛选条件
-								</span>
-							) : null}
 						</span>
 					</DetailRow>
 				) : null}

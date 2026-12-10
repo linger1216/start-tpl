@@ -191,6 +191,14 @@ type PreviewHTTPSourceRes struct {
 	datasystem.HTTPProbe
 }
 
+type PreviewDatabaseSourceReq struct {
+	g.Meta   `path:"/data-sources/database-previews" method:"post" tags:"DataSystem" summary:"测试数据库连接并列出列"`
+	Database *datasystem.DatabaseSource `json:"database" v:"required"`
+}
+type PreviewDatabaseSourceRes struct {
+	datasystem.DatabaseProbe
+}
+
 type DataPipeline struct {
 	CommonDto
 	datasystem.Pipeline

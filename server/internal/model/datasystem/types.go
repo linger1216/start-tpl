@@ -83,7 +83,7 @@ type HTTPSource struct {
 // 顺带把地址与响应里能推断出的参数回填给表单(推断不出的留空,由人决定)。
 // Error 只表示这次请求或解析失败;此时 Status/Body 仍尽量回填,方便直接看对方返回了什么。
 type HTTPProbe struct {
-	URL       string `json:"url"`   // 实际请求的地址(含分页与窗口参数)
+	URL       string `json:"url"` // 实际请求的地址(含分页与窗口参数)
 	Status    int    `json:"status"`
 	ElapsedMS int64  `json:"elapsedMs"`
 	Error     string `json:"error,omitempty"`
@@ -137,6 +137,15 @@ type DatabaseSource struct {
 	WindowColumn  string `json:"windowColumn,omitempty"`
 	KeyColumn     string `json:"keyColumn,omitempty"`
 	WindowMinutes int    `json:"windowMinutes,omitempty"`
+}
+
+// DatabaseProbe 是一次「测试连接」的结果:连上后列出表的列,便于勾选有效列。
+// Error 只表示连接或查询失败,此时 Columns 为空,错误原文给界面直接显示。
+type DatabaseProbe struct {
+	ElapsedMS int64    `json:"elapsedMs"`
+	Table     string   `json:"table,omitempty"`
+	Columns   []string `json:"columns"`
+	Error     string   `json:"error,omitempty"`
 }
 
 // SyncSchedule 决定这个数据源多久拉一次。manual 表示只手动或推送触发。
