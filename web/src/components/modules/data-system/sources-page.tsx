@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Database, FileSpreadsheet, Play, Plug, RefreshCw, Upload } from "lucide-react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import type { ExcelHeaderResult } from "#/components/modules/shared/excel-header-import-dialog";
 import { ActionButton } from "#/components/ui/action-button";
@@ -1342,6 +1342,60 @@ function SourceDetails({ record }: { record: DataSource }) {
 	);
 }
 
+/** 清单里的倒计时共用一个 1 秒时钟:每行各起一个定时器没必要。 */
+let clockNow = Date.now();
+let clockTimer: ReturnType<typeof setInterval> | null = null;
+const clockListeners = new Set<() => void>();
+
+function subscribeClock(listener: () => void) {
+	clockListeners.add(listener);
+	if (!clockTimer) {
+		clockTimer = setInterval(() => {
+			clockNow = Date.now();
+			for (const item of clockListeners) item();
+		}, 1000);
+	}
+	return () => {
+		clockListeners.delete(listener);
+		if (!clockListeners.size && clockTimer) {
+			clearInterval(clockTimer);
+			clockTimer = null;
+		}
+	};
+}
+
+function useClock(): number {
+	return useSyncExternalStore(
+		subscribeClock,
+		() => clockNow,
+		() => clockNow,
+	);
+}
+
+/** 距下次同步还有多久:超过 1 小时显示时分,否则分秒。 */
+function formatCountdown(millis: number): string {
+	const total = Math.ceil(millis / 1000);
+	const pad = (value: number) => String(value).padStart(2, "0");
+	const hours = Math.floor(total / 3600);
+	const minutes = Math.floor((total % 3600) / 60);
+	const seconds = total % 60;
+	return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${pad(minutes)}:${pad(seconds)}`;
+}
+
+function SyncCountdown({ at }: { at?: string }) {
+	const now = useClock();
+	if (!at) return <span className="text-xs text-muted-foreground">仅手动或推送</span>;
+	const target = new Date(at).getTime();
+	if (!Number.isFinite(target)) return <span className="text-xs text-muted-foreground">—</span>;
+	const left = target - now;
+	if (left <= 0) return <span className="text-xs text-hue-teal-fg">即将同步</span>;
+	return (
+		<span className="font-mono text-xs tabular-nums" title={`下次 ${formatLocalMinute(at)}`}>
+			{formatCountdown(left)}
+		</span>
+	);
+}
+
 export function SyncStatusTag({ status }: { status: string }) {
 	const label = SYNC_STATUS_LABELS[status] ?? status;
 	return (
@@ -1380,6 +1434,7 @@ export function DataSourcesPage({ openId }: { openId?: string }) {
 					render: (row) => TYPE_LABELS[row.sourceType] ?? row.sourceType,
 				},
 				{ key: "fields", label: "有效列", render: (row) => row.config.fields.length },
+				{ key: "nextSync", label: "下次同步", render: (row) => <SyncCountdown at={row.nextSyncAt} /> },
 				{
 					key: "sync",
 					label: "最近同步",
