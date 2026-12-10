@@ -176,9 +176,6 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 	}
 	build := func() *gdb.Model {
 		model := db.Model(strings.TrimSpace(config.Table)).Ctx(ctx).Fields(columns...)
-		for _, condition := range config.Conditions {
-			model = applyCondition(model, condition)
-		}
 		if win != nil {
 			// 传字符串而不是 time.Time:驱动按连接时区格式化 time.Time,会和库里的本地时间错位。
 			model = model.WhereGTE(windowColumn, formatWindowTime(win.From, "datetime")).

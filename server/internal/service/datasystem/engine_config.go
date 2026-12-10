@@ -119,23 +119,6 @@ func validateDatabaseSource(config *DatabaseSource) error {
 	if !identifierPattern.MatchString(strings.TrimSpace(config.Table)) {
 		return fmt.Errorf("表名只能包含字母、数字、下划线")
 	}
-	if config.Match != "" && config.Match != "and" && config.Match != "or" {
-		return fmt.Errorf("筛选条件的连接方式只能是 and 或 or")
-	}
-	if len(config.Conditions) > maxDBConditions {
-		return fmt.Errorf("筛选条件最多 %d 个", maxDBConditions)
-	}
-	for _, condition := range config.Conditions {
-		if !identifierPattern.MatchString(strings.TrimSpace(condition.Column)) {
-			return fmt.Errorf("筛选列名只能包含字母、数字、下划线")
-		}
-		if _, ok := databaseOperators[condition.Operator]; !ok {
-			return fmt.Errorf("筛选运算符「%s」不受支持", condition.Operator)
-		}
-		if !operandFreeOperator(condition.Operator) && strings.TrimSpace(condition.Value) == "" {
-			return fmt.Errorf("筛选运算符「%s」需要一个值", condition.Operator)
-		}
-	}
 	// 排序同样是白名单:只允许「列 [asc|desc]」,不接收任意 SQL 片段。
 	if order := strings.TrimSpace(config.OrderBy); order != "" && !orderByPattern.MatchString(order) {
 		return fmt.Errorf("排序规则只能填写列名,可带 asc 或 desc")

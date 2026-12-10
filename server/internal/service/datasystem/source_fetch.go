@@ -8,12 +8,9 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/gogf/gf/v2/database/gdb"
 )
 
 const (
-	maxDBConditions  = 10
 	maxHTTPBodyBytes = 32 << 20
 	maxHTTPRows      = 50000
 	maxHTTPHeaderKey = 20
@@ -29,26 +26,6 @@ var (
 	identifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	orderByPattern    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(\s+(?i:asc|desc))?(\s*,\s*[A-Za-z_][A-Za-z0-9_]*(\s+(?i:asc|desc))?)*$`)
 )
-
-// databaseOperators 是筛选条件允许的运算符白名单。
-// 结构化条件只做「列 运算符 值」,不拼裸 SQL:条件可校验、可推导,也构造不出注入。
-var databaseOperators = map[string]string{
-	"=":           "eq",
-	"!=":          "ne",
-	">":           "gt",
-	">=":          "gte",
-	"<":           "lt",
-	"<=":          "lte",
-	"in":          "in",
-	"not_in":      "notIn",
-	"like":        "like",
-	"is_null":     "null",
-	"is_not_null": "notNull",
-}
-
-func operandFreeOperator(operator string) bool {
-	return operator == "is_null" || operator == "is_not_null"
-}
 
 func validateFetchURL(raw string) error {
 	text := strings.TrimSpace(raw)
@@ -164,46 +141,4 @@ func valueText(value any) string {
 		}
 		return string(encoded)
 	}
-}
-
-func applyCondition(model *gdb.Model, condition DatabaseCondition) *gdb.Model {
-	column := strings.TrimSpace(condition.Column)
-	value := strings.TrimSpace(condition.Value)
-	switch databaseOperators[condition.Operator] {
-	case "eq":
-		return model.Where(column, value)
-	case "ne":
-		return model.WhereNot(column, value)
-	case "gt":
-		return model.WhereGT(column, value)
-	case "gte":
-		return model.WhereGTE(column, value)
-	case "lt":
-		return model.WhereLT(column, value)
-	case "lte":
-		return model.WhereLTE(column, value)
-	case "in":
-		return model.WhereIn(column, splitValues(value))
-	case "notIn":
-		return model.WhereNotIn(column, splitValues(value))
-	case "like":
-		return model.WhereLike(column, "%"+value+"%")
-	case "null":
-		return model.WhereNull(column)
-	case "notNull":
-		return model.WhereNotNull(column)
-	default:
-		return model
-	}
-}
-
-func splitValues(value string) []string {
-	parts := strings.Split(value, ",")
-	values := make([]string, 0, len(parts))
-	for _, part := range parts {
-		if trimmed := strings.TrimSpace(part); trimmed != "" {
-			values = append(values, trimmed)
-		}
-	}
-	return values
 }

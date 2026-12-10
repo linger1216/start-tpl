@@ -30,10 +30,6 @@ func TestValidateSourceByType(t *testing.T) {
 		{"db other driver", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
 			Type: "pgsql", Host: "127.0.0.1", Port: 5432, Name: "db", User: "u", Table: "t",
 		}}, "数据库只支持 mysql"},
-		{"db operator", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
-			Type: "mysql", Host: "h", Port: 3306, Name: "db", User: "u", Table: "t",
-			Conditions: []DatabaseCondition{{Column: "status", Operator: "drop"}},
-		}}, "不受支持"},
 		{"db order injection", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
 			Type: "mysql", Host: "h", Port: 3306, Name: "db", User: "u", Table: "t", OrderBy: "id; drop table x",
 		}}, "排序规则"},

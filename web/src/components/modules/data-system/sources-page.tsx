@@ -249,36 +249,13 @@ function databaseSQL(database: DatabaseSource, fields: RuleRow<SourceFieldDraft>
 		if (column && !columns.includes(column)) columns.push(column);
 	}
 	const lines = [`SELECT ${(columns.length ? columns : ["*"]).map(quote).join(", ")}`, `FROM ${quote(table)}`];
-	const conditions: string[] = [];
-	for (const condition of database.conditions ?? []) {
-		const column = condition.column.trim();
-		if (!column) continue;
-		if (condition.operator === "is_null" || condition.operator === "is_not_null") {
-			conditions.push(`${quote(column)} ${condition.operator === "is_null" ? "IS NULL" : "IS NOT NULL"}`);
-			continue;
-		}
-		const value = condition.value?.trim() ?? "";
-		if (condition.operator === "in" || condition.operator === "not_in") {
-			const list = value
-				.split(/[,\n]/)
-				.map((item) => item.trim())
-				.filter(Boolean)
-				.map((item) => `'${item}'`);
-			if (list.length) {
-				conditions.push(`${quote(column)} ${condition.operator === "in" ? "IN" : "NOT IN"} (${list.join(", ")})`);
-			}
-			continue;
-		}
-		if (value) conditions.push(`${quote(column)} ${condition.operator} '${value}'`);
-	}
 	if (windowed && windowColumn) {
 		const end = Date.now();
 		const start = end - (database.windowMinutes ?? 0) * 60_000;
-		conditions.push(
-			`${quote(windowColumn)} >= '${previewTime(start, "datetime")}' AND ${quote(windowColumn)} < '${previewTime(end, "datetime")}'`,
+		lines.push(
+			`WHERE ${quote(windowColumn)} >= '${previewTime(start, "datetime")}' AND ${quote(windowColumn)} < '${previewTime(end, "datetime")}'`,
 		);
 	}
-	if (conditions.length) lines.push(`WHERE ${conditions.join(" AND ")}`);
 	const order = database.orderBy?.trim() || (windowed ? `${quote(windowColumn)} asc` : quote(keyColumn));
 	if (order) lines.push(`ORDER BY ${order}`);
 	lines.push("LIMIT 2000 OFFSET 0");
@@ -294,8 +271,6 @@ const emptyDatabase = (): DatabaseSource => ({
 	user: "",
 	password: "",
 	table: "",
-	conditions: [],
-	match: "and",
 	orderBy: "",
 	windowColumn: "",
 	keyColumn: "",
@@ -388,7 +363,6 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 					? { excel: { sheet: config.sheet, headerRow: config.headerRow, dataStartRow: config.dataStartRow } }
 					: {}),
 				...(type === "http" ? { http: config.http } : {}),
-				...(type === "database" ? { database: { ...config.database, conditions: [] } } : {}),
 			},
 		});
 	}

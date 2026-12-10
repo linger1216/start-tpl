@@ -74,7 +74,6 @@ export type HTTPProbeResult = {
 };
 
 /** 结构化筛选条件:列 + 运算符 + 值,不接收裸 SQL。 */
-export type DatabaseCondition = { column: string; operator: string; value?: string };
 
 export type DatabaseSource = {
 	type: string;
@@ -85,8 +84,6 @@ export type DatabaseSource = {
 	/** 读取时被服务端打码;留原值表示不修改。 */
 	password?: string;
 	table: string;
-	conditions?: DatabaseCondition[];
-	match?: "and" | "or";
 	orderBy?: string;
 
 	/** 时间窗口增量:只取最近 N 分钟内变更的行,按唯一列去重。三项缺一即退回全量。 */

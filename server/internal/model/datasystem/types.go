@@ -107,33 +107,23 @@ type HTTPProbe struct {
 }
 
 // DatabaseCondition 是数据库取数的一个筛选条件。只做「列 运算符 值」,
-// 不拼裸 SQL:条件可校验、可推导,也构造不出注入。
-type DatabaseCondition struct {
-	Column   string `json:"column"`
-	Operator string `json:"operator"`        // = != > >= < <= in not_in like is_null is_not_null
-	Value    string `json:"value,omitempty"` // is_null / is_not_null 不需要值
-}
-
 // DatabaseSource 描述从业务库的一张表取数,取数过程见 source_window.go 的 fetchDatabase:
 //
 //  1. 用 Host/Port/Name/User/Password 建一条临时连接(不进全局连接池,用完即弃);
 //  2. SELECT Fields[].Key 列,配了窗口时再自动加上 WindowColumn、KeyColumn;
-//  3. Conditions 按 Match 以 AND/OR 串起来,只拼「列 运算符 值」,参数走占位符;
-//  4. 窗口模式追加 windowColumn >= 起点 AND < 终点,并默认按该列升序;
-//  5. 按 OrderBy(没填就用唯一列)排序,分页把整张表读全,不设行数上限。
+//  3. 窗口模式追加 windowColumn >= 起点 AND < 终点,并默认按该列升序;
+//  4. 按 OrderBy(没填就用唯一列)排序,分页把整张表读全,不设行数上限。
 //
-// 只支持 MySQL;条件之间 AND / OR 由 Match 决定。
+// 只支持 MySQL。
 type DatabaseSource struct {
-	Type       string              `json:"type,omitempty"` // 只支持 mysql
-	Host       string              `json:"host,omitempty"`
-	Port       int                 `json:"port,omitempty"`
-	Name       string              `json:"name,omitempty"`
-	User       string              `json:"user,omitempty"`
-	Password   string              `json:"password,omitempty"` // 读取时打码,保存时收到掩码表示沿用原值
-	Table      string              `json:"table,omitempty"`
-	Conditions []DatabaseCondition `json:"conditions,omitempty"`
-	Match      string              `json:"match,omitempty"`   // and | or
-	OrderBy    string              `json:"orderBy,omitempty"` // 只允许「列名 [asc|desc]」列表
+	Type     string `json:"type,omitempty"` // 只支持 mysql
+	Host     string `json:"host,omitempty"`
+	Port     int    `json:"port,omitempty"`
+	Name     string `json:"name,omitempty"`
+	User     string `json:"user,omitempty"`
+	Password string `json:"password,omitempty"` // 读取时打码,保存时收到掩码表示沿用原值
+	Table    string `json:"table,omitempty"`
+	OrderBy  string `json:"orderBy,omitempty"` // 只允许「列名 [asc|desc]」列表
 
 	// 窗口增量:只取时间列落在最近 WindowMinutes 内的行。
 	// 两项缺一就走全量重灌。窗口内本次没返回的行会被当成「源里已删除」。

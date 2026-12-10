@@ -29,7 +29,6 @@ type (
 	HTTPSource         = datasystem.HTTPSource
 	HTTPProbe          = datasystem.HTTPProbe
 	DatabaseSource     = datasystem.DatabaseSource
-	DatabaseCondition  = datasystem.DatabaseCondition
 	DatabaseProbe      = datasystem.DatabaseProbe
 	SyncSchedule       = datasystem.SyncSchedule
 	Source             = datasystem.Source
