@@ -816,7 +816,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 					</DetailRow>
 					<DetailRow
 						label="增量同步"
-						hint="首次同步按「首次同步」时间到当前时刻取全量，之后只取最近 N 分钟；起止时间用下面的开始/结束时间参数传给对方。"
+						hint="配了窗口后只取最近 N 分钟；起止时间用下面的开始/结束时间参数传给对方，时间字段与唯一字段用于去重。"
 					>
 						<div className="grid gap-2 sm:grid-cols-3">
 							<Label htmlFor="data-source-start-param" className="grid gap-1 text-xs font-normal text-muted-foreground">
@@ -894,20 +894,6 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 								/>
 							</Label>
 							<Label
-								htmlFor="data-source-http-full-start"
-								className="grid gap-1 text-xs font-normal text-muted-foreground"
-							>
-								首次同步
-								<Input
-									id="data-source-http-full-start"
-									placeholder="可选，如 2020-01-01 00:00:00；留空不带时间参数"
-									value={config.http.fullStart ?? ""}
-									onChange={(event) =>
-										setConfig({ ...config, http: { ...config.http, fullStart: event.target.value } })
-									}
-								/>
-							</Label>
-							<Label
 								htmlFor="data-source-http-window-minutes"
 								className="grid gap-1 text-xs font-normal text-muted-foreground"
 							>
@@ -921,6 +907,27 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 									value={config.http.windowMinutes || ""}
 									onChange={(event) =>
 										setConfig({ ...config, http: { ...config.http, windowMinutes: Number(event.target.value) } })
+									}
+								/>
+							</Label>
+						</div>
+					</DetailRow>
+					<DetailRow
+						label="首次同步"
+						hint="只在这个源还没有原始数据时生效：按这里的时间到当前时刻取一次全量，之后按上面的窗口增量。留空则首次不带时间参数。"
+					>
+						<div className="grid gap-2 sm:grid-cols-3">
+							<Label
+								htmlFor="data-source-http-full-start"
+								className="grid gap-1 text-xs font-normal text-muted-foreground"
+							>
+								首次同步时间
+								<Input
+									id="data-source-http-full-start"
+									placeholder="可选，如 2020-01-01 00:00:00"
+									value={config.http.fullStart ?? ""}
+									onChange={(event) =>
+										setConfig({ ...config, http: { ...config.http, fullStart: event.target.value } })
 									}
 								/>
 							</Label>
