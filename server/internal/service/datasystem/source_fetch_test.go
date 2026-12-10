@@ -65,7 +65,7 @@ func TestFetchHTTPRows(t *testing.T) {
 		SourceType: SourceTypeHTTP,
 		Config: SourceConfig{
 			HTTP:   &HTTPSource{URL: server.URL, Method: "GET", Token: "secret", RowsPath: "data.rows"},
-			Fields: []SourceField{{Key: "xing_ming", Label: "name"}, {Key: "shou_ji", Label: "phone"}},
+			Fields: []SourceField{{Key: "name", Label: "姓名"}, {Key: "phone", Label: "手机号"}},
 		},
 	}
 	items, _, issues, err := FetchRows(t.Context(), source, nil)
@@ -79,11 +79,11 @@ func TestFetchHTTPRows(t *testing.T) {
 	if len(rows) != 2 || len(issues) != 0 {
 		t.Fatalf("拿到 %d 行 / %d 个问题,期望 2 / 0", len(rows), len(issues))
 	}
-	if rows[0]["xing_ming"] != "张三" || rows[0]["shou_ji"] != "13800138000" {
+	if rows[0]["name"] != "张三" || rows[0]["phone"] != "13800138000" {
 		t.Fatalf("首行内容不对: %#v", rows[0])
 	}
 	// 空值不写入,治理会按「源值为空」处理。
-	if _, ok := rows[1]["xing_ming"]; ok {
+	if _, ok := rows[1]["name"]; ok {
 		t.Fatalf("空字段不应写入: %#v", rows[1])
 	}
 }

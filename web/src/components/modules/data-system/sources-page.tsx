@@ -1292,6 +1292,7 @@ function SourceDetails({ record }: { record: DataSource }) {
 						</DetailRow>
 					);
 				})()}
+				<SourceSetupSteps source={record} />
 				<DetailRow label="同步">
 					<span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
 						<Tag variant="outline" className="text-xs">
@@ -1393,6 +1394,63 @@ function SyncCountdown({ at }: { at?: string }) {
 		<span className="font-mono text-xs tabular-nums" title={`下次 ${formatLocalMinute(at)}`}>
 			{formatCountdown(left)}
 		</span>
+	);
+}
+
+/** 取数到建档的四个步骤:已完成绿色,未完成红色。 */
+function SourceSetupSteps({ source }: { source: DataSource }) {
+	const raw = useQuery(dataApi.rawRecords.list.queryOptions({ sourceId: source.id, page: 1, pageSize: 1 }));
+	const pipelines = useQuery(dataApi.pipelines.list.queryOptions({ sourceId: source.id, page: 1, pageSize: 100 }));
+	const mappings = useQuery(dataApi.mappings.list.queryOptions({ page: 1, pageSize: 100 }));
+	const runs = useQuery(dataApi.syncRuns.list.queryOptions(source.id, 1, 1));
+	const rawRows = raw.data?.total ?? 0;
+	const enabledPipelines = (pipelines.data?.rows ?? []).filter((row) => row.status === 1);
+	const enabledIds = new Set(enabledPipelines.map((row) => row.id));
+	const enabledMappings = (mappings.data?.rows ?? []).filter(
+		(row) => row.status === 1 && enabledIds.has(row.pipelineId),
+	);
+	const lastRun = runs.data?.rows?.[0];
+	const archived = Boolean(
+		lastRun && lastRun.runStatus === "success" && (lastRun.createdSubjects ?? 0) + (lastRun.updatedSubjects ?? 0) > 0,
+	);
+	const steps = [
+		{ key: "raw", label: "原始数据", done: rawRows > 0, hint: rawRows > 0 ? `${rawRows} 行` : "没有数据" },
+		{
+			key: "pipeline",
+			label: "数据治理",
+			done: enabledPipelines.length > 0,
+			hint: enabledPipelines.length > 0 ? `${enabledPipelines.length} 个启用` : "未启用",
+		},
+		{
+			key: "mapping",
+			label: "数据映射",
+			done: enabledMappings.length > 0,
+			hint: enabledMappings.length > 0 ? `${enabledMappings.length} 个启用` : "未启用",
+		},
+		{
+			key: "subject",
+			label: "主体档案",
+			done: archived,
+			hint: archived ? "最近一次已写入" : "还没有写入",
+		},
+	];
+	return (
+		<DetailRow label="流程">
+			<ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+				{steps.map((step, index) => (
+					<li key={step.key} className="flex items-center gap-2">
+						<span
+							className={`rounded-full px-2 py-0.5 ${
+								step.done ? "bg-hue-teal-soft text-hue-teal-fg" : "bg-destructive/10 text-destructive"
+							}`}
+						>
+							{step.label} · {step.hint}
+						</span>
+						{index < steps.length - 1 ? <span className="text-muted-foreground">→</span> : null}
+					</li>
+				))}
+			</ol>
+		</DetailRow>
 	);
 }
 

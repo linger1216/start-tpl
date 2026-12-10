@@ -84,6 +84,11 @@ func fetchHTTP(ctx context.Context, source Source, win *timeWindow) ([]windowRow
 	}
 	rows := make([]windowRow, 0)
 	issues := make([]Issue, 0)
+	// 接口返回里的属性名就是业务键(field.Key);Label 只是给人看的中文名,不能拿去查 JSON。
+	fields := make([]SourceField, len(source.Config.Fields))
+	for index, field := range source.Config.Fields {
+		fields[index] = SourceField{Key: field.Key, Label: field.Key}
+	}
 	for page := start; page < start+maxPages; page++ {
 		records, err := requestHTTPPage(ctx, config, page, pageSize, win)
 		if err != nil {
@@ -94,7 +99,7 @@ func fetchHTTP(ctx context.Context, source Source, win *timeWindow) ([]windowRow
 				issues = append(issues, Issue{Code: "row_limit", Message: fmt.Sprintf("单次最多取 %d 行,其余已忽略", maxHTTPRows)})
 				return rows, true, issues, nil
 			}
-			cells, problem := projectRecord(record, source.Config.Fields)
+			cells, problem := projectRecord(record, fields)
 			if problem != "" {
 				issues = append(issues, Issue{Code: "invalid_row", Message: problem, Row: index + 1})
 				continue
