@@ -214,6 +214,56 @@ function DatabaseProbePanel({ result }: { result: DatabaseProbeResult }) {
 	);
 }
 
+/** SQL 预览:与后台库表取数同一套拼法,方便核对表、列、窗口与排序。 */
+function databaseSQL(database: DatabaseSource, fields: RuleRow<SourceFieldDraft>[]): string {
+	const table = database.table.trim();
+	if (!table) return "";
+	const quote = (name: string) => `\`${name.replaceAll("`", "``")}\``;
+	const keys = fields.map(({ data }) => data.key.trim()).filter(Boolean);
+	const windowColumn = database.windowColumn?.trim() ?? "";
+	const keyColumn = database.keyColumn?.trim() ?? "";
+	const windowed = (database.windowMinutes ?? 0) > 0;
+	const columns = [...keys];
+	for (const column of windowed ? [windowColumn, keyColumn] : []) {
+		if (column && !columns.includes(column)) columns.push(column);
+	}
+	const lines = [`SELECT ${(columns.length ? columns : ["*"]).map(quote).join(", ")}`, `FROM ${quote(table)}`];
+	const conditions: string[] = [];
+	for (const condition of database.conditions ?? []) {
+		const column = condition.column.trim();
+		if (!column) continue;
+		if (condition.operator === "is_null" || condition.operator === "is_not_null") {
+			conditions.push(`${quote(column)} ${condition.operator === "is_null" ? "IS NULL" : "IS NOT NULL"}`);
+			continue;
+		}
+		const value = condition.value?.trim() ?? "";
+		if (condition.operator === "in" || condition.operator === "not_in") {
+			const list = value
+				.split(/[,\n]/)
+				.map((item) => item.trim())
+				.filter(Boolean)
+				.map((item) => `'${item}'`);
+			if (list.length) {
+				conditions.push(`${quote(column)} ${condition.operator === "in" ? "IN" : "NOT IN"} (${list.join(", ")})`);
+			}
+			continue;
+		}
+		if (value) conditions.push(`${quote(column)} ${condition.operator} '${value}'`);
+	}
+	if (windowed && windowColumn) {
+		const end = Date.now();
+		const start = end - (database.windowMinutes ?? 0) * 60_000;
+		conditions.push(
+			`${quote(windowColumn)} >= '${previewTime(start, "datetime")}' AND ${quote(windowColumn)} < '${previewTime(end, "datetime")}'`,
+		);
+	}
+	if (conditions.length) lines.push(`WHERE ${conditions.join(" AND ")}`);
+	const order = database.orderBy?.trim() || (windowed ? `${quote(windowColumn)} asc` : quote(keyColumn));
+	if (order) lines.push(`ORDER BY ${order}`);
+	lines.push("LIMIT 2000 OFFSET 0");
+	return lines.join("\n");
+}
+
 /** 试调结果:一行状态 + 字段名 + 对方响应原文。 */
 function HTTPProbePanel({ result }: { result: HTTPProbeResult }) {
 	return (
@@ -1025,6 +1075,16 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 								/>
 							</Label>
 						</div>
+						{databaseSQL(config.database, fields) ? (
+							<div className="grid gap-1">
+								<pre className="font-mono text-[11px] leading-4 whitespace-pre-wrap break-all text-muted-foreground">
+									{databaseSQL(config.database, fields)}
+								</pre>
+								<p className="text-xs text-muted-foreground">
+									首轮全量不带窗口条件；之后每轮换成最近一段窗口。实际按每页 2000 行分页读到末尾。
+								</p>
+							</div>
+						) : null}
 					</DetailRow>
 				</>
 			) : null}
