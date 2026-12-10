@@ -958,7 +958,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 					</DetailRow>
 					<DetailRow
 						label="取数"
-						hint="每次同步直接查一次表，LIMIT 到「每次最多取行数」为止，不做分页；超出部分不会拉取。"
+						hint="每轮同步只查一次表，LIMIT 到「每轮最多取行数」为止，不做分页；留空或 0 用默认 20000，最大 50000。"
 					>
 						<div className="grid gap-2 sm:grid-cols-3">
 							<Label htmlFor="data-source-db-table" className="grid gap-1 text-xs font-normal text-muted-foreground">
@@ -983,13 +983,13 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 								/>
 							</Label>
 							<Label htmlFor="data-source-db-limit" className="grid gap-1 text-xs font-normal text-muted-foreground">
-								每次最多取行数
+								每轮最多取行数
 								<Input
 									id="data-source-db-limit"
 									type="number"
-									min={1}
+									min={0}
 									max={50000}
-									placeholder="如 2000"
+									placeholder="默认 20000"
 									value={config.database.limit || ""}
 									onChange={(event) =>
 										setConfig({ ...config, database: { ...config.database, limit: Number(event.target.value) } })
