@@ -9,7 +9,14 @@ export const TRIGGER_LABELS: Record<string, string> = {
 	import: "导入",
 };
 
-/** 同步记录行:详情里的最近三条和弹窗里的分页列表共用同一套版式。 */
+/** 一条同步记录的结果文案:列表和详情里的紧凑胶囊共用。 */
+export function syncRunSummary(run: SyncRun): string {
+	if (run.error) return run.error;
+	if (run.runStatus === "success" && !run.dataChanged) return `取 ${run.fetchedRows} 行 · 数据无变化`;
+	return `取 ${run.fetchedRows} 行 · 更新 ${run.updatedSubjects} 份档案${run.createdSubjects ? ` · 新建 ${run.createdSubjects} 份` : ""} / ${run.updatedFields} 个字段${run.skippedFields ? ` · 跳过 ${run.skippedFields} 个字段(类型不符或取值冲突)` : ""}`;
+}
+
+/** 同步记录行:弹窗里的分页列表。 */
 export function SyncRunList({ runs }: { runs: SyncRun[] }) {
 	return (
 		<div className="grid gap-1">
@@ -20,14 +27,11 @@ export function SyncRunList({ runs }: { runs: SyncRun[] }) {
 				>
 					<span className="text-muted-foreground">{TRIGGER_LABELS[run.triggerKind] ?? run.triggerKind}</span>
 					<SyncStatusTag status={run.runStatus} />
-					<span className="truncate text-muted-foreground" title={run.error}>
-						{run.error ? (
-							<span className="text-destructive">{run.error}</span>
-						) : run.runStatus === "success" && !run.dataChanged ? (
-							`取 ${run.fetchedRows} 行 · 数据无变化`
-						) : (
-							`取 ${run.fetchedRows} 行 · 更新 ${run.updatedSubjects} 份档案${run.createdSubjects ? ` · 新建 ${run.createdSubjects} 份` : ""} / ${run.updatedFields} 个字段${run.skippedFields ? ` · 跳过 ${run.skippedFields} 个字段(类型不符或取值冲突)` : ""}`
-						)}
+					<span
+						className={run.error ? "truncate text-destructive" : "truncate text-muted-foreground"}
+						title={run.error}
+					>
+						{syncRunSummary(run)}
 					</span>
 					<span className="text-right text-muted-foreground">
 						{run.startedAt ? formatLocalMinute(run.startedAt) : "—"}

@@ -37,7 +37,7 @@ import {
 } from "./editor-kit";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
 import { SourceSyncDialog } from "./source-sync";
-import { SyncRunList } from "./sync-run-list";
+import { syncRunSummary, TRIGGER_LABELS } from "./sync-run-list";
 
 const ExcelHeaderImportDialog = lazy(() =>
 	import("#/components/modules/shared/excel-header-import-dialog").then((module) => ({
@@ -1411,7 +1411,20 @@ function SourceDetails({ record }: { record: DataSource }) {
 							</ActionIconButton>
 						</div>
 						{recent.length ? (
-							<SyncRunList runs={recent} />
+							<div className="flex flex-wrap items-center gap-1.5 text-xs">
+								{recent.map((run) => (
+									<span
+										key={run.id}
+										className="inline-flex max-w-full items-center gap-1 rounded border border-border/60 px-1.5 py-0.5"
+										title={`${TRIGGER_LABELS[run.triggerKind] ?? run.triggerKind} · ${syncRunSummary(run)}`}
+									>
+										<SyncStatusTag status={run.runStatus} />
+										<span className="text-muted-foreground">
+											{run.startedAt ? formatLocalMinute(run.startedAt) : "—"}
+										</span>
+									</span>
+								))}
+							</div>
 						) : (
 							<span className="text-xs text-muted-foreground">还没有同步记录</span>
 						)}
