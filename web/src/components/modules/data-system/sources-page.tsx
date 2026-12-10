@@ -1,9 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Database, FileSpreadsheet, Play, Plug, RefreshCw, Upload } from "lucide-react";
+import { Database, FileSpreadsheet, MoreHorizontal, Play, Plug, Upload } from "lucide-react";
 import { lazy, Suspense, useEffect, useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import type { ExcelHeaderResult } from "#/components/modules/shared/excel-header-import-dialog";
-import { ActionButton } from "#/components/ui/action-button";
+import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
@@ -26,7 +26,6 @@ import {
 import { toApiError } from "#/lib/api/error";
 import { pinyinKey } from "#/lib/pinyin-key";
 import { formatLocalMinute } from "#/lib/time";
-import { DetailTable, RowIndex } from "./detail-kit";
 import {
 	ConfigBasics,
 	DataEditorDialog,
@@ -38,6 +37,7 @@ import {
 } from "./editor-kit";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
 import { SourceSyncDialog } from "./source-sync";
+import { SyncRunList } from "./sync-run-list";
 
 const ExcelHeaderImportDialog = lazy(() =>
 	import("#/components/modules/shared/excel-header-import-dialog").then((module) => ({
@@ -1282,6 +1282,8 @@ function SourceDetails({ record }: { record: DataSource }) {
 	const type = record.sourceType;
 	const headerLabel = HEADER_LABELS[type];
 	const [syncOpen, setSyncOpen] = useState(false);
+	const recentRuns = useQuery({ ...dataApi.syncRuns.list.queryOptions(record.id, 1, 3) });
+	const recent = recentRuns.data?.rows ?? [];
 	return (
 		<>
 			<div>
@@ -1380,11 +1382,16 @@ function SourceDetails({ record }: { record: DataSource }) {
 							{SCHEDULE_LABELS[record.config.schedule?.mode ?? "manual"]}
 						</Tag>
 						<span className="text-muted-foreground">
-							{record.status !== 1
-								? "已停用，不再定时同步"
-								: record.nextSyncAt
-									? `下次 ${formatLocalMinute(record.nextSyncAt)}`
-									: "仅手动或推送触发"}
+							{record.status !== 1 ? (
+								"已停用，不再定时同步"
+							) : record.nextSyncAt ? (
+								<span className="flex flex-wrap items-center gap-1">
+									下次 {formatLocalMinute(record.nextSyncAt)}
+									<SyncCountdown at={record.nextSyncAt} />
+								</span>
+							) : (
+								"仅手动或推送触发"
+							)}
 						</span>
 						{record.lastSyncStatus ? <SyncStatusTag status={record.lastSyncStatus} /> : null}
 						{record.lastSyncedAt ? (
@@ -1395,10 +1402,20 @@ function SourceDetails({ record }: { record: DataSource }) {
 					</span>
 				</DetailRow>
 				{record.lastSyncError ? <DetailRow label="同步失败">{record.lastSyncError}</DetailRow> : null}
-				<DetailRow label={type === "excel" ? "建档动作" : "同步动作"}>
-					<Button variant="outline" size="sm" onClick={() => setSyncOpen(true)}>
-						<RefreshCw className="size-3.5" /> {type === "excel" ? "建档记录" : "同步记录与推送地址"}
-					</Button>
+				<DetailRow label={type === "excel" ? "建档记录" : "同步记录"}>
+					<div className="grid gap-1">
+						<div className="flex items-center justify-between gap-2">
+							<span className="text-xs text-muted-foreground">最近 {recent.length} 条</span>
+							<ActionIconButton label="更多同步记录" onClick={() => setSyncOpen(true)}>
+								<MoreHorizontal className="size-3.5" />
+							</ActionIconButton>
+						</div>
+						{recent.length ? (
+							<SyncRunList runs={recent} />
+						) : (
+							<span className="text-xs text-muted-foreground">还没有同步记录</span>
+						)}
+					</div>
 				</DetailRow>
 			</div>
 			<SourceSyncDialog
@@ -1408,22 +1425,15 @@ function SourceDetails({ record }: { record: DataSource }) {
 				excel={type === "excel"}
 				onClose={() => setSyncOpen(false)}
 			/>
-			<DetailTable
-				title={`有效列（按${headerLabel}顺序）`}
-				count={fields.length}
-				countLabel="列"
-				template="grid-cols-[2rem_minmax(0,1fr)]"
-				header={["", headerLabel]}
-				rows={fields.map(({ key, label }, index) => ({
-					key,
-					cells: [
-						<RowIndex key="i" index={index} />,
-						<span key="n" className="truncate" title={label || key}>
-							{label || key}
-						</span>,
-					],
-				}))}
-			/>
+			<DetailRow label={`有效列（${fields.length} ${headerLabel}）`}>
+				<div className="flex flex-wrap gap-1">
+					{fields.map(({ key, label }) => (
+						<Tag key={key} variant="outline" className="max-w-full" title={key}>
+							<span className="max-w-56 truncate">{label || key}</span>
+						</Tag>
+					))}
+				</div>
+			</DetailRow>
 		</>
 	);
 }

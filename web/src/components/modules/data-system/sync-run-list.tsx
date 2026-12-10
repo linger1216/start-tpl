@@ -1,0 +1,39 @@
+import type { SyncRun } from "#/lib/api/data-system";
+import { formatLocalMinute } from "#/lib/time";
+import { SyncStatusTag } from "./sources-page";
+
+export const TRIGGER_LABELS: Record<string, string> = {
+	hook: "接口推送",
+	schedule: "定时",
+	manual: "手动",
+	import: "导入",
+};
+
+/** 同步记录行:详情里的最近三条和弹窗里的分页列表共用同一套版式。 */
+export function SyncRunList({ runs }: { runs: SyncRun[] }) {
+	return (
+		<div className="grid gap-1">
+			{runs.map((run) => (
+				<div
+					key={run.id}
+					className="grid grid-cols-[6rem_5rem_minmax(0,1fr)_6rem] items-center gap-2 border-t border-border/60 py-1.5 text-xs first:border-t-0"
+				>
+					<span className="text-muted-foreground">{TRIGGER_LABELS[run.triggerKind] ?? run.triggerKind}</span>
+					<SyncStatusTag status={run.runStatus} />
+					<span className="truncate text-muted-foreground" title={run.error}>
+						{run.error ? (
+							<span className="text-destructive">{run.error}</span>
+						) : run.runStatus === "success" && !run.dataChanged ? (
+							`取 ${run.fetchedRows} 行 · 数据无变化`
+						) : (
+							`取 ${run.fetchedRows} 行 · 更新 ${run.updatedSubjects} 份档案${run.createdSubjects ? ` · 新建 ${run.createdSubjects} 份` : ""} / ${run.updatedFields} 个字段${run.skippedFields ? ` · 跳过 ${run.skippedFields} 个字段(类型不符或取值冲突)` : ""}`
+						)}
+					</span>
+					<span className="text-right text-muted-foreground">
+						{run.startedAt ? formatLocalMinute(run.startedAt) : "—"}
+					</span>
+				</div>
+			))}
+		</div>
+	);
+}

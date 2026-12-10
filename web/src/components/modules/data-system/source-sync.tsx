@@ -17,15 +17,9 @@ import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
 import { dataApi } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
-import { formatLocalMinute } from "#/lib/time";
-import { SyncStatusTag } from "./sources-page";
+import { SyncRunList, TRIGGER_LABELS } from "./sync-run-list";
 
-export const TRIGGER_LABELS: Record<string, string> = {
-	hook: "接口推送",
-	schedule: "定时",
-	manual: "手动",
-	import: "导入",
-};
+export { TRIGGER_LABELS };
 
 /**
  * 同步面板:立即同步 / 同步记录 / 外部推送地址。
@@ -47,8 +41,10 @@ export function SourceSyncPanel({
 	const canSync = useHasPerm("sys:data_source:sync");
 	const canEdit = useHasPerm("sys:data_source:edit");
 	const [issuedToken, setIssuedToken] = useState<string | null>(null);
+	const [page, setPage] = useState(0);
+	const pageSize = 10;
 	const runs = useQuery({
-		...dataApi.syncRuns.list.queryOptions(sourceId, 1, 20),
+		...dataApi.syncRuns.list.queryOptions(sourceId, page + 1, pageSize),
 		refetchInterval: 5_000,
 	});
 	const request = useMutation({
@@ -70,6 +66,7 @@ export function SourceSyncPanel({
 	});
 
 	const rows = runs.data?.rows ?? [];
+	const total = runs.data?.total ?? 0;
 	const hookUrl = `${window.location.origin}/api/v1/data-source-syncs/${sourceId}`;
 
 	return (
@@ -96,29 +93,23 @@ export function SourceSyncPanel({
 						: "还没有同步记录 —— 点「立即同步」或等定时调度触发。"}
 				</p>
 			) : null}
-			{rows.length > 0 ? (
-				<div className="grid gap-1">
-					{rows.map((run) => (
-						<div
-							key={run.id}
-							className="grid grid-cols-[6rem_5rem_minmax(0,1fr)_6rem] items-center gap-2 border-t border-border/60 py-1.5 text-xs first:border-t-0"
-						>
-							<span className="text-muted-foreground">{TRIGGER_LABELS[run.triggerKind] ?? run.triggerKind}</span>
-							<SyncStatusTag status={run.runStatus} />
-							<span className="truncate text-muted-foreground" title={run.error}>
-								{run.error ? (
-									<span className="text-destructive">{run.error}</span>
-								) : run.runStatus === "success" && !run.dataChanged ? (
-									`取 ${run.fetchedRows} 行 · 数据无变化`
-								) : (
-									`取 ${run.fetchedRows} 行 · 更新 ${run.updatedSubjects} 份档案${run.createdSubjects ? ` · 新建 ${run.createdSubjects} 份` : ""} / ${run.updatedFields} 个字段${run.skippedFields ? ` · 跳过 ${run.skippedFields} 个字段(类型不符或取值冲突)` : ""}`
-								)}
-							</span>
-							<span className="text-right text-muted-foreground">
-								{run.startedAt ? formatLocalMinute(run.startedAt) : "—"}
-							</span>
-						</div>
-					))}
+			{rows.length > 0 ? <SyncRunList runs={rows} /> : null}
+			{total > pageSize ? (
+				<div className="flex items-center justify-end gap-2 text-xs text-muted-foreground">
+					<span>
+						第 {page + 1} / {Math.ceil(total / pageSize)} 页
+					</span>
+					<Button variant="outline" size="sm" disabled={page === 0} onClick={() => setPage((prev) => prev - 1)}>
+						上一页
+					</Button>
+					<Button
+						variant="outline"
+						size="sm"
+						disabled={(page + 1) * pageSize >= total}
+						onClick={() => setPage((prev) => prev + 1)}
+					>
+						下一页
+					</Button>
 				</div>
 			) : null}
 
