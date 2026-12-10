@@ -464,7 +464,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 		}
 	}
 
-	/** 测试数据库连接;通过后按列生成有效列(键仍自动转拼音,列名留在中文名列)。 */
+	/** 测试数据库连接;通过后按列生成有效列,中文名留空时显示列名。 */
 	async function probeDatabase() {
 		try {
 			const result = await databaseProbe.mutateAsync(config.database);
@@ -475,14 +475,9 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 			}
 			let added = 0;
 			if (!fields.length && result.columns.length) {
-				const used = new Set<string>();
-				const detected = result.columns.map((column) => {
-					const base = pinyinKey(column) || "field";
-					let key = base;
-					for (let index = 2; used.has(key); index += 1) key = `${base}_${index}`;
-					used.add(key);
-					return ruleRow<SourceFieldDraft>({ key: column, label: "", keyEdited: true });
-				});
+				const detected = result.columns.map((column) =>
+					ruleRow<SourceFieldDraft>({ key: column, label: "", keyEdited: true }),
+				);
 				setFields(detected);
 				added = detected.length;
 			}
@@ -1070,7 +1065,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 								<Input
 									key="l"
 									aria-label={`字段 ${n} 中文名`}
-									placeholder="可选，如 姓名"
+									placeholder={field.key || "可选，如 姓名"}
 									className="h-8"
 									value={field.label}
 									onChange={(event) => set({ ...field, label: event.target.value })}
@@ -1339,8 +1334,8 @@ function SourceDetails({ record }: { record: DataSource }) {
 					key,
 					cells: [
 						<RowIndex key="i" index={index} />,
-						<span key="n" className="truncate" title={label}>
-							{label}
+						<span key="n" className="truncate" title={label || key}>
+							{label || key}
 						</span>,
 					],
 				}))}
