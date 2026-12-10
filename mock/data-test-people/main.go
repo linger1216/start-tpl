@@ -58,14 +58,24 @@ func main() {
 		_ = db.QueryRow("SELECT COUNT(*) FROM " + table).Scan(&count)
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "rows": count})
 	})
-	mux.HandleFunc("/people", peopleHandler(db))
+	// MOCK_DELAY_MS 给每个取数请求加延迟,用来模拟「同步还没跑完下一轮就到期」。
+	delay, _ := strconv.Atoi(os.Getenv("MOCK_DELAY_MS"))
+	handler := peopleHandler(db)
+	if delay > 0 {
+		inner := handler
+		handler = func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(time.Duration(delay) * time.Millisecond)
+			inner(w, r)
+		}
+	}
+	mux.HandleFunc("/people", handler)
 	// 根路径也返回同一批数据:数据源地址只填到端口也能试调。
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/" {
 			http.NotFound(w, r)
 			return
 		}
-		peopleHandler(db)(w, r)
+		handler(w, r)
 	})
 	mux.HandleFunc("/admin/tick", func(w http.ResponseWriter, r *http.Request) {
 		count, _ := strconv.Atoi(r.URL.Query().Get("count"))
@@ -143,6 +153,10 @@ func pick(pool []string) string {
 func peopleHandler(db *sql.DB) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		query := r.URL.Query()
+		// delay 毫秒:测试长同步用,不影响数据源配置。
+		if millis, err := strconv.Atoi(query.Get("delay")); err == nil && millis > 0 && millis <= 10000 {
+			time.Sleep(time.Duration(millis) * time.Millisecond)
+		}
 		page := intParam(query, 1, "page", "pageNum", "pageNo", "current", "pageIndex")
 		if page < 1 {
 			page = 1
