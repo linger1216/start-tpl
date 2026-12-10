@@ -244,7 +244,7 @@ function StepPreviewPanel({
 				) : (
 					<div className="grid gap-1">
 						<div
-							className="grid items-center gap-2 text-[11px] font-medium tracking-[0.05em] text-muted-foreground"
+							className="grid items-center gap-2 text-xs font-medium tracking-[0.05em] text-muted-foreground"
 							style={{ gridTemplateColumns: template }}
 						>
 							<span />
@@ -510,7 +510,7 @@ function TypePills({
 					aria-pressed={value === option.value}
 					onClick={() => onChange(option.value)}
 					className={cn(
-						"h-6 rounded-full border px-2 text-[11px] transition-colors duration-150 ease-brand outline-none",
+						"h-6 rounded-full border px-2 text-xs transition-colors duration-150 ease-brand outline-none",
 						"focus-visible:ring-[2px] focus-visible:ring-ring/40",
 						value === option.value
 							? "border-primary bg-primary font-medium text-primary-foreground"
@@ -580,7 +580,7 @@ function StepCard({
 	return (
 		<div className="rounded-md border border-border bg-card p-2.5">
 			<div className="flex items-center gap-1.5">
-				<span className="w-3.5 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">{index + 1}</span>
+				<span className="w-3.5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{index + 1}</span>
 				<div className="flex w-44 min-w-0 items-center gap-0.5">
 					<RuleSelect
 						label={`步骤 ${index + 1} 的源字段`}
@@ -655,7 +655,7 @@ function StepCard({
 								>
 									<GripVertical aria-hidden="true" className="size-3.5 text-muted-foreground/50" />
 								</span>
-								<span className="w-3 shrink-0 text-right text-[11px] tabular-nums text-muted-foreground">
+								<span className="w-3 shrink-0 text-right text-xs tabular-nums text-muted-foreground">
 									{position + 1}
 								</span>
 								<div className="min-w-0 flex-1">
@@ -699,7 +699,7 @@ function StepCard({
 								return (
 									<div key={param.key} className="flex items-center gap-1 pl-9">
 										<span
-											className="w-14 shrink-0 truncate text-right text-[11px] text-muted-foreground"
+											className="w-14 shrink-0 truncate text-right text-xs text-muted-foreground"
 											title={param.hint || param.label}
 										>
 											{param.label}
@@ -750,7 +750,7 @@ function StepCard({
 						<Plus className="size-3.5" />
 					</ActionIconButton>
 					{allChainable ? null : (
-						<span className="text-[11px] text-muted-foreground">多输入或多输出的算子只能单独一行</span>
+						<span className="text-xs text-muted-foreground">多输入或多输出的算子只能单独一行</span>
 					)}
 				</div>
 			</div>
@@ -786,7 +786,7 @@ function StepCard({
 					</button>
 
 					{inPlace ? (
-						<span className="min-w-0 truncate text-[11px] text-muted-foreground">
+						<span className="min-w-0 truncate text-xs text-muted-foreground">
 							结果写回 <span className="text-foreground">{fieldLabel}</span>
 						</span>
 					) : (
@@ -794,7 +794,7 @@ function StepCard({
 							return (
 								<span key={slot.key} className="flex min-w-0 items-center gap-1">
 									{lastDef.outputs.length > 1 ? (
-										<span className="shrink-0 text-[11px] text-muted-foreground">{slot.label}</span>
+										<span className="shrink-0 text-xs text-muted-foreground">{slot.label}</span>
 									) : null}
 									<Input
 										aria-label={`步骤 ${index + 1} 输出·${slot.label}的中文名`}
@@ -876,7 +876,7 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 									{operator?.name ?? `已移除的算子（${step.operatorId}）`}
 								</span>
 								{operator?.params?.length ? (
-									<span className="block truncate font-mono text-[11px] text-muted-foreground">
+									<span className="block truncate font-mono text-xs text-muted-foreground">
 										{operator.params
 											.map((param) => `${param.label}=${paramDisplay(step.params?.[param.key] || param.default)}`)
 											.join("、")}

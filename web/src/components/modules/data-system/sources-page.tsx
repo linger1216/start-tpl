@@ -227,7 +227,7 @@ function ProbePanel({
 				</div>
 			) : null}
 			{body ? (
-				<pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2 font-mono text-[11px] leading-4">
+				<pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-2 font-mono text-xs leading-4">
 					{body}
 				</pre>
 			) : null}
@@ -731,7 +731,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 								</Label>
 							</div>
 							{httpRequestPreview(config.http) ? (
-								<p className="wrap-break-word font-mono text-[11px] leading-4 text-muted-foreground">
+								<p className="wrap-break-word font-mono text-xs leading-4 text-muted-foreground">
 									{config.http.method || "GET"} {httpRequestPreview(config.http)}
 								</p>
 							) : null}
@@ -1016,7 +1016,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 								</div>
 							</div>
 							{databaseURL(config.database) ? (
-								<p className="wrap-break-word font-mono text-[11px] leading-4 text-muted-foreground">
+								<p className="wrap-break-word font-mono text-xs leading-4 text-muted-foreground">
 									{databaseURL(config.database)}
 								</p>
 							) : null}
@@ -1107,7 +1107,7 @@ function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<DataSource
 						</div>
 						{databaseSQL(config.database, fields) ? (
 							<div className="grid gap-1">
-								<pre className="font-mono text-[11px] leading-4 whitespace-pre-wrap break-all text-muted-foreground">
+								<pre className="font-mono text-xs leading-4 whitespace-pre-wrap break-all text-muted-foreground">
 									{databaseSQL(config.database, fields)}
 								</pre>
 								<p className="text-xs text-muted-foreground">

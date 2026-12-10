@@ -77,7 +77,7 @@ export function RelatedDataView({ id }: { id: string }) {
 					{groups.map(([type, items]) => (
 						<TabsTrigger key={type} value={type}>
 							{typeLabel(type)}
-							<span className="ml-1 text-[11px] opacity-60 tabular-nums">{items.length}</span>
+							<span className="ml-1 text-xs opacity-60 tabular-nums">{items.length}</span>
 						</TabsTrigger>
 					))}
 				</TabsList>
@@ -97,7 +97,7 @@ export function RelatedDataView({ id }: { id: string }) {
 										{item.fields.map((field) => {
 											const linked = item.links.some((link) => link.targetFieldKey === field.key);
 											return (
-												<div key={field.key} className="flex min-w-0 items-baseline gap-2 text-[11px]">
+												<div key={field.key} className="flex min-w-0 items-baseline gap-2 text-xs">
 													<dt className="w-16 shrink-0 truncate text-muted-foreground">{field.label}</dt>
 													<dd
 														className={cn(
@@ -118,7 +118,7 @@ export function RelatedDataView({ id }: { id: string }) {
 					</TabsContent>
 				))}
 			</Tabs>
-			<p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+			<p className="flex items-center gap-1 text-xs text-muted-foreground">
 				<Table2 className="size-3 shrink-0" aria-hidden="true" />
 				高亮的值是和这份档案相同的取值。
 			</p>
@@ -190,18 +190,16 @@ function OriginsGraph({ origins, currentName }: { origins: SubjectOrigin[]; curr
 								<span className="truncate text-xs font-medium" title={currentName}>
 									{currentName}
 								</span>
-								<span className="ml-auto shrink-0 text-[10px] text-muted-foreground tabular-nums">
-									{origin.rows} 行
-								</span>
+								<span className="ml-auto shrink-0 text-xs text-muted-foreground tabular-nums">{origin.rows} 行</span>
 							</span>
 							<span className="flex min-w-0 flex-wrap items-center gap-1" title={origin.fields.join("、")}>
 								{origin.fields.slice(0, 3).map((field) => (
-									<Tag key={field} variant="secondary" className="text-[10px]">
+									<Tag key={field} variant="secondary" className="text-xs">
 										{field}
 									</Tag>
 								))}
 								{origin.fields.length > 3 ? (
-									<Tag variant="ghost" className="text-[10px]">
+									<Tag variant="ghost" className="text-xs">
 										+{origin.fields.length - 3}
 									</Tag>
 								) : null}
@@ -248,7 +246,7 @@ function GraphNode({
 					{title}
 				</span>
 			</span>
-			{detail ? <span className="truncate text-[11px] text-muted-foreground">{detail}</span> : null}
+			{detail ? <span className="truncate text-xs text-muted-foreground">{detail}</span> : null}
 		</>
 	);
 	if (!to || !open) {
@@ -314,7 +312,7 @@ function RelationTree({
 							{current.name}
 						</span>
 					</span>
-					<span className="text-[10px] text-muted-foreground">{typeLabel(current.type)}</span>
+					<span className="text-xs text-muted-foreground">{typeLabel(current.type)}</span>
 				</div>
 				{/* 竖脊用容器的左边框,每行一条横线接过去 —— 树的分叉靠线,不靠缩进猜。 */}
 				<div className="min-w-0 flex-1 border-l-2 border-border-strong py-0.5 pl-4">
@@ -327,12 +325,12 @@ function RelationTree({
 										<FolderOpen className="size-3.5 shrink-0 text-hue-emerald-fg" aria-hidden="true" />
 										<span className="truncate text-xs font-medium">{item.subjectName}</span>
 										<span className="ml-auto shrink-0">
-											<Tag variant="outline" className="text-[10px]">
+											<Tag variant="outline" className="text-xs">
 												{typeLabel(item.subjectType)}
 											</Tag>
 										</span>
 									</span>
-									<span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground">
+									<span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
 										{item.links.map((link) => (
 											<span key={linkKey(link)} className="inline-flex min-w-0 items-center gap-1">
 												<EdgeChip label={link.fieldLabel || link.fieldKey} />
@@ -354,7 +352,7 @@ function RelationTree({
 					</div>
 				</div>
 			</div>
-			<p className="flex items-center gap-1 text-[11px] text-muted-foreground">
+			<p className="flex items-center gap-1 text-xs text-muted-foreground">
 				<Table2 className="size-3 shrink-0" aria-hidden="true" />
 				关联规则:两份档案有同名字段(业务键或中文名相同)且取值相同、非空,即自动建立关联。
 			</p>
@@ -368,7 +366,7 @@ function linkKey(link: SubjectLink) {
 
 function EdgeChip({ label }: { label: string }) {
 	return (
-		<span className="inline-flex shrink-0 items-center rounded-sm border border-border px-1 py-px font-mono text-[10px] text-foreground">
+		<span className="inline-flex shrink-0 items-center rounded-sm border border-border px-1 py-px font-mono text-xs text-foreground">
 			{label}
 		</span>
 	);

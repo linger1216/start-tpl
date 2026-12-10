@@ -156,9 +156,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 										{groups.map((group) => (
 											<TabsTrigger key={group.key} value={group.key}>
 												{group.name}
-												<span className="ml-1.5 text-[11px] text-muted-foreground tabular-nums">
-													{group.fields.length}
-												</span>
+												<span className="ml-1.5 text-xs text-muted-foreground tabular-nums">{group.fields.length}</span>
 											</TabsTrigger>
 										))}
 									</TabsList>
@@ -329,7 +327,7 @@ function HistoryValue({
 				{show(dateText(field.value, field.type))}
 			</TooltipTrigger>
 			<TooltipContent side="top" align="start" className="max-w-sm flex-col items-stretch gap-1.5">
-				<span className="text-[11px] font-medium opacity-70">最近变更</span>
+				<span className="text-xs font-medium opacity-70">最近变更</span>
 				{history.isPending ? <span>读取中…</span> : null}
 				{history.isSuccess && !rows.length ? <span>暂无历史值。</span> : null}
 				{rows.map((entry) => (
@@ -338,13 +336,13 @@ function HistoryValue({
 							{show(dateText(fieldValueText(entry.beforePresent ? entry.before : undefined), field.type))} →{" "}
 							{show(dateText(fieldValueText(entry.value), field.type))}
 						</span>
-						<span className="text-[11px] opacity-70">
+						<span className="text-xs opacity-70">
 							{formatLocalDateTime(entry.updatedAt) || entry.updatedAt} · {entry.actorName || entry.actorId} ·{" "}
 							{entry.source.sourceName || (entry.source.kind === "import" ? "导入" : "手工维护")}
 						</span>
 					</span>
 				))}
-				<span className="text-[11px] opacity-70">点右侧「历史」查看全部。</span>
+				<span className="text-xs opacity-70">点右侧「历史」查看全部。</span>
 			</TooltipContent>
 		</Tooltip>
 	);

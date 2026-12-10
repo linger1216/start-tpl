@@ -55,7 +55,7 @@ export function DataOperatorsPage() {
 						<span className="block truncate font-medium" title={row.original.name}>
 							{row.original.name}
 						</span>
-						<span className="block truncate font-mono text-[11px] text-muted-foreground" title={row.original.id}>
+						<span className="block truncate font-mono text-xs text-muted-foreground" title={row.original.id}>
 							{row.original.id}
 						</span>
 					</div>
@@ -184,7 +184,7 @@ function OperatorDetails({ operator, onClose }: { operator: OperatorDef; onClose
 				if (!open) onClose();
 			}}
 			tag={
-				<Tag variant="outline" className="font-mono text-[11px]">
+				<Tag variant="outline" className="font-mono text-xs">
 					{operator.id}
 				</Tag>
 			}

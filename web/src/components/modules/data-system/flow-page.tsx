@@ -214,7 +214,7 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 					<span className="truncate font-heading text-sm font-medium">{source.name}</span>
 					<Tag variant="secondary">{source.status === 1 ? "启用" : "停用"}</Tag>
 					{group.length > 1 ? (
-						<span className="shrink-0 text-[11px] text-muted-foreground">{group.length} 条映射</span>
+						<span className="shrink-0 text-xs text-muted-foreground">{group.length} 条映射</span>
 					) : null}
 				</div>
 				{lead ? (
@@ -222,7 +222,7 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 						链路完整
 					</Tag>
 				) : (
-					<span className="shrink-0 text-[11px] text-muted-foreground">{breakHint(group[0])}</span>
+					<span className="shrink-0 text-xs text-muted-foreground">{breakHint(group[0])}</span>
 				)}
 			</div>
 			<div className="overflow-x-auto px-3 pt-1.5 pb-3">
@@ -425,7 +425,7 @@ function StageCell(props: StageSpec) {
 					{props.label}
 				</span>
 			</span>
-			<span className="truncate text-[11px] text-muted-foreground">{props.detail}</span>
+			<span className="truncate text-xs text-muted-foreground">{props.detail}</span>
 		</>
 	);
 	return (
@@ -433,7 +433,7 @@ function StageCell(props: StageSpec) {
 			{props.header === false ? (
 				<span className="mb-1 block h-4" aria-hidden="true" />
 			) : (
-				<span className="mb-1 block h-4 text-[11px] tracking-[0.05em] text-muted-foreground">
+				<span className="mb-1 block h-4 text-xs tracking-[0.05em] text-muted-foreground">
 					{flowStageLabels[props.stage]}
 				</span>
 			)}
