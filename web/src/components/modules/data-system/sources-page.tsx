@@ -1415,7 +1415,7 @@ function SourceDetails({ record }: { record: DataSource }) {
 								{recent.map((run) => (
 									<span
 										key={run.id}
-										className="inline-flex max-w-full items-center gap-1 rounded border border-border/60 px-1.5 py-0.5"
+										className="inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded border border-border/60 px-1.5 py-0.5"
 										title={`${TRIGGER_LABELS[run.triggerKind] ?? run.triggerKind} · ${syncRunSummary(run)}`}
 									>
 										<SyncStatusTag status={run.runStatus} />

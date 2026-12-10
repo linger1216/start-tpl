@@ -23,9 +23,11 @@ export function SyncRunList({ runs }: { runs: SyncRun[] }) {
 			{runs.map((run) => (
 				<div
 					key={run.id}
-					className="grid grid-cols-[6rem_5rem_minmax(0,1fr)_6rem] items-center gap-2 border-t border-border/60 py-1 text-xs first:border-t-0"
+					className="grid grid-cols-[5rem_5rem_minmax(0,1fr)_7.5rem] items-center gap-2 border-t border-border/60 py-1 text-xs first:border-t-0"
 				>
-					<span className="text-muted-foreground">{TRIGGER_LABELS[run.triggerKind] ?? run.triggerKind}</span>
+					<span className="truncate text-muted-foreground" title={TRIGGER_LABELS[run.triggerKind] ?? run.triggerKind}>
+						{TRIGGER_LABELS[run.triggerKind] ?? run.triggerKind}
+					</span>
 					<SyncStatusTag status={run.runStatus} />
 					<span
 						className={run.error ? "truncate text-destructive" : "truncate text-muted-foreground"}
@@ -33,7 +35,7 @@ export function SyncRunList({ runs }: { runs: SyncRun[] }) {
 					>
 						{syncRunSummary(run)}
 					</span>
-					<span className="text-right text-muted-foreground">
+					<span className="text-right whitespace-nowrap text-muted-foreground">
 						{run.startedAt ? formatLocalMinute(run.startedAt) : "—"}
 					</span>
 				</div>

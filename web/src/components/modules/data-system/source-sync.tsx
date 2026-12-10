@@ -94,7 +94,7 @@ export function SourceSyncPanel({
 				</p>
 			) : null}
 			{rows.length > 0 ? (
-				<div className="max-h-60 overflow-y-auto rounded-md border border-border/60 px-2">
+				<div className="h-60 overflow-y-auto rounded-md border border-border/60 px-2">
 					<SyncRunList runs={rows} />
 				</div>
 			) : null}
