@@ -32,7 +32,7 @@
     "@tanstack/react-devtools": "^0.10.12",
     "@tanstack/react-query": "^5.102.8",
     "@tanstack/react-query-devtools": "^5.102.8",
-    "@tanstack/react-router": "^1.170.33",
+    "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-router-devtools": "^1.167.1",
     "@tanstack/react-table": "^9.2.4",
     "class-variance-authority": "^0.7.1",
@@ -59,6 +59,7 @@
     "@biomejs/biome": "2.4.5",
     "@tanstack/devtools-vite": "^0.8.5",
     "@tanstack/router-cli": "^1.132.0",
+    "@tanstack/router-plugin": "1.169.0",
     "@types/node": "^22.10.2",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
@@ -75,6 +76,6 @@
   },
   "app": {
     "title": "管理后台",
-    "subtitle": "TanStack Start 模板"
+    "subtitle": "内部管理后台"
   }
 }

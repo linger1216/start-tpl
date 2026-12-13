@@ -1,4 +1,5 @@
 import { Info } from "lucide-react";
+import { useId, useState } from "react";
 import { PageTitle } from "#/components/ui/typography";
 import { cn } from "#/lib/utils";
 
@@ -26,26 +27,37 @@ export function PageHeader({
 	descriptionInline?: boolean;
 }) {
 	const hasDescription = description !== undefined && description !== null;
+	const descriptionId = useId();
+	const [showInfo, setShowInfo] = useState(false);
 	return (
 		<section className={cn("page-head", className)}>
 			<div className="page-head-row">
 				<div className="flex min-w-0 items-start gap-2.5">
-					{/* 标题 = 宋体(.page-title 走 --font-heading);不做色相强调条(公文页头是版记,不是海报) */}
+					{/* 标题走无衬线(--font-heading);不做色相强调条(页头是版记,不是海报) */}
 					<div className="page-title-group">
 						{title && <PageTitle>{title}</PageTitle>}
 						{hasDescription && !descriptionInline ? (
 							<button
 								type="button"
 								aria-label="页面说明"
+								aria-expanded={showInfo}
+								aria-controls={descriptionId}
+								aria-describedby={descriptionId}
 								className="info-trigger"
-								// 点击不导航,只切换显隐 —— 主要触发是 hover
-								onClick={(e) => e.preventDefault()}
+								onClick={() => setShowInfo((open) => !open)}
+								onBlur={() => setShowInfo(false)}
+								onKeyDown={(e) => {
+									if (e.key === "Escape") setShowInfo(false);
+								}}
 							>
 								<Info className="size-3.5" aria-hidden="true" />
-								<span className="sr-only">显示页面说明</span>
 							</button>
 						) : null}
-						{hasDescription && !descriptionInline ? <div className="info-popover">{description}</div> : null}
+						{hasDescription && !descriptionInline ? (
+							<div id={descriptionId} className={cn("info-popover", showInfo && "is-open")}>
+								{description}
+							</div>
+						) : null}
 					</div>
 				</div>
 				{actions && <div className="page-actions">{actions}</div>}

@@ -118,7 +118,7 @@ export function TemplateCard({
 	onDelete: () => void;
 }) {
 	return (
-		<Card className="group relative flex h-48 min-w-0 cursor-pointer flex-col gap-0 bg-card p-4 transition-[border-color] hover:border-primary/50">
+		<Card className="group relative flex h-48 min-w-0 cursor-pointer flex-col gap-0 bg-card p-4">
 			<button
 				type="button"
 				aria-label={viewLabel}
@@ -126,7 +126,7 @@ export function TemplateCard({
 				className="absolute inset-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
 			/>
 			<div className="flex min-w-0 items-start justify-between gap-3">
-				<h3 className="min-w-0 flex-1 line-clamp-2 text-lg leading-snug font-semibold text-foreground">{name}</h3>
+				<h2 className="min-w-0 flex-1 line-clamp-2 text-lg leading-snug font-semibold text-foreground">{name}</h2>
 				<span className="grid size-6 shrink-0 place-items-center rounded-md bg-brand-soft text-primary">{icon}</span>
 			</div>
 			<div className="mt-2 flex min-h-7 items-center justify-between gap-2">

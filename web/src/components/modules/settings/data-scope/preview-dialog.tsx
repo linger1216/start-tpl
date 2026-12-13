@@ -1,7 +1,14 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { type DataScopeRow, ruleShapeText } from "#/components/modules/settings/data-scope/table";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "#/components/ui/dialog";
+import {
+	DIALOG_FIT,
+	Dialog,
+	DialogContent,
+	DialogDescription,
+	DialogHeader,
+	DialogTitle,
+} from "#/components/ui/dialog";
 import { SearchSelect } from "#/components/ui/search-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
@@ -201,7 +208,7 @@ export function SettingsDataScopePreviewDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-4xl">
+			<DialogContent className={`${DIALOG_FIT} sm:max-w-4xl`}>
 				<DialogHeader>
 					<DialogTitle>
 						预览 · {row?.subjectLabel ?? ""} · {row?.resourceLabel ?? resource}
@@ -218,7 +225,7 @@ export function SettingsDataScopePreviewDialog({
 				) : !data ? (
 					<div className="rounded-lg border border-border bg-muted/30 p-4 text-sm text-muted-foreground">正在算…</div>
 				) : (
-					<div className="flex max-h-[78vh] flex-col gap-3 overflow-y-auto pr-1">
+					<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
 						{canPreviewOthers ? (
 							<div className="flex min-w-0 items-center gap-2">
 								<span className="shrink-0 text-xs text-muted-foreground">预览身份</span>

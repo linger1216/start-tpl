@@ -3,14 +3,14 @@ import type * as React from "react";
 import { cn } from "#/lib/utils";
 
 /**
- * **行内警示 / 批注**(AntD 心智的 `Alert`,但形态走「公文·印鉴」§4.5 的批注语系):
- * 左侧 2px 竖线 + 版记小标(10px/0.05em) + 正文 —— **不是**填充色横幅。
+ * **行内警示 / 批注**:细描边 + 极淡软底 + 版记小标 + 正文。
+ * 不用左竖条 —— 竖条在长表单里会和输入框边框抢注意力。
  *
- * 语义与竖线色:
- *  - `info`    墨 —— 中性说明(默认)
+ * 语义:
+ *  - `info`    中性说明(默认)
  *  - `success` 墨绿 —— 通过类结论
  *  - `warn`    赭黄 —— 提醒(重复跳过、缓存未过期)
- *  - `danger`  印泥红 —— 驳回原因 / 不可逆后果预告
+ *  - `danger`  正红 —— 驳回原因 / 不可逆后果预告
  *
  * 何时**不用**它:一次性的操作反馈(toast)、弹窗(ConfirmDialog/Dialog)、
  * 表单字段级错误(aria-invalid + 描述文字,不占一整个 Alert)。
@@ -18,11 +18,11 @@ import { cn } from "#/lib/utils";
 
 export type AlertVariant = "info" | "success" | "warn" | "danger";
 
-const VARIANT: Record<AlertVariant, { line: string; title: string }> = {
-	info: { line: "border-ink/45", title: "text-foreground" },
-	success: { line: "border-success/55", title: "text-success-fg" },
-	warn: { line: "border-warn/55", title: "text-warn-fg" },
-	danger: { line: "border-seal/65", title: "text-seal-fg" },
+const VARIANT: Record<AlertVariant, { box: string; title: string }> = {
+	info: { box: "border-border bg-muted/50", title: "text-foreground" },
+	success: { box: "border-success/25 bg-success-soft", title: "text-success-fg" },
+	warn: { box: "border-warn/25 bg-warn-soft", title: "text-warn-fg" },
+	danger: { box: "border-danger/25 bg-danger-soft", title: "text-danger-fg" },
 };
 
 export function Alert({
@@ -39,9 +39,9 @@ export function Alert({
 }) {
 	const tone = VARIANT[variant];
 	return (
-		<div className={cn("border-l-2 pl-2.5", tone.line, className)}>
-			{title ? <span className={cn("block text-[10px] font-medium tracking-wider", tone.title)}>{title}</span> : null}
-			<div className={cn("text-sm leading-relaxed text-foreground", title && "mt-0.5")}>{children}</div>
+		<div className={cn("rounded-md border px-3 py-2", tone.box, className)}>
+			{title ? <span className={cn("block text-xs font-medium tracking-wide", tone.title)}>{title}</span> : null}
+			<div className={cn("text-sm leading-relaxed text-foreground", title && "mt-1")}>{children}</div>
 		</div>
 	);
 }

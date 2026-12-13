@@ -38,7 +38,7 @@ function TaskCard({ task, action }: { task: TaskCardItem & { hasMyAction?: boole
 		<div className="flex flex-1 flex-col">
 			{/* 第一行:**标题为主**(最多两行)+ 右侧执行人(圆牌 + 姓名,放不下就截断) */}
 			<div className="flex items-start justify-between gap-3">
-				<h3 className="min-w-0 flex-1 line-clamp-2 text-lg leading-snug font-semibold text-foreground">{task.name}</h3>
+				<h2 className="min-w-0 flex-1 line-clamp-2 text-lg leading-snug font-semibold text-foreground">{task.name}</h2>
 				{task.executorName ? (
 					<span className="flex shrink-0 items-center gap-1.5" title={`执行人:${task.executorName}`}>
 						{/* 「人」的视觉身份:首字圆牌 + 名字 hash 落桶的固定色(见 DESIGN.md §4.4);比标题小一号,不抢主 */}
@@ -105,7 +105,7 @@ function TaskCard({ task, action }: { task: TaskCardItem & { hasMyAction?: boole
 		</div>
 	);
 	return (
-		<Card className="group flex h-full flex-col gap-0 bg-card p-4 transition-[border-color] hover:border-primary/50">
+		<Card className="group flex h-full flex-col gap-0 bg-card p-4">
 			{action ? (
 				<Link
 					to="/task-close/$taskId"

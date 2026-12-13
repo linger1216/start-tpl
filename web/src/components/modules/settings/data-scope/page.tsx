@@ -242,7 +242,11 @@ export function SettingsDataScopePage() {
 				Icon={ShieldAlert}
 				count={filtered.length}
 				busy={listQuery.isFetching}
-				emptyText="还没有数据范围规则 —— 现在所有人看全部;要收范围就点右上角「新增规则」"
+				emptyText={
+					listQuery.isError
+						? "读取失败,请重试"
+						: "还没有数据范围规则 —— 现在所有人看全部;要收范围就点右上角「新增规则」"
+				}
 				table={table}
 			/>
 

@@ -89,7 +89,7 @@ export function SettingsLogsPage() {
 		<PageFrame>
 			<PageHeader
 				title="审计日志"
-				description="系统设置 ▸ 审计日志:每一次**写调用**是谁、什么时候、对什么、成功没有。写入由服务端中间件结构性完成(不靠每个接口记得加),这里只读 —— 清理按保留天数交给定时任务。"
+				description="系统设置 ▸ 审计日志:每一次「写调用」是谁、什么时候、对什么、成功没有。写入由服务端中间件结构性完成(不靠每个接口记得加),这里只读 —— 清理按保留天数交给定时任务。"
 				actions={
 					<div className="flex flex-wrap items-center gap-2">
 						<RefreshButton busy={listQuery.isFetching} onClick={() => void listQuery.refetch()} />
@@ -120,7 +120,7 @@ export function SettingsLogsPage() {
 				Icon={ScrollText}
 				count={filtered.length}
 				busy={listQuery.isFetching}
-				emptyText="这段时间还没有写操作"
+				emptyText={listQuery.isError ? "读取失败,请重试" : "这段时间还没有写操作"}
 				table={table}
 			/>
 

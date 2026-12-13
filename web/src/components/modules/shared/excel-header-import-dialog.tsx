@@ -1,6 +1,6 @@
 import { FileSpreadsheet, Upload } from "lucide-react";
 import { useRef, useState } from "react";
-import * as XLSX from "xlsx";
+import type { WorkSheet } from "xlsx";
 import { Button } from "#/components/ui/button";
 import {
 	DIALOG_FIT,
@@ -30,8 +30,8 @@ export type ExcelHeaderResult = {
 	headers: string[];
 };
 
-function rowsOf(sheet: XLSX.WorkSheet): string[][] {
-	return XLSX.utils
+function rowsOf(sheet: WorkSheet, utils: typeof import("xlsx").utils): string[][] {
+	return utils
 		.sheet_to_json<unknown[]>(sheet, { header: 1, defval: "", raw: false, blankrows: true, range: 0 })
 		.slice(0, 200)
 		.map((row) => row.map((cell) => (cell == null ? "" : String(cell).trim())));
@@ -87,11 +87,12 @@ export function ExcelHeaderImportDialog({
 		setError("");
 		setFileName(file.name);
 		try {
+			const XLSX = await import("xlsx");
 			const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
 			const next = workbook.SheetNames.flatMap((name) => {
 				const sheet = workbook.Sheets[name];
 				if (!sheet) return [];
-				const sheetRows = rowsOf(sheet);
+				const sheetRows = rowsOf(sheet, XLSX.utils);
 				return sheetRows.some((row) => row.some((cell) => cell.trim())) ? [{ name, rows: sheetRows }] : [];
 			});
 			if (next.length === 0) {

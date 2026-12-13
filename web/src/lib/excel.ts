@@ -6,8 +6,6 @@
  *  - "导出当前筛选结果 / 导入写回 + 用户反馈"这类流程在 `modules/shared/ledger-excel.ts`;
  *  - 列头与列宽一律来自各域契约中枢的 `XXX_EXCEL_COLUMNS`(类型即下面的 `ExcelColumn`)。
  */
-import * as XLSX from "xlsx";
-
 import { joinMultiValue } from "#/lib/multi-value";
 import { formatLocalDate } from "#/lib/time";
 
@@ -89,9 +87,8 @@ export function writeSheet<Key extends string>({
 	rows: readonly object[];
 	fileName: string;
 	sheetName?: string;
-}): number {
-	buildAndSave({ columns, rows, fileName, sheetName, withDate: true });
-	return rows.length;
+}): Promise<number> {
+	return buildAndSave({ columns, rows, fileName, sheetName, withDate: true }).then(() => rows.length);
 }
 
 /**
@@ -109,11 +106,11 @@ export function writeTemplate<Key extends string>({
 	sheetName?: string;
 	/** 表头所在行;大于 1 时前面留空行(数据源的「表头行」配置可能不是第 1 行) */
 	headerRow?: number;
-}): void {
-	buildAndSave({ columns, rows: [], fileName, sheetName, withDate: false, headerRow });
+}): Promise<void> {
+	return buildAndSave({ columns, rows: [], fileName, sheetName, withDate: false, headerRow });
 }
 
-function buildAndSave<Key extends string>({
+async function buildAndSave<Key extends string>({
 	columns,
 	rows,
 	fileName,
@@ -127,7 +124,8 @@ function buildAndSave<Key extends string>({
 	sheetName: string;
 	withDate: boolean;
 	headerRow?: number;
-}): void {
+}): Promise<void> {
+	const XLSX = await import("xlsx");
 	const blanks = Array.from({ length: Math.max((headerRow ?? 1) - 1, 0) }, () => []);
 	const sheet = XLSX.utils.aoa_to_sheet([
 		...blanks,

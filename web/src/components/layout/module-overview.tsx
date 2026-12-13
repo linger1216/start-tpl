@@ -18,21 +18,23 @@ export function ModuleOverview({ path }: { path: string }) {
 	const children = node?.children ?? [];
 	if (!node) return null;
 
-	const subgroups = children.filter((child) => child.children?.length);
-	const directPages = children.filter((child) => !child.children?.length);
+	const subgroups = children.filter((child) => child.children?.some((page) => page.path));
+	const directPages = children.filter((child) => !child.children?.length && child.path);
 
 	return (
 		<div className="page-enter">
 			<PageHeader title={node.name} description={node.description} />
 
-			<div className="space-y-6 px-6 py-6">
+			<div className="mt-5 space-y-6">
 				{/* ── 分组卡片网格:去 card 阴影与 hover-glow,用 hairline + 简洁结构 ───── */}
 				<div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
 					{subgroups.map((group) => (
 						<section key={group.name} className="space-y-3">
 							<header className="flex items-baseline justify-between gap-2 border-b border-border pb-2">
-								<h3 className="text-sm font-medium text-foreground">{group.name}</h3>
-								<span className="text-xs tabular-nums text-muted-foreground">{group.children?.length ?? 0} 个页面</span>
+								<h2 className="text-sm font-medium text-foreground">{group.name}</h2>
+								<span className="text-xs tabular-nums text-muted-foreground">
+									{group.children?.filter((page) => page.path).length ?? 0} 个页面
+								</span>
 							</header>
 							<nav className="flex flex-col">
 								{group.children?.map((page) => (
@@ -43,12 +45,12 @@ export function ModuleOverview({ path }: { path: string }) {
 					))}
 
 					{directPages.length > 0 && (
-						<section className="space-y-3">
+						<section className="space-y-3 sm:col-span-2 lg:col-span-3">
 							<header className="flex items-baseline justify-between gap-2 border-b border-border pb-2">
-								<h3 className="text-sm font-medium text-foreground">直达</h3>
+								<h2 className="text-sm font-medium text-foreground">直达</h2>
 								<span className="text-xs tabular-nums text-muted-foreground">{directPages.length} 个页面</span>
 							</header>
-							<nav className="flex flex-col">
+							<nav className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
 								{directPages.map((page) => (
 									<NavLink key={page.path ?? page.name} node={page} />
 								))}

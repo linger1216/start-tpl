@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { PasswordInput } from "#/components/modules/shared/password-input";
@@ -19,6 +19,10 @@ function ResetPasswordPage() {
 	const navigate = useNavigate();
 	const [newPassword, setNewPassword] = useState("");
 	const [confirmPassword, setConfirmPassword] = useState("");
+
+	useEffect(() => {
+		document.title = `重置密码 · ${APP_TITLE}`;
+	}, []);
 
 	const reset = useMutation({
 		...resetPasswordMutationOptions(),

@@ -157,7 +157,7 @@ export function TaskReportExcel({
 						icon={<Info className="size-3.5" />}
 						label="列顺序"
 						align="start"
-						triggerClassName="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+						triggerClassName="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-hover hover:text-foreground"
 						contentClassName="max-w-72"
 					>
 						<span className="text-xs">列顺序:{columnOrder}</span>

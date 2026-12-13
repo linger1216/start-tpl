@@ -235,7 +235,7 @@ export function SettingsDataPluginsPage() {
 				count={filtered.length}
 				busy={listQuery.isFetching}
 				showSkeleton={listQuery.isPending}
-				emptyText="没有符合条件的插件"
+				emptyText={listQuery.isError ? "读取失败,请重试" : "没有符合条件的插件"}
 				table={table}
 			/>
 

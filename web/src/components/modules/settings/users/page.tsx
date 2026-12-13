@@ -253,7 +253,7 @@ export function SettingsUsersPage() {
 		<PageFrame>
 			<PageHeader
 				title="用户管理"
-				description="账号由登录服务管理;这一页改姓名 / 邮箱并分配**全局角色**(与部门无关)。「外链」为账号签发长期演示 token。"
+				description="账号由登录服务管理;这一页改姓名 / 邮箱并分配「全局角色」(与部门无关)。「外链」为账号签发长期演示 token。"
 				actions={
 					<div className="flex flex-wrap items-center gap-2">
 						<RefreshButton busy={usersQuery.isFetching} onClick={() => void usersQuery.refetch()} />
@@ -311,7 +311,7 @@ export function SettingsUsersPage() {
 						/>
 						<ExcelImportButton
 							title="导入用户"
-							description="一行 = 一个账号(邮箱是业务键),**只建不改**:邮箱已存在的行会跳过并报出来。导出的文件回导时要手补「初始密码」列(密码是散列的,导不出来)。"
+							description="一行 = 一个账号(邮箱是业务键),「只建不改」:邮箱已存在的行会跳过并报出来。导出的文件回导时要手补「初始密码」列(密码是散列的,导不出来)。"
 							fields={USER_IMPORT_FIELDS}
 							fileNamePrefix="用户导入模板"
 							onImport={(importRows) => importMutation.mutateAsync({ rows: importRows })}
@@ -326,7 +326,7 @@ export function SettingsUsersPage() {
 				count={usersQuery.data?.total ?? 0}
 				total={usersQuery.data?.total ?? 0}
 				busy={usersQuery.isFetching}
-				emptyText="没有符合条件的用户"
+				emptyText={usersQuery.isError ? "读取失败,请重试" : "没有符合条件的用户"}
 				table={table}
 			/>
 

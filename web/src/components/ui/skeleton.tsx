@@ -11,6 +11,7 @@ function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
 	return (
 		<div
 			data-slot="skeleton"
+			aria-hidden="true"
 			className={cn("skeleton-shimmer rounded-md bg-muted text-foreground", className)}
 			{...props}
 		/>
@@ -20,7 +21,7 @@ function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
 /** 统计卡加载骨架（数量由调用方控制） */
 export function SkeletonCards({ count = 4, className }: { count?: number; className?: string }) {
 	return (
-		<div className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4", className)}>
+		<div aria-hidden="true" className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4", className)}>
 			{Array.from({ length: count }).map((_, i) => (
 				<div key={i} className="rounded-xl border border-border bg-background px-3 py-2.5">
 					<div className="flex items-center justify-between">
@@ -40,7 +41,7 @@ export function SkeletonTable() {
 	return (
 		<>
 			{Array.from({ length: 5 }).map((_, r) => (
-				<TableRow key={r}>
+				<TableRow key={r} aria-hidden="true">
 					<TableCell colSpan={1} className="py-2.5">
 						<Skeleton className="h-4 w-full" />
 					</TableCell>

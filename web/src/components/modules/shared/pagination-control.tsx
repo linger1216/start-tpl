@@ -52,7 +52,7 @@ export function PaginationControl({
 	const pages = buildPageList(safePage, totalPages);
 
 	return (
-		<div className="flex flex-wrap items-center justify-between gap-2 pt-3">
+		<nav aria-label="分页" className="flex flex-wrap items-center justify-between gap-2 pt-3">
 			<div className="flex items-center gap-3 text-xs text-muted-foreground">
 				<div className="flex items-center gap-2">
 					{onPageSizeChange ? (
@@ -73,9 +73,10 @@ export function PaginationControl({
 											key={n}
 											type="button"
 											data-active={active}
+											aria-pressed={active}
 											onClick={() => onPageSizeChange(n)}
 											className={cn(
-												"relative z-10 h-6 rounded-md px-2.5 text-xs font-medium transition-colors",
+												"relative z-10 h-7 rounded-md px-2.5 text-xs font-medium transition-colors",
 												active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
 											)}
 										>
@@ -109,10 +110,11 @@ export function PaginationControl({
 						<button
 							key={p}
 							type="button"
+							aria-current={p === safePage ? "page" : undefined}
 							onClick={() => onPageChange(p)}
 							className={cn(
-								"inline-flex h-7 min-w-7 items-center justify-center rounded-lg px-2.5 text-xs font-medium transition-colors",
-								p === safePage ? "bg-primary text-primary-foreground" : "text-foreground hover:bg-muted",
+								"inline-flex h-7 min-w-7 items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors",
+								p === safePage ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted",
 							)}
 						>
 							{p}
@@ -129,7 +131,7 @@ export function PaginationControl({
 					<ChevronRight className="size-4" />
 				</Button>
 			</div>
-		</div>
+		</nav>
 	);
 }
 

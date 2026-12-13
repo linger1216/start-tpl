@@ -21,7 +21,7 @@ import { type ExcelColumn, writeSheet } from "#/lib/excel";
  *
  * 与列表**共用同一套筛选**:调用方把 `table.getFilteredRowModel().rows` 的 original 传进来即可。
  */
-export function exportLedger<Key extends string>({
+export async function exportLedger<Key extends string>({
 	columns,
 	rows,
 	fileName,
@@ -29,8 +29,8 @@ export function exportLedger<Key extends string>({
 	columns: readonly ExcelColumn<Key>[];
 	rows: readonly object[];
 	fileName: string;
-}): number {
-	const count = writeSheet({ columns, rows, fileName });
+}): Promise<number> {
+	const count = await writeSheet({ columns, rows, fileName });
 	toast.success(`已导出 ${count} 条(当前筛选结果)`);
 	return count;
 }

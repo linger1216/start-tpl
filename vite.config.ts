@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 
 import tailwindcss from "@tailwindcss/vite";
 import { devtools } from "@tanstack/devtools-vite";
+import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
 
@@ -34,7 +35,7 @@ const config = defineConfig({
 			{ find: /^pdfjs-worker/, replacement: pdfWorkerPath },
 		],
 	},
-	plugins: [devtools(), tailwindcss(), viteReact()],
+	plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), devtools(), tailwindcss(), viteReact()],
 	server: {
 		proxy: {
 			// 后端端口与 dev.sh 的 SERVER_PORT 对齐(默认 8090)。

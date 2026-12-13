@@ -135,7 +135,7 @@ export function TaskScopeEditor({
 									{opened ? (
 										<div className="grid grid-cols-2 gap-2 border-t border-hue-blue-line bg-hue-blue-soft/50 px-3 py-2.5">
 											<div>
-												<span className="mb-1 block text-[11px] tracking-wider text-muted-foreground">字段</span>
+												<span className="mb-1 block text-xs tracking-wider text-muted-foreground">字段</span>
 												<Select
 													items={fields.map((field) => ({ value: field.id, label: field.label }))}
 													value={rule?.field || null}
@@ -154,7 +154,7 @@ export function TaskScopeEditor({
 												</Select>
 											</div>
 											<div>
-												<span className="mb-1 block text-[11px] tracking-wider text-muted-foreground">值</span>
+												<span className="mb-1 block text-xs tracking-wider text-muted-foreground">值</span>
 												<Select
 													items={values}
 													value={rule?.value || null}

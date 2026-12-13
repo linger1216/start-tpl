@@ -88,7 +88,7 @@ export function SettingsMenusTree({
 						{Number(node.type) === MENU_TYPE.BUTTON ? null : node.path ? (
 							<span className="max-w-40 truncate font-mono text-xs text-muted-foreground/70">{node.path}</span>
 						) : (
-							<span className="text-xs text-muted-foreground/60">分组</span>
+							<span className="text-xs text-muted-foreground">分组</span>
 						)}
 					</>
 				);

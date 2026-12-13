@@ -30,8 +30,7 @@ const actionButtonVariants = cva(
 				 * 普通动作:静置是次级文字色,hover 转前景色 + 下划线。
 				 *
 				 * 为什么是 foreground 而不是 primary:与表格里既有的写法定一致
-				 * (`settings-*-table.tsx` 的 `text-muted-foreground hover:text-foreground`、
-				 * `ui-gallery-table.tsx` 批量条里那个原生按钮)—— 一行里并排 3 个蓝色文字会太吵。
+				 * (`settings-*-table.tsx` 的 `text-muted-foreground hover:text-foreground`)—— 一行里并排 3 个蓝色文字会太吵。
 				 */
 				default: "text-muted-foreground hover:text-foreground",
 				/** 破坏性动作(删除 / 移出 / 批量删除):静置就是警示色,让人下得去手之前先看清 */
@@ -65,7 +64,7 @@ export function ActionButton({
  *
  * 与 `ActionButton`(纯文字)是同一族的两种形态:
  *  - 表格行内 / 工具条 / 详情卡 → `ActionButton`(文字,hover 下划线);
- *  - 树的行尾 → 本组件(图标,20px 方,hover 变色底)。
+ *  - 树的行尾 → 本组件(图标,24px 方,hover 变色底)。
  *
  * ⚠️ **`label` 是必填**:图标按钮没有可见文字,不给 `aria-label` / `title` 的话,
  * 用户只能靠悬浮猜、读屏软件也读不出来。这是这个组件唯一"必须交代"的参数。
@@ -94,7 +93,7 @@ export function ActionIconButton({
 			type={type}
 			className={cn(
 				"enabled:cursor-pointer disabled:cursor-default",
-				"flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors duration-150 ease-brand outline-none",
+				"flex size-6 shrink-0 items-center justify-center rounded text-muted-foreground transition-colors duration-150 ease-brand outline-none",
 				"focus-visible:ring-[2px] focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-45",
 				tone === "danger" ? "hover:bg-destructive/10 hover:text-destructive" : "hover:bg-primary/10 hover:text-primary",
 				className,

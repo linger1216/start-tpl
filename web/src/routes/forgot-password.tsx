@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
@@ -14,6 +14,10 @@ export const Route = createFileRoute("/forgot-password")({
 
 function ForgotPasswordPage() {
 	const [email, setEmail] = useState("");
+
+	useEffect(() => {
+		document.title = `找回密码 · ${APP_TITLE}`;
+	}, []);
 	const forgot = useMutation({
 		...forgotPasswordMutationOptions(),
 		onSuccess: () => {

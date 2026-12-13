@@ -88,14 +88,6 @@ export function NotificationBell() {
 									onClick={() => void handleClick(item)}
 									className="flex cursor-pointer items-start gap-2.5 px-3 py-2"
 								>
-									{/* 未读左侧一根品牌色竖条;已读留同样宽度的空位,免得两行文字不齐 */}
-									<span
-										className={
-											item.read
-												? "w-0.5 shrink-0 rounded-full bg-transparent"
-												: "w-0.5 shrink-0 rounded-full bg-primary"
-										}
-									/>
 									<Icon className={`mt-0.5 size-3.5 shrink-0 ${tone}`} />
 									<span className="min-w-0 flex-1">
 										<span

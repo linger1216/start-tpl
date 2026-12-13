@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
 import { DataTable, TableLoadingShell } from "#/components/modules/shared/table-kit";
-import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
+import { Card, CardContent, CardHeader } from "#/components/ui/card";
 import { Tag } from "#/components/ui/tag";
 import type { TableRowData, useAppTable } from "#/lib/table";
 
@@ -56,10 +56,10 @@ export function LedgerCard<TRow extends TableRowData>({
 	return (
 		<Card className="flex min-h-104 flex-1 flex-col gap-4">
 			<CardHeader className="flex-row items-center justify-between gap-3">
-				<CardTitle className="flex items-center gap-2">
-					<Icon className="size-4 text-muted-foreground" />
+				<h2 className="flex items-center gap-2 font-heading text-[15px] leading-snug font-semibold text-foreground">
+					<Icon className="size-4 text-muted-foreground" aria-hidden />
 					{title}
-				</CardTitle>
+				</h2>
 				<Tag variant="outline" className="tabular-nums">
 					匹配 {count} 条
 				</Tag>

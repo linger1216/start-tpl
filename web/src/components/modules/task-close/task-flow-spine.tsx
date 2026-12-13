@@ -204,7 +204,7 @@ export function TaskTodoStrip({
 	}
 
 	return (
-		<section className="grid gap-2 rounded-[10px] border border-warn/30 bg-warn-soft px-3.5 py-3">
+		<section className="grid gap-2 rounded-xl border border-warn/30 bg-warn-soft px-3.5 py-3">
 			<div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold tracking-wide text-warn-fg">
 				<TriangleAlert className="size-3.5 shrink-0" aria-hidden />
 				轮到你了 · {items.length} 项

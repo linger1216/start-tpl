@@ -200,7 +200,7 @@ export function SettingsProfilePage({ verifyToken }: { verifyToken?: string }) {
 	}
 
 	return (
-		<PageFrame className="mx-auto w-full max-w-3xl">
+		<PageFrame className="w-full max-w-3xl">
 			<PageHeader title="个人资料" description="查看自己的账号信息,修改姓名、邮箱与密码。" />
 
 			<Card>

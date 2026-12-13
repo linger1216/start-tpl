@@ -57,7 +57,7 @@ export function EmptyState({
 					{icon}
 				</div>
 			) : null}
-			<h3 className="font-heading text-base font-semibold text-foreground">{title}</h3>
+			<h2 className="font-heading text-base font-semibold text-foreground">{title}</h2>
 			<p className="mt-1.5 max-w-sm text-sm leading-relaxed text-muted-foreground">{description}</p>
 			{actions ? <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{actions}</div> : null}
 			{children}

@@ -5,6 +5,7 @@ import { PolicyContextBlock } from "#/components/modules/shared/policy-context-b
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import {
+	DIALOG_FIT,
 	Dialog,
 	DialogContent,
 	DialogDescription,
@@ -43,14 +44,14 @@ export function SettingsDataPluginsPreviewDialog({
 
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
-			<DialogContent className="sm:max-w-xl">
+			<DialogContent className={`${DIALOG_FIT} sm:max-w-xl`}>
 				<DialogHeader>
 					<DialogTitle>预览值域 · {row?.label ?? ""}</DialogTitle>
 					<DialogDescription>
 						这就是这个插件**当前身份**取到的值 —— 拿真实的人算,不是模拟。取不到值说明配置有问题,不是"这个人恰好没有"。
 					</DialogDescription>
 				</DialogHeader>
-				<div className="flex flex-col gap-3">
+				<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
 					<DetailRow label="插件标识">
 						<span translate="no" className="font-mono text-xs">
 							{row?.pluginKey}

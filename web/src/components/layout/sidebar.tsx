@@ -98,7 +98,7 @@ export function Sidebar({ collapsed, onExpand }: { collapsed: boolean; onExpand?
 		<aside
 			className={cn(
 				// overflow-hidden 是**必须**的:宽度动画期间内容得先被裁住,否则折叠的一瞬会横向溢出。
-				"relative flex shrink-0 flex-col overflow-hidden border-r border-border bg-sidebar text-sidebar-foreground",
+				"relative flex shrink-0 flex-col overflow-hidden bg-sidebar text-sidebar-foreground",
 				"sticky top-0 h-screen transition-[width] duration-200 ease-brand",
 				// 完全隐藏模式下宽度归零,连右边框一起收掉(否则屏幕上会留一条 1px 竖线)
 				collapsed ? (mode === "rail" ? "w-[60px]" : "w-0 border-r-0") : "w-60",
@@ -137,7 +137,7 @@ export function Sidebar({ collapsed, onExpand }: { collapsed: boolean; onExpand?
 						type="button"
 						onClick={onExpand}
 						aria-label="展开侧边栏"
-						className="mx-auto flex size-7 items-center justify-center rounded-full border border-border bg-background text-muted-foreground shadow-raise-2 transition-colors duration-150 hover:border-primary hover:text-primary"
+						className="mx-auto flex size-7 items-center justify-center rounded-md text-muted-foreground transition-colors duration-150 hover:bg-hover hover:text-foreground"
 					>
 						<ChevronRight className="size-3.5" />
 					</button>
@@ -208,7 +208,7 @@ function NavItem({
 					className={cn(
 						"group/nav relative flex w-full items-center gap-2.5 rounded-full px-2.5 py-1.5 text-left text-sm font-medium",
 						selfSelected
-							? "bg-primary/12 text-primary ring-1 ring-primary/15"
+							? "bg-primary/9 font-medium text-primary"
 							: "text-foreground hover:bg-hover hover:text-foreground",
 						"transition-[color,background-color] duration-150 ease-brand",
 					)}

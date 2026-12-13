@@ -396,7 +396,7 @@ export function SortableTree<T extends SortableTreeNode>({
 						title="清除搜索"
 						disabled={!keyword}
 						onClick={() => setKeyword("")}
-						className="absolute top-1/2 right-1.5 inline-flex size-5 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors disabled:cursor-default disabled:opacity-35 enabled:cursor-pointer enabled:hover:bg-muted enabled:hover:text-foreground"
+						className="absolute top-1/2 right-1 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded text-muted-foreground transition-colors disabled:cursor-default disabled:opacity-35 enabled:cursor-pointer enabled:hover:bg-muted enabled:hover:text-foreground"
 					>
 						<X className="size-3.5" />
 					</button>

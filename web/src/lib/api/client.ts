@@ -36,13 +36,20 @@ export async function apiRequest<T>(method: string, path: string, options: Reque
 		headers["Content-Type"] = "application/json";
 		body = JSON.stringify(options.body);
 	}
-	const response = await fetch(url, {
-		method,
-		credentials: "include",
-		headers,
-		body,
-		signal: options.signal,
-	});
+	let response: Response;
+	try {
+		response = await fetch(url, {
+			method,
+			credentials: "include",
+			headers,
+			body,
+			signal: options.signal,
+		});
+	} catch (error) {
+		// 主动取消不算故障(切换页面 / 关闭弹窗),交给调用方处理。
+		if (error instanceof DOMException && error.name === "AbortError") throw error;
+		throw new ApiError(0, navigator.onLine ? "网络请求失败,请稍后重试" : "当前处于离线状态,请检查网络连接", 0);
+	}
 	const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
 	if (!response.ok || !payload || payload.code !== 0) {
 		if (response.status === 401) {

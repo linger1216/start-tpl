@@ -254,7 +254,7 @@ export function SettingsDictionaryPage() {
 				Icon={Library}
 				count={total}
 				busy={listQuery.isFetching}
-				emptyText="没有符合条件的字典"
+				emptyText={listQuery.isError ? "读取失败,请重试" : "没有符合条件的字典"}
 				table={table}
 			/>
 

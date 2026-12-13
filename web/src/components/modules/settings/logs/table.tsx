@@ -52,7 +52,7 @@ export function logColumns({ onView }: { onView: (row: LogRow) => void }) {
 			size: 110,
 			cell: (ctx) => (
 				<span className="text-xs" title={ctx.row.original.operatorId ?? ""}>
-					{ctx.getValue() ?? <span className="text-muted-foreground/60">系统 / 脚本</span>}
+					{ctx.getValue() ?? <span className="text-muted-foreground">系统 / 脚本</span>}
 				</span>
 			),
 		}),

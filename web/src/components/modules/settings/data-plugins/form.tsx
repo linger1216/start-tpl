@@ -186,8 +186,8 @@ export function SettingsDataPluginsForm({
 						hint={
 							<>
 								最常见的写法:key 填「列名」、value 填「真值」,规则端再按「列」取{" "}
-								<code className="font-mono text-[11px]">row[column]</code>。一行就是 SQL 里{" "}
-								<code className="font-mono text-[11px]">column in (…)</code> 的一项。
+								<code className="font-mono text-xs">row[column]</code>。一行就是 SQL 里{" "}
+								<code className="font-mono text-xs">column in (…)</code> 的一项。
 							</>
 						}
 					>

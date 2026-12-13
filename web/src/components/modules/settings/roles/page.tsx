@@ -260,7 +260,7 @@ export function SettingsRolesPage() {
 				Icon={KeyRound}
 				count={filtered.length}
 				busy={rolesQuery.isFetching}
-				emptyText="没有符合条件的角色"
+				emptyText={rolesQuery.isError ? "读取失败,请重试" : "没有符合条件的角色"}
 				table={table}
 			/>
 

@@ -10,8 +10,7 @@
  * icon(`Upload` / `Download` 两两配对)—— 同样的尺寸、同样的描边、同样的图标尺寸,视觉上是一对。
  * 「导入」开对话框,沿用 `Button` 是约定;把「导出」从原来的 `ActionButton`(纯文字链接)拉进
  * 同一族,是因为它跟「导入」在工具条上是同一组数据 I/O,单独看是细节、**并排看是配对**。
- * 这条边界的例外写在这里,「按钮分两族」的通用规则见 `doc/界面约定.md` 与
- * `workbench/ui-gallery-table.tsx`。
+ * 这条边界的例外写在这里,「按钮分两族」的通用规则见 `doc/界面约定.md`。
  */
 import { Download, Upload } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
@@ -56,7 +55,7 @@ export function ExcelExportButton<Key extends string>({
 				try {
 					// 到这一刻才把 xlsx 拉进来(doc/界面约定.md「数据能力」那一条的落地)
 					const { exportLedger } = await import("#/components/modules/shared/ledger-excel");
-					exportLedger({ columns, rows: loadRows ? await loadRows() : rows, fileName });
+					await exportLedger({ columns, rows: loadRows ? await loadRows() : rows, fileName });
 				} catch (error) {
 					toast.error("导出失败", {
 						description: error instanceof Error ? error.message : String(error),

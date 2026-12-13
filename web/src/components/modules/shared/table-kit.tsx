@@ -58,8 +58,15 @@ export function DataTable<TRow extends TableRowData>({
 					<TableRow key={headerGroup.id}>
 						{headerGroup.headers.map((header) => {
 							const dir = header.column.getIsSorted();
+							const sortable = header.column.getCanSort();
 							return (
-								<TableHead key={header.id} style={{ width: header.getSize() }}>
+								<TableHead
+									key={header.id}
+									style={{ width: header.getSize() }}
+									aria-sort={
+										sortable ? (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") : undefined
+									}
+								>
 									{header.isPlaceholder ? null : header.column.getCanSort() ? (
 										<button
 											type="button"
@@ -125,9 +132,9 @@ export function DataTable<TRow extends TableRowData>({
 
 /** 表头排序图标(升 / 降 / 未排序三态) */
 export function SortIcon({ dir }: { dir: false | "asc" | "desc" }) {
-	if (dir === "asc") return <ArrowUp className="size-3.5" />;
-	if (dir === "desc") return <ArrowDown className="size-3.5" />;
-	return <ChevronsUpDown className="size-3.5 opacity-40" />;
+	if (dir === "asc") return <ArrowUp className="size-3.5" aria-hidden />;
+	if (dir === "desc") return <ArrowDown className="size-3.5" aria-hidden />;
+	return <ChevronsUpDown className="size-3.5 opacity-40" aria-hidden />;
 }
 
 /** 多选列(表头全选本页 + 行勾选);选中状态由编排壳持有 */

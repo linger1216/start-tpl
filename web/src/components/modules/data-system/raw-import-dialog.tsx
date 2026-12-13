@@ -38,8 +38,8 @@ export function RawImportDialog({
 	const [replace, setReplace] = useState(true);
 	const [error, setError] = useState<string | null>(null);
 	/** 下载模板:表头就是数据源的有效列,并落在配置的「表头行」上。 */
-	function downloadTemplate() {
-		writeTemplate({
+	async function downloadTemplate() {
+		await writeTemplate({
 			columns: source.config.fields.map((field) => ({ key: field.key, label: field.label, width: 20 })),
 			fileName: `${source.name}-导入模板`,
 			sheetName: source.config.excel?.sheet ?? "",

@@ -2,12 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import GoCaptcha from "go-captcha-react";
 import "go-captcha-react/dist/go-captcha-react.cjs.development.css";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
 import { PasswordInput } from "#/components/modules/shared/password-input";
 import { Button } from "#/components/ui/button";
-import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
 import { clearAccessToken } from "#/lib/access-token";
 import {
@@ -47,6 +47,10 @@ function LoginPage() {
 	const [password, setPassword] = useState("");
 	const [captchaOpen, setCaptchaOpen] = useState(false);
 	const [proof, setProof] = useState("");
+
+	useEffect(() => {
+		document.title = `登录 · ${APP_TITLE}`;
+	}, []);
 
 	const captchaQuery = useQuery(captchaQueryOptions());
 	const captcha = captchaQuery.data;
@@ -127,13 +131,15 @@ function LoginPage() {
 						onChange={(event) => setEmail(event.target.value)}
 					/>
 				</label>
-				<label htmlFor="login-password" className="grid gap-1.5 text-sm">
-					<span className="flex items-center justify-between">
-						<span className="font-medium">密码</span>
+				<div className="grid gap-1.5 text-sm">
+					<div className="flex items-center justify-between">
+						<label htmlFor="login-password" className="font-medium">
+							密码
+						</label>
 						<Link to="/forgot-password" className="text-xs font-normal text-primary hover:underline">
 							忘记密码?
 						</Link>
-					</span>
+					</div>
 					<PasswordInput
 						id="login-password"
 						autoComplete="current-password"
@@ -141,7 +147,7 @@ function LoginPage() {
 						value={password}
 						onChange={(event) => setPassword(event.target.value)}
 					/>
-				</label>
+				</div>
 				<Button type="submit" disabled={login.isPending}>
 					{login.isPending ? "登录中…" : "登录"}
 				</Button>
@@ -155,9 +161,12 @@ function LoginPage() {
 			>
 				<DialogContent
 					showCloseButton={false}
-					className="w-auto max-w-[calc(100vw-2rem)] gap-0 rounded-none bg-white p-1.5 shadow-none sm:max-w-none"
+					className="w-auto max-w-[calc(100vw-2rem)] gap-0 rounded-xl bg-card p-1.5 shadow-raise-3 sm:max-w-none"
 				>
 					<DialogTitle className="sr-only">安全验证</DialogTitle>
+					<DialogDescription className="sr-only">
+						拖动滑块完成拼图验证。当前验证码仅支持拖拽操作,如无法完成请联系管理员。
+					</DialogDescription>
 					<div className="flex items-center justify-center">
 						{captcha ? (
 							<GoCaptcha.Slide

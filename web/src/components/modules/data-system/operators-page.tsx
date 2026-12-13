@@ -288,7 +288,7 @@ function OperatorPreview({ operator }: { operator: OperatorDef }) {
 						<div key={param.key} className="grid min-w-0 gap-1 text-xs">
 							<span className="text-muted-foreground">
 								{param.label}
-								{param.hint ? <span className="ml-1 text-muted-foreground/60">{param.hint}</span> : null}
+								{param.hint ? <span className="ml-1 text-muted-foreground">{param.hint}</span> : null}
 							</span>
 							<Input
 								aria-label={param.label}

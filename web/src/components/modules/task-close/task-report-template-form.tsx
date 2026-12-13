@@ -3,7 +3,6 @@ import { FileSpreadsheet, GripVertical } from "lucide-react";
 import { pinyin } from "pinyin-pro";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
-import * as XLSX from "xlsx";
 import { type DraftFieldLike, ReportFieldRow } from "#/components/modules/task-close/report-field-row";
 import { TaskActionDialog } from "#/components/modules/task-close/task-action-dialog";
 import { TaskReportExcelTemplatePreview } from "#/components/modules/task-close/task-report-excel-template-preview";
@@ -225,6 +224,7 @@ export function TaskReportTemplateForm({
 		}
 		let sheetNames: string[];
 		try {
+			const XLSX = await import("xlsx");
 			const book = XLSX.read(await file.arrayBuffer(), { type: "array", bookVBA: true });
 			if (book.vbaraw || book.SheetNames.length === 0) throw new Error("工作簿无效");
 			sheetNames = book.SheetNames;

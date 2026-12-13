@@ -5,7 +5,7 @@ import type { ReactNode } from "react";
 import { cn } from "#/lib/utils";
 
 /**
- * 后台外壳的**品牌标题区** —— 顶部一个 icon + 一个标题 + 一个副标题。
+ * 后台外壳的**品牌标题区** —— 一个墨色方牌 + 标题 + 副标题,不加装饰线。
  *
  * 刻意**不放进侧边栏组件**:标题区和菜单是两件事 ——
  *  · 菜单关心的是「有哪些页面、我在哪一页」,数据来自 `sys_menu`;
@@ -15,7 +15,7 @@ import { cn } from "#/lib/utils";
  *
  * 用法:
  * ```tsx
- * <SidebarHeader title="管理后台" subtitle="TanStack Start 模板" />
+ * <SidebarHeader title="管理后台" subtitle="内部管理后台" />
  * <SidebarHeader compact icon={<ShieldCheck />} title="风控台" subtitle="生产环境" />
  * ```
  *
@@ -43,15 +43,15 @@ export function SidebarHeader({
 	const tile = (
 		<span
 			className={cn(
-				"flex size-7 shrink-0 items-center justify-center rounded-full border-[1.5px] border-seal/70 bg-seal/10 font-heading text-[13px] font-bold text-seal-fg",
+				"flex size-6 shrink-0 items-center justify-center rounded-[5px] bg-foreground font-heading text-[11px] font-semibold text-background",
 			)}
 		>
 			{icon ?? (typeof title === "string" ? title.slice(0, 1) : null) ?? <LayoutDashboard />}
 		</span>
 	);
 
-	// 两态都是 h-14:与顶栏同高,两栏的底部 hairline 落在同一条水平线上,外壳才不会"错行"
-	const shell = "h-14 shrink-0 border-b border-border";
+	// 两态都是 h-14:与顶栏同高,品牌区不画分隔线,让左上角保持干净
+	const shell = "h-14 shrink-0";
 
 	/** 迷你态:只有方块,居中;名字靠原生 title 提示 */
 	if (compact) {
@@ -72,10 +72,9 @@ export function SidebarHeader({
 	return (
 		<div className={cn(shell, "flex items-center px-3.5", className)} data-slot="sidebar-header">
 			{/* 整块可点回首页:文字本身就是可访问名,不再叠加 aria-label */}
-			<LinkComponent to={to} className="flex min-w-0 flex-1 items-center gap-2.5">
-				{tile}
+			<LinkComponent to={to} className="flex min-w-0 flex-1 items-center">
 				<div className="min-w-0 flex-1">
-					<div className="truncate text-sm leading-tight font-semibold text-foreground">{title}</div>
+					<div className="truncate text-[13px] leading-tight font-semibold text-foreground">{title}</div>
 					{subtitle ? (
 						<div className="mt-0.5 truncate text-xs leading-tight text-muted-foreground">{subtitle}</div>
 					) : null}

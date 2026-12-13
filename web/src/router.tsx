@@ -1,9 +1,13 @@
-import { QueryClient } from "@tanstack/react-query";
+import { QueryCache, QueryClient } from "@tanstack/react-query";
 import { createRouter } from "@tanstack/react-router";
 import { ApiError } from "./lib/api/client";
+import { toastQueryError } from "./lib/api/error";
 import { routeTree } from "./routeTree.gen";
 
 const queryClient = new QueryClient({
+	// 查询失败必须有反馈:不少页面把未取到的数据渲染成 0 / 空列表,
+	// 不弹出来用户会以为真的没有数据。
+	queryCache: new QueryCache({ onError: toastQueryError }),
 	defaultOptions: {
 		queries: {
 			// 4xx 是「这个 id 不存在/没权限」,重试只会让详情弹窗干等十几秒才报错。

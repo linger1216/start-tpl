@@ -16,6 +16,7 @@ import {
 import { Tag } from "#/components/ui/tag";
 import { clearAccessToken } from "#/lib/access-token";
 import { apiRequest } from "#/lib/api/client";
+import { APP_TITLE } from "#/lib/app-meta";
 import { THEME_STORAGE_KEY } from "#/lib/constants";
 import { CommandPalette, useCommandPaletteShortcut } from "./command-palette";
 import { buildCrumbs } from "./nav-config";
@@ -30,7 +31,12 @@ type ThemeMode = "light" | "dark";
 /** 读主题偏好:有存储值就用它,否则回落到系统偏好 —— 与 __root.tsx 的引导脚本同规则。 */
 function readTheme(): ThemeMode {
 	if (typeof window === "undefined") return "light";
-	const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+	let stored: string | null = null;
+	try {
+		stored = window.localStorage.getItem(THEME_STORAGE_KEY);
+	} catch {
+		// 隐私模式 / 禁用存储时读取会抛异常;主题回落到系统偏好,不能因此整页崩掉。
+	}
 	if (stored === "light" || stored === "dark") return stored;
 	return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
 }
@@ -43,19 +49,33 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 	const queryClient = useQueryClient();
 	const [theme, setTheme] = useState<ThemeMode>("light");
 
+	// 浏览器标签页跟随当前页面,多开时能区分;以页面自己的 h1 为准,
+	// 这样菜单外的隐藏页(如个人资料)也不会退化成父级名称。登录页等壳外页面自己设置。
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 路由变化后要重新读取新页面的 h1
+	useEffect(() => {
+		const current = document.querySelector("main h1")?.textContent?.trim();
+		document.title = current ? `${current} · ${APP_TITLE}` : APP_TITLE;
+	}, [pathname]);
+
 	// 与 __root.tsx 的主题引导脚本共用同一个键与同一条回落规则(无存储值 → 系统偏好),
 	// 否则首屏会先按系统偏好渲染、再被这里纠正,出现闪烁。
 	useEffect(() => {
 		const initial = readTheme();
 		setTheme(initial);
 		document.documentElement.classList.toggle("dark", initial === "dark");
+		document.documentElement.style.colorScheme = initial;
 	}, []);
 
 	const toggleTheme = () => {
 		const next: ThemeMode = theme === "light" ? "dark" : "light";
 		setTheme(next);
 		document.documentElement.classList.toggle("dark", next === "dark");
-		window.localStorage.setItem(THEME_STORAGE_KEY, next);
+		document.documentElement.style.colorScheme = next;
+		try {
+			window.localStorage.setItem(THEME_STORAGE_KEY, next);
+		} catch {
+			// 存不下就只影响下次打开时的偏好,本次切换已经生效。
+		}
 	};
 
 	const palette = useCommandPaletteShortcut();
@@ -80,13 +100,7 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 	};
 
 	return (
-		<header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-border bg-background/90 px-5 backdrop-blur-md">
-			{/* 头部下沿的一道极淡主色渐隐 —— 把页头和内容区"轻轻分开",比纯 1px 灰线有层次 */}
-			<span
-				aria-hidden
-				className="pointer-events-none absolute inset-x-0 -bottom-px h-px bg-gradient-to-r from-hue-blue-line via-transparent to-transparent"
-			/>
-
+		<header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-border bg-background px-5">
 			{/* ── 左:菜单 + 面包屑 ──────────────────────────────────────── */}
 			<div className="flex min-w-0 items-center gap-3">
 				<Button variant="ghost" size="icon" onClick={onToggle} aria-label="切换侧边栏" className="size-8">
@@ -96,10 +110,10 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 				<nav
 					key={pathname}
 					aria-label="breadcrumb"
-					className="stagger flex min-w-0 items-center gap-1 text-sm text-muted-foreground"
+					className="stagger hidden min-w-0 items-center gap-1 overflow-hidden text-sm text-muted-foreground lg:flex"
 				>
 					{crumbs.map((c, i) => (
-						<span key={`${c.label}:${c.href ?? ""}`} className="flex items-center gap-1">
+						<span key={`${c.label}:${c.href ?? ""}`} className="flex shrink-0 items-center gap-1 whitespace-nowrap">
 							{i > 0 && <ChevronRight className="size-3.5 opacity-40" aria-hidden="true" />}
 							{c.href ? (
 								<Link
@@ -109,10 +123,7 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 									{c.label}
 								</Link>
 							) : (
-								<Tag className="gap-1.5 bg-brand-soft px-2 font-medium text-primary">
-									<span aria-hidden className="size-1.5 rounded-full bg-primary" />
-									{c.label}
-								</Tag>
+								<Tag className="border-0 bg-transparent px-1.5 font-medium text-foreground">{c.label}</Tag>
 							)}
 						</span>
 					))}

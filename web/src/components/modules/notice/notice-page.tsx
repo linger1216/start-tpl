@@ -174,7 +174,7 @@ export function NoticePage() {
 				Icon={Bell}
 				count={filtered.length}
 				busy={listQuery.isFetching}
-				emptyText="还没有通知"
+				emptyText={listQuery.isError ? "读取失败,请重试" : "还没有通知"}
 				table={table}
 			/>
 

@@ -47,9 +47,14 @@ export function TableResizeHandle({
 		const stop = () => {
 			window.removeEventListener("pointermove", move);
 			window.removeEventListener("pointerup", stop);
+			window.removeEventListener("pointercancel", stop);
+			window.removeEventListener("blur", stop);
 		};
 		window.addEventListener("pointermove", move);
 		window.addEventListener("pointerup", stop);
+		// 指针被系统取消、或者拖到窗口外失焦时,不清理会一直跟着鼠标改列宽。
+		window.addEventListener("pointercancel", stop);
+		window.addEventListener("blur", stop);
 	}
 
 	function handleDoubleClick() {

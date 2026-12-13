@@ -1,10 +1,11 @@
 import { Download, FileSpreadsheet, TriangleAlert, Upload } from "lucide-react";
 import { useRef, useState } from "react";
-import * as XLSX from "xlsx";
 
 import { Button } from "#/components/ui/button";
 import {
+	DIALOG_FIT,
 	Dialog,
+	DialogBody,
 	DialogContent,
 	DialogDescription,
 	DialogFooter,
@@ -20,9 +21,10 @@ type Parsed = {
 };
 
 /** 解析 xlsx -> 字段配置映射的行 */
-function parseWorkbook(buffer: ArrayBuffer, fields: readonly ImportField[]): Parsed {
+async function parseWorkbook(buffer: ArrayBuffer, fields: readonly ImportField[]): Promise<Parsed> {
 	const warnings: string[] = [];
 	try {
+		const XLSX = await import("xlsx");
 		const wb = XLSX.read(buffer, { type: "array" });
 		const first = wb.SheetNames[0];
 		if (!first) return { rows: [], warnings: ["Excel 中没有工作表"] };
@@ -108,12 +110,12 @@ export function ExcelImportDialog({
 			return;
 		}
 		const buffer = await file.arrayBuffer();
-		setParsed(parseWorkbook(buffer, fields));
+		setParsed(await parseWorkbook(buffer, fields));
 	}
 
-	function downloadTemplate() {
+	async function downloadTemplate() {
 		// 写盘统一走 `lib/excel.ts`(全站唯一写盘点);模板列宽沿用原来的默认 20
-		writeTemplate({
+		await writeTemplate({
 			columns: fields.map((field) => ({ ...field, width: field.width ?? 20 })),
 			fileName: fileNamePrefix,
 		});
@@ -139,13 +141,13 @@ export function ExcelImportDialog({
 				onOpenChange(v);
 			}}
 		>
-			<DialogContent className="sm:max-w-lg">
+			<DialogContent className={`${DIALOG_FIT} sm:max-w-lg`}>
 				<DialogHeader>
 					<DialogTitle>{title}</DialogTitle>
 					<DialogDescription>{description ?? "仅支持 Excel(.xlsx/.xls)。可先下载模板填写后导入。"}</DialogDescription>
 				</DialogHeader>
 
-				<div className="space-y-4">
+				<DialogBody className="space-y-4">
 					<div className="flex flex-wrap items-center gap-2">
 						<input
 							ref={fileRef}
@@ -232,7 +234,7 @@ export function ExcelImportDialog({
 							)}
 						</div>
 					)}
-				</div>
+				</DialogBody>
 
 				<DialogFooter>
 					<Button variant="ghost" onClick={() => onOpenChange(false)}>

@@ -225,12 +225,12 @@ const mainTaskCloseTaskIdIndexRoute =
   } as any)
 
 export interface FileRoutesByFullPath {
+  '/': typeof mainIndexRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
   '/global-eye': typeof mainGlobalEyeRoute
   '/notices': typeof mainNoticesRoute
-  '/': typeof mainIndexRoute
   '/data-system/flow': typeof mainDataSystemFlowRoute
   '/data-system/mappings': typeof mainDataSystemMappingsRoute
   '/data-system/operators': typeof mainDataSystemOperatorsRoute
@@ -337,12 +337,12 @@ export interface FileRoutesById {
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
+    | '/'
     | '/forgot-password'
     | '/login'
     | '/reset-password'
     | '/global-eye'
     | '/notices'
-    | '/'
     | '/data-system/flow'
     | '/data-system/mappings'
     | '/data-system/operators'
@@ -458,7 +458,7 @@ declare module '@tanstack/react-router' {
     '/(main)': {
       id: '/(main)'
       path: ''
-      fullPath: ''
+      fullPath: '/'
       preLoaderRoute: typeof mainRouteRouteImport
       parentRoute: typeof rootRouteImport
     }

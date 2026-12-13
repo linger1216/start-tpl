@@ -103,3 +103,13 @@ import { toast } from "sonner";
 export function toastApiError(error: unknown): void {
 	toast.error(toApiError(error).message);
 }
+
+/**
+ * 查询失败的统一吐司。
+ *
+ * 页面各自的错误块只覆盖了部分查询;像统计卡、下拉选项这类后台请求失败时,
+ * 页面会安静地显示 0 或空列表。这里用固定 id 合并连续失败,避免一次刷新弹出一串。
+ */
+export function toastQueryError(error: unknown): void {
+	toast.error(toApiError(error).message, { id: "query-error" });
+}

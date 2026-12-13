@@ -229,7 +229,7 @@ export function SettingsFilesPage() {
 				count={listQuery.data?.total ?? 0}
 				total={listQuery.data?.total ?? 0}
 				busy={listQuery.isFetching}
-				emptyText="还没有文件,点右上角上传一个"
+				emptyText={listQuery.isError ? "读取失败,请重试" : "还没有文件,点右上角上传一个"}
 				table={table}
 				rowClassName={(row) => (selected.has(row.id) ? "bg-brand-faint" : undefined)}
 			>

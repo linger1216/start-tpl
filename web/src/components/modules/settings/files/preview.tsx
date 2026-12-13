@@ -106,6 +106,7 @@ function renderBody({
 			<img
 				src={url}
 				alt={row.originName}
+				loading="lazy"
 				className="max-h-64 w-auto rounded-lg border border-border bg-muted object-contain"
 			/>
 		);

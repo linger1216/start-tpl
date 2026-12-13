@@ -19,15 +19,19 @@ export function SidebarProvider({ user, children }: { user: SessionUser; childre
 	);
 	return (
 		<div className="flex h-screen">
+			<a href="#main-content" className="skip-link">
+				跳到主要内容
+			</a>
 			<Sidebar collapsed={collapsed} onExpand={() => setCollapsed(false)} />
 			<div className="relative flex min-w-0 flex-1 flex-col bg-background">
-				{/* 内容区顶部一层极淡色温 —— 卡片是白底,底色再纯白就"糊成一片"。
-				    固定在列顶部(不随内容滚动),滚动时像一层常驻的空气感。 */}
-				<div aria-hidden className="ambient-veil pointer-events-none absolute inset-x-0 top-0 h-72 opacity-60" />
 				<RouteProgress />
 				<Topbar user={user} onToggle={() => setCollapsed((c) => !c)} />
 				<OfflineIndicator />
-				<main className="relative flex min-h-0 flex-1 flex-col overflow-hidden px-6 pt-6 pb-10">
+				<main
+					id="main-content"
+					tabIndex={-1}
+					className="relative flex min-h-0 flex-1 flex-col overflow-hidden px-6 pt-5 pb-8 focus:outline-none"
+				>
 					<PageTransition>{children}</PageTransition>
 				</main>
 			</div>

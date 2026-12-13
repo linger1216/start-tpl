@@ -169,7 +169,7 @@ export function SettingsRolesForm({
 				<DialogHeader className="shrink-0">
 					<DialogTitle>{creating ? "新增角色" : `编辑角色 · ${role?.name ?? ""}`}</DialogTitle>
 					<DialogDescription>
-						角色是**全局定义**的(谁有哪个角色记在「用户 → 角色」上)—— 所以这里不会因为部门变多而复制出一堆角色。
+						角色是「全局定义」的(谁有哪个角色记在「用户 → 角色」上)—— 所以这里不会因为部门变多而复制出一堆角色。
 					</DialogDescription>
 				</DialogHeader>
 

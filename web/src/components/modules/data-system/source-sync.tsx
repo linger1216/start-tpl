@@ -4,6 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Button } from "#/components/ui/button";
 import {
+	DIALOG_FIT,
 	Dialog,
 	DialogBody,
 	DialogContent,
@@ -207,7 +208,7 @@ export function SourceSyncDialog({
 }) {
 	return (
 		<Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-			<DialogContent className="sm:max-w-3xl">
+			<DialogContent className={`${DIALOG_FIT} sm:max-w-3xl`}>
 				<DialogHeader>
 					<DialogTitle>
 						{excel ? "建档" : "同步"} · {sourceName}

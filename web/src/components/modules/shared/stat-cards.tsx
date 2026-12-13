@@ -16,9 +16,7 @@ export type StatItem = {
 };
 
 /**
- * 顶部指标条 —— 一格一个指标,边界与悬浮跟 `ui/card.tsx` **同一套语言**:
- * 静止是 1px `border-border` 的细边,悬停这条边刷成亮蓝(`primary`)。
- * 于是"指标格子"和页面上的卡片在视觉上是一家,不需要为它单独记一套规则。
+ * 顶部指标条 —— 一格一个指标,静置是 1px 描边 + 纸白底,不做悬停变化(它不可点)。
  *
  * 布局**只有一种**:一行铺开(`flex`,格与格 8px 间距),适合作页面顶部指标条。
  *
@@ -27,7 +25,7 @@ export type StatItem = {
  */
 export function StatCards({ items, className }: { items: StatItem[]; className?: string }) {
 	return (
-		<div className={cn("stagger flex flex-row gap-2", className)}>
+		<div className={cn("stagger flex flex-row flex-wrap gap-2", className)}>
 			{items.map(({ key, label, value, description, Icon, tone, unit }) => (
 				<StatCell key={key} label={label} value={value} unit={unit} description={description} Icon={Icon} tone={tone} />
 			))}
@@ -52,26 +50,21 @@ function StatCell({
 }) {
 	return (
 		<div
-			className={cn(
-				"flex min-w-0 flex-1 items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5",
-				"transition-colors duration-200 ease-brand",
-				// 悬浮:这条 1px 边框刷成亮蓝 —— 与 `ui/card.tsx` 完全一致
-				"hover:border-primary",
-			)}
+			className={cn("flex min-w-[10rem] flex-1 items-center gap-3 rounded-xl border border-border bg-card px-3 py-2.5")}
 		>
 			<div className={cn("flex size-9 shrink-0 items-center justify-center rounded-md", tone)}>
 				<Icon className="size-4" />
 			</div>
 			<div className="flex min-w-0 flex-1 flex-col gap-px">
 				<div className="flex items-baseline gap-1">
-					<span className="font-heading text-[28px] leading-none font-bold tracking-tight tabular-nums text-foreground">
+					<span className="font-heading text-[26px] leading-none font-semibold tracking-[-0.01em] tabular-nums text-foreground">
 						{typeof value === "number" ? value.toLocaleString() : value}
 					</span>
 					{unit ? <span className="text-xs text-muted-foreground">{unit}</span> : null}
 				</div>
-				<span className="truncate text-xs text-muted-foreground">
+				<span className="line-clamp-3 text-xs leading-snug text-muted-foreground">
 					{label}
-					{description ? <span className="ml-1 opacity-70">· {description}</span> : null}
+					{description ? <span className="opacity-70"> · {description}</span> : null}
 				</span>
 			</div>
 		</div>

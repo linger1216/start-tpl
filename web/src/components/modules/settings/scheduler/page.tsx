@@ -207,7 +207,7 @@ export function SettingsSchedulerPage() {
 				count={filtered.length}
 				busy={jobs.isFetching}
 				showSkeleton={jobs.isPending}
-				emptyText="暂无调度任务"
+				emptyText={jobs.isError ? "读取失败,请重试" : "暂无调度任务"}
 				table={table}
 			/>
 			<Dialog

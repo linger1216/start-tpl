@@ -159,7 +159,9 @@ export function SettingsUsersForm({
 				<DialogHeader className="shrink-0">
 					<DialogTitle>{creating ? "新建用户" : `编辑用户 · ${user?.name ?? ""}`}</DialogTitle>
 					<DialogDescription>
-						{creating ? "新建用户" : "改姓名 / 邮箱 / 头像 / 邮箱验证状态 / 部门 / 角色。"}
+						{creating
+							? "填写邮箱与初始密码;创建后把密码交给本人。"
+							: "改姓名 / 邮箱 / 头像 / 邮箱验证状态 / 部门 / 角色。"}
 					</DialogDescription>
 				</DialogHeader>
 
@@ -214,7 +216,7 @@ export function SettingsUsersForm({
 								/>
 							</DetailRow>
 							{creating ? (
-								<DetailRow label="初始密码(至少 8 位)" htmlFor="user-form-password">
+								<DetailRow label="初始密码" htmlFor="user-form-password" hint="至少 8 位">
 									<PasswordInput
 										id="user-form-password"
 										value={password}

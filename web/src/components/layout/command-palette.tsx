@@ -156,22 +156,20 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
-				className="sm:max-w-3xl gap-3 bg-popover/85 p-0 shadow-raise-3 overflow-hidden rounded-2xl"
+				className="sm:max-w-3xl gap-3 bg-popover p-0 shadow-raise-3 overflow-hidden rounded-xl"
 				aria-describedby={undefined}
 			>
 				<DialogTitle className="sr-only">快捷键面板</DialogTitle>
-				{/* ── 召唤章:印泥红圆章 + ⌘,打开这一眼播一次盖章动效(重挂载触发,→ Seal 的 stamped 同款) ── */}
 				<div className="flex items-center gap-2.5 border-b border-border px-3 py-2">
-					<span key={String(open)} aria-hidden>
-						<span
-							className={`inline-grid size-7 shrink-0 place-items-center rounded-full border-2 border-seal/65 bg-seal/5 text-seal-fg opacity-92 ${open ? "seal-stamp" : ""}`}
-							style={{ ["--seal-stamp" as string]: "-6deg" }}
-						>
-							<span className="font-heading text-xs leading-none font-bold">⌘</span>
-						</span>
+					<span
+						aria-hidden
+						className="inline-grid size-7 shrink-0 place-items-center rounded-md bg-foreground text-background"
+					>
+						<span className="font-heading text-xs leading-none font-semibold">⌘</span>
 					</span>
 					<Input
 						ref={inputRef}
+						aria-label="搜索页面或菜单"
 						value={query}
 						onChange={(e) => {
 							setQuery(e.target.value);
@@ -187,10 +185,9 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 						<li className="flex flex-col items-center gap-2 px-4 py-10">
 							<span
 								aria-hidden
-								className="inline-grid size-8 place-items-center rounded-full border-2 border-muted-foreground/35 bg-muted/50 text-muted-foreground/60 opacity-92"
-								style={{ transform: "rotate(-6deg)" }}
+								className="inline-grid size-8 place-items-center rounded-md bg-muted text-muted-foreground"
 							>
-								<span className="font-heading text-[10px] leading-none font-bold">空</span>
+								<span className="font-heading text-xs leading-none font-semibold">空</span>
 							</span>
 							<span className="text-xs tracking-wider text-muted-foreground">没搜到相关页面 —— 换个关键词试试</span>
 						</li>
@@ -222,7 +219,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 														onClick={() => choose(flatIndex)}
 														className={`relative flex w-full items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors outline-none focus-visible:ring-1 focus-visible:ring-primary/15 ${
 															isHighlight
-																? // 选中行 = 树选中行同款:左缘 3px 墨标 + 淡蓝面板 + 主色描边(排序树 is-selected 的原样)
+																? // 选中行 = 树选中行同款:淡蓝面板 + 主色描边,不另加装饰线
 																	"border-primary/40 bg-primary/8 "
 																: "border-transparent hover:border-hue-blue-line hover:bg-hover"
 														}`}
@@ -231,7 +228,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 														<span className="flex-1 text-sm">{item.name}</span>
 														<span className="font-mono text-xs text-muted-foreground">{item.path}</span>
 														{flatIndex < 9 ? (
-															<kbd className="hidden rounded-[2px] border border-border bg-secondary/60 px-1 text-[10px] text-muted-foreground sm:inline-flex">
+															<kbd className="hidden rounded-[2px] border border-border bg-secondary/60 px-1 text-[11px] text-muted-foreground sm:inline-flex">
 																⌘{flatIndex + 1}
 															</kbd>
 														) : null}
@@ -249,17 +246,17 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 					<MetaRow className="justify-between">
 						<span className="flex items-center gap-3">
 							<span className="flex items-center gap-1.5">
-								<kbd className="rounded-[2px] border border-border bg-secondary/60 px-1 text-[10px]">↑↓</kbd>
+								<kbd className="rounded-[2px] border border-border bg-secondary/60 px-1 text-[11px]">↑↓</kbd>
 								选择
 							</span>
 							<DocDot />
 							<span className="flex items-center gap-1.5">
-								<kbd className="rounded-[2px] border border-border bg-secondary/60 px-1 text-[10px]">Enter</kbd>
+								<kbd className="rounded-[2px] border border-border bg-secondary/60 px-1 text-[11px]">Enter</kbd>
 								跳转
 							</span>
 							<DocDot />
 							<span className="flex items-center gap-1.5">
-								<kbd className="rounded-[2px] border border-border bg-secondary/60 px-1 text-[10px]">⌘1-9</kbd>
+								<kbd className="rounded-[2px] border border-border bg-secondary/60 px-1 text-[11px]">⌘1-9</kbd>
 								跳第 N 条
 							</span>
 						</span>

@@ -214,7 +214,7 @@ export function SettingsParametersPage() {
 				Icon={SlidersHorizontal}
 				count={filtered.length}
 				busy={listQuery.isFetching}
-				emptyText="没有符合条件的参数"
+				emptyText={listQuery.isError ? "读取失败,请重试" : "没有符合条件的参数"}
 				table={table}
 			/>
 

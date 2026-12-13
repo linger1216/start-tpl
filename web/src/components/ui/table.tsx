@@ -33,12 +33,13 @@ function TableRow({ className, ...props }: React.ComponentProps<"tr">) {
 function TableHead({ className, ...props }: React.ComponentProps<"th">) {
 	return (
 		<th
+			scope="col"
 			data-slot="table-head"
 			className={cn(
 				// ⚠️ **项目改写**:表头 `sticky`(表格自己滚的时候列名不能跟着跑掉)。
 				// 背景必须**不透明**,否则行会从表头底下透出来(`bg-card` 与卡片底色一致)。
 				// 下边框放在 th 上而不是 `thead tr`:行会被滚走,边框得跟着表头一起粘住。
-				"sticky top-0 z-10 h-10 border-b border-border bg-card px-2 text-left align-middle font-medium whitespace-nowrap text-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
+				"sticky top-0 z-10 h-10 border-b border-border bg-muted px-2 text-left align-middle font-medium whitespace-nowrap text-muted-foreground [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
 				className,
 			)}
 			{...props}
