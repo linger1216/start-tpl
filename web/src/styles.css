@@ -681,6 +681,18 @@ tbody tr[tabindex]:focus-visible {
   outline-offset: -2px;
 }
 
+/* 文本输入只换 1px 边框色:不加外环,避免双层边框 */
+:where(
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+  textarea,
+  select,
+  [data-slot='select-trigger'],
+  [data-slot='date-trigger'],
+  [data-slot='search-select-trigger']
+):focus-visible {
+  outline: none;
+}
+
 /* 按压反馈:极轻的缩放,不位移;100ms 内完成 */
 button:not(:disabled):active:not([role="switch"]):not([role="checkbox"]) {
   scale: 0.985;

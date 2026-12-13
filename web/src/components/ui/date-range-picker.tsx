@@ -91,7 +91,7 @@ export function DateRangePicker({
 
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger className={cn(DATE_TRIGGER_CLASS, "w-64", className)}>
+			<PopoverTrigger data-slot="date-trigger" className={cn(DATE_TRIGGER_CLASS, "w-64", className)}>
 				<span className={cn("truncate", !value.from && "text-muted-foreground")}>
 					{value.from ? (
 						<>

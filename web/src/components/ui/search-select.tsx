@@ -102,6 +102,7 @@ export function SearchSelect<T extends string = string>({
 			}}
 		>
 			<PopoverTrigger
+				data-slot="search-select-trigger"
 				aria-label={label}
 				disabled={disabled}
 				aria-disabled={disabled}

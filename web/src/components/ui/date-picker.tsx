@@ -49,6 +49,7 @@ export function DatePicker({
 	return (
 		<Popover open={open} onOpenChange={setOpen}>
 			<PopoverTrigger
+				data-slot="date-trigger"
 				id={id}
 				disabled={disabled}
 				aria-label={ariaLabel}

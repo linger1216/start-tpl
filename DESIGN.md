@@ -73,7 +73,7 @@
 - Secondary:纸白底 + 墨字 + 1px `--line`;Ghost:无底,只换 hover 面。
 - Destructive:描边款,`border-danger/25 + text-danger`,不做实心红。
 - 尺寸:lg 40 / default 36 / sm 32 / xs 28 / icon 36 / icon-sm 32。
-- 焦点统一由全局 `outline: 2px solid var(--primary); outline-offset: 2px` 提供,组件不再自绘光环。
+- 按钮/链接的焦点统一由全局 `outline: 2px solid var(--primary); outline-offset: 2px` 提供,组件不再自绘光环;文本输入见 4.3。
 
 ### 4.2 卡片与弹窗
 
@@ -85,7 +85,7 @@
 ### 4.3 输入
 
 - 高度 36px,6px 圆角,纸白底,1px `--line`。
-- focus 只改边框为 `primary/60` + 全局 2px outline;错误态用 `aria-invalid` + `border-danger`。
+- focus 只把 1px 边框改成 `primary/45`,不加外环;错误态用 `aria-invalid` + `border-danger`。
 - 标签在上方,12px/500;提示文字 12px muted。
 
 ### 4.4 批注
@@ -139,7 +139,7 @@
 
 ## 8. 可访问性底线
 
-- 所有交互元素必须有可见焦点;焦点用 2px primary outline,offset 2px。
+- 所有交互元素必须有可见焦点:按钮/链接用 2px primary outline;文本输入与下拉触发器用 1px `primary/45` 边框。
 - 首屏提供「跳到主要内容」,指向 `<main id="main-content" tabIndex={-1}>`。
 - 表格排序、分页当前页、每页条数、弹窗展开态都要有对应 ARIA 状态。
 - 正文对比度 ≥ 4.5:1;大字号 ≥ 3:1;不靠透明度压到不可读。
