@@ -68,7 +68,7 @@ export function SettingsDictionaryDetail({
 								{row.items.map((item, index) => (
 									<li
 										key={item.value}
-										className="flex items-center gap-2 rounded-lg border border-border bg-muted/40 px-2.5 py-1.5 text-xs"
+										className="flex items-center gap-2 rounded-md border border-border bg-muted/40 px-2.5 py-1.5 text-xs"
 									>
 										<span className="w-6 shrink-0 text-right text-xs text-muted-foreground tabular-nums">
 											{index + 1}

@@ -3,15 +3,17 @@ import type * as React from "react";
 import { cn } from "#/lib/utils";
 
 /**
- * 卡片 —— 静置 1px 描边;悬停只把描边加深一档、阴影抬一层,不换色相、不位移。
- * 卡片是最多的容器,任何装饰线都会在长列表里变成噪音。
+ * 卡片 —— 静置 1px 描边;卡片是最多的容器,任何装饰线都会在长列表里变成噪音。
+ * 只有整卡可点时才传 `interactive`:悬停加深描边、抬一层阴影,不做位移。
  */
 function Card({
 	className,
 	size = "default",
+	interactive = false,
 	...props
 }: React.ComponentProps<"div"> & {
 	size?: "default" | "sm";
+	interactive?: boolean;
 }) {
 	return (
 		<div
@@ -19,9 +21,9 @@ function Card({
 			data-size={size}
 			className={cn(
 				"relative flex flex-col gap-5 overflow-hidden rounded-xl border border-border bg-card text-card-foreground",
-				"transition-[border-color,box-shadow] duration-200 ease-brand",
-				"hover:border-border-strong hover:shadow-raise-1",
-				"data-[size=sm]:rounded-lg",
+				interactive &&
+					"transition-[border-color,box-shadow] duration-200 ease-brand hover:border-border-strong hover:shadow-raise-1",
+				"data-[size=sm]:rounded-md",
 				className,
 			)}
 			{...props}

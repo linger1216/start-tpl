@@ -221,7 +221,7 @@ export function SettingsParametersForm({
 					{!creating ? (
 						// 只展示表里真有的东西:说明(remark)+ 类型码(para_type)。
 						// 「默认值」是代码内置值、不是表里的列,已从这里去掉(见 data-base-schema.ts)。
-						<p className="rounded-lg bg-secondary min-w-0 whitespace-pre-wrap break-words px-3 py-2 text-xs text-muted-foreground">
+						<p className="rounded-md bg-secondary min-w-0 whitespace-pre-wrap break-words px-3 py-2 text-xs text-muted-foreground">
 							{row?.remark}
 							<span className="ml-1">(类型 {PARA_TYPE_META[effectiveType].label})</span>
 						</p>

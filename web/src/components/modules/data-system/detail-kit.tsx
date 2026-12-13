@@ -46,7 +46,7 @@ export function DetailTable({
 					</Tag>
 				)}
 			</div>
-			<div className="overflow-hidden rounded-lg border border-border">
+			<div className="overflow-hidden rounded-md border border-border">
 				{/*
 				 * 表头 `sticky` 钉在滚动区顶部 —— 背景必须不透明(bg-muted 会被行从底下透出来),
 				 * 所以用实色 `bg-card` + 上浮层级。

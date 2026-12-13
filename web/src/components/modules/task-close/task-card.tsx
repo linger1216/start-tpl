@@ -105,7 +105,7 @@ function TaskCard({ task, action }: { task: TaskCardItem & { hasMyAction?: boole
 		</div>
 	);
 	return (
-		<Card className="group flex h-full flex-col gap-0 bg-card p-4">
+		<Card interactive className="group flex h-full flex-col gap-0 bg-card p-4">
 			{action ? (
 				<Link
 					to="/task-close/$taskId"
@@ -180,7 +180,7 @@ function TaskCardLink({
 		<Link
 			to="/task-close/$taskId"
 			params={{ taskId: task.id }}
-			className={cn("rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/40", className)}
+			className={cn("rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/40", className)}
 		>
 			{children}
 		</Link>

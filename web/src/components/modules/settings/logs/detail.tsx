@@ -88,7 +88,7 @@ export function SettingsLogsDetail({
 							return parsed !== null ? (
 								<JsonBlock value={parsed} className="max-h-64 bg-muted/60 break-all" />
 							) : (
-								<pre className="code-block max-h-64 rounded-lg bg-muted/40 p-2.5 break-all">{row.input}</pre>
+								<pre className="code-block max-h-64 rounded-md bg-muted/40 p-2.5 break-all">{row.input}</pre>
 							);
 						})()}
 					</div>

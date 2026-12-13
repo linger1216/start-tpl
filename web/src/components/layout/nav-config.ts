@@ -246,21 +246,27 @@ export function findNavTrailIn(nodes: readonly NavNode[], pathname: string): Nav
 	return walk(nodes, [])?.trail ?? [];
 }
 
+/** 菜单外的隐藏页(只能从用户菜单进入);只补面包屑末项,不进侧栏。 */
+const HIDDEN_PAGE_LABELS: Record<string, string> = {
+	"/settings/profile": "个人资料",
+};
+
 /** 根据菜单链生成面包屑，纯分组跳转到当前分支的实际页面。 */
 export function buildCrumbs(trail: readonly NavNode[], pathname: string): { label: string; href?: string }[] {
 	if (trail.length > 0) {
 		if (trail.length === 1 && trail[0].path === "/") return [{ label: trail[0].name }];
 		const leaf = trail.at(-1);
 		const isTaskDetail = leaf?.path === "/task-close" && pathname.startsWith("/task-close/");
+		const hiddenLabel = HIDDEN_PAGE_LABELS[pathname];
 		return [
 			{ label: "首页", href: "/" },
 			...trail.map((node, i) => {
 				const path = node.path?.startsWith("/") ? node.path : undefined;
 				const branchPath = trail.slice(i + 1).find((child) => child.path?.startsWith("/"))?.path;
-				const href = i === trail.length - 1 && !isTaskDetail ? undefined : (path ?? branchPath);
+				const href = i === trail.length - 1 && !isTaskDetail && !hiddenLabel ? undefined : (path ?? branchPath);
 				return href ? { label: node.name, href } : { label: node.name };
 			}),
-			...(isTaskDetail ? [{ label: "详情" }] : []),
+			...(isTaskDetail ? [{ label: "详情" }] : hiddenLabel ? [{ label: hiddenLabel }] : []),
 		];
 	}
 	const parts = pathname.split("/").filter(Boolean);

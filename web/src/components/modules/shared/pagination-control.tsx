@@ -58,7 +58,7 @@ export function PaginationControl({
 					{onPageSizeChange ? (
 						<>
 							<span>每页</span>
-							<div ref={sizeGroupRef} className="relative flex items-center rounded-lg bg-secondary p-0.5">
+							<div ref={sizeGroupRef} className="relative flex items-center rounded-md bg-secondary p-0.5">
 								{pill ? (
 									<span
 										aria-hidden="true"

@@ -263,7 +263,7 @@ export function TaskTodoStrip({
 						</div>
 						{/* 征询的回复就一行:意见 + 附件 → 提交后意见落成一条评论,动作即结 */}
 						{item.consult && replyFor === item.id ? (
-							<div className="rounded-lg border border-border bg-card focus-within:ring-2 focus-within:ring-ring/40">
+							<div className="rounded-md border border-border bg-card focus-within:ring-2 focus-within:ring-ring/40">
 								<MentionTextarea
 									value={text}
 									onChange={setText}

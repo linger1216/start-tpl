@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════════
-   设计系统 —— 视觉规范见 DESIGN.md「公文·印鉴」。
+   设计系统 —— 视觉规范见 DESIGN.md「公文 · 纸墨」。
    冷灰纸面、墨色文字与低饱和黛蓝强调色;不用装饰竖条与彩色顶线。
 
    品牌原色和功能色定义在下方 :root / .dark;组件使用语义 token,
@@ -11,10 +11,10 @@
 
 @import 'tw-animate-css';
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  /* ── 品牌原色:纸、墨、印泥(DESIGN.md「公文·印鉴」§1,不要在这里之外新增品牌色字面量) ── */
+  /* ── 品牌原色:纸、墨、语义印泥(DESIGN.md「公文 · 纸墨」§1,不要在这里之外新增品牌色字面量) ── */
   --paper: #f6f7f9;             /* 画布:中性冷灰 */
   --paper-raised: #ffffff;      /* 卡面:比画布白一档 */
   --paper-panel: #f1f3f6;       /* 面板:侧栏 / 表头 / 次级区 */
@@ -82,8 +82,6 @@
   --hue-rose-on: var(--paper-raised);
   --hue-emerald-on: var(--paper-raised);
 
-  /* 侧边栏顶部品牌区的一层色温(墨色) */
-  --sidebar-veil: color-mix(in oklab, var(--ink) 3%, transparent);
   /* 细高光边:1px,用于卡片/控件顶部,模拟受光面 */
   --hairline-light: color-mix(in oklab, var(--paper-raised) 70%, transparent);
 
@@ -120,13 +118,6 @@
   --danger-fg: var(--af-danger);
   --danger-soft: color-mix(in oklab, var(--af-danger) 8%, var(--paper-raised));
 
-  /* 分类图表色(规范未定义) */
-  --chart-1: oklch(0.646 0.222 41.116);
-  --chart-2: oklch(0.6 0.118 184.704);
-  --chart-3: oklch(0.398 0.07 227.392);
-  --chart-4: oklch(0.828 0.189 84.429);
-  --chart-5: oklch(0.769 0.188 70.08);
-
   /* ── 侧边栏(白底 + surface 悬停,不引入新色) ────────────────────── */
   --sidebar: var(--paper-panel);
   --sidebar-foreground: var(--ink);
@@ -140,13 +131,11 @@
   /* ── 阴影(DESIGN.md §6:蓝调多层,永不用厚重纯黑) ─────────────────
    实现变量叫 --elev-*(不叫 --shadow-*):后者是 Tailwind 自己的命名空间,
    同名会被 @theme 覆盖;这里再由下面的 @theme inline 映射成标准工具类
-   (`shadow-card` / `shadow-soft` / `shadow-glow` / `shadow-raise-1|2|3`)。 */
+   (`shadow-card` / `shadow-soft` / `shadow-raise-1|2|3`)。 */
   --elev-card:
     0 1px 2px rgba(16, 24, 40, 0.04),
     0 8px 24px -20px rgba(16, 24, 40, 0.16);
   --elev-soft: 0 1px 2px rgba(16, 24, 40, 0.03);
-  /* --elev-glow 已退役:等值保留避免 shadow-glow 工具类断掉(渐消) */
-  --elev-glow: var(--af-raise-2);
 
   /* ── 动效(DESIGN.md §7:统一曲线,160–200ms) ───────────────────── */
   --ease-brand: cubic-bezier(0.22, 1, 0.36, 1);
@@ -163,14 +152,6 @@
   --af-hover: color-mix(in oklab, var(--paper-panel) 60%, var(--line) 40%);
   --af-selected: var(--af-blue-soft);
   --line-strong: color-mix(in oklch, var(--ink) 16%, var(--line));
-  --af-card-shadow:
-    0 0 0 1px color-mix(in oklab, var(--ink) 6%, transparent),
-    0 1px 2px rgba(26, 22, 15, 0.05), 0 8px 24px -16px rgba(26, 22, 15, 0.12);
-  --af-soft-shadow:
-    0 1px 2px rgba(26, 22, 15, 0.04), 0 0 0 1px var(--line);
-  --af-pop-shadow:
-    0 12px 32px -8px rgba(26, 22, 15, 0.12), 0 2px 6px rgba(26, 22, 15, 0.06),
-    0 0 0 1px var(--line);
 
   /* 抬升三档:静置 / 悬停 / 浮起。统一带 1px 描边,避免"纸片无边界";
      末尾那条 inset 是"受光边"(浅色模式下几乎不可见,深色模式下把卡片顶边点亮一档)。
@@ -222,7 +203,6 @@
   --hue-rose-on: var(--paper);
   --hue-emerald-on: var(--paper);
 
-  --sidebar-veil: color-mix(in oklab, var(--paper-raised) 4%, transparent);
   --hairline-light: color-mix(in oklab, var(--paper-raised) 10%, transparent);
 
   --af-raise-1: 0 1px 1px rgba(0, 0, 0, 0.4), 0 0 0 1px var(--line), inset 0 1px 0 var(--hairline-light);
@@ -234,10 +214,14 @@
     inset 0 1px 0 var(--hairline-light);
 
   --elev-soft: 0 0 24px rgba(0, 0, 0, 0.45);
+  --elev-card:
+    0 1px 2px rgba(0, 0, 0, 0.4),
+    0 8px 24px -20px rgba(0, 0, 0, 0.6);
 }
 
 @theme inline {
-  /* 字体(DESIGN.md §3):原型的无衬线字族;未提供商用字体时使用系统回退 */
+  /* 字体(DESIGN.md §3):Haas 未随包发,实际回落到系统无衬线;
+     本机装了 Haas 时自动生效,不额外引 webfont。 */
   --font-sans:
     'Haas', -apple-system, system-ui, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei',
     'Helvetica Neue', Arial, sans-serif;
@@ -273,16 +257,10 @@
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
 
   /* 阴影工具类(实现变量是 --elev-* / --af-raise-*,见上文) */
   --shadow-card: var(--elev-card);
   --shadow-soft: var(--elev-soft);
-  --shadow-glow: var(--elev-glow);
   --shadow-raise-1: var(--af-raise-1);
   --shadow-raise-2: var(--af-raise-2);
   --shadow-raise-3: var(--af-raise-3);
@@ -329,14 +307,10 @@
   --color-hue-emerald-line: var(--hue-emerald-line);
   --color-hue-emerald-on: var(--hue-emerald-on);
 
-  /* 圆角(DESIGN.md §5 新阶):方角语言统一对位 ——
-     控件/卡片/弹窗/菜单 6px,大面板 10px,小章 2px;覆盖后全站 rounded-* 一起落进新阶。 */
+  /* 圆角只有三档角色:2px 小方角 / 6px 控件 / 10px 面板。 */
   --radius-sm: 0.125rem;
   --radius-md: 0.375rem;
-  --radius-lg: 0.375rem;
   --radius-xl: 0.625rem;
-  --radius-2xl: 0.625rem;
-  --radius-3xl: 0.75rem;
 
   /* 动效曲线进 @theme,npm 侧可直接用 `ease-brand` 工具类 */
   --ease-brand: cubic-bezier(0.22, 1, 0.36, 1);
@@ -699,6 +673,12 @@ a {
 :where(button, a, input, select, textarea, [role='button'], [role='switch']):focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+/* 可点整行的键盘焦点:行紧贴单元格,内缩才不被表格滚动容器裁掉 */
+tbody tr[tabindex]:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
 }
 
 /* 按压反馈:极轻的缩放,不位移;100ms 内完成 */

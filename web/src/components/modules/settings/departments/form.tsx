@@ -88,7 +88,7 @@ export function SettingsDepartmentsForm({
 }) {
 	if (!node) {
 		return (
-			<div className="flex h-full min-h-40 items-center justify-center rounded-lg border border-dashed border-border px-4 text-center text-sm text-muted-foreground">
+			<div className="flex h-full min-h-40 items-center justify-center rounded-md border border-dashed border-border px-4 text-center text-sm text-muted-foreground">
 				左侧选一个部门,这里改它的名称 / 启停 / 备注,并管理成员
 			</div>
 		);

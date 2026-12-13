@@ -227,7 +227,7 @@ export function SettingsDictionaryForm({
 								</div>
 							))}
 							{values.items.length === 0 ? (
-								<p className="rounded-lg border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
+								<p className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
 									还没有字典项(可以保存成空字典,之后再补)。
 								</p>
 							) : null}

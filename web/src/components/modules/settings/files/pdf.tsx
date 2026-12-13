@@ -36,7 +36,7 @@ export function SettingsFilePdf({ data }: { data: Uint8Array }) {
 
 	return (
 		<div className="space-y-1.5">
-			<div className="max-h-[55vh] overflow-auto rounded-lg border border-border bg-muted/40 p-2">
+			<div className="max-h-[55vh] overflow-auto rounded-md border border-border bg-muted/40 p-2">
 				<Document
 					file={{ data }}
 					onLoadSuccess={({ numPages: total }) => setNumPages(total)}

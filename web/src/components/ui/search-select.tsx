@@ -183,7 +183,7 @@ export function SearchSelect<T extends string = string>({
 									onClick={() => pick(o.value)}
 									onMouseEnter={() => setHighlight(i)}
 									className={cn(
-										"flex w-full items-center gap-1 rounded-lg px-1.5 py-1.5 text-left text-sm text-foreground transition-colors",
+										"flex w-full items-center gap-1 rounded-md px-1.5 py-1.5 text-left text-sm text-foreground transition-colors",
 										highlighted && "bg-muted",
 										active && "font-medium",
 									)}

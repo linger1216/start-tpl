@@ -169,7 +169,7 @@ function Section({
 								aria-pressed={selected}
 								onClick={() => onPick(name)}
 								className={cn(
-									"group relative flex aspect-square items-center justify-center rounded-lg border border-transparent",
+									"group relative flex aspect-square items-center justify-center rounded-md border border-transparent",
 									"hover:border-border hover:bg-accent/50",
 									selected && "border-primary bg-primary/10 text-primary",
 								)}

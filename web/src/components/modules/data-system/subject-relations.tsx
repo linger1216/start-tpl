@@ -16,7 +16,7 @@ import { toApiError } from "#/lib/api/error";
 import { cn } from "#/lib/utils";
 
 const nodeClass =
-	"flex min-w-0 flex-col gap-0.5 rounded-lg border border-border bg-background px-2 py-1.5 text-left outline-none transition-colors duration-150 ease-brand hover:border-primary focus-visible:ring-[2px] focus-visible:ring-ring/40";
+	"flex min-w-0 flex-col gap-0.5 rounded-md border border-border bg-background px-2 py-1.5 text-left outline-none transition-colors duration-150 ease-brand hover:border-primary focus-visible:ring-[2px] focus-visible:ring-ring/40";
 
 /**
  * 档案关系视图,拆成两半:
@@ -58,7 +58,7 @@ export function RelatedDataView({ id }: { id: string }) {
 	const data = relations.data as SubjectRelations;
 	if (data.related.length === 0) {
 		return (
-			<section className="rounded-lg border border-dashed border-border-strong px-3 py-2 text-sm text-muted-foreground">
+			<section className="rounded-md border border-dashed border-border-strong px-3 py-2 text-sm text-muted-foreground">
 				暂无关联档案 —— 两份档案有同名字段且取值相同时,这里会自动连起来。
 			</section>
 		);
@@ -83,7 +83,7 @@ export function RelatedDataView({ id }: { id: string }) {
 				</TabsList>
 				{groups.map(([type, items]) => (
 					<TabsContent key={type} value={type} className="pt-2">
-						<ul className="divide-y divide-border rounded-lg border border-border">
+						<ul className="divide-y divide-border rounded-md border border-border">
 							{items.map((item) => (
 								<li key={item.id} className="px-2.5 py-1.5">
 									<Link
@@ -141,7 +141,7 @@ function groupByType(related: RelatedSubject[]): Array<[string, RelatedSubject[]
 function OriginsGraph({ origins, currentName }: { origins: SubjectOrigin[]; currentName: string }) {
 	if (origins.length === 0) {
 		return (
-			<section className="rounded-lg border border-dashed border-border-strong px-3 py-2 text-sm text-muted-foreground">
+			<section className="rounded-md border border-dashed border-border-strong px-3 py-2 text-sm text-muted-foreground">
 				这份档案还没有数据来源 —— 导入 Excel 后这里会出现「数据源 → 数据治理 → 数据映射」的写入路径。
 			</section>
 		);
@@ -158,7 +158,7 @@ function OriginsGraph({ origins, currentName }: { origins: SubjectOrigin[]; curr
 				{origins.map((origin) => (
 					<div
 						key={originKey(origin)}
-						className="grid min-w-[42rem] grid-cols-[minmax(0,1fr)_1.25rem_minmax(0,1fr)_1.25rem_minmax(0,1fr)_1.25rem_minmax(0,1.3fr)] items-center gap-1 overflow-x-auto rounded-lg border border-border/70 px-2 py-2"
+						className="grid min-w-[42rem] grid-cols-[minmax(0,1fr)_1.25rem_minmax(0,1fr)_1.25rem_minmax(0,1fr)_1.25rem_minmax(0,1.3fr)] items-center gap-1 overflow-x-auto rounded-md border border-border/70 px-2 py-2"
 					>
 						<GraphNode
 							Icon={Database}
@@ -285,7 +285,7 @@ function RelationTree({
 	const typeLabel = useTypeLabel();
 	if (related.length === 0) {
 		return (
-			<section className="rounded-lg border border-dashed border-border-strong px-3 py-2 text-sm text-muted-foreground">
+			<section className="rounded-md border border-dashed border-border-strong px-3 py-2 text-sm text-muted-foreground">
 				暂无关联档案 —— 两份档案有同名字段(业务键或中文名相同)且取值相同、非空时,这里会自动连起来。
 			</section>
 		);

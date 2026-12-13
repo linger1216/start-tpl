@@ -138,7 +138,7 @@ export function TabsTrigger({
 					/>
 					<span
 						aria-hidden
-						className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-transparent opacity-0 transition-[background-color,opacity,box-shadow] duration-200 ease-out group-data-active/tabs-trigger:bg-hue-blue group-data-active/tabs-trigger:opacity-100 group-data-active/tabs-trigger:shadow-(--shadow-glow)"
+						className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-transparent opacity-0 transition-[background-color,opacity] duration-200 ease-out group-data-active/tabs-trigger:bg-hue-blue group-data-active/tabs-trigger:opacity-100"
 					/>
 				</>
 			) : null}

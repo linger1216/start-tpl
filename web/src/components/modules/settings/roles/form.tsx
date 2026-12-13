@@ -360,7 +360,7 @@ function RoleUserAdder({
 				disabled={pending}
 				className="h-8 text-sm"
 			/>
-			<div className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-border">
+			<div className="min-h-0 flex-1 overflow-y-auto rounded-md border border-border">
 				{filtered.length === 0 ? (
 					<p className="px-3 py-2 text-xs text-muted-foreground">
 						{options.length === 0 ? "没有可加入的人了" : "没有匹配的用户"}

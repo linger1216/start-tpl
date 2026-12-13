@@ -26,7 +26,7 @@ export function SkeletonCards({ count = 4, className }: { count?: number; classN
 				<div key={i} className="rounded-xl border border-border bg-background px-3 py-2.5">
 					<div className="flex items-center justify-between">
 						<Skeleton className="h-3 w-16" />
-						<Skeleton className="size-7 rounded-lg" />
+						<Skeleton className="size-7 rounded-md" />
 					</div>
 					<Skeleton className="mt-3 h-8 w-24" />
 					<Skeleton className="mt-2.5 h-3 w-28" />

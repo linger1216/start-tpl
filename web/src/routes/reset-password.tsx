@@ -36,7 +36,7 @@ function ResetPasswordPage() {
 	if (!token) {
 		return (
 			<div className="grid min-h-screen place-items-center bg-background p-6">
-				<div className="grid w-full max-w-sm gap-4 rounded-lg border border-border bg-card p-8 text-center">
+				<div className="grid w-full max-w-sm gap-4 rounded-md border border-border bg-card p-8 text-center">
 					<p className="text-sm text-muted-foreground">重置链接缺少令牌,请重新申请。</p>
 					<Link to="/forgot-password" className="text-sm text-primary hover:underline">
 						重新发送
@@ -61,7 +61,7 @@ function ResetPasswordPage() {
 					}
 					reset.mutate({ token, newPassword });
 				}}
-				className="grid w-full max-w-sm gap-5 rounded-lg border border-border bg-card p-8"
+				className="grid w-full max-w-sm gap-5 rounded-md border border-border bg-card p-8"
 			>
 				<div className="grid gap-1">
 					<h1 className="font-heading text-2xl font-semibold">{APP_TITLE}</h1>

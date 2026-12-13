@@ -34,7 +34,7 @@ function ForgotPasswordPage() {
 					event.preventDefault();
 					forgot.mutate({ email: email.trim() });
 				}}
-				className="grid w-full max-w-sm gap-5 rounded-lg border border-border bg-card p-8"
+				className="grid w-full max-w-sm gap-5 rounded-md border border-border bg-card p-8"
 			>
 				<div className="grid gap-1">
 					<h1 className="font-heading text-2xl font-semibold">{APP_TITLE}</h1>

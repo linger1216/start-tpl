@@ -107,7 +107,7 @@ function renderBody({
 				src={url}
 				alt={row.originName}
 				loading="lazy"
-				className="max-h-64 w-auto rounded-lg border border-border bg-muted object-contain"
+				className="max-h-64 w-auto rounded-md border border-border bg-muted object-contain"
 			/>
 		);
 	}
@@ -130,7 +130,7 @@ function renderBody({
 
 	return (
 		<div className="space-y-1.5">
-			<pre className="code-block max-h-72 rounded-lg bg-muted/40 p-3 break-words">{state.text}</pre>
+			<pre className="code-block max-h-72 rounded-md bg-muted/40 p-3 break-words">{state.text}</pre>
 			{state.truncated ? (
 				<div className="text-xs text-muted-foreground">
 					只显示前 {formatBytes(TEXT_PREVIEW_MAX_BYTES)},完整内容点「打开」
@@ -141,7 +141,7 @@ function renderBody({
 }
 
 /** 提示行 / 加载行的公共外壳(两处的 class 逐字相同,留一份) */
-const SHELL_CLASS = "flex items-center gap-2 rounded-lg border border-dashed border-border bg-muted/40 px-3 py-4";
+const SHELL_CLASS = "flex items-center gap-2 rounded-md border border-dashed border-border bg-muted/40 px-3 py-4";
 
 /** 取不到字节 / 不支持的类型 —— 统一给一行提示 + 「打开」 */
 function Fallback({ url, message }: { url: string | null; message: string }) {

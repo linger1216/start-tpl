@@ -239,7 +239,7 @@ function MentionList({
 	return (
 		<ul
 			aria-label="提及候选"
-			className="mx-3 mb-1 max-h-44 overflow-y-auto rounded-lg border border-border bg-popover shadow-(--shadow-card)"
+			className="mx-3 mb-1 max-h-44 overflow-y-auto rounded-md border border-border bg-popover shadow-(--shadow-card)"
 		>
 			{options.map((person, index) => (
 				<li key={person.id}>

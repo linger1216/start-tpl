@@ -171,7 +171,7 @@ export function WorkbenchPage() {
 							<Link
 								key={node.path}
 								to={node.path}
-								className="flex items-center justify-between gap-2 rounded-lg border border-border px-3 py-2 text-sm transition-colors duration-150 hover:border-border-strong hover:text-primary"
+								className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm transition-colors duration-150 hover:border-border-strong hover:text-primary"
 							>
 								<span className="truncate">{node.name}</span>
 								<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />

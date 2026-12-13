@@ -165,7 +165,7 @@ export function TaskReportExcel({
 				) : null}
 			</div>
 			{outcome ? (
-				<div className="relative space-y-1 rounded-lg border border-border bg-secondary/40 p-2.5 pr-8 text-xs">
+				<div className="relative space-y-1 rounded-md border border-border bg-secondary/40 p-2.5 pr-8 text-xs">
 					{/* 导入结果是一次性反馈:给个 ×,看完就能收掉(不然常驻在界面上很吵) */}
 					<ActionIconButton label="关闭导入结果" onClick={() => setOutcome(null)} className="absolute top-1 right-1">
 						<X className="size-3" />

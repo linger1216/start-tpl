@@ -513,12 +513,12 @@ function SubjectTypeCard({
 	const Icon = TYPE_ICONS[type.type] ?? FolderOpen;
 	const label = type.label || type.type;
 	return (
-		<Card className="group relative flex h-48 min-w-0 flex-col gap-0 bg-card p-4">
+		<Card interactive className="group relative flex h-48 min-w-0 flex-col gap-0 bg-card p-4">
 			<button
 				type="button"
 				aria-label={`打开${label}的档案清单`}
 				onClick={onOpen}
-				className="absolute inset-0 rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+				className="absolute inset-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
 			/>
 			<div className="flex min-w-0 items-start justify-between gap-3">
 				<h2 className="min-w-0 flex-1 line-clamp-2 text-lg leading-snug font-semibold text-foreground">{label}</h2>

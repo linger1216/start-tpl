@@ -71,7 +71,7 @@ export function SettingsDataPluginsPreviewDialog({
 								density="compact"
 							/>
 						) : (
-							<div className="rounded-lg border border-border/60 bg-muted/30 p-2.5 text-xs text-muted-foreground">
+							<div className="rounded-md border border-border/60 bg-muted/30 p-2.5 text-xs text-muted-foreground">
 								正在算…
 							</div>
 						)}
@@ -80,7 +80,7 @@ export function SettingsDataPluginsPreviewDialog({
 					{/* 输出值(插件取到的) —— 一列:原始对象,是什么显示什么,不查名字(m18546);v1.4 m18655 起返对象数组,这里 JSON 化贴出 */}
 					<div className="flex flex-col gap-1.5">
 						<p className="text-xs text-muted-foreground">输出值(原始对象)</p>
-						<div className="rounded-lg border border-border/60 bg-muted/30 p-3 text-xs">
+						<div className="rounded-md border border-border/60 bg-muted/30 p-3 text-xs">
 							{testQuery.isFetching ? (
 								<p className="text-muted-foreground">算着呢…</p>
 							) : testQuery.error ? (

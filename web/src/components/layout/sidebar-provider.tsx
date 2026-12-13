@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { OfflineIndicator } from "./offline-indicator";
 import { PageTransition } from "./page-transition";
 import { RouteProgress } from "./route-progress";
@@ -13,10 +13,20 @@ import { type SessionUser, Topbar } from "./topbar";
  * 所以这里不需要知道模式,`Sidebar` 自己读(见 `lib/sidebar-mode.ts`)。
  */
 export function SidebarProvider({ user, children }: { user: SessionUser; children: ReactNode }) {
-	// 演示外链可带 `sidebar=collapsed`,首屏直接收起。
+	// 演示外链可带 `sidebar=collapsed`,首屏直接收起;窄屏(<1024,约 1440@200%)默认收起。
 	const [collapsed, setCollapsed] = useState(
-		() => new URLSearchParams(window.location.search).get("sidebar") === "collapsed",
+		() =>
+			new URLSearchParams(window.location.search).get("sidebar") === "collapsed" ||
+			window.matchMedia("(max-width: 1023px)").matches,
 	);
+
+	// 只在跨断点时跟随,不覆盖用户在窄屏里手动展开的选择。
+	useEffect(() => {
+		const query = window.matchMedia("(max-width: 1023px)");
+		const syncCollapsed = (event: MediaQueryListEvent) => setCollapsed(event.matches);
+		query.addEventListener("change", syncCollapsed);
+		return () => query.removeEventListener("change", syncCollapsed);
+	}, []);
 	return (
 		<div className="flex h-screen">
 			<a href="#main-content" className="skip-link">

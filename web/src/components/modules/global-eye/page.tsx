@@ -159,7 +159,7 @@ export function GlobalEyeVideoPage() {
 								<p className="text-xs text-muted-foreground">正在加载通道树…(首次较慢,请稍候)</p>
 							</div>
 						) : treeQuery.isError ? (
-							<div className="flex flex-col items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-4">
+							<div className="flex flex-col items-start gap-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-4">
 								<p className="text-sm text-destructive">{toApiError(treeQuery.error).message}</p>
 								<Button size="sm" variant="outline" disabled={refreshing} onClick={() => void refresh()}>
 									强制刷新
@@ -211,7 +211,7 @@ export function GlobalEyeVideoPage() {
 
 					<CardContent className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pt-4">
 						{playing && isChannel ? (
-							<div className="aspect-video shrink-0 overflow-hidden rounded-lg border border-border bg-black">
+							<div className="aspect-video shrink-0 overflow-hidden rounded-md border border-border bg-black">
 								{streamQuery.isPending ? (
 									<div className="grid h-full place-items-center text-sm text-muted-foreground">正在取流…</div>
 								) : streamQuery.isError ? (
@@ -232,7 +232,7 @@ export function GlobalEyeVideoPage() {
 						) : null}
 
 						{selected ? (
-							<div className="overflow-hidden rounded-lg border border-border">
+							<div className="overflow-hidden rounded-md border border-border">
 								{fields.map((field, index) => (
 									<DetailRow
 										key={field.key}

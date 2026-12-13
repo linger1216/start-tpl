@@ -39,7 +39,7 @@ export function AsyncState({
 				<p
 					role="alert"
 					className={cn(
-						"flex flex-wrap items-center gap-2 rounded-lg border border-border bg-card py-3 pl-12 text-xs text-muted-foreground",
+						"flex flex-wrap items-center gap-2 rounded-md border border-border bg-card py-3 pl-12 text-xs text-muted-foreground",
 						className,
 					)}
 				>

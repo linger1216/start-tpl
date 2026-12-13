@@ -21,7 +21,7 @@ import { cn } from "#/lib/utils";
  *  - "stable"          → 由 values 稳定哈希选**一套**彩色主题:同一份数据永远是同一套颜色(列表内按 i % len 轮转)
  *  - "random"          → **每一项**按其取值稳定哈希从 6 色相里取色:同一值永远同一色(看起来随机)
  *                        注:实现是按值哈希而不是 Math.random() —— 后者会 SSR 水合不一致 + 重渲染跳色
- *  - 预制彩色主题(规范外,与 chart-1..5 同属分类色板;DESIGN.md §2 只定义 7 个品牌色):
+ *  - 预制彩色主题(规范外,与 hue-* 同属分类色板;DESIGN.md §2 只定义 7 个品牌色):
  *      "rainbow" / "ocean" / "forest" / "sunset" / "lavender" / "stone"
  *  - string[]          → 自定义色板,按 i % len 取色,每项 Tailwind 类(如 "bg-primary/10 text-primary")
  */

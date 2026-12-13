@@ -51,10 +51,20 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 
 	// 浏览器标签页跟随当前页面,多开时能区分;以页面自己的 h1 为准,
 	// 这样菜单外的隐藏页(如个人资料)也不会退化成父级名称。登录页等壳外页面自己设置。
-	// biome-ignore lint/correctness/useExhaustiveDependencies: 路由变化后要重新读取新页面的 h1
+	// h1 可能在数据加载后才从占位值变成正式名称,所以订阅 DOM 变化,不只读首帧。
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 路由变化后要重新挂载观察器
 	useEffect(() => {
-		const current = document.querySelector("main h1")?.textContent?.trim();
-		document.title = current ? `${current} · ${APP_TITLE}` : APP_TITLE;
+		const syncTitle = () => {
+			const current = document.querySelector("main h1")?.textContent?.trim();
+			const next = current ? `${current} · ${APP_TITLE}` : APP_TITLE;
+			if (document.title !== next) document.title = next;
+		};
+		syncTitle();
+		const main = document.querySelector("main");
+		if (!main) return;
+		const observer = new MutationObserver(syncTitle);
+		observer.observe(main, { childList: true, subtree: true, characterData: true });
+		return () => observer.disconnect();
 	}, [pathname]);
 
 	// 与 __root.tsx 的主题引导脚本共用同一个键与同一条回落规则(无存储值 → 系统偏好),
@@ -164,7 +174,7 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 				<DropdownMenu>
 					<DropdownMenuTrigger
 						aria-label="用户菜单"
-						className="flex cursor-pointer items-center gap-2 rounded-lg px-1.5 py-1 outline-none transition-colors duration-150 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/40"
+						className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 outline-none transition-colors duration-150 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/40"
 					>
 						<Avatar name={user.name || user.email} size="md" aria-hidden />
 						<span className="hidden max-w-32 truncate text-sm sm:block">{user.name || user.email}</span>

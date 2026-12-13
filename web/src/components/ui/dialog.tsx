@@ -94,7 +94,7 @@ function DialogFooter({ className, children, ...props }: React.ComponentProps<"d
 		<div
 			data-slot="dialog-footer"
 			className={cn(
-				"-mx-6 -mb-6 mt-0 flex flex-col-reverse gap-2 rounded-b-lg border-t border-border bg-secondary/40 px-6 py-4 sm:flex-row sm:justify-end",
+				"-mx-6 -mb-6 mt-0 flex flex-col-reverse gap-2 rounded-b-md border-t border-border bg-secondary/40 px-6 py-4 sm:flex-row sm:justify-end",
 				className,
 			)}
 			{...props}

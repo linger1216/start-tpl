@@ -238,7 +238,7 @@ export function SortableTree<T extends SortableTreeNode>({
 							}
 						}}
 						className={cn(
-							"group relative flex items-center gap-1.5 rounded-lg border border-transparent py-1.5 pr-1.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring/40",
+							"group relative flex items-center gap-1.5 rounded-md border border-transparent py-1.5 pr-1.5 outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-ring/40",
 							selectedId === node.id
 								? "border-primary/40 bg-primary/8 after:absolute after:left-0 after:top-1 after:bottom-1 after:w-0.5 after:rounded-full after:bg-primary after:content-['']"
 								: "hover:border-hue-blue-line hover:bg-hover",

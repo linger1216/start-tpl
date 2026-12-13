@@ -102,12 +102,25 @@ export function DataTable<TRow extends TableRowData>({
 						<TableRow
 							key={row.id}
 							className={`${onRowClick ? "cursor-pointer" : ""} ${rowClassName?.(row.original) ?? ""}`}
+							tabIndex={onRowClick ? 0 : undefined}
 							onClick={
 								onRowClick
 									? (event) => {
 											// 行内按钮/链接自己处理点击,别把「进详情」也触发一遍。
 											if ((event.target as HTMLElement).closest("button, a")) return;
 											onRowClick(row.original);
+										}
+									: undefined
+							}
+							onKeyDown={
+								onRowClick
+									? (event) => {
+											// 只响应行本身;行内控件的 Enter/空格 归控件。
+											if (event.target !== event.currentTarget) return;
+											if (event.key === "Enter" || event.key === " ") {
+												event.preventDefault();
+												onRowClick(row.original);
+											}
 										}
 									: undefined
 							}

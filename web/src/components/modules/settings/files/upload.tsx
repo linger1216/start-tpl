@@ -184,7 +184,7 @@ export function SettingsFilesUpload({
 							{/* 队列自己滚(弹窗本身不滚) */}
 							<ul className="max-h-48 space-y-1 overflow-auto pr-1">
 								{items.map((item) => (
-									<li key={item.id} className="flex items-center gap-2 rounded-lg bg-secondary px-2.5 py-1.5">
+									<li key={item.id} className="flex items-center gap-2 rounded-md bg-secondary px-2.5 py-1.5">
 										<FileText className="size-3.5 shrink-0 text-muted-foreground" />
 										<span className="min-w-0 flex-1 truncate text-xs text-foreground">{item.file.name}</span>
 										<span className="shrink-0 text-xs text-muted-foreground tabular-nums">

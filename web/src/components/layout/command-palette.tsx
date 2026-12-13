@@ -156,7 +156,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
-				className="sm:max-w-3xl gap-3 bg-popover p-0 shadow-raise-3 overflow-hidden rounded-xl"
+				className="grid max-h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden rounded-xl bg-popover p-0 shadow-raise-3 sm:max-w-3xl"
 				aria-describedby={undefined}
 			>
 				<DialogTitle className="sr-only">快捷键面板</DialogTitle>
@@ -180,7 +180,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 						className="h-8 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
 					/>
 				</div>
-				<ul ref={listRef} className="max-h-120 overflow-auto py-1" aria-label="可跳转菜单项">
+				<ul ref={listRef} className="max-h-120 min-h-0 overflow-auto py-1" aria-label="可跳转菜单项">
 					{grouped.rows.length === 0 ? (
 						<li className="flex flex-col items-center gap-2 px-4 py-10">
 							<span

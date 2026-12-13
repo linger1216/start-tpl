@@ -61,7 +61,7 @@ export function SettingsTagsForm({
 }) {
 	if (!node) {
 		return (
-			<div className="flex h-full min-h-40 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+			<div className="flex h-full min-h-40 items-center justify-center rounded-md border border-dashed border-border text-sm text-muted-foreground">
 				左侧选一个标签节点,这里直接改它的名称 / 取值 / 含义
 			</div>
 		);

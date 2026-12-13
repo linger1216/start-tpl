@@ -62,7 +62,7 @@ export function PolicyContextBlock({
 	return (
 		<div
 			className={cn(
-				"flex flex-col rounded-lg border border-border/60 bg-muted/30",
+				"flex flex-col rounded-md border border-border/60 bg-muted/30",
 				density === "roomy" ? "gap-3 p-3" : "gap-2 p-2.5",
 				className,
 			)}

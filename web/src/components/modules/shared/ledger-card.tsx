@@ -107,7 +107,7 @@ export function SelectionBar({
 	if (count === 0) return null;
 
 	return (
-		<div className="flex shrink-0 items-center justify-between gap-3 rounded-lg border border-border bg-brand-faint px-3 py-2">
+		<div className="flex shrink-0 items-center justify-between gap-3 rounded-md border border-border bg-brand-faint px-3 py-2">
 			<span className="text-xs text-foreground">
 				已选 <span className="font-semibold tabular-nums">{count}</span> {unit}
 				<span className="ml-2 text-muted-foreground">

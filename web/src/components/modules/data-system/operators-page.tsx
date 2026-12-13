@@ -306,7 +306,7 @@ function OperatorPreview({ operator }: { operator: OperatorDef }) {
 					{toApiError(preview.error).message}
 				</p>
 			) : null}
-			<div className="overflow-hidden rounded-lg border border-border">
+			<div className="overflow-hidden rounded-md border border-border">
 				<div
 					className="grid items-center gap-2 border-b border-border bg-card px-2.5 py-1.5 text-xs font-medium tracking-[0.05em] text-muted-foreground"
 					style={{ gridTemplateColumns: template }}

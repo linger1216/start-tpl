@@ -219,11 +219,11 @@ export function SettingsDataScopePreviewDialog({
 				</DialogHeader>
 
 				{error ? (
-					<div className="rounded-lg border border-border bg-muted/30 p-4 text-sm text-destructive">
+					<div className="rounded-md border border-border bg-muted/30 p-4 text-sm text-destructive">
 						算不出来:{error instanceof Error ? error.message : toApiError(error).message}
 					</div>
 				) : !data ? (
-					<div className="rounded-lg border border-border bg-muted/30 p-4 text-sm text-muted-foreground">正在算…</div>
+					<div className="rounded-md border border-border bg-muted/30 p-4 text-sm text-muted-foreground">正在算…</div>
 				) : (
 					<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
 						{canPreviewOthers ? (
@@ -239,7 +239,7 @@ export function SettingsDataScopePreviewDialog({
 							</div>
 						) : null}
 						{/* ① 结论带:一行看完整张表的结论 */}
-						<div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-lg border border-border bg-muted/30 px-3 py-2.5">
+						<div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-md border border-border bg-muted/30 px-3 py-2.5">
 							<div className="flex items-baseline gap-2">
 								<span className="text-2xl font-semibold tabular-nums text-foreground">{visible}</span>
 								<span className="text-xs text-muted-foreground">/ {data.total} 行可见</span>
@@ -280,7 +280,7 @@ export function SettingsDataScopePreviewDialog({
 						</div>
 
 						{/* ② 判断依据:规则长什么样 + 按谁算 + 引擎真跑的 SQL */}
-						<div className="grid gap-3 rounded-lg border border-border p-3 md:grid-cols-2">
+						<div className="grid gap-3 rounded-md border border-border p-3 md:grid-cols-2">
 							<div className="flex min-w-0 flex-col gap-1.5">
 								<span className="text-xs font-medium text-muted-foreground">数据判断依据</span>
 								<span translate="no" className="font-mono text-xs break-all text-foreground">
@@ -310,7 +310,7 @@ export function SettingsDataScopePreviewDialog({
 									<>
 										<pre
 											translate="no"
-											className="code-block max-h-32 rounded-lg bg-muted p-2 leading-relaxed break-all text-foreground"
+											className="code-block max-h-32 rounded-md bg-muted p-2 leading-relaxed break-all text-foreground"
 										>
 											{`-- 数出「能看到几行」\n${sql.count.text}\n-- 参数\n${sql.count.params.map((value, index) => `?${index + 1} = ${paramText(value)}`).join("\n") || "(无)\n"}\n\n-- 贴出这些行\n${sql.rows.text}\n-- 参数\n${sql.rows.params.map((value, index) => `?${index + 1} = ${paramText(value)}`).join("\n") || "(无)"}`}
 										</pre>
@@ -337,7 +337,7 @@ export function SettingsDataScopePreviewDialog({
 								</span>
 							</div>
 							{rows.length > 0 ? (
-								<div className="max-h-[42vh] overflow-auto rounded-lg border border-border">
+								<div className="max-h-[42vh] overflow-auto rounded-md border border-border">
 									<Table className="text-xs">
 										<TableHeader>
 											<TableRow>
@@ -368,7 +368,7 @@ export function SettingsDataScopePreviewDialog({
 									</Table>
 								</div>
 							) : (
-								<div className="flex flex-1 flex-col gap-1.5 rounded-lg border border-hue-amber-fg bg-hue-amber-soft px-3 py-2.5">
+								<div className="flex flex-1 flex-col gap-1.5 rounded-md border border-hue-amber-fg bg-hue-amber-soft px-3 py-2.5">
 									<span className="text-sm font-medium text-hue-amber-fg">一行都没有显示 —— 原因:</span>
 									<ul className="list-disc space-y-1 pl-5 text-xs text-hue-amber-fg">
 										{emptyReasons({

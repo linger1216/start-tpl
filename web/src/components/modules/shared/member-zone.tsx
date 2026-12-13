@@ -142,7 +142,7 @@ export function MemberZone<T extends MemberZoneRow>({
 							filtered.map((member) => (
 								<li
 									key={member.id}
-									className="flex items-center justify-between gap-2 rounded-lg border border-border bg-card px-2.5 py-1.5"
+									className="flex items-center justify-between gap-2 rounded-md border border-border bg-card px-2.5 py-1.5"
 								>
 									<div className="min-w-0 flex flex-wrap flex-1 items-center gap-3">
 										<div className="truncate text-xs">{member.userName || member.userEmail}</div>

@@ -156,7 +156,7 @@ export function MultiSelect({
 						<div
 							key={option.value}
 							className={cn(
-								"flex items-center gap-2 rounded-lg px-1.5 py-1 transition-colors",
+								"flex items-center gap-2 rounded-md px-1.5 py-1 transition-colors",
 								disabled ? "opacity-50" : "hover:bg-hover",
 							)}
 						>

@@ -72,7 +72,7 @@ export function SettingsParametersDetail({
 						) : (
 							<pre
 								translate="no"
-								className="code-block max-h-72 rounded-lg bg-muted p-3 leading-relaxed break-all text-foreground"
+								className="code-block max-h-72 rounded-md bg-muted p-3 leading-relaxed break-all text-foreground"
 							>
 								{row.value === "" ? "(空)" : row.value}
 							</pre>

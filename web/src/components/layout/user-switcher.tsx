@@ -176,7 +176,7 @@ export function UserSwitcher({ currentUser }: { currentUser: { id: string; name:
 												key={user.id}
 												disabled={pending || isSelf}
 												onClick={() => void switchTo(user.id)}
-												className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left transition-colors duration-150 hover:bg-hover disabled:cursor-default disabled:opacity-60"
+												className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors duration-150 hover:bg-hover disabled:cursor-default disabled:opacity-60"
 											>
 												<span className="min-w-0 flex-1 truncate text-sm">{user.name || user.email}</span>
 												{isSelf ? <Tag variant="outline">当前</Tag> : null}

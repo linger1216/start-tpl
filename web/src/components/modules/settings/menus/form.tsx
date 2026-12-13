@@ -84,7 +84,7 @@ export function SettingsMenusForm({
 
 	if (!node) {
 		return (
-			<div className="flex h-full min-h-40 items-center justify-center rounded-lg border border-dashed border-border text-sm text-muted-foreground">
+			<div className="flex h-full min-h-40 items-center justify-center rounded-md border border-dashed border-border text-sm text-muted-foreground">
 				左侧选一个菜单,这里直接改它的名称 / 路径 / 图标
 			</div>
 		);
@@ -142,7 +142,7 @@ export function SettingsMenusForm({
 			</DetailRow>
 
 			{detailRecordId ? (
-				<div className="rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-2 text-xs text-muted-foreground">
+				<div className="rounded-md border border-primary/30 bg-primary/5 px-2.5 py-2 text-xs text-muted-foreground">
 					这是<span className="mx-0.5 font-medium text-primary">参数化菜单</span>:点它会打开记录
 					<span className="mx-0.5 font-mono text-foreground">{detailRecordId}</span>
 					的明细页。关联由对应的业务页维护,这里只展示。

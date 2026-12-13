@@ -131,7 +131,7 @@ function TaskWorkflowGraph({
 	const width = Math.max(200, dimensions.width ?? 0);
 	const height = Math.max(106, dimensions.height ?? 0);
 	return (
-		<div className="flex min-w-0 justify-center rounded-lg border bg-muted/20">
+		<div className="flex min-w-0 justify-center rounded-md border bg-muted/20">
 			<svg
 				role="img"
 				aria-label="流程状态图"
