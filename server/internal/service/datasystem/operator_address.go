@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gogf/gf/v2/os/gctx"
@@ -73,15 +74,38 @@ func standardizeAddress(address string) (map[string]string, error) {
 	if address == "" {
 		return nil, nil
 	}
+	url, err := addressServiceURL()
+	if err != nil {
+		return nil, err
+	}
+	return standardizeAddressAt(url, address)
+}
+
+// 地址标准化一轮要调用几万次,不能每次都查参数表;配置改完最多等这么久生效。
+const addressURLTTL = 30 * time.Second
+
+var (
+	addressURLMu     sync.Mutex
+	addressURLCached string
+	addressURLAt     time.Time
+)
+
+func addressServiceURL() (string, error) {
+	addressURLMu.Lock()
+	defer addressURLMu.Unlock()
+	if addressURLCached != "" && time.Since(addressURLAt) < addressURLTTL {
+		return addressURLCached, nil
+	}
 	url, err := para.ByKey(gctx.New(), addressServiceURLKey)
 	if err != nil {
-		return nil, fmt.Errorf("读取地址标准化服务地址失败:%w", err)
+		return "", fmt.Errorf("读取地址标准化服务地址失败:%w", err)
 	}
 	url = strings.TrimSpace(url)
 	if url == "" {
-		return nil, fmt.Errorf("未配置地址标准化服务地址,请在「参数管理」设置 %s", addressServiceURLKey)
+		return "", fmt.Errorf("未配置地址标准化服务地址,请在「参数管理」设置 %s", addressServiceURLKey)
 	}
-	return standardizeAddressAt(url, address)
+	addressURLCached, addressURLAt = url, time.Now()
+	return url, nil
 }
 
 // standardizeAddressAt 是去掉配置读取的部分,便于用 httptest 测解析与错误分支。

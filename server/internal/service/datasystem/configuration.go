@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -132,6 +133,7 @@ func SavePipeline(ctx context.Context, actor Actor, item Pipeline) (Pipeline, er
 	if item.Steps == nil {
 		item.Steps = []Step{}
 	}
+	expandPipelineOutputFields(source.Config, item.Steps, &item.Output)
 	if err = ValidatePipeline(source.Config, item.Steps, item.Output); err != nil {
 		return Pipeline{}, configError(err)
 	}
@@ -216,18 +218,91 @@ func SaveMapping(ctx context.Context, actor Actor, item Mapping) (Mapping, error
 		return Mapping{}, err
 	}
 	data := do.DataMapping{Name: item.Name, PipelineId: item.PipelineID, TargetSubjectType: item.TargetSubjectType, MappingJson: string(document), Status: item.Status, UpdatedBy: actor.ID}
-	if item.ID == "" {
+	creating := item.ID == ""
+	var previous Mapping
+	if creating {
 		item.ID = ids.New()
 		data.Id, data.CreatedBy = item.ID, actor.ID
-		_, err = dao.DataMapping.Ctx(ctx).Data(data).Insert()
-	} else if _, err = GetMapping(ctx, actor, item.ID); err == nil {
-		_, err = dao.DataMapping.Ctx(ctx).Where("id", item.ID).Data(data).Update()
+	} else if previous, err = GetMapping(ctx, actor, item.ID); err != nil {
+		return Mapping{}, err
 	}
+	// 映射写入的字段必须先在主体类型里有定义:把业务键和中文名一起补上,
+	// 否则档案只剩英文键,清单列和再次编辑时就会中英文混杂。
+	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if err := ensureSubjectTypeFields(ctx, tx, actor.ID, item.TargetSubjectType, mappingSubjectFields(pipeline.Output, item.Mapping)); err != nil {
+			return err
+		}
+		if creating {
+			_, err := dao.DataMapping.Ctx(ctx).TX(tx).Data(data).Insert()
+			return err
+		}
+		_, err := dao.DataMapping.Ctx(ctx).TX(tx).Where("id", item.ID).Data(data).Update()
+		return err
+	})
 	if err != nil {
 		return Mapping{}, err
 	}
+	if item.Status != 1 ||
+		(previous.ID != "" && mappingMode(previous.Mapping) == mappingModeLink && mappingMode(item.Mapping) != mappingModeLink) {
+		// 停用或改成复制字段后,这条映射不再产生关联,旧关联一并清掉。
+		if _, cleanupErr := dao.DataSubjectRecordLink.Ctx(ctx).Where("mapping_id", item.ID).Unscoped().Delete(); cleanupErr != nil {
+			return Mapping{}, cleanupErr
+		}
+	}
 	clearSyncFingerprint(ctx, pipeline.SourceID)
 	return GetMapping(ctx, actor, item.ID)
+}
+
+// mappingSubjectFields 把映射用到的目标业务键整理成主体字段定义。
+// 中文名和类型取自治理输出,所以映射保存后档案里不会再出现只有英文键的字段。
+func mappingSubjectFields(output OutputSchema, mapping MappingConfig) []SubjectFieldSchema {
+	fields := make(map[string]OutputField, len(output.Fields))
+	for _, field := range output.Fields {
+		fields[field.Key] = field
+	}
+	sources := make(map[string]string)
+	for target, rule := range mapping.FieldMap {
+		sources[target] = rule.From
+	}
+	for _, strategy := range mapping.MatchStrategies {
+		for target, from := range strategy.Match {
+			sources[target] = from
+		}
+	}
+	keys := make([]string, 0, len(sources))
+	for target := range sources {
+		keys = append(keys, target)
+	}
+	// 按治理输出的顺序排,新字段追加到主体类型时才和源数据同序。
+	order := make(map[string]int, len(fields))
+	for index, field := range output.Fields {
+		order[field.Key] = index
+	}
+	sort.Slice(keys, func(left, right int) bool {
+		leftOrder, leftOK := order[sources[keys[left]]]
+		rightOrder, rightOK := order[sources[keys[right]]]
+		if leftOK != rightOK {
+			return leftOK
+		}
+		if leftOK && leftOrder != rightOrder {
+			return leftOrder < rightOrder
+		}
+		return keys[left] < keys[right]
+	})
+	additions := make([]SubjectFieldSchema, 0, len(keys))
+	for _, target := range keys {
+		source, exists := fields[sources[target]]
+		label := target
+		if exists && source.Label != "" {
+			label = source.Label
+		}
+		fieldType := "text"
+		if exists && source.Type != "" {
+			fieldType = source.Type
+		}
+		additions = append(additions, SubjectFieldSchema{Key: target, Label: label, Type: fieldType, Fixed: true})
+	}
+	return additions
 }
 
 func RemoveSources(ctx context.Context, actor Actor, ids []string) (int, error) {
@@ -257,10 +332,18 @@ func RemovePipelines(ctx context.Context, actor Actor, ids []string) (int, error
 }
 
 func RemoveMappings(ctx context.Context, actor Actor, ids []string) (int, error) {
-	return removeDataRecords(ctx, ids, dao.DataMapping.Ctx, func(ctx context.Context, id string) error {
+	removed, err := removeDataRecords(ctx, ids, dao.DataMapping.Ctx, func(ctx context.Context, id string) error {
 		_, err := GetMapping(ctx, actor, id)
 		return err
 	})
+	if err != nil || removed == 0 {
+		return removed, err
+	}
+	// 关联是映射算出来的派生数据,映射没了就不该继续挂在档案上。
+	if _, err = dao.DataSubjectRecordLink.Ctx(ctx).WhereIn("mapping_id", ids).Unscoped().Delete(); err != nil {
+		return 0, err
+	}
+	return removed, nil
 }
 
 func requireNoConfigReferences(model *gdb.Model, foreignKey, id, label string) error {

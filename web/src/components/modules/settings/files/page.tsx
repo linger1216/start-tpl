@@ -150,7 +150,7 @@ export function SettingsFilesPage() {
 		[canRemove, handleDownload, selected, toggleOne, toggleMany],
 	);
 
-	const { table, persistColumns } = useLedgerTable({
+	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns,
 		data: filtered,
 		getRowId: (row) => row.id,
@@ -231,6 +231,7 @@ export function SettingsFilesPage() {
 				busy={listQuery.isFetching}
 				emptyText={listQuery.isError ? "读取失败,请重试" : "还没有文件,点右上角上传一个"}
 				table={table}
+				onColumnSizingChange={persistColumnSizing}
 				rowClassName={(row) => (selected.has(row.id) ? "bg-brand-faint" : undefined)}
 			>
 				{/* 批量操作条:只在选中时出现,长在表格正上方(动作与选择对象挨着) */}

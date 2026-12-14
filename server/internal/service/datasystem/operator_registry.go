@@ -315,14 +315,30 @@ func normalizeDateLayout(value string, layouts []string) (string, error) {
 // `2024-11-19 09:30` → `2024-11-1909:30`,`...+08:00` → `...0008:00`。
 // 解析前把这两处补回来,链上先清洗再标准化也能用。
 var (
-	dateWithoutSpacePattern = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})(\d{2}:\d{2}(?::\d{2})?)$`)
-	dateLostOffsetPattern   = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\d{2}:\d{2})$`)
-	chineseDatePattern      = strings.NewReplacer("年", "-", "月", "-", "日", "")
+	dateSplitPattern      = regexp.MustCompile(`^(\d{4}[-/]\d{1,2}[-/])(.+)$`)
+	timeOnlyPattern       = regexp.MustCompile(`^\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?$`)
+	dateLostOffsetPattern = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\d{2}:\d{2})$`)
+	chineseDatePattern    = strings.NewReplacer("年", "-", "月", "-", "日", "")
 )
 
 func repairDateFormat(value string) string {
-	if match := dateWithoutSpacePattern.FindStringSubmatch(value); match != nil {
-		value = match[1] + " " + match[2]
+	// 日期和被删掉空白的时分秒粘在一起:按 2 位/1 位日号各试一次,能解析才算。
+	if match := dateSplitPattern.FindStringSubmatch(value); match != nil {
+		rest := match[2]
+		for _, dayLen := range []int{2, 1} {
+			if len(rest) <= dayLen {
+				continue
+			}
+			day, tail := rest[:dayLen], rest[dayLen:]
+			if !timeOnlyPattern.MatchString(tail) {
+				continue
+			}
+			candidate := match[1] + day + " " + tail
+			if _, err := dateparse.ParseIn(candidate, time.Local); err == nil {
+				value = candidate
+				break
+			}
+		}
 	}
 	if match := dateLostOffsetPattern.FindStringSubmatch(value); match != nil {
 		value = match[1] + "+" + match[2]

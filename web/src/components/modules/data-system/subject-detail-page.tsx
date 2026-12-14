@@ -22,8 +22,9 @@ import { toApiError } from "#/lib/api/error";
 import { maskValue } from "#/lib/mask";
 import { formatLocalDateTime } from "#/lib/time";
 import { fieldValueText } from "./editor-kit";
+import { LinkedRecords } from "./linked-records";
 import { FieldProvenance } from "./provenance";
-import { RelatedDataView, SubjectRelationsView } from "./subject-relations";
+import { SubjectRelationsView } from "./subject-relations";
 import { SubjectEditor } from "./subjects-page";
 
 const SUBJECT_NAME_HISTORY = "subjectName";
@@ -148,49 +149,51 @@ export function SubjectDetailPage({ id }: { id: string }) {
 				{profile.isError ? <Alert variant="danger">{toApiError(profile.error).message}</Alert> : null}
 				{profile.isPending ? <Spinner className="size-4" /> : null}
 				{data ? (
-					<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
-						<section className="min-w-0 rounded-xl border border-border bg-card p-4">
-							{groups.length ? (
-								<Tabs variant="card" defaultValue={groups[0].key}>
-									<TabsList className="flex-wrap">
+					<>
+						<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
+							<section className="min-w-0 rounded-xl border border-border bg-card p-4">
+								{groups.length ? (
+									<Tabs variant="card" defaultValue={groups[0].key}>
+										<TabsList className="flex-wrap">
+											{groups.map((group) => (
+												<TabsTrigger key={group.key} value={group.key}>
+													{group.name}
+													<span className="ml-1.5 text-xs text-muted-foreground tabular-nums">
+														{group.fields.length}
+													</span>
+												</TabsTrigger>
+											))}
+										</TabsList>
 										{groups.map((group) => (
-											<TabsTrigger key={group.key} value={group.key}>
-												{group.name}
-												<span className="ml-1.5 text-xs text-muted-foreground tabular-nums">{group.fields.length}</span>
-											</TabsTrigger>
+											<TabsContent key={group.key} value={group.key} className="pt-3">
+												<FieldGrid
+													fields={group.fields}
+													subjectId={id}
+													maskedKeys={maskedKeys}
+													onHistory={(field) => setHistoryField(field)}
+												/>
+											</TabsContent>
 										))}
-									</TabsList>
-									{groups.map((group) => (
-										<TabsContent key={group.key} value={group.key} className="pt-3">
-											<FieldGrid
-												fields={group.fields}
-												subjectId={id}
-												maskedKeys={maskedKeys}
-												onHistory={(field) => setHistoryField(field)}
-											/>
-										</TabsContent>
-									))}
-								</Tabs>
-							) : (
-								<p className="rounded-md border border-dashed border-border-strong px-3 py-6 text-center text-sm text-muted-foreground">
-									这份档案还没有字段,导入数据后这里会出现。
-								</p>
-							)}
-						</section>
-						<aside className="space-y-4">
-							<section className="rounded-xl border border-border bg-card p-4">
-								<RelatedDataView id={id} />
+									</Tabs>
+								) : (
+									<p className="rounded-md border border-dashed border-border-strong px-3 py-6 text-center text-sm text-muted-foreground">
+										这份档案还没有字段,导入数据后这里会出现。
+									</p>
+								)}
 							</section>
-							<section className="rounded-xl border border-border bg-card p-4">
-								<div className="mb-2 text-xs font-medium text-muted-foreground">档案信息</div>
-								<dl className="space-y-2 text-sm">
-									<InfoRow label="主体类型" value={typeText || "—"} />
-									<InfoRow label="字段数" value={`${fieldCount} 个`} />
-									<InfoRow label="更新时间" value={formatLocalDateTime(data.updatedAt) || "—"} />
-								</dl>
-							</section>
-						</aside>
-					</div>
+							<aside className="space-y-4">
+								<section className="rounded-xl border border-border bg-card p-4">
+									<div className="mb-2 text-xs font-medium text-muted-foreground">档案信息</div>
+									<dl className="space-y-2 text-sm">
+										<InfoRow label="主体类型" value={typeText || "—"} />
+										<InfoRow label="字段数" value={`${fieldCount} 个`} />
+										<InfoRow label="更新时间" value={formatLocalDateTime(data.updatedAt) || "—"} />
+									</dl>
+								</section>
+							</aside>
+						</div>
+						<LinkedRecords subjectId={id} />
+					</>
 				) : null}
 			</div>
 			{historyField ? (

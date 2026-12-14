@@ -303,12 +303,13 @@ type DataSubject struct {
 }
 
 type DataSubjectInput struct {
-	SubjectName string          `json:"subjectName" p:"主体名称" v:"required|max-length:128"`
 	SubjectType string          `json:"subjectType" p:"主体类型" v:"required|max-length:36"`
 	Attrs       json.RawMessage `json:"attrs" p:"档案字段"`
 	// RemoveAttrs 是要删掉的字段键;传入的属性表只表示要改哪些,不算删除。
 	RemoveAttrs []string `json:"removeAttrs" p:"删除的字段"`
-	Status      *int     `json:"status" p:"状态" v:"in:0,1"`
+	// Fields 是这类主体的字段定义;随档案一起改,保证清单列与字段结构同步。
+	Fields []datasystem.SubjectFieldSchema `json:"fields" p:"字段定义"`
+	Status *int                            `json:"status" p:"状态" v:"in:0,1"`
 }
 
 type ListDataSubjectsReq struct {
@@ -319,6 +320,15 @@ type ListDataSubjectsReq struct {
 type ListDataSubjectsRes struct {
 	Rows  []DataSubject `json:"rows"`
 	Total int           `json:"total"`
+}
+
+// ListDataSubjectCountsReq 给数据流程页用:只返回每类档案的数量与唯一 id,不拉全量档案。
+type ListDataSubjectCountsReq struct {
+	g.Meta `path:"/data-subjects/counts" method:"get" tags:"DataSystem" summary:"主体档案数量汇总"`
+}
+
+type ListDataSubjectCountsRes struct {
+	Rows []datasystem.SubjectTypeCount `json:"rows"`
 }
 
 type GetDataSubjectReq struct {
@@ -429,6 +439,18 @@ type GetDataSubjectRelationsReq struct {
 }
 type GetDataSubjectRelationsRes = datasystem.SubjectRelations
 
+type ListDataSubjectRecordsReq struct {
+	g.Meta   `path:"/data-subjects/{id}/records" method:"get" tags:"DataSystem" summary:"主体档案关联记录"`
+	Id       string `json:"id" in:"path" p:"主体 ID" v:"required|max-length:36"`
+	Page     int    `json:"page" p:"页码" v:"min:1|max:1000000"`
+	PageSize int    `json:"pageSize" p:"每页条数" v:"min:1|max:100"`
+}
+
+type ListDataSubjectRecordsRes struct {
+	Rows  []datasystem.SubjectRecord `json:"rows"`
+	Total int                        `json:"total"`
+}
+
 type GetDataSubjectProfileReq struct {
 	g.Meta `path:"/data-subjects/{id}/profile" method:"get" tags:"DataSystem" summary:"主体档案按来源分组的字段"`
 	Id     string `json:"id" in:"path" p:"主体 ID" v:"required|max-length:36"`
@@ -463,9 +485,18 @@ type ListDataSyncRunsRes struct {
 	Total int           `json:"total"`
 }
 
+type ListActiveSubjectSyncRunsReq struct {
+	g.Meta      `path:"/data-source-syncs/active" method:"get" tags:"DataSystem" summary:"主体建档中的同步任务"`
+	SubjectType string `json:"subjectType" in:"query" p:"主体类型" v:"required|max-length:64"`
+}
+type ListActiveSubjectSyncRunsRes struct {
+	Rows []DataSyncRun `json:"rows"`
+}
+
 type RequestDataSourceSyncReq struct {
-	g.Meta `path:"/data-sources/{id}/syncs" method:"post" tags:"DataSystem" summary:"立即同步"`
-	Id     string `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
+	g.Meta    `path:"/data-sources/{id}/syncs" method:"post" tags:"DataSystem" summary:"立即同步"`
+	Id        string `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
+	MappingId string `json:"mappingId" p:"映射 ID" v:"max-length:36"`
 }
 type RequestDataSourceSyncRes = DataSyncRun
 

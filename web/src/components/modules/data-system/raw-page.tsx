@@ -27,6 +27,7 @@ import { useHasPerm } from "#/hooks/use-perms";
 import { type DataSource, dataApi, type RawRecordRow } from "#/lib/api/data-system";
 import { toApiError, toastApiError } from "#/lib/api/error";
 import { createAppColumnHelper } from "#/lib/table";
+import { ArrayCellValue } from "./array-cell";
 import { DataEditorDialog } from "./editor-kit";
 import { RawImportDialog } from "./raw-import-dialog";
 
@@ -169,17 +170,13 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 		rows.map((row) => Object.fromEntries(source.config.fields.map((field) => [field.key, row.cells[field.key] ?? ""])));
 
 	const col = createAppColumnHelper<RawRecordRow>();
-	const { table, persistColumns } = useLedgerTable({
+	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns: [
 			...source.config.fields.map((field) =>
 				col.display({
 					id: field.key,
 					header: field.label,
-					cell: ({ row }) => (
-						<span className="block max-w-56 truncate" title={row.original.cells[field.key] ?? ""}>
-							{row.original.cells[field.key] ?? ""}
-						</span>
-					),
+					cell: ({ row }) => <ArrayCellValue value={row.original.cells[field.key] ?? ""} />,
 				}),
 			),
 			col.display({
@@ -331,6 +328,7 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 							: "还没有原始数据 —— 点「同步」从数据源拉取"
 				}
 				table={table}
+				onColumnSizingChange={persistColumnSizing}
 			/>
 
 			{form && (!form.id || editing) ? (
@@ -356,7 +354,13 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 					<div>
 						{source.config.fields.map((field) => (
 							<DetailRow key={field.key} label={field.label}>
-								<span className="wrap-break-word">{viewing.cells[field.key] || "—"}</span>
+								<span className="wrap-break-word">
+									{viewing.cells[field.key] ? (
+										<ArrayCellValue value={viewing.cells[field.key]} limit={Number.MAX_SAFE_INTEGER} />
+									) : (
+										"—"
+									)}
+								</span>
 							</DetailRow>
 						))}
 					</div>

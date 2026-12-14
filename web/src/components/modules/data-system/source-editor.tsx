@@ -40,10 +40,19 @@ const ExcelHeaderImportDialog = lazy(() =>
 	})),
 );
 
-/** 编辑中的有效列:比后端的 SourceField 多一个「业务键是否被手改过」,决定要不要继续自动生成。 */
-type SourceFieldDraft = SourceField & { keyEdited: boolean };
+/** 编辑中的有效列。 */
+type SourceFieldDraft = SourceField;
 
-const emptyField = (): SourceFieldDraft => ({ key: "", label: "", keyEdited: false });
+/** 旧版 Excel 字段把表头存在 label、拼音存在 key;打开时迁成「表头=key」。 */
+function migrateExcelField(type: SourceType | undefined, field: SourceField): SourceField {
+	if (type !== "excel") return field;
+	const key = field.key.trim();
+	const label = field.label.trim();
+	if (label && key && key !== label && pinyinKey(label) === key) return { key: label, label };
+	return field;
+}
+
+const emptyField = (): SourceFieldDraft => ({ key: "", label: "" });
 
 const SOURCE_TYPES: Array<{ value: SourceType; label: string; hint: string; Icon: typeof Database }> = [
 	{ value: "excel", label: "Excel 工作表", hint: "手工上传工作簿导入", Icon: FileSpreadsheet },
@@ -294,7 +303,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 		schedule: initial?.config.schedule ?? emptySchedule(),
 	}));
 	const [fields, setFields] = useState<RuleRow<SourceFieldDraft>[]>(() =>
-		(initial?.config.fields ?? []).map((field) => ruleRow({ ...field, keyEdited: Boolean(field.key) })),
+		(initial?.config.fields ?? []).map((field) => ruleRow(migrateExcelField(initial?.sourceType, field))),
 	);
 	const [headerImportOpen, setHeaderImportOpen] = useState(false);
 	/** 最近一次试调结果;只用于展示与回填,不参与保存。 */
@@ -335,11 +344,10 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 				if (!key) throw new Error(`第 ${n} 个字段的${headerLabel}不能为空`);
 				return { key, label: data.label.trim() || key };
 			}
-			if (!data.label.trim()) throw new Error(`第 ${n} 个字段的${headerLabel}不能为空`);
-			// 业务键由字段名自动转拼音,界面不再让人维护它。
-			const key = data.key.trim() || pinyinKey(data.label.trim());
-			if (!key) throw new Error(`第 ${n} 个字段的名称无法生成业务键`);
-			return { key, label: data.label.trim() };
+			const key = data.key.trim();
+			if (!key) throw new Error(`第 ${n} 个字段的${headerLabel}不能为空`);
+			// Excel 表头就是业务键;中文名只用于界面展示,留空就显示表头。
+			return { key, label: data.label.trim() || key };
 		});
 		if (type === "excel") {
 			uniqueText(
@@ -364,6 +372,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 					? { excel: { sheet: config.sheet, headerRow: config.headerRow, dataStartRow: config.dataStartRow } }
 					: {}),
 				...(type === "http" ? { http: config.http } : {}),
+				...(type === "database" ? { database: config.database } : {}),
 			},
 		});
 	}
@@ -376,18 +385,10 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 			return;
 		}
 		setSheetNames(result.sheets);
-		const used = new Set<string>();
-		const detected = headers.map((header) => {
-			const base = pinyinKey(header) || "field";
-			let key = base;
-			let suffix = 2;
-			while (used.has(key)) key = `${base}_${suffix++}`;
-			used.add(key);
-			return { key, label: header, keyEdited: false };
-		});
+		// 识别出的表头直接作为业务键,中文名默认同表头。
+		const detected = headers.map((header) => ({ key: header, label: header }));
 		const detectedHeaders = new Set(headers);
 		const kept = fields.filter((row) => !detectedHeaders.has(row.data.label.trim()));
-		for (const row of kept) used.add(row.data.key);
 		setFields([...detected.map(ruleRow), ...kept]);
 		setConfig((current) => ({
 			...current,
@@ -459,7 +460,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 					let key = field;
 					for (let index = 2; used.has(key); index += 1) key = `${field}_${index}`;
 					used.add(key);
-					return ruleRow<SourceFieldDraft>({ key, label: "", keyEdited: true });
+					return ruleRow<SourceFieldDraft>({ key, label: "" });
 				});
 				setFields(detected);
 				addedFields = detected.length;
@@ -491,9 +492,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 			}
 			let added = 0;
 			if (!fields.length && result.columns.length) {
-				const detected = result.columns.map((column) =>
-					ruleRow<SourceFieldDraft>({ key: column, label: "", keyEdited: true }),
-				);
+				const detected = result.columns.map((column) => ruleRow<SourceFieldDraft>({ key: column, label: "" }));
 				setFields(detected);
 				added = detected.length;
 			}
@@ -507,7 +506,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑数据源" : "新建数据源"}
-			description="选一种对接方式，再配置要读取的列；字段名就是导入后显示的名字。"
+			description="选一种对接方式，再配置要读取的列；Excel 表头就是业务键。"
 			onSubmit={saveSource}
 			aside={
 				type === "excel" ? (
@@ -1098,12 +1097,8 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 				<RuleGrid
 					label="有效列"
 					itemLabel="字段"
-					template={
-						type === "excel"
-							? "grid-cols-[1.5rem_minmax(0,1fr)_1.5rem]"
-							: "grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1fr)_1.5rem]"
-					}
-					header={type === "excel" ? [headerLabel] : [headerLabel, "中文名"]}
+					template="grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1fr)_1.5rem]"
+					header={type === "excel" ? [`${headerLabel}（业务键）`, "中文名"] : [headerLabel, "中文名"]}
 					showIndex
 					rows={fields}
 					create={emptyField}
@@ -1125,7 +1120,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 									placeholder={type === "http" ? "属性名，如 name 或 meta.floor" : "列名，如 name"}
 									className="h-8 font-mono"
 									value={field.key}
-									onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
+									onChange={(event) => set({ ...field, key: event.target.value })}
 								/>,
 								<Input
 									key="l"
@@ -1139,15 +1134,20 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 						}
 						return [
 							<Input
-								key="h"
+								key="k"
 								aria-label={`字段 ${n} ${headerLabel}`}
 								placeholder="如 房屋编码"
+								className="h-8 font-mono"
+								value={field.key}
+								onChange={(event) => set({ ...field, key: event.target.value })}
+							/>,
+							<Input
+								key="l"
+								aria-label={`字段 ${n} 中文名`}
+								placeholder={field.key || "可选，默认同表头"}
 								className="h-8"
 								value={field.label}
-								onChange={(event) => {
-									const label = event.target.value;
-									set({ ...field, label, ...(field.keyEdited ? {} : { key: pinyinKey(label) }) });
-								}}
+								onChange={(event) => set({ ...field, label: event.target.value })}
 							/>,
 						];
 					}}
@@ -1157,7 +1157,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 						? "JSON 字段要照接口返回的属性名写，嵌套用点号；中文名只用于界面展示，留空就显示字段名。"
 						: type === "database"
 							? "列名要照数据库里的列写；中文名只用于界面展示，留空就显示列名。"
-							: "字段名就是导入后显示的名字,程序里的字段键按它自动转拼音生成。"}
+							: "第一列填 Excel 表头，表头本身就是业务键；中文名只用于界面展示。"}
 				</p>
 			</section>
 

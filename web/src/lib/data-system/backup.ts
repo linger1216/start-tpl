@@ -46,7 +46,12 @@ export type BackupMapping = {
 	/** 引用的治理流程名称。 */
 	pipelineName: string;
 	targetSubjectType: string;
-	mapping: { matchStrategies: MatchStrategy[]; fieldMap: Record<string, FieldMapping> };
+	mapping: {
+		/** 旧备份没有 mode,按复制字段处理。 */
+		mode?: "copy" | "link";
+		matchStrategies: MatchStrategy[];
+		fieldMap: Record<string, FieldMapping>;
+	};
 	status: 0 | 1;
 };
 
@@ -202,6 +207,7 @@ function parseMapping(raw: unknown, index: number): BackupMapping {
 		pipelineName: text(item.pipelineName, `数据映射「${name}」的治理流程名称`),
 		targetSubjectType: text(item.targetSubjectType, `数据映射「${name}」的主体类型`),
 		mapping: {
+			mode: mapping.mode === "link" ? "link" : "copy",
 			matchStrategies: Array.isArray(mapping.matchStrategies) ? (mapping.matchStrategies as MatchStrategy[]) : [],
 			fieldMap:
 				mapping.fieldMap && typeof mapping.fieldMap === "object"

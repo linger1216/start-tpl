@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import {
 	ChevronDown,
 	ChevronUp,
@@ -13,6 +13,7 @@ import {
 	X,
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrayCellValue } from "#/components/modules/data-system/array-cell";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
@@ -45,6 +46,7 @@ import {
 	newStepDraft,
 	normalizeDraft,
 	type StepDraft,
+	singleInput,
 	withOps,
 } from "#/lib/data-system/pipeline-steps";
 import { newId } from "#/lib/ids";
@@ -97,6 +99,16 @@ function inputOptions(
 /** 这一行会展开成几条扁平步骤(只算已选算子的段)。 */
 function expandedCount(draft: StepDraft) {
 	return draft.ops.filter((op) => op.operatorId).length;
+}
+
+function isJsonArrayText(value: string) {
+	const trimmed = value.trim();
+	if (!trimmed.startsWith("[")) return false;
+	try {
+		return Array.isArray(JSON.parse(trimmed));
+	} catch {
+		return false;
+	}
 }
 
 /** 把每一行草稿展开成扁平步骤;返回的 starts 记录每行首步的下标。 */
@@ -340,6 +352,33 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 	const operatorOptions = operators.map((item) => ({ value: item.id, label: item.name }));
 	const sourceFields = source?.config.fields ?? [];
 	const rawKeys = new Set(sourceFields.map((field) => field.key));
+	// 选算子时要知道源字段是不是数组:取几条真实值判断,数组字段的输出类型自动预填 array。
+	const fieldSampleQueries = useQueries({
+		queries: sourceFields.map((field) => ({
+			...previewApi.fieldValues.queryOptions(basics.sourceId, field.key, 5),
+			enabled: Boolean(basics.sourceId),
+		})),
+	});
+	const arrayFields = new Set<string>();
+	sourceFields.forEach((field, index) => {
+		const values = fieldSampleQueries[index]?.data?.values ?? [];
+		if (values.some(isJsonArrayText)) arrayFields.add(field.key);
+	});
+	const arrayFieldsKey = Array.from(arrayFields).sort().join("|");
+	// 采样回来后,没手改过类型的数组字段行自动预填成 array。
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 只按数组字段集合变化触发
+	useEffect(() => {
+		setSteps((previous) => {
+			let changed = false;
+			const next = previous.map((row) => {
+				const draft = row.data;
+				if (draft.typeEdited || draft.type === "array" || !arrayFields.has(draft.field)) return row;
+				changed = true;
+				return { ...row, data: { ...draft, type: "array" as const } };
+			});
+			return changed ? next : previous;
+		});
+	}, [arrayFieldsKey]);
 
 	/** 选数据源:补默认名称,新建时把源字段铺成步骤行(数据流程页断点预填也走这里)。 */
 	function pickSource(sourceId: string) {
@@ -466,6 +505,7 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 							inputChoices={inputOptions(steps, sourceFields, operatorMap, index)}
 							sourceId={basics.sourceId}
 							rawKeys={rawKeys}
+							arrayFields={arrayFields}
 							chainSteps={chain.steps}
 							first={chain.starts[index] ?? 0}
 							sourceFields={sourceFields}
@@ -483,14 +523,13 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 				</div>
 			</section>
 			<p className="text-xs text-muted-foreground">
-				每一行以源字段为起点，可以按顺序串联多个单进单出的算子；参数留空就用算子默认值。新增算子只需在 Go
-				注册表里加一条。
+				每一行以源字段为起点；单进单出的算子可以继续串联，多输出算子（如地址标准化）只能放在这一行最后。参数留空就用算子默认值。
 			</p>
 		</DataEditorDialog>
 	);
 }
 
-/** 类型选择:四个固定值,铺成小胶囊比下拉省事,一眼能扫到当前选的是哪个。 */
+/** 类型选择:固定几档,铺成小胶囊比下拉省事,一眼能扫到当前选的是哪个。 */
 function TypePills({
 	value,
 	onChange,
@@ -534,6 +573,7 @@ function StepCard({
 	inputChoices,
 	sourceId,
 	rawKeys,
+	arrayFields,
 	chainSteps,
 	first,
 	sourceFields,
@@ -549,6 +589,7 @@ function StepCard({
 	inputChoices: { options: Array<{ value: string; label: string }>; labels: Map<string, string> };
 	sourceId: string;
 	rawKeys: Set<string>;
+	arrayFields: Set<string>;
 	chainSteps: GovernanceStep[];
 	first: number;
 	sourceFields: SourceField[];
@@ -559,14 +600,49 @@ function StepCard({
 	const defs = draft.ops.map((op) => operatorMap.get(op.operatorId));
 	const allChainable = defs.length > 0 && defs.every((def) => chainable(def));
 	const lastDef = defs[defs.length - 1];
+	const canAppend = Boolean(lastDef && chainable(lastDef));
+	const multiOutput = Boolean(lastDef && lastDef.outputs.length > 1);
+	const selectedOutputs = lastDef
+		? multiOutput
+			? lastDef.outputs.filter((slot) => draft.names[slot.key] !== undefined)
+			: lastDef.outputs
+		: [];
+	const remainingOutputs = multiOutput
+		? (lastDef?.outputs ?? []).filter((slot) => draft.names[slot.key] === undefined)
+		: [];
 	const fieldLabel = inputChoices.labels.get(draft.field) ?? draft.field;
 	const inPlace = inPlaceEnabled(draft, operatorMap);
 	const [dragPos, setDragPos] = useState<number | null>(null);
 	const [overPos, setOverPos] = useState<number | null>(null);
 
+	function autoOutputType(field: string, operatorId: string) {
+		if (arrayFields.has(field)) return "array" as const;
+		return (operatorMap.get(operatorId)?.type ?? "text") as StepDraft["type"];
+	}
+
 	function changeOperator(position: number, operatorId: string) {
 		const ops = draft.ops.map((op, cursor) => (cursor === position ? { ...op, operatorId } : op));
-		set(withOps(draft, operatorMap, ops));
+		const next = withOps(draft, operatorMap, ops);
+		const lastOp = ops[ops.length - 1]?.operatorId ?? "";
+		set(draft.typeEdited ? next : { ...next, type: autoOutputType(draft.field, lastOp) });
+	}
+
+	function addOutput(slot: OperatorDef["outputs"][number]) {
+		const label = slot.label;
+		const key = pinyinKey(label) || slot.key;
+		set({
+			...draft,
+			names: { ...draft.names, [slot.key]: label },
+			outputs: { ...draft.outputs, [slot.key]: key },
+		});
+	}
+
+	function removeOutput(slotKey: string) {
+		const outputs = { ...draft.outputs };
+		const names = { ...draft.names };
+		delete outputs[slotKey];
+		delete names[slotKey];
+		set({ ...draft, outputs, names });
 	}
 
 	function moveOperator(from: number, to: number) {
@@ -587,7 +663,11 @@ function StepCard({
 						value={draft.field}
 						options={inputChoices.options}
 						emptyLabel="请选择源字段"
-						onChange={(field) => set(normalizeDraft({ ...draft, field }, operatorMap))}
+						onChange={(field) => {
+							const next = normalizeDraft({ ...draft, field }, operatorMap);
+							const lastOp = draft.ops[draft.ops.length - 1]?.operatorId ?? "";
+							set(draft.typeEdited ? next : { ...next, type: autoOutputType(field, lastOp) });
+						}}
 					/>
 					{sourceId && rawKeys.has(draft.field) ? (
 						<FieldValuePopover sourceId={sourceId} fieldKey={draft.field} label={fieldLabel} />
@@ -663,8 +743,8 @@ function StepCard({
 										label={`步骤 ${index + 1} 的算子 ${position + 1}`}
 										value={op.operatorId || undefined}
 										options={
-											position > 0 && !chainable(def)
-												? operatorOptions.filter((option) => chainable(operatorMap.get(option.value)))
+											position > 0
+												? operatorOptions.filter((option) => singleInput(operatorMap.get(option.value)))
 												: operatorOptions
 										}
 										placeholder="请选择算子"
@@ -744,13 +824,15 @@ function StepCard({
 				<div className="flex items-center gap-1 pl-4">
 					<ActionIconButton
 						label="在这一行追加算子"
-						disabled={!allChainable}
+						disabled={!canAppend}
 						onClick={() => set(withOps(draft, operatorMap, [...draft.ops, newOp()]))}
 					>
 						<Plus className="size-3.5" />
 					</ActionIconButton>
-					{allChainable ? null : (
-						<span className="text-xs text-muted-foreground">多输入或多输出的算子只能单独一行</span>
+					{canAppend ? null : (
+						<span className="text-xs text-muted-foreground">
+							{lastDef && lastDef.outputs.length > 1 ? "多输出算子只能作为这一行的最后一步" : "多输入算子只能单独一行"}
+						</span>
 					)}
 				</div>
 			</div>
@@ -790,32 +872,63 @@ function StepCard({
 							结果写回 <span className="text-foreground">{fieldLabel}</span>
 						</span>
 					) : (
-						lastDef.outputs.map((slot) => {
-							return (
+						<>
+							{selectedOutputs.map((slot) => (
 								<span key={slot.key} className="flex min-w-0 items-center gap-1">
-									{lastDef.outputs.length > 1 ? (
-										<span className="shrink-0 text-xs text-muted-foreground">{slot.label}</span>
-									) : null}
+									{multiOutput ? <span className="shrink-0 text-xs text-muted-foreground">{slot.label}</span> : null}
 									<Input
 										aria-label={`步骤 ${index + 1} 输出·${slot.label}的中文名`}
-										className="h-7 w-40 min-w-0 text-xs"
+										className="h-7 w-32 min-w-0 text-xs"
 										placeholder="中文名"
 										value={draft.names[slot.key] ?? ""}
 										onChange={(event) => {
 											const label = event.target.value;
 											const generated = pinyinKey(label);
-											const outputs = generated ? { ...draft.outputs, [slot.key]: generated } : draft.outputs;
+											const previousKey = pinyinKey(draft.names[slot.key] ?? "") || slot.key;
+											const key = draft.outputs[slot.key] ?? "";
+											const outputs =
+												!key || key === previousKey ? { ...draft.outputs, [slot.key]: generated } : draft.outputs;
 											set({ ...draft, names: { ...draft.names, [slot.key]: label }, outputs });
 										}}
 									/>
+									<Input
+										aria-label={`步骤 ${index + 1} 输出·${slot.label}的业务键`}
+										className="h-7 w-36 min-w-0 font-mono text-xs"
+										placeholder="业务键"
+										value={draft.outputs[slot.key] ?? ""}
+										onChange={(event) =>
+											set({ ...draft, outputs: { ...draft.outputs, [slot.key]: event.target.value } })
+										}
+									/>
+									{multiOutput ? (
+										<ActionIconButton
+											label={`移除输出·${slot.label}`}
+											tone="danger"
+											onClick={() => removeOutput(slot.key)}
+										>
+											<X className="size-3" />
+										</ActionIconButton>
+									) : null}
 								</span>
-							);
-						})
+							))}
+							{remainingOutputs.length ? (
+								<SearchSelect
+									label={`步骤 ${index + 1} 添加输出字段`}
+									value={undefined}
+									options={remainingOutputs.map((slot) => ({ value: slot.key, label: slot.label }))}
+									placeholder="添加输出字段"
+									onValueChange={(key) => {
+										const slot = remainingOutputs.find((item) => item.key === key);
+										if (slot) addOutput(slot);
+									}}
+								/>
+							) : null}
+						</>
 					)}
 					<TypePills
 						value={draft.type}
 						label={`步骤 ${index + 1} 的输出类型`}
-						onChange={(type) => set({ ...draft, type })}
+						onChange={(type) => set({ ...draft, type, typeEdited: true })}
 					/>
 				</div>
 			) : null}
@@ -902,14 +1015,19 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 				title="治理输出（前 10 行数据）"
 				count={previewRows.length}
 				equalColumns={previewFields.length}
+				minColumnWidth={120}
 				header={["", ...previewFields.map((field) => field.label ?? labels.get(field.key) ?? field.key)]}
 				rows={previewRows.map((row, index) => ({
 					key: `${index}`,
 					cells: [
 						<RowIndex key="i" index={index} />,
 						...previewFields.map((field) => (
-							<span key={field.key} className="truncate" title={row[field.key] ?? ""}>
-								{row[field.key] || <span className="text-muted-foreground">—</span>}
+							<span key={field.key} className="min-w-0">
+								{row[field.key] ? (
+									<ArrayCellValue value={row[field.key]} />
+								) : (
+									<span className="text-muted-foreground">—</span>
+								)}
 							</span>
 						)),
 					],

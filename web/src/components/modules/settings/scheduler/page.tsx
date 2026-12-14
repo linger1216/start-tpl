@@ -148,7 +148,7 @@ export function SettingsSchedulerPage() {
 			]),
 		[canManage, toggle.isPending, trigger.isPending, toggle.mutate, trigger.mutate],
 	);
-	const { table, persistColumns } = useLedgerTable({
+	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns,
 		data: filtered,
 		getRowId: (row) => row.id,
@@ -209,6 +209,7 @@ export function SettingsSchedulerPage() {
 				showSkeleton={jobs.isPending}
 				emptyText={jobs.isError ? "读取失败,请重试" : "暂无调度任务"}
 				table={table}
+				onColumnSizingChange={persistColumnSizing}
 			/>
 			<Dialog
 				open={selected !== null}

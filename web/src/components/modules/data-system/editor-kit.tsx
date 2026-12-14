@@ -26,6 +26,7 @@ export const valueTypes: Record<ValueType, string> = {
 	date: "日期时间",
 	number: "数字",
 	boolean: "布尔",
+	array: "数组",
 };
 
 export type RuleRow<T> = { id: string; data: T };
@@ -53,6 +54,8 @@ export function fieldValueText(value: FieldValue | undefined) {
 	if (value === null) return "已清空";
 	if (value === "") return "空文本";
 	if (typeof value === "boolean") return value ? "是" : "否";
+	if (Array.isArray(value)) return value.length ? JSON.stringify(value) : "空数组";
+	if (typeof value === "object") return JSON.stringify(value);
 	return String(value);
 }
 

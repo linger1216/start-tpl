@@ -52,3 +52,14 @@ func TestPreviewOperatorUsesDefaultsAndRejectsUnknown(t *testing.T) {
 		t.Fatal("未知参数应报错")
 	}
 }
+
+func TestNormalizeDateRepairsSlashDateAfterTextClean(t *testing.T) {
+	// 通用清洗会删掉空白:`2026/7/6 10:03:00.000` 变成 `2026/7/610:03:00.000`。
+	got, err := normalizeDateLayout("2026/7/610:03:00.000", nil)
+	if err != nil {
+		t.Fatalf("normalize date: %v", err)
+	}
+	if got != "2026-07-06 10:03:00" {
+		t.Fatalf("got %q", got)
+	}
+}

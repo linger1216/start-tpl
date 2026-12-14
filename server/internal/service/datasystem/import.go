@@ -1,6 +1,7 @@
 package datasystem
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
@@ -145,10 +146,14 @@ func makeImportPreview(upload workbookUpload, actor Actor, config importConfig, 
 			return preview, nil
 		}
 	}
-	changes, mappingIssues, matchedSubjects := ComputePreview(upload.name, config.source, config.pipeline, config.mappings, subjects, rows)
+	changes, links, mappingIssues, matchedSubjects := computeMatch(upload.name, config.source, config.pipeline, config.mappings, subjects, rows)
 	preview.Changes = append(preview.Changes, changes...)
+	preview.Links = len(links)
 	preview.Issues = append(preview.Issues, mappingIssues...)
 	preview.CanConfirm = len(changes) > 0
+	if len(links) > 0 {
+		preview.Issues = append(preview.Issues, mappingIssue("link_on_sync", "仅关联记录会在数据源同步时建立", "", "", 0))
+	}
 
 	matched := make(map[string]bool, len(matchedSubjects)+len(changes))
 	for _, id := range matchedSubjects {
@@ -311,8 +316,9 @@ func commitImportChanges(ctx context.Context, tx gdb.TX, actor Actor, output Out
 		}
 		for _, change := range updates {
 			attr, exists := current.Attrs[change.FieldKey]
-			if !exists {
-				attr.Type = outputTypes[change.Source.OutputField]
+			attrType := outputTypeFor(outputTypes[change.Source.OutputField], change.Value)
+			if attrType != "" && (!exists || attr.Type != attrType) {
+				attr.Type = attrType
 			}
 			// 导入字段沿用治理输出的中文名;旧档案没存过中文名时也顺手补上,业务键不变。
 			if attr.Label == "" {
@@ -352,7 +358,7 @@ func commitImportChanges(ctx context.Context, tx gdb.TX, actor Actor, output Out
 		history := make(subjectHistory)
 		for _, change := range updates {
 			attrs[change.FieldKey] = Attribute{
-				Type: outputTypes[change.Source.OutputField], Label: outputLabels[change.Source.OutputField], Value: change.Value,
+				Type: outputTypeFor(outputTypes[change.Source.OutputField], change.Value), Label: outputLabels[change.Source.OutputField], Value: change.Value,
 			}
 			// 建档值也记来源,档案详情才能按数据源分 Tab 展示扩展字段。
 			history.appendValue(change.FieldKey, change.Value, now, actor.ID, change.Source)
@@ -362,7 +368,7 @@ func commitImportChanges(ctx context.Context, tx gdb.TX, actor Actor, output Out
 			return ImportResult{}, err
 		}
 		data.Id, data.CreatedBy = ids.New(), actor.ID
-		data.SubjectName, data.SubjectType, data.Status = updates[0].SubjectName, updates[0].SubjectType, 1
+		data.SubjectType, data.Status = updates[0].SubjectType, 1
 		if _, err = dao.DataSubject.Ctx(ctx).TX(tx).Data(data).Insert(); err != nil {
 			return ImportResult{}, err
 		}
@@ -385,4 +391,17 @@ func sameImportSubject(expected, current Subject) bool {
 		}
 	}
 	return true
+}
+
+// outputTypeFor 以治理输出声明为基础;值实际是 JSON 数组时升级成 array,
+// 避免用户忘了把字段类型切成数组后,档案里出现「text 类型却存数组」。
+func outputTypeFor(declared string, value json.RawMessage) string {
+	trimmed := bytes.TrimSpace(value)
+	if len(trimmed) > 0 && trimmed[0] == '[' {
+		var items []json.RawMessage
+		if json.Unmarshal(trimmed, &items) == nil {
+			return "array"
+		}
+	}
+	return declared
 }

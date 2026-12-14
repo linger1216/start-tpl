@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -165,15 +166,37 @@ func decodeMapping(row entity.DataMapping) (Mapping, error) {
 func decodeSubject(row entity.DataSubject) (Subject, error) {
 	result := Subject{
 		Metadata: configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
-		ID:       row.Id, Status: row.Status, SubjectName: row.SubjectName, SubjectType: row.SubjectType,
+		ID:       row.Id, Status: row.Status, SubjectType: row.SubjectType,
 	}
 	if row.UpdatedAt != nil {
 		result.UpdatedAt = row.UpdatedAt.Time.UTC().Format("2006-01-02T15:04:05.000000Z")
 	}
-	if row.AttrsJson == "" {
-		return result, nil
+	if row.AttrsJson != "" {
+		if err := json.Unmarshal([]byte(row.AttrsJson), &result.Attrs); err != nil {
+			return result, err
+		}
 	}
-	return result, json.Unmarshal([]byte(row.AttrsJson), &result.Attrs)
+	// 名称不落库:从类型字段里的姓名/名称实时取,没有就是空。
+	result.SubjectName = subjectNameFromAttrs(result.Attrs)
+	return result, nil
+}
+
+// subjectNameFromAttrs 是档案名的唯一来源:字段键命中姓名/名称就取它的值。
+func subjectNameFromAttrs(attrs map[string]Attribute) string {
+	keys := make([]string, 0, len(attrs))
+	for key := range attrs {
+		keys = append(keys, key)
+	}
+	slices.Sort(keys)
+	for _, key := range keys {
+		if !subjectNameKey(key) {
+			continue
+		}
+		if text := governedText(attrs[key].Value); text != "" {
+			return text
+		}
+	}
+	return ""
 }
 
 func ListSources(ctx context.Context, actor Actor, filter ListFilter) ([]Source, int, error) {
@@ -274,13 +297,29 @@ func ListSubjects(ctx context.Context, filter ListFilter) ([]Subject, int, error
 			filter.Keyword = ""
 		}
 	}
-	rows, total, err := listDataRows[entity.DataSubject](model, "subject_name", filter,
-		"id, subject_name, subject_type, attrs_json, status, created_at, updated_at, created_by, updated_by")
+	rows, total, err := listDataRows[entity.DataSubject](model, "created_at", filter,
+		"id, subject_type, attrs_json, status, created_at, updated_at, created_by, updated_by")
 	if err != nil {
 		return nil, 0, err
 	}
 	results, err := dataResources(rows, decodeSubject)
 	return results, total, err
+}
+
+// SubjectTypeCounts 按主体类型汇总档案数,给数据流程页做链路计数,避免拉全部档案。
+func SubjectTypeCounts(ctx context.Context) ([]SubjectTypeCount, error) {
+	records, err := dao.DataSubject.DB().GetAll(ctx,
+		"SELECT subject_type AS type, COUNT(*) AS total, MIN(id) AS first_id FROM data_subject WHERE status = 1 AND deleted_at IS NULL GROUP BY subject_type ORDER BY subject_type")
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]SubjectTypeCount, 0, len(records))
+	for _, record := range records {
+		rows = append(rows, SubjectTypeCount{
+			Type: record["type"].String(), Total: record["total"].Int(), FirstID: record["first_id"].String(),
+		})
+	}
+	return rows, nil
 }
 
 // fixedFieldSearch 在名称与固定字段的取值上做模糊匹配;没有固定字段时返回空条件。
@@ -290,8 +329,8 @@ func fixedFieldSearch(ctx context.Context, subjectType, term string) (string, []
 	_ = dao.DataSubjectType.Ctx(ctx).Where("code", subjectType).Fields("fields_json").Scan(&row)
 	var fields []SubjectFieldSchema
 	_ = json.Unmarshal([]byte(row.FieldsJson), &fields)
-	parts := []string{"subject_name LIKE ?"}
-	args := []any{like}
+	parts := make([]string, 0, len(fields))
+	args := make([]any, 0, len(fields))
 	for _, field := range fields {
 		if !field.Fixed {
 			continue
@@ -299,10 +338,10 @@ func fixedFieldSearch(ctx context.Context, subjectType, term string) (string, []
 		parts = append(parts, "JSON_UNQUOTE(JSON_EXTRACT(attrs_json, ?)) LIKE ?")
 		args = append(args, `$."`+field.Key+`"`, like)
 	}
-	if len(parts) == 1 {
+	if len(parts) == 0 {
 		return "", nil
 	}
-	return strings.Join(parts, " OR "), args
+	return "(" + strings.Join(parts, " OR ") + ")", args
 }
 
 // ListSubjectTypes 汇总每个主体类型的字段定义,给映射编辑器做主体字段下拉。

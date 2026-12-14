@@ -31,7 +31,7 @@ func ReadSheetLimit(buffer []byte, sheetName string, limit Limit, visit func(row
 	if err = requireSheet(book, sheetName); err != nil {
 		return err
 	}
-	if err = enforceSheetDimension(book, sheetName); err != nil {
+	if err = enforceSheetDimensionLimit(book, sheetName, limit); err != nil {
 		return err
 	}
 	rows, err := book.Rows(sheetName)
@@ -45,7 +45,7 @@ func ReadSheetLimit(buffer []byte, sheetName string, limit Limit, visit func(row
 	}
 	defer rawRows.Close()
 	for row := 1; rows.Next(); row++ {
-		if row > MaxRows {
+		if limit.RowLimit > 0 && row > limit.RowLimit {
 			return errors.New("工作表行列超过限制")
 		}
 		cells, readErr := rows.Columns(excelize.Options{RawCellValue: false})
@@ -56,7 +56,7 @@ func ReadSheetLimit(buffer []byte, sheetName string, limit Limit, visit func(row
 		if readErr != nil {
 			return errors.New("工作表数据无效")
 		}
-		if len(cells) > MaxColumns || len(raw) > MaxColumns {
+		if limit.ColumnLimit > 0 && (len(cells) > limit.ColumnLimit || len(raw) > limit.ColumnLimit) {
 			return errors.New("工作表行列超过限制")
 		}
 		visit(row, SheetRow{Text: cells, Raw: raw})

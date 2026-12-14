@@ -28,10 +28,9 @@ const subjectNameHistoryKey = "subjectName"
 type subjectHistory map[string][]HistoryEvent
 
 func SaveSubject(ctx context.Context, actor Actor, input Subject) (Subject, error) {
-	input.SubjectName = strings.TrimSpace(input.SubjectName)
 	input.SubjectType = strings.TrimSpace(input.SubjectType)
-	if input.SubjectName == "" || !subjectTypePattern.MatchString(input.SubjectType) {
-		return Subject{}, configError(errors.New("请填写主体名称及类型，类型由字母、数字、下划线或连字符组成"))
+	if !subjectTypePattern.MatchString(input.SubjectType) {
+		return Subject{}, configError(errors.New("请填写主体类型，类型由字母、数字、下划线或连字符组成"))
 	}
 	// 类型是档案的容器:档案必须落在一个已存在的类型里。
 	if n, err := dao.DataSubjectType.Ctx(ctx).Where("code", input.SubjectType).Count(); err != nil {
@@ -44,6 +43,15 @@ func SaveSubject(ctx context.Context, actor Actor, input Subject) (Subject, erro
 		return Subject{}, err
 	} else if n == 0 {
 		return Subject{}, configError(errors.New("主体类型不存在，请先在类型卡片上新建类型"))
+	}
+	var nextFields []SubjectFieldSchema
+	if input.Fields != nil {
+		fields, err := normalizeSubjectFields(input.Fields)
+		if err != nil {
+			return Subject{}, err
+		}
+		nextFields = fields
+		input.Fields = fields
 	}
 	dataWrites.Lock()
 	defer dataWrites.Unlock()
@@ -64,6 +72,11 @@ func SaveSubject(ctx context.Context, actor Actor, input Subject) (Subject, erro
 		if input.SubjectType != previous.SubjectType {
 			return configError(errors.New("主体建档后不能修改主体类型"))
 		}
+		if input.Fields != nil {
+			if err = applySubjectTypeFields(ctx, tx, actor.ID, input.SubjectType, nextFields); err != nil {
+				return err
+			}
+		}
 		// 删字段前先看有没有映射还在写它,否则下一次同步会把它原样建回来。
 		if err = guardRemovedFields(ctx, previous, input.RemoveAttrs); err != nil {
 			return err
@@ -78,7 +91,7 @@ func SaveSubject(ctx context.Context, actor Actor, input Subject) (Subject, erro
 		if err != nil {
 			return err
 		}
-		data.SubjectName, data.Status = input.SubjectName, input.Status
+		data.Status = input.Status
 		_, err = dao.DataSubject.Ctx(ctx).TX(tx).Where("id", input.ID).Data(data).Update()
 		return err
 	})
@@ -99,9 +112,18 @@ func createSubject(ctx context.Context, actor Actor, input Subject) (Subject, er
 		return Subject{}, err
 	}
 	id := ids.New()
-	data.Id, data.CreatedBy = id, actor.ID
-	data.SubjectName, data.SubjectType, data.Status = input.SubjectName, input.SubjectType, input.Status
-	if _, err = dao.DataSubject.Ctx(ctx).Data(data).Insert(); err != nil {
+	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		data.Id, data.CreatedBy = id, actor.ID
+		data.SubjectType, data.Status = input.SubjectType, input.Status
+		if _, err := dao.DataSubject.Ctx(ctx).TX(tx).Data(data).Insert(); err != nil {
+			return err
+		}
+		if input.Fields != nil {
+			return applySubjectTypeFields(ctx, tx, actor.ID, input.SubjectType, input.Fields)
+		}
+		return nil
+	})
+	if err != nil {
 		return Subject{}, err
 	}
 	return GetSubject(ctx, id)
@@ -122,13 +144,6 @@ func subjectSnapshot(row entity.DataSubject) (Subject, subjectHistory, error) {
 }
 
 func applyManualSubject(previous, input Subject, history subjectHistory, now, actorID string) error {
-	if input.SubjectName != previous.SubjectName {
-		value, err := json.Marshal(input.SubjectName)
-		if err != nil {
-			return err
-		}
-		history.appendValue(subjectNameHistoryKey, value, now, actorID, Origin{Kind: "manual"})
-	}
 	for key, attr := range input.Attrs {
 		if !validSubjectFieldKey(key) || key == subjectNameHistoryKey {
 			return configError(fmt.Errorf("主体字段名 %q 无效或为保留名称", key))
@@ -215,10 +230,31 @@ func subjectUpdate(attrs map[string]Attribute, history subjectHistory, actorID s
 }
 
 func RemoveSubjects(ctx context.Context, ids []string) (int, error) {
-	return removeDataRecords(ctx, ids, dao.DataSubject.Ctx, func(ctx context.Context, id string) error {
+	// 档案删了以后,源里内容没变也必须允许下一次同步重新建档:
+	// 清掉这些主体类型对应数据源的同步指纹,否则 run 会直接走「内容没变」提前结束。
+	var subjectTypes []string
+	if err := dao.DataSubject.Ctx(ctx).WhereIn("id", ids).Fields("subject_type").Scan(&subjectTypes); err == nil && len(subjectTypes) > 0 {
+		var pipelineIDs []string
+		if err := dao.DataMapping.Ctx(ctx).WhereIn("target_subject_type", subjectTypes).Fields("pipeline_id").Scan(&pipelineIDs); err == nil && len(pipelineIDs) > 0 {
+			var sourceIDs []string
+			if err := dao.DataPipeline.Ctx(ctx).WhereIn("id", pipelineIDs).Fields("source_id").Scan(&sourceIDs); err == nil {
+				for _, sourceID := range sourceIDs {
+					clearSyncFingerprint(ctx, sourceID)
+				}
+			}
+		}
+	}
+	removed, err := removeDataRecords(ctx, ids, dao.DataSubject.Ctx, func(ctx context.Context, id string) error {
 		_, err := GetSubject(ctx, id)
 		return err
 	})
+	if err != nil || removed == 0 {
+		return removed, err
+	}
+	if _, err = dao.DataSubjectRecordLink.Ctx(ctx).WhereIn("subject_id", ids).Unscoped().Delete(); err != nil {
+		return 0, err
+	}
+	return removed, nil
 }
 
 func FieldHistory(ctx context.Context, id, fieldKey string, page, size int) ([]HistoryEntry, int, error) {

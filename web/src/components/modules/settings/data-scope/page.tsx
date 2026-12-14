@@ -152,7 +152,7 @@ export function SettingsDataScopePage() {
 		[callbacks, canEdit, canRemove],
 	);
 
-	const { table, persistColumns } = useLedgerTable({
+	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns,
 		data: filtered,
 		getRowId: (row) => row.id,
@@ -248,6 +248,7 @@ export function SettingsDataScopePage() {
 						: "还没有数据范围规则 —— 现在所有人看全部;要收范围就点右上角「新增规则」"
 				}
 				table={table}
+				onColumnSizingChange={persistColumnSizing}
 			/>
 
 			<SettingsDataScopeForm

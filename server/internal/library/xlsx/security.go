@@ -49,12 +49,16 @@ type Limit struct {
 	FileBytes     int64
 	UnpackedBytes int64
 	Entries       int
+	// RowLimit / ColumnLimit 为 0 表示不限制行列;原始数据导入走这条不设限的路径。
+	RowLimit    int
+	ColumnLimit int
 }
 
 // DefaultLimit 是常规工作簿的限制。
-var DefaultLimit = Limit{FileBytes: MaxFileBytes, UnpackedBytes: MaxUnpackedBytes, Entries: MaxEntries}
+var DefaultLimit = Limit{FileBytes: MaxFileBytes, UnpackedBytes: MaxUnpackedBytes, Entries: MaxEntries, RowLimit: MaxRows, ColumnLimit: MaxColumns}
 
 // ImportLimit 是数据管理「原始数据」导入的限制。
+// 原始数据导入不设行列上限:文件本身可能很大,行数由文件大小与解压体积兜住。
 var ImportLimit = Limit{FileBytes: ImportFileBytes, UnpackedBytes: ImportUnpackedBytes, Entries: MaxEntries}
 
 var formulaPattern = regexp.MustCompile(`(?i)<(?:[a-z]+:)?f(?:\s|/?>)`)
@@ -151,6 +155,13 @@ func requireSheet(book *excelize.File, sheetName string) error {
 
 // enforceSheetDimension 在读取整表前按 dimension 拦下超限行列,避免恶意文件先撑爆内存。
 func enforceSheetDimension(book *excelize.File, sheetName string) error {
+	return enforceSheetDimensionLimit(book, sheetName, DefaultLimit)
+}
+
+func enforceSheetDimensionLimit(book *excelize.File, sheetName string, limit Limit) error {
+	if limit.RowLimit == 0 && limit.ColumnLimit == 0 {
+		return nil
+	}
 	dimension, err := book.GetSheetDimension(sheetName)
 	if err != nil || strings.TrimSpace(dimension) == "" {
 		return nil
@@ -161,7 +172,7 @@ func enforceSheetDimension(book *excelize.File, sheetName string) error {
 	if err != nil {
 		return nil
 	}
-	if column > MaxColumns || row > MaxRows {
+	if (limit.ColumnLimit > 0 && column > limit.ColumnLimit) || (limit.RowLimit > 0 && row > limit.RowLimit) {
 		return errors.New("工作表行列超过限制")
 	}
 	return nil

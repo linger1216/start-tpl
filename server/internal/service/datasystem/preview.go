@@ -293,7 +293,7 @@ func PreviewMapping(ctx context.Context, actor Actor, pipelineID, targetSubjectT
 	if err != nil {
 		return MappingPreview{}, err
 	}
-	changes, mappingIssues, matched := ComputePreview(source.Name, source, pipeline, []Mapping{draft}, subjects, governed)
+	changes, links, mappingIssues, matched := computeMatch(source.Name, source, pipeline, []Mapping{draft}, subjects, governed)
 	counts := map[string]*PreviewIssueCount{}
 	for _, issue := range append(issues, mappingIssues...) {
 		item, ok := counts[issue.Code]
@@ -303,7 +303,7 @@ func PreviewMapping(ctx context.Context, actor Actor, pipelineID, targetSubjectT
 		}
 		item.Count++
 	}
-	result := MappingPreview{Rows: len(governed), Matched: len(matched), Changes: len(changes)}
+	result := MappingPreview{Rows: len(governed), Matched: len(matched), Changes: len(changes), Links: len(links)}
 	created := map[string]struct{}{}
 	for _, change := range changes {
 		if strings.HasPrefix(change.SubjectID, "new:") {

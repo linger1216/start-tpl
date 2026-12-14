@@ -96,7 +96,7 @@ export function SettingsRolesPage() {
 		[canRemove, dialogs],
 	);
 
-	const { table, persistColumns } = useLedgerTable({
+	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns,
 		data: filtered,
 		prefKey: "settings.roles",
@@ -262,6 +262,7 @@ export function SettingsRolesPage() {
 				busy={rolesQuery.isFetching}
 				emptyText={rolesQuery.isError ? "读取失败,请重试" : "没有符合条件的角色"}
 				table={table}
+				onColumnSizingChange={persistColumnSizing}
 			/>
 
 			<SettingsRolesDetail

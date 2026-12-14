@@ -23,9 +23,11 @@ type DataSourceSyncRunDao struct {
 type DataSourceSyncRunColumns struct {
 	Id              string //
 	SourceId        string //
+	MappingId       string //
 	TriggerKind     string // hook / schedule / manual
 	RunStatus       string // pending / running / success / failed
 	FetchedRows     string // 从外部取到的行数
+	ProcessedRows   string //
 	UpdatedSubjects string // 本次更新的档案数
 	CreatedSubjects string // 本次新建的档案数
 	UpdatedFields   string // 本次更新的字段数
@@ -47,9 +49,11 @@ type DataSourceSyncRunColumns struct {
 var dataSourceSyncRunColumns = DataSourceSyncRunColumns{
 	Id:              "id",
 	SourceId:        "source_id",
+	MappingId:       "mapping_id",
 	TriggerKind:     "trigger_kind",
 	RunStatus:       "run_status",
 	FetchedRows:     "fetched_rows",
+	ProcessedRows:   "processed_rows",
 	UpdatedSubjects: "updated_subjects",
 	CreatedSubjects: "created_subjects",
 	UpdatedFields:   "updated_fields",

@@ -23,7 +23,10 @@ import {
 	type FlowStage,
 	flowStageLabels,
 } from "#/lib/data-system/flow-chains";
+import { formatLocalMinute } from "#/lib/time";
 import { cn } from "#/lib/utils";
+import { SyncRunProgress } from "./sync-progress";
+import { SyncStatusTag, syncRunSummary } from "./sync-run-list";
 
 const STAGE_ICONS: Record<FlowStage, LucideIcon> = {
 	source: Database,
@@ -44,9 +47,15 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 	const sources = useQuery(dataApi.sources.all.queryOptions({}));
 	const pipelines = useQuery(dataApi.pipelines.all.queryOptions({}));
 	const mappings = useQuery(dataApi.mappings.all.queryOptions({}));
-	const subjects = useQuery(dataApi.subjects.all.queryOptions({}));
+	// 只取每类档案的数量,不拉全部档案分页。
+	const subjectCounts = useQuery(dataApi.subjectCounts.queryOptions());
 	const subjectTypeQuery = useQuery(dataApi.subjectTypes.all.queryOptions());
 	const sourceRows = sources.data ?? [];
+	const subjectCountMap: Record<string, { count: number; firstId?: string }> = {};
+	for (const type of subjectTypeQuery.data ?? []) subjectCountMap[type.type] = { count: 0 };
+	for (const row of subjectCounts.data ?? []) {
+		subjectCountMap[row.type] = { count: row.total, ...(row.firstId ? { firstId: row.firstId } : {}) };
+	}
 
 	// 原始行数只有按数据源查询的接口,所以一个源一次请求(pageSize=1 只取 total)。
 	const rawQueries = useQueries({
@@ -62,7 +71,8 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 		sources: sourceRows,
 		pipelines: pipelines.data ?? [],
 		mappings: mappings.data ?? [],
-		subjects: subjects.data ?? [],
+		subjects: [],
+		subjectCounts: subjectCountMap,
 		rawCounts,
 		filter: { subjectType },
 	});
@@ -71,13 +81,16 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 	const typeLabels = subjectTypeQuery.data ?? [];
 	const labelOf = (type: string) => typeLabels.find((item) => item.type === type)?.label || type;
 
-	const errors = [sources, pipelines, mappings, subjects]
+	const errors = [sources, pipelines, mappings, subjectCounts, subjectTypeQuery]
 		.filter((query) => query.isError)
 		.map((query) => toApiError(query.error).message);
-	const busy = [sources, pipelines, mappings, subjects, ...rawQueries].some((query) => query.isFetching);
-	const pending = [sources, pipelines, mappings, subjects].some((query) => query.isPending);
+	const busy = [sources, pipelines, mappings, subjectCounts, subjectTypeQuery, ...rawQueries].some(
+		(query) => query.isFetching,
+	);
+	const pending = [sources, pipelines, mappings, subjectCounts, subjectTypeQuery].some((query) => query.isPending);
 	const refresh = () => {
-		for (const query of [sources, pipelines, mappings, subjects, ...rawQueries]) void query.refetch();
+		for (const query of [sources, pipelines, mappings, subjectCounts, subjectTypeQuery, ...rawQueries])
+			void query.refetch();
 	};
 
 	return (
@@ -159,7 +172,7 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 					{chains.length === 0 ? " 还没有映射写出这类档案 —— 切回「全部主体类型」能看到完整链路。" : ""}
 				</p>
 			) : null}
-			{!pending && sourceRows.length === 0 ? (
+			{!pending && errors.length === 0 && sourceRows.length === 0 ? (
 				<p className="text-sm text-muted-foreground">
 					还没有数据源 —— 先到
 					<Link to="/data-system/sources" className="mx-1 text-primary underline-offset-4 hover:underline">
@@ -168,7 +181,7 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 					配置一个 Excel 数据源,这条输送带才会开始流动。
 				</p>
 			) : null}
-			{chains.length > 0 ? (
+			{!pending && chains.length > 0 ? (
 				<ol className="flex flex-col gap-3">
 					{groupChains(chains).map((group) => (
 						<li key={group[0].key}>
@@ -206,6 +219,8 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 	const { source, pipeline } = group[0];
 	const lead = group.find((chain) => !chain.breakAt);
 	const connected = group.length > 0 && group.some((chain) => chain.mapping);
+	// 运行状态放在整张卡上:同一数据源的几条映射共用一轮同步,进度也只该出现一份。
+	const runState = useSourceRun(source.id);
 
 	return (
 		<Card size="sm" className="gap-0">
@@ -225,6 +240,29 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 					<span className="shrink-0 text-xs text-muted-foreground">{breakHint(group[0])}</span>
 				)}
 			</div>
+			{runState.run ? (
+				<div className="px-3 pt-1.5">
+					{runState.run.runStatus === "pending" || runState.run.runStatus === "running" ? (
+						<SyncRunProgress run={runState.run} />
+					) : (
+						<div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+							<SyncStatusTag status={runState.run.runStatus} />
+							<span
+								className={runState.run.error ? "min-w-0 truncate text-destructive" : "min-w-0 truncate"}
+								title={runState.run.error}
+							>
+								{syncRunSummary(runState.run)}
+							</span>
+							{runState.run.startedAt ? (
+								<span className="whitespace-nowrap">{formatLocalMinute(runState.run.startedAt)}</span>
+							) : null}
+							<Link to="/data-system/sync-logs" className="ml-auto whitespace-nowrap text-primary hover:underline">
+								查看日志
+							</Link>
+						</div>
+					)}
+				</div>
+			) : null}
 			<div className="overflow-x-auto px-3 pt-1.5 pb-3">
 				{/* 固定栅格而不是 flex:断点卡片里分叉区只有一行,flex 会把治理那格拉宽,卡片之间列就对不齐。 */}
 				<div className="grid min-w-[44rem] grid-cols-[minmax(0,1fr)_1.25rem_minmax(0,1fr)_1.25rem_minmax(0,1fr)_1.25rem_minmax(0,2fr)] items-start gap-y-1">
@@ -275,7 +313,11 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 									<StageCell
 										stage="mapping"
 										label={chain.mapping.name}
-										detail={`${Object.keys(chain.mapping.mapping.fieldMap).length} 个写入字段`}
+										detail={
+											chain.mapping.mapping.mode === "link"
+												? "仅关联记录"
+												: `${Object.keys(chain.mapping.mapping.fieldMap ?? {}).length} 个写入字段`
+										}
 										header={index === 0}
 										to="/data-system/mappings"
 										open={chain.mapping.id}
@@ -303,7 +345,7 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 										header={index === 0}
 										to="/data-system/subjects"
 										open={chain.subjectId}
-										action={<ChainRunButton sourceId={source.id} />}
+										action={<ChainRunButton state={runState} mappingId={chain.mapping.id} />}
 									/>
 								) : chain.subjectCount > 0 ? (
 									<StageCell
@@ -314,7 +356,7 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 										to="/data-system/subjects"
 										open={labelOf(chain.mapping.targetSubjectType)}
 										param="subjectType"
-										action={<ChainRunButton sourceId={source.id} />}
+										action={<ChainRunButton state={runState} mappingId={chain.mapping.id} />}
 									/>
 								) : (
 									<StageCell
@@ -325,7 +367,7 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 										to="/data-system/subjects"
 										create={labelOf(chain.mapping.targetSubjectType)}
 										createParam="createType"
-										action={<ChainRunButton sourceId={source.id} />}
+										action={<ChainRunButton state={runState} mappingId={chain.mapping.id} />}
 									/>
 								)}
 							</div>
@@ -337,8 +379,8 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 	);
 }
 
-/** 只跑这一条链路的源头:同一个源喂多个主体时,可以单独重跑其中一个。 */
-function ChainRunButton({ sourceId }: { sourceId: string }) {
+/** 一个数据源的一轮同步:按钮、轮询和进度条共用同一条 run。 */
+function useSourceRun(sourceId: string) {
 	const client = useQueryClient();
 	const [runId, setRunId] = useState("");
 	const request = useMutation({
@@ -346,40 +388,58 @@ function ChainRunButton({ sourceId }: { sourceId: string }) {
 		onSuccess: (run) => {
 			setRunId(run.id);
 			toast.message("已开始运行，跑完会在这里提示");
-			void client.invalidateQueries({ queryKey: dataApi.sources.queryKey });
+			// 同一查询 key 不会因为 runId 变化自动重取:必须主动失效,否则新 run 永远停在旧结果上。
+			void client.invalidateQueries({ queryKey: dataApi.syncRuns.list.queryOptions(sourceId, 1, 1).queryKey });
 		},
 		onError: (error) => toast.error(toApiError(error).message),
 	});
 	// 排队中的任务不阻塞页面:盯着这条 run 的状态,结束时报出结果。
+	// 不只在本次点击后查:刷新页面时也要能看见别的会话正在跑的进度。
 	const latest = useQuery({
 		...dataApi.syncRuns.list.queryOptions(sourceId, 1, 1),
-		enabled: Boolean(runId),
 		refetchInterval: (query) => {
-			const run = query.state.data?.rows?.[0];
-			return run && (run.runStatus === "pending" || run.runStatus === "running") ? 1500 : false;
+			if (runId) return 1500;
+			const current = query.state.data?.rows?.[0];
+			return current && (current.runStatus === "pending" || current.runStatus === "running") ? 1500 : false;
 		},
 	});
-	const run = latest.data?.rows?.[0];
+	const latestRun = latest.data?.rows?.[0];
+	const activeRun =
+		latestRun && (latestRun.runStatus === "pending" || latestRun.runStatus === "running") ? latestRun : undefined;
+	const run = runId ? (latestRun?.id === runId ? latestRun : undefined) : (activeRun ?? latestRun);
 	useEffect(() => {
-		if (!run || !runId) return;
+		if (!run || !runId || run.id !== runId) return;
 		if (run.runStatus !== "success" && run.runStatus !== "failed") return;
 		setRunId("");
 		if (run.runStatus === "success") {
 			toast.success(
 				`运行完成 · 读取 ${run.fetchedRows} 行 · 更新 ${run.updatedSubjects} 份档案${run.createdSubjects ? ` · 新建 ${run.createdSubjects} 份` : ""} / ${run.updatedFields} 个字段${run.skippedFields ? ` · 跳过 ${run.skippedFields} 个` : ""}`,
 			);
-		} else if (run.runStatus === "failed") {
+		} else {
 			toast.error(`运行失败：${run.error || "未知错误"}`);
 		}
-		void client.invalidateQueries({ queryKey: ["data-system", "/data-source-syncs"] });
+		// 跑完刷新整条输送带的计数,卡片上的「原始行 / 档案数」跟着变。
+		void client.invalidateQueries({ queryKey: ["data-system"] });
 	}, [run, runId, client]);
+	return {
+		run,
+		running: Boolean(runId) || Boolean(activeRun),
+		request,
+		start: (mappingId?: string) => request.mutate({ sourceId, mappingId }),
+	};
+}
+
+type SourceRunState = ReturnType<typeof useSourceRun>;
+
+/** 运行按钮只负责触发;进度由卡片统一显示。 */
+function ChainRunButton({ state, mappingId }: { state: SourceRunState; mappingId: string }) {
 	return (
 		<ActionIconButton
-			label={runId ? "正在运行…" : "运行这条链路"}
-			disabled={request.isPending || Boolean(runId)}
-			onClick={() => request.mutate(sourceId)}
+			label={state.running ? "正在运行…" : "运行这条链路"}
+			disabled={state.request.isPending || state.running}
+			onClick={() => state.start(mappingId)}
 		>
-			{runId ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+			{state.running ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
 		</ActionIconButton>
 	);
 }

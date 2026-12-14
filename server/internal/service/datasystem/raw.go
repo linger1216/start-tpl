@@ -153,7 +153,7 @@ func SaveRawRecord(ctx context.Context, actor Actor, item RawRecord) (RawRecord,
 }
 
 func RemoveRawRecords(ctx context.Context, actor Actor, ids []string) (int, error) {
-	return removeDataRecords(ctx, ids, dao.DataRawRecord.Ctx, func(ctx context.Context, id string) error {
+	removed, err := removeDataRecords(ctx, ids, dao.DataRawRecord.Ctx, func(ctx context.Context, id string) error {
 		row, err := dataRecord[entity.DataRawRecord](dao.DataRawRecord.Ctx(ctx).Where("id", id), "原始数据")
 		if err != nil {
 			return err
@@ -161,6 +161,13 @@ func RemoveRawRecords(ctx context.Context, actor Actor, ids []string) (int, erro
 		_, err = rawSourceVisible(ctx, actor, row.SourceId)
 		return err
 	})
+	if err != nil || removed == 0 {
+		return removed, err
+	}
+	if _, err = dao.DataSubjectRecordLink.Ctx(ctx).WhereIn("raw_record_id", ids).Unscoped().Delete(); err != nil {
+		return 0, err
+	}
+	return removed, nil
 }
 
 // ImportRawRecords 按数据源配置读入 Excel 的每一行,写入原始数据。
@@ -197,6 +204,9 @@ func ImportRawRecords(ctx context.Context, actor Actor, sourceID, fileName, cont
 					return err
 				}
 				result.Replaced = count
+				if err = deleteSourceRecordLinks(ctx, tx, sourceID); err != nil {
+					return err
+				}
 				if _, err = dao.DataRawRecord.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Delete(); err != nil {
 					return err
 				}

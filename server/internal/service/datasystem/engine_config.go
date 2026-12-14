@@ -142,6 +142,22 @@ func ValidatePipeline(config SourceConfig, steps []Step, output OutputSchema) er
 		available[field.Key] = true
 	}
 	produced := make(map[string]bool)
+	// 原地修改的链:首步输入就是源字段,末步可能隔着中间临时键写回同一个源字段键。
+	// 记录每个 group 的源字段,重名校验才不会把这种合法写回当成冲突。
+	groupSources := make(map[string]map[string]bool)
+	for _, step := range steps {
+		if step.Group == "" {
+			continue
+		}
+		if _, exists := groupSources[step.Group]; exists {
+			continue
+		}
+		sources := make(map[string]bool, len(step.Inputs))
+		for _, key := range step.Inputs {
+			sources[key] = true
+		}
+		groupSources[step.Group] = sources
+	}
 	for index, step := range steps {
 		if step.OperatorID == "" {
 			return fmt.Errorf("第 %d 个治理步骤没有选择算子", index+1)
@@ -165,17 +181,26 @@ func ValidatePipeline(config SourceConfig, steps []Step, output OutputSchema) er
 				return fmt.Errorf("第 %d 个治理步骤的输入「%s」不可用", index+1, key)
 			}
 		}
+		boundOutputs := 0
 		for _, slot := range operator.Outputs {
 			key, bound := step.Outputs[slot.Key]
-			if !bound || !validRuleKey(key) {
-				return fmt.Errorf("第 %d 个治理步骤缺少输出「%s」", index+1, slot.Label)
+			if !bound {
+				// 多输出算子允许只保留需要的输出槽;单输出算子的唯一槽仍必须绑定。
+				continue
+			}
+			if !validRuleKey(key) {
+				return fmt.Errorf("第 %d 个治理步骤的输出「%s」不能为空", index+1, slot.Label)
 			}
 			// 允许「原地修改」:输出键就是本步的某个输入键;否则不能与已有字段重名。
-			if available[key] && !stepUsesInput(step, key) {
+			if available[key] && !stepUsesInput(step, key) && !groupSources[step.Group][key] {
 				return fmt.Errorf("第 %d 个治理步骤的输出「%s」与已有字段重名", index+1, key)
 			}
 			available[key] = true
 			produced[key] = true
+			boundOutputs++
+		}
+		if boundOutputs == 0 {
+			return fmt.Errorf("第 %d 个治理步骤至少要选择 1 个输出字段", index+1)
 		}
 	}
 	if len(output.Fields) == 0 {
@@ -203,10 +228,68 @@ func ValidatePipeline(config SourceConfig, steps []Step, output OutputSchema) er
 	return nil
 }
 
+// expandPipelineOutputFields 把链尾产出自动补进治理输出。
+// 步骤算了什么字段,映射编辑器就应该能选到什么字段;用户不需要再手工维护一份输出清单。
+func expandPipelineOutputFields(source SourceConfig, steps []Step, output *OutputSchema) {
+	declared := make(map[string]bool, len(output.Fields))
+	for _, field := range output.Fields {
+		declared[field.Key] = true
+	}
+	labels := make(map[string]string, len(source.Fields))
+	for _, field := range source.Fields {
+		labels[field.Key] = field.Label
+	}
+	for _, key := range terminalOutputKeys(steps) {
+		if declared[key] {
+			continue
+		}
+		label := labels[key]
+		if label == "" {
+			label = key
+		}
+		output.Fields = append(output.Fields, OutputField{Key: key, Label: label, Type: "text"})
+	}
+}
+
+// terminalOutputKeys 收集链尾产出:后面没有任何步骤再把它当输入的键。
+func terminalOutputKeys(steps []Step) []string {
+	keys := make([]string, 0)
+	seen := make(map[string]bool)
+	for index, step := range steps {
+		operator, exists := FindOperator(step.OperatorID)
+		if !exists {
+			continue
+		}
+		for _, slot := range operator.Outputs {
+			key, bound := step.Outputs[slot.Key]
+			if !bound || seen[key] {
+				continue
+			}
+			consumedLater := false
+			for next := index + 1; next < len(steps) && !consumedLater; next++ {
+				for _, input := range steps[next].Inputs {
+					if input == key {
+						consumedLater = true
+						break
+					}
+				}
+			}
+			if !consumedLater {
+				seen[key] = true
+				keys = append(keys, key)
+			}
+		}
+	}
+	return keys
+}
+
 func validateGovernanceStep(step Step, operator OperatorDef) error {
 	seen := make(map[string]bool, len(operator.Outputs))
 	for _, slot := range operator.Outputs {
-		key := step.Outputs[slot.Key]
+		key, bound := step.Outputs[slot.Key]
+		if !bound {
+			continue
+		}
 		if seen[key] {
 			return fmt.Errorf("输出「%s」重复", key)
 		}
@@ -229,7 +312,21 @@ func ValidateMapping(output OutputSchema, mapping MappingConfig) error {
 	for _, field := range output.Fields {
 		fields[field.Key] = true
 	}
-	if len(mapping.MatchStrategies) == 0 || len(mapping.FieldMap) == 0 {
+	mode := mappingMode(mapping)
+	if mode != mappingModeCopy && mode != mappingModeLink {
+		return fmt.Errorf("映射方式无效")
+	}
+	if mode == mappingModeLink {
+		if len(mapping.MatchStrategies) == 0 {
+			return fmt.Errorf("仅关联记录至少要配置一个查找策略")
+		}
+		if len(mapping.FieldMap) > 0 {
+			return fmt.Errorf("仅关联记录不写入字段，请清空写入属性")
+		}
+		if mapping.OnMissing != "" && mapping.OnMissing != "skip" {
+			return fmt.Errorf("仅关联记录只能跳过未匹配的行，不能新建档案")
+		}
+	} else if len(mapping.MatchStrategies) == 0 || len(mapping.FieldMap) == 0 {
 		return fmt.Errorf("至少配置一个查找策略及一个写入属性")
 	}
 	if mapping.OnMissing != "" && mapping.OnMissing != "skip" && mapping.OnMissing != "create" {
@@ -261,6 +358,20 @@ func ValidateMapping(output OutputSchema, mapping MappingConfig) error {
 		}
 	}
 	return nil
+}
+
+const (
+	mappingModeCopy = "copy"
+	mappingModeLink = "link"
+)
+
+// mappingMode 兼容旧配置:没有 mode 的映射一直是复制字段。
+func mappingMode(mapping MappingConfig) string {
+	mode := strings.TrimSpace(mapping.Mode)
+	if mode == "" {
+		return mappingModeCopy
+	}
+	return mode
 }
 
 const (

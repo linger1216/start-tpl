@@ -60,15 +60,21 @@ export function buildFlowChains(input: {
 	pipelines: DataPipeline[];
 	mappings: DataMapping[];
 	subjects: DataSubject[];
+	/** 只给数量与唯一 id 的轻量汇总;传了就不扫 subjects 全量。 */
+	subjectCounts?: Record<string, { count: number; firstId?: string }>;
 	rawCounts: Record<string, number>;
 	filter?: FlowFilter;
 }): { chains: FlowChain[]; stats: FlowStats; subjectTypes: FlowSubjectType[] } {
 	const chains: FlowChain[] = [];
-	const subjectIds = new Map<string, string[]>();
-	for (const subject of input.subjects) {
-		const ids = subjectIds.get(subject.subjectType);
-		if (ids) ids.push(subject.id);
-		else subjectIds.set(subject.subjectType, [subject.id]);
+	const subjectGroups = new Map<string, { count: number; firstId?: string }>();
+	if (input.subjectCounts) {
+		for (const [type, group] of Object.entries(input.subjectCounts)) subjectGroups.set(type, group);
+	} else {
+		for (const subject of input.subjects) {
+			const group = subjectGroups.get(subject.subjectType) ?? { count: 0, firstId: subject.id };
+			group.count += 1;
+			subjectGroups.set(subject.subjectType, group);
+		}
 	}
 
 	for (const source of input.sources) {
@@ -92,16 +98,16 @@ export function buildFlowChains(input: {
 				continue;
 			}
 			for (const mapping of mappings) {
-				const ids = subjectIds.get(mapping.targetSubjectType) ?? [];
+				const group = subjectGroups.get(mapping.targetSubjectType) ?? { count: 0 };
 				chains.push({
 					key: `${source.id}|${pipeline.id}|${mapping.id}`,
 					source,
 					pipeline,
 					mapping,
 					rawCount,
-					subjectCount: ids.length,
-					...(ids.length === 1 ? { subjectId: ids[0] } : {}),
-					...(ids.length === 0 ? { breakAt: "subject" as const } : {}),
+					subjectCount: group.count,
+					...(group.count === 1 && group.firstId ? { subjectId: group.firstId } : {}),
+					...(group.count === 0 ? { breakAt: "subject" as const } : {}),
 				});
 			}
 		}
@@ -117,26 +123,24 @@ export function buildFlowChains(input: {
 	const countedMappings = new Set(visible.map((chain) => chain.mapping?.id).filter(Boolean));
 	// 一个源会出现在多条链路里(每条映射一行),按链路累加会把它的原始数据重复计数。
 	const visibleRaw = Array.from(countedSources).reduce((sum, id) => sum + (input.rawCounts[id] ?? 0), 0);
-	const subjects = subjectType
-		? input.subjects.filter((subject) => subject.subjectType === subjectType)
-		: input.subjects;
+	const subjectTotal = subjectType
+		? (subjectGroups.get(subjectType)?.count ?? 0)
+		: Array.from(subjectGroups.values()).reduce((sum, group) => sum + group.count, 0);
 
 	const stats: FlowStats = {
 		sources: subjectType ? countedSources.size : input.sources.length,
 		raw: subjectType ? visibleRaw : Object.values(input.rawCounts).reduce((sum, count) => sum + count, 0),
 		pipelines: subjectType ? countedPipelines.size : input.pipelines.length,
 		mappings: subjectType ? countedMappings.size : input.mappings.length,
-		subjects: subjects.length,
+		subjects: subjectTotal,
 		complete: visible.filter((chain) => !chain.breakAt).length,
 		broken: visible.filter((chain) => chain.breakAt).length,
 	};
 
 	// 类型清单不给过滤后的结果 —— 它就是下拉自己的选项,跟着筛选跑会把自己选没。
 	const types = new Map<string, FlowSubjectType>();
-	for (const subject of input.subjects) {
-		const entry = types.get(subject.subjectType) ?? { type: subject.subjectType, subjects: 0, chains: 0 };
-		entry.subjects += 1;
-		types.set(subject.subjectType, entry);
+	for (const [type, group] of subjectGroups) {
+		types.set(type, { type, subjects: group.count, chains: 0 });
 	}
 	for (const chain of chains) {
 		const type = chain.mapping?.targetSubjectType;

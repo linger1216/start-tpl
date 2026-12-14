@@ -43,7 +43,7 @@ func SubjectRelationsOf(ctx context.Context, actor Actor, id string) (SubjectRel
 	var others []Subject
 	var rows []entity.DataSubject
 	if err = dao.DataSubject.Ctx(ctx).FieldsEx("history_json").WhereNot("id", id).
-		OrderAsc("subject_type").OrderAsc("subject_name").OrderAsc("id").Scan(&rows); err != nil {
+		OrderAsc("subject_type").OrderAsc("created_at").OrderAsc("id").Scan(&rows); err != nil {
 		return SubjectRelations{}, err
 	}
 	if others, err = dataResources(rows, decodeSubject); err != nil {
@@ -218,8 +218,8 @@ func relatedSubjects(subject Subject, others []Subject) []RelatedSubject {
 }
 
 // relationFieldWords 是能说明「这是同一个人/房/企业」的字段名。
-// 职业、所属街镇、面积这类低基数字段会让几乎每份档案都连在一起,不算关联。
-var relationFieldWords = []string{"编号", "编码", "地址", "手机", "电话", "身份证", "证件", "代码", "名称", "姓名", "房号"}
+// 职业、所属街镇、地址、面积这类低基数字段会让几乎每份档案都连在一起,不算关联。
+var relationFieldWords = []string{"编号", "编码", "手机", "电话", "身份证", "证件", "代码", "名称", "姓名", "房号"}
 
 func relatableField(key, label string) bool {
 	if label == "" {

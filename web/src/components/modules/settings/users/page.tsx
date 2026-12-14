@@ -206,7 +206,7 @@ export function SettingsUsersPage() {
 			}),
 		[dialogs, generateIssueLink],
 	);
-	const { table, persistColumns } = useLedgerTable({
+	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns,
 		data: filtered,
 		prefKey: "settings.users",
@@ -328,6 +328,7 @@ export function SettingsUsersPage() {
 				busy={usersQuery.isFetching}
 				emptyText={usersQuery.isError ? "读取失败,请重试" : "没有符合条件的用户"}
 				table={table}
+				onColumnSizingChange={persistColumnSizing}
 			/>
 
 			<SettingsUsersDetail

@@ -33,7 +33,7 @@ export function DataSyncLogsPage() {
 	const rows = runs.data?.rows ?? [];
 	const total = runs.data?.total ?? 0;
 
-	const { table } = useLedgerTable({
+	const { table, persistColumnSizing } = useLedgerTable({
 		columns: col.columns([
 			col.display({
 				id: "time",
@@ -132,6 +132,7 @@ export function DataSyncLogsPage() {
 					showSkeleton={runs.isPending}
 					emptyText={runs.isError ? "读取失败" : "还没有同步记录"}
 					table={table}
+					onColumnSizingChange={persistColumnSizing}
 				/>
 			</div>
 		</PageFrame>
@@ -139,6 +140,20 @@ export function DataSyncLogsPage() {
 }
 
 function RunSummary({ run }: { run: SyncRun }) {
+	if (run.runStatus === "pending") {
+		return <span className="text-muted-foreground">排队中</span>;
+	}
+	if (run.runStatus === "running") {
+		const total = Math.max(run.fetchedRows, 0);
+		const done = Math.min(Math.max(run.processedRows, 0), total);
+		if (total === 0) return <span className="text-muted-foreground">正在取数…</span>;
+		const percent = Math.min(100, Math.floor((done / total) * 100));
+		return (
+			<span className="text-muted-foreground tabular-nums">
+				已处理 {done.toLocaleString()} / {total.toLocaleString()} 行 · {percent}%
+			</span>
+		);
+	}
 	if (run.runStatus !== "success") {
 		return <span className="text-muted-foreground">取 {run.fetchedRows} 行</span>;
 	}

@@ -184,7 +184,7 @@ export function SettingsDictionaryPage() {
 
 	const busyId = deleteMutation.isPending ? (deleteMutation.variables?.codes?.[0] ?? null) : null;
 	const columns = useMemo(() => dictionaryColumns({ callbacks, busyId }), [callbacks, busyId]);
-	const { table, persistColumns } = useLedgerTable({
+	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns,
 		data: filtered,
 		prefKey: "settings.dictionary",
@@ -256,6 +256,7 @@ export function SettingsDictionaryPage() {
 				busy={listQuery.isFetching}
 				emptyText={listQuery.isError ? "读取失败,请重试" : "没有符合条件的字典"}
 				table={table}
+				onColumnSizingChange={persistColumnSizing}
 			/>
 
 			<p className="text-xs text-muted-foreground">

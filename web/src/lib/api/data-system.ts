@@ -127,9 +127,15 @@ export type SyncTriggerKind = "hook" | "schedule" | "manual" | "import";
 /** 一次同步运行的记录:取到多少行、更新了多少档案与字段。 */
 export type SyncRun = ResourceRow & {
 	sourceId: string;
+	/** 非空表示只跑了这一条映射;空表示整个数据源。 */
+	mappingId?: string;
+	/** 按主体类型查在建任务时返回,列表接口可能为空。 */
+	sourceName?: string;
 	triggerKind: SyncTriggerKind;
 	runStatus: SyncRunStatus;
 	fetchedRows: number;
+	/** 已跑完治理的行数;与 fetchedRows 相除就是进度。 */
+	processedRows: number;
 	/** 这次取到的数据和上次不同;false 表示内容没变,跳过了重写。 */
 	dataChanged: boolean;
 	updatedSubjects: number;
@@ -144,8 +150,8 @@ export type SyncRun = ResourceRow & {
 	durationMs?: number;
 };
 
-export type ValueType = "text" | "date" | "number" | "boolean";
-export type FieldValue = string | number | boolean | null;
+export type ValueType = "text" | "date" | "number" | "boolean" | "array";
+export type FieldValue = string | number | boolean | null | FieldValue[] | { [key: string]: FieldValue };
 export type GovernanceOutput = { key: string; label?: string; type: ValueType; fromRaw?: string };
 
 export type OperatorSlot = { key: string; label: string };
@@ -214,6 +220,8 @@ export type DataMappingInput = {
 	pipelineId: string;
 	targetSubjectType: string;
 	mapping: {
+		/** copy 复制字段进档案;link 只把原始记录关联到档案。 */
+		mode?: "copy" | "link";
 		matchStrategies: MatchStrategy[];
 		fieldMap: Record<string, FieldMapping>;
 		/** 找不到档案时:skip 跳过该行,create 用该行新建档案。 */
@@ -225,14 +233,15 @@ export type DataMapping = DataMappingInput & ResourceRow;
 
 export type SubjectAttribute = { type: ValueType; label?: string; value?: FieldValue };
 export type DataSubjectInput = {
-	subjectName: string;
 	subjectType: string;
 	attrs: Record<string, SubjectAttribute>;
 	/** 要删掉的字段;属性没出现在 attrs 里只表示没改它,不算删除。 */
 	removeAttrs?: string[];
+	/** 这类主体的字段定义;随档案一起保存,清单列随之更新。 */
+	fields?: SubjectFieldSchema[];
 	status: Status;
 };
-export type DataSubject = DataSubjectInput & ResourceRow;
+export type DataSubject = DataSubjectInput & ResourceRow & { subjectName: string };
 
 /** 一组把字段写进这份档案的来源:数据源 → 治理 → 映射,加上文件和工件表。 */
 export type SubjectOrigin = {
@@ -271,6 +280,20 @@ export type RelatedSubject = {
 };
 
 export type SubjectRelations = { origins: SubjectOrigin[]; related: RelatedSubject[] };
+
+/** 主体档案详情里的关联原始记录;数据来自原始数据表,不复制进档案。 */
+export type SubjectRecordField = { key: string; label: string };
+export type SubjectRecord = {
+	id: string;
+	rawRecordId: string;
+	sourceId: string;
+	sourceName: string;
+	mappingId: string;
+	mappingName: string;
+	createdAt: string;
+	cells: Record<string, string>;
+	fields: SubjectRecordField[];
+};
 
 /** 档案详情里的一个字段,只带展示需要的信息。 */
 export type SubjectProfileField = { key: string; label: string; type: ValueType; value: string };
@@ -318,6 +341,7 @@ export type ImportPreview = {
 	digest: string;
 	canConfirm: boolean;
 	changes: ImportChange[];
+	links: number;
 	issues: ImportIssue[];
 	rowCount: number;
 };
@@ -427,6 +451,10 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 						),
 					select: (data) => data.rows,
 					enabled: Boolean(id),
+					// 扩展字段跟着档案值变,不留缓存。
+					gcTime: 0,
+					staleTime: 0,
+					refetchOnMount: "always",
 				}),
 		},
 		remove: {
@@ -472,11 +500,30 @@ export const dataApi = {
 						}),
 				}),
 		},
+		activeForSubjectType: {
+			queryOptions: (subjectType: string | undefined) =>
+				queryOptions({
+					queryKey: ["data-system", "/data-source-syncs", "active", subjectType ?? ""],
+					queryFn: ({ signal }) =>
+						apiRequest<{ rows: SyncRun[] }>("GET", "/data-source-syncs/active", {
+							query: { subjectType },
+							signal,
+						}),
+					select: (data) => data.rows,
+					enabled: Boolean(subjectType),
+					refetchInterval: 5_000,
+				}),
+		},
 		request: {
 			mutationOptions: () =>
 				mutationOptions({
-					mutationFn: (sourceId: string) =>
-						apiRequest<SyncRun>("POST", `/data-sources/${encodeURIComponent(sourceId)}/syncs`),
+					mutationFn: (input: string | { sourceId: string; mappingId?: string }) => {
+						const sourceId = typeof input === "string" ? input : input.sourceId;
+						const mappingId = typeof input === "string" ? "" : (input.mappingId ?? "");
+						return apiRequest<SyncRun>("POST", `/data-sources/${encodeURIComponent(sourceId)}/syncs`, {
+							...(mappingId ? { body: { mappingId } } : {}),
+						});
+					},
 				}),
 		},
 		token: {
@@ -491,6 +538,17 @@ export const dataApi = {
 	pipelines: dataResource<DataPipeline, DataPipelineInput>("/data-pipelines"),
 	mappings: dataResource<DataMapping, DataMappingInput>("/data-mappings"),
 	subjects: dataResource<DataSubject, DataSubjectInput>("/data-subjects"),
+	subjectCounts: {
+		queryOptions: () =>
+			queryOptions({
+				queryKey: ["data-system", "/data-subjects", "counts"],
+				queryFn: ({ signal }) =>
+					apiRequest<{ rows: { type: string; total: number; firstId?: string }[] }>("GET", "/data-subjects/counts", {
+						signal,
+					}),
+				select: (data) => data.rows,
+			}),
+	},
 	fieldHistory: {
 		queryOptions: (id: string, fieldKey: string, page: number, pageSize: number) =>
 			queryOptions({
@@ -509,6 +567,11 @@ export const dataApi = {
 					queryKey: ["data-system", "/data-subject-types"],
 					queryFn: ({ signal }) => apiRequest<{ rows: SubjectTypeSchema[] }>("GET", "/data-subject-types", { signal }),
 					select: (data) => data.rows,
+					// 字段定义随时会被档案编辑器改掉。这里不留缓存:每次挂载重新取,
+					// 免得新建映射时还拿着改之前的字段表。
+					gcTime: 0,
+					staleTime: 0,
+					refetchOnMount: "always",
 				}),
 		},
 		save: {
@@ -532,6 +595,10 @@ export const dataApi = {
 						),
 					select: (data) => data.rows,
 					enabled: Boolean(id),
+					// 扩展字段跟着档案值变,不留缓存。
+					gcTime: 0,
+					staleTime: 0,
+					refetchOnMount: "always",
 				}),
 		},
 		remove: {
@@ -559,12 +626,36 @@ export const dataApi = {
 				enabled: Boolean(id),
 			}),
 	},
+	subjectRecords: {
+		queryOptions: (id: string, page: number, pageSize = 20) =>
+			queryOptions({
+				queryKey: ["data-system", "/data-subjects", "records", id, page, pageSize],
+				queryFn: ({ signal }) =>
+					apiRequest<{ rows: SubjectRecord[]; total: number }>(
+						"GET",
+						`/data-subjects/${encodeURIComponent(id)}/records`,
+						{ query: { page, pageSize }, signal },
+					),
+				enabled: Boolean(id),
+			}),
+	},
 	rawImport: {
 		mutationOptions: () =>
 			mutationOptions({
-				mutationFn: async ({ sourceId, file, replace }: { sourceId: string; file: File; replace: boolean }) =>
+				mutationFn: async ({
+					sourceId,
+					file,
+					replace,
+					onProgress,
+				}: {
+					sourceId: string;
+					file: File;
+					replace: boolean;
+					onProgress?: (percent: number) => void;
+				}) =>
 					apiRequest<RawImportResult>("POST", "/data-raw-records/imports", {
 						body: { sourceId, replace, ...(await encodeWorkbook(file)) },
+						onUploadProgress: onProgress,
 					}),
 			}),
 	},
@@ -744,6 +835,7 @@ export const previewApi = {
 						matched: number;
 						created: number;
 						changes: number;
+						links: number;
 						issueCounts: { code: string; message: string; count: number }[];
 					}>("POST", `/data-pipelines/${encodeURIComponent(pipelineId)}/mapping-previews`, { body: input }),
 			}),

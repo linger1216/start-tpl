@@ -16,6 +16,7 @@ export function DetailTable({
 	countLabel = "项",
 	template,
 	equalColumns,
+	minColumnWidth,
 	header,
 	rows,
 	empty,
@@ -30,11 +31,21 @@ export function DetailTable({
 	header: ReactNode[];
 	/** 列数不定时用等宽列:序号列 2rem + N 列均分;动态模板 Tailwind 扫不到,必须走内联样式 */
 	equalColumns?: number;
+	/** 等宽列的最小宽度;给值时表格横向滚动,避免字段多时每列被压成一条缝 */
+	minColumnWidth?: number;
 	rows: Array<{ key: string; cells: ReactNode[] }>;
 	/** 没有行时显示的说明文字,不传则保持空表头 */
 	empty?: ReactNode;
 }) {
-	const gridStyle = equalColumns ? { gridTemplateColumns: `2rem repeat(${equalColumns}, minmax(0, 1fr))` } : undefined;
+	const scrollable = Boolean(equalColumns && minColumnWidth);
+	const gridStyle = equalColumns
+		? {
+				gridTemplateColumns: `2rem repeat(${equalColumns}, minmax(${minColumnWidth ?? 0}px, 1fr))`,
+				...(scrollable
+					? { minWidth: `${2 * 16 + equalColumns * (minColumnWidth ?? 0) + (equalColumns + 1) * 8}px` }
+					: {}),
+			}
+		: undefined;
 	const gridClass = equalColumns ? "grid" : `grid ${template ?? ""}`;
 	return (
 		<section className="space-y-1.5">
@@ -46,7 +57,13 @@ export function DetailTable({
 					</Tag>
 				)}
 			</div>
-			<div className="overflow-hidden rounded-md border border-border">
+			<div
+				className={
+					scrollable
+						? "overflow-x-auto rounded-md border border-border"
+						: "overflow-hidden rounded-md border border-border"
+				}
+			>
 				{/*
 				 * 表头 `sticky` 钉在滚动区顶部 —— 背景必须不透明(bg-muted 会被行从底下透出来),
 				 * 所以用实色 `bg-card` + 上浮层级。

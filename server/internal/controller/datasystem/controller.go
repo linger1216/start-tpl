@@ -182,12 +182,29 @@ func (c *Controller) ListDataSyncRuns(ctx context.Context, req *v1.ListDataSyncR
 	return &v1.ListDataSyncRunsRes{Rows: dataItems(items, dataSyncRun), Total: total}, nil
 }
 
+func (c *Controller) ListActiveSubjectSyncRuns(ctx context.Context, req *v1.ListActiveSubjectSyncRunsReq) (*v1.ListActiveSubjectSyncRunsRes, error) {
+	actor, err := dataActor(ctx, "", sourcePath)
+	if err != nil {
+		return nil, err
+	}
+	items, err := service.ListActiveSubjectSyncRuns(ctx, actor, req.SubjectType)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListActiveSubjectSyncRunsRes{Rows: dataItems(items, dataSyncRun)}, nil
+}
+
 func (c *Controller) RequestDataSourceSync(ctx context.Context, req *v1.RequestDataSourceSyncReq) (*v1.RequestDataSourceSyncRes, error) {
 	actor, err := dataActor(ctx, "sys:data_source:sync", sourcePath)
 	if err != nil {
 		return nil, err
 	}
-	run, err := service.RequestSync(ctx, actor, req.Id, service.SyncTriggerManual)
+	var run service.SyncRun
+	if req.MappingId != "" {
+		run, err = service.RequestSyncForMapping(ctx, actor, req.Id, req.MappingId)
+	} else {
+		run, err = service.RequestSync(ctx, actor, req.Id, service.SyncTriggerManual)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -667,6 +684,17 @@ func (c *Controller) ListDataSubjects(ctx context.Context, req *v1.ListDataSubje
 	return &v1.ListDataSubjectsRes{Rows: dataItems(items, dataSubject), Total: total}, nil
 }
 
+func (c *Controller) ListDataSubjectCounts(ctx context.Context, _ *v1.ListDataSubjectCountsReq) (*v1.ListDataSubjectCountsRes, error) {
+	if _, err := dataActor(ctx, "", subjectPath); err != nil {
+		return nil, err
+	}
+	rows, err := service.SubjectTypeCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListDataSubjectCountsRes{Rows: rows}, nil
+}
+
 func (c *Controller) GetDataSubject(ctx context.Context, req *v1.GetDataSubjectReq) (*v1.GetDataSubjectRes, error) {
 	_, err := dataActor(ctx, "", subjectPath)
 	if err != nil {
@@ -702,7 +730,8 @@ func saveDataSubject(ctx context.Context, action, id string, input v1.DataSubjec
 	}
 	item, err := service.SaveSubject(ctx, actor, service.Subject{
 		ID: id, Status: inputStatus(input.Status),
-		SubjectName: input.SubjectName, SubjectType: input.SubjectType, Attrs: attrs, RemoveAttrs: input.RemoveAttrs,
+		SubjectType: input.SubjectType, Attrs: attrs, RemoveAttrs: input.RemoveAttrs,
+		Fields: input.Fields,
 	})
 	if err != nil {
 		return nil, err
@@ -761,6 +790,18 @@ func (c *Controller) GetDataSubjectRelations(ctx context.Context, req *v1.GetDat
 		return nil, err
 	}
 	return &relations, nil
+}
+
+func (c *Controller) ListDataSubjectRecords(ctx context.Context, req *v1.ListDataSubjectRecordsReq) (*v1.ListDataSubjectRecordsRes, error) {
+	actor, err := dataActor(ctx, "", subjectPath)
+	if err != nil {
+		return nil, err
+	}
+	rows, total, err := service.ListSubjectRecords(ctx, actor, req.Id, req.Page, req.PageSize)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListDataSubjectRecordsRes{Rows: rows, Total: total}, nil
 }
 
 func (c *Controller) GetDataSubjectProfile(ctx context.Context, req *v1.GetDataSubjectProfileReq) (*v1.GetDataSubjectProfileRes, error) {

@@ -85,7 +85,7 @@ export function NoticePage() {
 		[openNotice, readOnly],
 	);
 
-	const { table, persistColumns } = useLedgerTable({
+	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns,
 		data: filtered,
 		getRowId: (row) => row.id,
@@ -176,6 +176,7 @@ export function NoticePage() {
 				busy={listQuery.isFetching}
 				emptyText={listQuery.isError ? "读取失败,请重试" : "还没有通知"}
 				table={table}
+				onColumnSizingChange={persistColumnSizing}
 			/>
 
 			<DetailDialog

@@ -19,6 +19,7 @@ import type React from "react";
 export function TableResizeHandle({
 	columnId,
 	onChange,
+	onCommit,
 	minWidth = 20,
 }: {
 	columnId: string;
@@ -26,6 +27,8 @@ export function TableResizeHandle({
 	minWidth?: number;
 	/** 更新列宽(函数式 updater,与 useState setter 兼容) */
 	onChange: (updater: (prev: Record<string, number>) => Record<string, number>) => void;
+	/** 拖拽结束 / 双击重置后回调一次,用于持久化,避免 pointermove 每像素都写。 */
+	onCommit?: () => void;
 }) {
 	function handlePointerDown(e: React.PointerEvent<HTMLButtonElement>) {
 		e.preventDefault();
@@ -45,6 +48,7 @@ export function TableResizeHandle({
 			onChange((prev) => ({ ...prev, [columnId]: nextWidth }));
 		};
 		const stop = () => {
+			onCommit?.();
 			window.removeEventListener("pointermove", move);
 			window.removeEventListener("pointerup", stop);
 			window.removeEventListener("pointercancel", stop);
@@ -65,6 +69,7 @@ export function TableResizeHandle({
 			delete next[columnId];
 			return next;
 		});
+		onCommit?.();
 	}
 
 	return (

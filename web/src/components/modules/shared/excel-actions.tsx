@@ -42,7 +42,8 @@ export function ExcelExportButton<Key extends string>({
 	total?: number;
 }) {
 	const [busy, setBusy] = useState(false);
-	const empty = (total ?? rows.length) === 0;
+	// 有 loadRows 时行数是延迟取的:不要因为初始 rows 为空就把按钮永久禁用。
+	const empty = total !== undefined ? total === 0 : loadRows ? false : rows.length === 0;
 
 	return (
 		<Button

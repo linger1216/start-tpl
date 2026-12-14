@@ -46,7 +46,13 @@ type DataPageProps<T extends Row, TInput> = {
 	resource: DataResource<T, TInput>;
 	getName: (row: T) => string;
 	columns: Array<{ key: string; label: string; render: (row: T) => ReactNode }>;
+	/** 是否在字段列前再加一列「名称」;主体档案按类型字段展示时不需要。 */
+	showNameColumn?: boolean;
+	/** 清单上方的提示条(如主体档案正在建档的进度)。 */
+	notice?: ReactNode;
 	Editor: ComponentType<DataEditorProps<T, TInput>>;
+	/** 保存成功后额外刷新(如主体档案改了类型字段定义)。 */
+	onSaved?: () => void;
 	/** 详情弹窗;用 onDetails 跳到独立页面时可以不给。 */
 	Details?: ComponentType<{ record: T }>;
 	/** 详情不复用弹窗,交给调用方跳转自己的详情页。 */
@@ -79,7 +85,10 @@ export function DataResourcePage<T extends Row, TInput>({
 	resource,
 	getName,
 	columns,
+	showNameColumn = true,
+	notice,
 	Editor,
+	onSaved,
 	Details,
 	onDetails,
 	onRowClick,
@@ -134,6 +143,7 @@ export function DataResourcePage<T extends Row, TInput>({
 		onSuccess: async () => {
 			setForm(null);
 			await invalidate();
+			onSaved?.();
 			toast.success("已保存");
 		},
 	});
@@ -157,9 +167,11 @@ export function DataResourcePage<T extends Row, TInput>({
 	}
 
 	const col = createAppColumnHelper<T>();
-	const { table } = useLedgerTable({
+	const { table, persistColumnSizing } = useLedgerTable({
 		columns: [
-			col.display({ id: "name", header: "名称", cell: ({ row }) => getName(row.original) }),
+			...(showNameColumn
+				? [col.display({ id: "name", header: "名称", cell: ({ row }) => getName(row.original) })]
+				: []),
 			...columns.map((column) =>
 				col.display({ id: column.key, header: column.label, cell: ({ row }) => column.render(row.original) }),
 			),
@@ -312,6 +324,7 @@ export function DataResourcePage<T extends Row, TInput>({
 				}
 			/>
 			{list.isError ? <Alert variant="danger">{toApiError(list.error).message}</Alert> : null}
+			{notice}
 			<LedgerCard
 				title={`${title}清单`}
 				Icon={Icon}
@@ -321,6 +334,7 @@ export function DataResourcePage<T extends Row, TInput>({
 				showSkeleton={list.isPending}
 				emptyText={list.isError ? "读取失败" : "暂无匹配记录"}
 				table={table}
+				onColumnSizingChange={persistColumnSizing}
 				onRowClick={onRowClick}
 			/>
 

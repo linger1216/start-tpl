@@ -1,9 +1,10 @@
 import { ArrowDown, ArrowUp, ChevronsUpDown, Loader2 } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { ActionButton } from "#/components/ui/action-button";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Skeleton, SkeletonTable } from "#/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
+import { TableResizeHandle } from "#/components/ui/table-resize-handle";
 import { Tag } from "#/components/ui/tag";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import type { TableRowData } from "#/lib/table";
@@ -37,6 +38,7 @@ export function DataTable<TRow extends TableRowData>({
 	className,
 	rowClassName,
 	onRowClick,
+	onColumnSizingChange,
 }: {
 	table: ReturnType<typeof useAppTable<TRow>>;
 	emptyText?: string;
@@ -45,7 +47,15 @@ export function DataTable<TRow extends TableRowData>({
 	rowClassName?: (row: TRow) => string | undefined;
 	/** 点整行进详情;行内的按钮要自己 stopPropagation。 */
 	onRowClick?: (row: TRow) => void;
+	/** 拖拽列宽后回调;传入才显示拖拽手柄,由页面决定是否持久化。 */
+	onColumnSizingChange?: (sizing: Record<string, number>) => void;
 }) {
+	const lastSizing = useRef<Record<string, number>>({});
+	const applyColumnSizing = (update: (prev: Record<string, number>) => Record<string, number>) => {
+		const next = update(table.state.columnSizing ?? {});
+		lastSizing.current = next;
+		table.setColumnSizing(next);
+	};
 	// 空态那一行要跨**可见**列 —— 用 getAllLeafColumns 会把隐藏列也算进去,跨列多一格
 	const colSpan = table.getVisibleLeafColumns().length;
 	const rows = table.getRowModel().rows;
@@ -59,10 +69,12 @@ export function DataTable<TRow extends TableRowData>({
 						{headerGroup.headers.map((header) => {
 							const dir = header.column.getIsSorted();
 							const sortable = header.column.getCanSort();
+							const sized = table.state.columnSizing?.[header.column.id];
 							return (
 								<TableHead
 									key={header.id}
-									style={{ width: header.getSize() }}
+									className={onColumnSizingChange ? "relative" : undefined}
+									style={sized ? { width: sized, minWidth: sized, maxWidth: sized } : undefined}
 									aria-sort={
 										sortable ? (dir === "asc" ? "ascending" : dir === "desc" ? "descending" : "none") : undefined
 									}
@@ -79,6 +91,14 @@ export function DataTable<TRow extends TableRowData>({
 									) : (
 										<table.FlexRender header={header} />
 									)}
+									{onColumnSizingChange ? (
+										<TableResizeHandle
+											columnId={header.column.id}
+											minWidth={header.column.columnDef.meta?.minWidth ?? 64}
+											onChange={applyColumnSizing}
+											onCommit={() => onColumnSizingChange(lastSizing.current)}
+										/>
+									) : null}
 								</TableHead>
 							);
 						})}
@@ -130,11 +150,17 @@ export function DataTable<TRow extends TableRowData>({
 							 * 而 `getAllCells()` 会把**隐藏列的 cell 也渲染出来** —— 症状就是"取消勾选某列,
 							 * 表头没了、数据和它的单元格还在"(只是被挤到后面,看起来像错位)。
 							 */}
-							{row.getVisibleCells().map((cell) => (
-								<TableCell key={cell.id} style={{ width: cell.column.getSize() }}>
-									<table.FlexRender cell={cell} />
-								</TableCell>
-							))}
+							{row.getVisibleCells().map((cell) => {
+								const sized = table.state.columnSizing?.[cell.column.id];
+								return (
+									<TableCell
+										key={cell.id}
+										style={sized ? { width: sized, minWidth: sized, maxWidth: sized } : undefined}
+									>
+										<table.FlexRender cell={cell} />
+									</TableCell>
+								);
+							})}
 						</TableRow>
 					))
 				)}

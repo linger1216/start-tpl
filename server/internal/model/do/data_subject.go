@@ -13,7 +13,6 @@ import (
 type DataSubject struct {
 	g.Meta      `orm:"table:data_subject, do:true"`
 	Id          any         //
-	SubjectName any         //
 	SubjectType any         //
 	AttrsJson   any         // 字段定义和当前值
 	HistoryJson any         // 按字段依次保存生效值、更新时间和来源

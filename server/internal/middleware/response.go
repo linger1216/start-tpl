@@ -2,6 +2,8 @@
 package middleware
 
 import (
+	"context"
+	"errors"
 	"strings"
 
 	"github.com/gogf/gf/v2/errors/gcode"
@@ -30,6 +32,13 @@ func Response(r *ghttp.Request) {
 		return
 	}
 	if err := r.GetError(); err != nil {
+		// 浏览器取消请求(切页 / 重新取数)会让正在执行的 SQL 以 context canceled 结束。
+		// 客户端已经走了,再记 500、再写响应都没有意义。
+		if errors.Is(r.Context().Err(), context.Canceled) || errors.Is(err, context.Canceled) {
+			// 清掉错误,否则请求日志仍会把这次取消打印成 Database Operation Error。
+			r.SetError(nil)
+			return
+		}
 		// GoFrame 参数校验失败统一按业务 400 返回。
 		if code := gerror.Code(err).Code(); code == gcode.CodeValidationFailed.Code() || code == gcode.CodeInvalidParameter.Code() {
 			err = gerror.NewCode(consts.CodeBadRequest, err.Error())

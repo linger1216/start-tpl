@@ -23,7 +23,7 @@ export function useLedgerTable<TRow extends TableRowData>({
 		initialState: { pagination: { pageIndex: 0, pageSize: defaultPageSize } },
 	});
 	// 列顺序 / 隐藏项存进参数 `page.columns`(换机器也跟着账号走)
-	const { persist: persistColumns } = useColumnPrefs(prefKey, table);
+	const { persist: persistColumns, persistSizing: persistColumnSizing } = useColumnPrefs(prefKey, table);
 
-	return { table, persistColumns };
+	return { table, persistColumns, persistColumnSizing };
 }

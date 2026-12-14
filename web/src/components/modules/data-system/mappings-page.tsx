@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronUp, Database, ListChecks, User, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
@@ -67,6 +67,20 @@ const missingModes = [
 	{ value: "create", label: "新建档案" },
 ] as const;
 
+/** 两边字段类型决定匹配语义:标量比相等,数组比归属/包含/任意相等。 */
+function matchOperatorLabel(sourceType: string | undefined, subjectType: string | undefined, sourceIsArray = false) {
+	const sourceArray = sourceType === "array" || sourceIsArray;
+	const subjectArray = subjectType === "array";
+	if (subjectArray && sourceArray) return "任意相等";
+	if (sourceArray) return "包含";
+	if (subjectArray) return "归属";
+	return "相等";
+}
+const mappingModes = [
+	{ value: "copy", label: "复制字段" },
+	{ value: "link", label: "仅关联记录" },
+] as const;
+
 function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataMapping, DataMappingInput>) {
 	const [basics, setBasics] = useState(() => ({
 		name: initial?.name ?? "",
@@ -74,6 +88,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		status: initial?.status ?? 1,
 		targetSubjectType: initial?.targetSubjectType ?? "",
 		onMissing: initial?.mapping.onMissing ?? "skip",
+		mode: initial?.mapping.mode ?? "copy",
 	}));
 	const preview = useMutation(previewApi.mapping.mutationOptions(basics.pipelineId));
 	const [previewError, setPreviewError] = useState("");
@@ -89,7 +104,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 	);
 	const [writes, setWrites] = useState<RuleRow<WriteDraft>[]>(() =>
 		initial
-			? Object.entries(initial.mapping.fieldMap).map(([target, value]) =>
+			? Object.entries(initial.mapping.fieldMap ?? {}).map(([target, value]) =>
 					ruleRow({
 						target,
 						from: value.from,
@@ -101,6 +116,23 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 	);
 	const pipelineQuery = useQuery(dataApi.pipelines.options.queryOptions());
 	const operatorQuery = useQuery(operatorsApi.list.all.queryOptions());
+	// 字段声明类型可能是 text,但实际值是数组(如地址标准化输出)。
+	// 用治理预览的前几行识别真实数组列,匹配方式提示才不会被声明类型误导。
+	const pipelineRows = useQuery({
+		...previewApi.pipelineRows.queryOptions(basics.pipelineId, 10),
+		enabled: Boolean(basics.pipelineId),
+	});
+	const arrayFieldKeys = new Set<string>();
+	for (const row of pipelineRows.data?.rows ?? []) {
+		for (const [key, value] of Object.entries(row)) {
+			if (typeof value !== "string" || !value.trim().startsWith("[")) continue;
+			try {
+				if (Array.isArray(JSON.parse(value))) arrayFieldKeys.add(key);
+			} catch {
+				// 不是合法 JSON 数组,按普通文本处理。
+			}
+		}
+	}
 	const operatorMap = new Map((operatorQuery.data ?? []).map((item) => [item.id, item]));
 	const pipelines = pipelineQuery.data ?? [];
 	const pipelineOptions = pipelines
@@ -118,14 +150,15 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		value: field.key,
 		label: outputLabels.get(field.key) ?? field.label ?? field.key,
 	}));
+	const dataFieldTypes = new Map((pipeline?.output.fields ?? []).map((field) => [field.key, field.type]));
 	const subjectTypesQuery = useQuery(dataApi.subjectTypes.all.queryOptions());
 	const subjectTypes = subjectTypesQuery.data ?? [];
 	const subjectTypeOptions = subjectTypes.map((item) => ({ value: item.type, label: item.label || item.type }));
 	const subjectFields = subjectTypes.find((item) => item.type === basics.targetSubjectType)?.fields ?? [];
-	const subjectOptions = subjectFields.map((field) => ({
-		value: field.key,
-		label: field.label || field.key,
-	}));
+	const subjectFieldKeys = new Set(subjectFields.map((field) => field.key));
+	// 「主体字段」只列这类主体当前定义的字段 —— 不能拿数据源字段凑数,
+	// 否则用户会以为这些字段已经是主体的一部分。缺字段先去编辑主体类型。
+	const subjectOptions = subjectFields.map((field) => ({ value: field.key, label: field.label || field.key }));
 
 	// 治理与目标主体都选好后,默认把数据源字段全部铺成写入行;同名的主体字段顺手对上。
 	const seededWrites = useRef(false);
@@ -134,25 +167,27 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		if (
 			initial ||
 			seededWrites.current ||
+			basics.mode === "link" ||
 			!basics.pipelineId ||
 			!basics.targetSubjectType ||
-			dataOptions.length === 0
+			dataOptions.length === 0 ||
+			subjectFields.length === 0
 		) {
 			return;
 		}
 		seededWrites.current = true;
-		const subjectKeys = new Set(subjectFields.map((field) => field.key));
 		setWrites(
 			dataOptions.map((option) =>
 				ruleRow({
 					from: option.value,
-					target: subjectKeys.has(option.value) ? option.value : "",
+					// 只有同类的主体字段才自动对上;其余留空,让用户明确选字段。
+					target: subjectFieldKeys.has(option.value) ? option.value : "",
 					writeMode: "update" as const,
 					presence: "any" as const,
 				}),
 			),
 		);
-	}, [initial, basics.pipelineId, basics.targetSubjectType, dataOptions.length]);
+	}, [initial, basics.pipelineId, basics.targetSubjectType, basics.mode, dataOptions.length, subjectFields.length]);
 
 	// 从数据流程页「未配置」点进来:治理目录到齐后预填,名称也跟着补一个。
 	const prefilled = useRef(false);
@@ -185,7 +220,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		const targetSubjectType = requiredText(basics.targetSubjectType, "目标主体类型");
 		if (!basics.pipelineId) throw new Error("请选择治理 Pipeline");
 		if (!strategies.length) throw new Error("请配置至少一个查找策略");
-		if (!writes.length) throw new Error("请配置至少一个写入字段");
+		if (basics.mode === "copy" && !writes.length) throw new Error("请配置至少一个写入字段");
 		function validatePairs(pairs: RuleRow<FieldPair>[]) {
 			const valid = pairs.map(({ data }) => {
 				const target = requiredText(data.target, "主体字段");
@@ -204,20 +239,24 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			// 策略名只做内部标识,按顺序自动编号,用户不用起名。
 			return { key: `策略${index + 1}`, match };
 		});
-		const fieldMap = Object.fromEntries(
-			writes.map(({ data }) => {
-				if (!dataOptions.some((option) => option.value === data.from)) throw new Error("请选择有效的数据源字段");
-				// 只有「只更新已有」必须选写入字段;会新建时留空就照搬数据源字段的键与值。
-				const target = data.presence === "existing" ? requiredText(data.target, "写入字段") : data.target || data.from;
-				return [target, { from: data.from, writeMode: data.writeMode, presence: data.presence }];
-			}),
-		);
+		const fieldMap =
+			basics.mode === "link"
+				? {}
+				: Object.fromEntries(
+						writes.map(({ data }) => {
+							if (!dataOptions.some((option) => option.value === data.from)) throw new Error("请选择有效的数据源字段");
+							// 目标必须是主体类型里已有的字段,不能拿数据源字段键现造一列。
+							const target = requiredText(data.target, "写入字段");
+							return [target, { from: data.from, writeMode: data.writeMode, presence: data.presence }];
+						}),
+					);
 		return {
 			targetSubjectType,
 			mapping: {
+				mode: basics.mode,
 				matchStrategies,
 				fieldMap,
-				onMissing: basics.onMissing === "create" ? "create" : "skip",
+				onMissing: basics.mode === "link" ? "skip" : basics.onMissing === "create" ? "create" : "skip",
 			},
 		};
 	}
@@ -277,12 +316,24 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 					<p className="text-xs text-muted-foreground">还没有主体档案 —— 先到「主体档案」建一份，再回来配置映射。</p>
 				) : null}
 			</DetailRow>
+			<DetailRow label="映射方式" hint="复制字段会写进主体档案；仅关联记录只把原始数据挂到档案上，不改档案字段。">
+				<RuleSelect
+					label="映射方式"
+					value={basics.mode}
+					options={mappingModes}
+					onChange={(mode) => {
+						if (!mode) return;
+						setBasics({ ...basics, mode, ...(mode === "link" ? { onMissing: "skip" as const } : {}) });
+					}}
+				/>
+			</DetailRow>
 			<DetailRow label="未匹配时" hint="找不到档案时：跳过这一行，或用该行的值新建一份档案。">
 				<div className="flex items-center gap-2">
 					<RuleSelect
 						label="未匹配时"
-						value={basics.onMissing}
-						options={missingModes}
+						value={basics.mode === "link" ? "skip" : basics.onMissing}
+						options={basics.mode === "link" ? missingModes.slice(0, 1) : missingModes}
+						disabled={basics.mode === "link"}
 						onChange={(onMissing) => {
 							if (onMissing) setBasics({ ...basics, onMissing });
 						}}
@@ -304,6 +355,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 						<p>
 							读取 {preview.data.rows} 行 · 命中档案 {preview.data.matched} 份 · 新建档案 {preview.data.created} 份 ·
 							写入 {preview.data.changes} 个字段
+							{preview.data.links ? ` · 建立关联 ${preview.data.links} 条` : ""}
 						</p>
 						{preview.data.issueCounts.map((issue) => (
 							<p key={issue.code} className="text-muted-foreground">
@@ -318,7 +370,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 					<div className="min-w-0">
 						<h3 className="text-sm font-medium">查找策略</h3>
 						<p className="text-xs text-muted-foreground">
-							按顺序尝试，命中即止。条件都是「数据源字段 = 主体字段」的取值相等，同一策略内要全部满足。
+							按顺序尝试，命中即止。同一策略内条件要同时满足；标量按相等匹配，数组自动判断归属/包含/任意相等。
 						</p>
 					</div>
 					<ActionButton
@@ -364,7 +416,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 							boxed={false}
 							label="匹配条件"
 							itemLabel="条件"
-							template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_1.5rem]"
+							template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5.5rem_1.5rem]"
 							header={[
 								<span key="source" className="flex items-center gap-1">
 									<Database className="size-3" aria-hidden="true" />
@@ -374,6 +426,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 									<User className="size-3" aria-hidden="true" />
 									主体字段
 								</span>,
+								<span key="operator">匹配方式</span>,
 							]}
 							rows={row.data.pairs}
 							create={emptyPair}
@@ -401,86 +454,94 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 									disabled={!basics.targetSubjectType}
 									onChange={(target) => set({ ...pair, target })}
 								/>,
+								<span key="op" className="truncate text-xs text-muted-foreground">
+									{pair.from && pair.target
+										? matchOperatorLabel(
+												dataFieldTypes.get(pair.from),
+												subjectFields.find((field) => field.key === pair.target)?.type,
+												arrayFieldKeys.has(pair.from),
+											)
+										: "—"}
+								</span>,
 							]}
 						/>
 					</div>
 				))}
 			</section>
-			<RuleGrid
-				label="写入档案"
-				itemLabel="写入字段"
-				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem_8.5rem_1.5rem]"
-				header={["数据源字段", "写入字段", "写入方式", "存在方式"]}
-				rows={writes}
-				create={emptyWrite}
-				onChange={setWrites}
-				extra={
-					<ActionButton
-						onClick={() => {
-							const subjectKeys = new Set(subjectFields.map((field) => field.key));
-							setWrites((previous) => [
-								...previous,
-								...dataOptions
-									.filter((option) => !previous.some((row) => row.data.from === option.value))
-									.map((option) =>
-										ruleRow({
-											from: option.value,
-											target: subjectKeys.has(option.value) ? option.value : "",
-											writeMode: "update" as const,
-											presence: "any" as const,
-										}),
-									),
-							]);
-						}}
-					>
-						新增全部
-					</ActionButton>
-				}
-				render={(write, set) => [
-					<RuleSelect
-						key="f"
-						label="数据源字段"
-						value={write.from}
-						options={dataOptions}
-						emptyLabel={basics.pipelineId ? "请选择" : "先选治理 Pipeline"}
-						disabled={!basics.pipelineId}
-						onChange={(from) => set({ ...write, from })}
-					/>,
-					<RuleSelect
-						key="t"
-						label="写入字段"
-						value={write.target}
-						options={subjectOptions}
-						emptyLabel={
-							!basics.targetSubjectType
-								? "先选目标主体"
-								: write.presence === "existing"
-									? "请选择"
-									: "留空则按数据源字段新建"
-						}
-						disabled={!basics.targetSubjectType}
-						onChange={(target) => set({ ...write, target })}
-					/>,
-					<RuleSelect
-						key="m"
-						label="写入方式"
-						value={write.writeMode}
-						options={writeModes}
-						onChange={(writeMode) => {
-							if (writeMode) set({ ...write, writeMode });
-						}}
-					/>,
-					<RuleSelect
-						key="p"
-						label="存在方式"
-						value={write.presence}
-						options={presenceModes}
-						onChange={(presence) => {
-							if (presence) set({ ...write, presence });
-						}}
-					/>,
-				]}
-			/>
+			{basics.mode === "copy" ? (
+				<RuleGrid
+					label="写入档案"
+					itemLabel="写入字段"
+					template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem_8.5rem_1.5rem]"
+					header={["数据源字段", "写入字段", "写入方式", "存在方式"]}
+					rows={writes}
+					create={emptyWrite}
+					onChange={setWrites}
+					extra={
+						<ActionButton
+							onClick={() => {
+								setWrites((previous) => [
+									...previous,
+									...dataOptions
+										.filter((option) => !previous.some((row) => row.data.from === option.value))
+										.map((option) =>
+											ruleRow({
+												from: option.value,
+												target: subjectFieldKeys.has(option.value) ? option.value : "",
+												writeMode: "update" as const,
+												presence: "any" as const,
+											}),
+										),
+								]);
+							}}
+						>
+							新增全部
+						</ActionButton>
+					}
+					render={(write, set) => [
+						<RuleSelect
+							key="f"
+							label="数据源字段"
+							value={write.from}
+							options={dataOptions}
+							emptyLabel={basics.pipelineId ? "请选择" : "先选治理 Pipeline"}
+							disabled={!basics.pipelineId}
+							onChange={(from) => set({ ...write, from })}
+						/>,
+						<RuleSelect
+							key="t"
+							label="写入字段"
+							value={write.target}
+							options={subjectOptions}
+							emptyLabel={!basics.targetSubjectType ? "先选目标主体" : "请选择"}
+							disabled={!basics.targetSubjectType}
+							onChange={(target) => set({ ...write, target })}
+						/>,
+						<RuleSelect
+							key="m"
+							label="写入方式"
+							value={write.writeMode}
+							options={writeModes}
+							onChange={(writeMode) => {
+								if (writeMode) set({ ...write, writeMode });
+							}}
+						/>,
+						<RuleSelect
+							key="p"
+							label="存在方式"
+							value={write.presence}
+							options={presenceModes}
+							onChange={(presence) => {
+								if (presence) set({ ...write, presence });
+							}}
+						/>,
+					]}
+				/>
+			) : (
+				<p className="rounded-md border border-dashed border-border-strong px-3 py-2 text-xs text-muted-foreground">
+					仅关联记录：只按查找策略找到已有档案，并把原始记录关联过去；不复制字段，也不新建档案。
+				</p>
+			)}
 		</DataEditorDialog>
 	);
 }
@@ -517,6 +578,7 @@ function MappingDetails({ record }: { record: DataMapping }) {
 				<DetailRow label="目标主体">
 					{subjectTypeLabel.get(record.targetSubjectType) ?? record.targetSubjectType}
 				</DetailRow>
+				<DetailRow label="映射方式">{record.mapping.mode === "link" ? "仅关联记录" : "复制字段"}</DetailRow>
 				<DetailRow label="未匹配时">{record.mapping.onMissing === "create" ? "新建档案" : "跳过该行"}</DetailRow>
 			</div>
 			<DetailTable
@@ -540,31 +602,34 @@ function MappingDetails({ record }: { record: DataMapping }) {
 					],
 				}))}
 			/>
-			<DetailTable
-				title="写入档案"
-				count={Object.keys(record.mapping.fieldMap).length}
-				template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_6rem_7rem]"
-				header={["", "数据源字段", "写入字段", "写入方式", "存在方式"]}
-				rows={Object.entries(record.mapping.fieldMap).map(([target, rule], index) => ({
-					key: target,
-					cells: [
-						<RowIndex key="i" index={index} />,
-						<span key="f" className="truncate text-muted-foreground" title={rule.from}>
-							{label(rule.from)}
-						</span>,
-						<span key="t" className="truncate" title={target}>
-							{subjectFieldLabels.get(target) ?? target}
-						</span>,
-						<span key="m">{writeModeLabels[rule.writeMode ?? "update"] ?? "仅更新不同值"}</span>,
-						<span key="p">{presenceLabels[rule.presence ?? "any"] ?? "更新或新建"}</span>,
-					],
-				}))}
-			/>
+			{record.mapping.mode === "link" ? null : (
+				<DetailTable
+					title="写入档案"
+					count={Object.keys(record.mapping.fieldMap ?? {}).length}
+					template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_6rem_7rem]"
+					header={["", "数据源字段", "写入字段", "写入方式", "存在方式"]}
+					rows={Object.entries(record.mapping.fieldMap ?? {}).map(([target, rule], index) => ({
+						key: target,
+						cells: [
+							<RowIndex key="i" index={index} />,
+							<span key="f" className="truncate text-muted-foreground" title={rule.from}>
+								{label(rule.from)}
+							</span>,
+							<span key="t" className="truncate" title={target}>
+								{subjectFieldLabels.get(target) ?? target}
+							</span>,
+							<span key="m">{writeModeLabels[rule.writeMode ?? "update"] ?? "仅更新不同值"}</span>,
+							<span key="p">{presenceLabels[rule.presence ?? "any"] ?? "更新或新建"}</span>,
+						],
+					}))}
+				/>
+			)}
 		</div>
 	);
 }
 
 export function DataMappingsPage({ openId, createId }: { openId?: string; createId?: string }) {
+	const queryClient = useQueryClient();
 	const subjectTypes = useQuery(dataApi.subjectTypes.all.queryOptions());
 	const subjectTypeLabel = new Map((subjectTypes.data ?? []).map((item) => [item.type, item.label || item.type]));
 	return (
@@ -584,9 +649,12 @@ export function DataMappingsPage({ openId, createId }: { openId?: string; create
 					render: (row) => subjectTypeLabel.get(row.targetSubjectType) ?? row.targetSubjectType,
 				},
 				{ key: "matches", label: "查找策略", render: (row) => row.mapping.matchStrategies.length },
-				{ key: "writes", label: "写入字段", render: (row) => Object.keys(row.mapping.fieldMap).length },
+				{ key: "writes", label: "写入字段", render: (row) => Object.keys(row.mapping.fieldMap ?? {}).length },
 			]}
 			Editor={MappingEditor}
+			onSaved={() => {
+				void queryClient.invalidateQueries({ queryKey: dataApi.subjectTypes.all.queryOptions().queryKey });
+			}}
 			Details={MappingDetails}
 		/>
 	);

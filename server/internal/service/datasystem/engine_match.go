@@ -1,6 +1,7 @@
 package datasystem
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -16,7 +17,8 @@ type matchPair struct {
 type strategyIndex struct {
 	key   string
 	pairs []matchPair
-	hits  map[string][]*Subject
+	// 每个条件单独建索引:key 是字段值(数组按元素展开)的标量身份。
+	pairHits []map[string][]*Subject
 }
 
 type compiledMapping struct {
@@ -38,6 +40,17 @@ type fieldCandidate struct {
 }
 
 func ComputePreview(fileName string, source Source, pipeline Pipeline, mappings []Mapping, subjects []Subject, rows []GovernedRow) ([]Change, []Issue, []string) {
+	changes, _, issues, matched := computeMatch(fileName, source, pipeline, mappings, subjects, rows)
+	return changes, issues, matched
+}
+
+// ComputeRecordLinks 返回仅关联型映射算出的关联;复制型映射返回空。
+func ComputeRecordLinks(fileName string, source Source, pipeline Pipeline, mappings []Mapping, subjects []Subject, rows []GovernedRow) ([]RecordLink, []Issue, []string) {
+	_, links, issues, matched := computeMatch(fileName, source, pipeline, mappings, subjects, rows)
+	return links, issues, matched
+}
+
+func computeMatch(fileName string, source Source, pipeline Pipeline, mappings []Mapping, subjects []Subject, rows []GovernedRow) ([]Change, []RecordLink, []Issue, []string) {
 	byType := make(map[string][]*Subject)
 	for i := range subjects {
 		subject := &subjects[i]
@@ -50,6 +63,7 @@ func ComputePreview(fileName string, source Source, pipeline Pipeline, mappings 
 		compiled[index] = compileMapping(mapping, byType[mapping.TargetSubjectType])
 	}
 	candidates := make(map[candidateKey][]fieldCandidate)
+	links := make([]RecordLink, 0)
 	matched := make(map[string]struct{})
 	issues := make([]Issue, 0)
 	for _, row := range rows {
@@ -73,6 +87,13 @@ func ComputePreview(fileName string, source Source, pipeline Pipeline, mappings 
 				issues = append(issues, *issue)
 				continue
 			}
+			if mappingMode(mapping.mapping.Mapping) == mappingModeLink {
+				links = append(links, RecordLink{
+					SubjectID: subject.ID, SubjectName: subject.SubjectName, SubjectType: subject.SubjectType,
+					RawRecordID: row.RawRecordID, SourceID: source.ID, MappingID: mapping.mapping.ID, Row: row.Row,
+				})
+				continue
+			}
 			changes, fieldIssues := rowCandidates(fileName, source, pipeline, mapping, row, subject)
 			for _, change := range changes {
 				key := candidateKey{subjectID: change.SubjectID, fieldKey: change.FieldKey}
@@ -84,7 +105,7 @@ func ComputePreview(fileName string, source Source, pipeline Pipeline, mappings 
 	changes, candidateIssues := resolveCandidates(candidates)
 	issues = append(issues, candidateIssues...)
 	slices.SortFunc(issues, compareImportIssue)
-	return changes, issues, sortedRuleKeys(matched)
+	return changes, links, issues, sortedRuleKeys(matched)
 }
 
 func compileMapping(mapping Mapping, subjects []*Subject) compiledMapping {
@@ -95,37 +116,58 @@ func compileMapping(mapping Mapping, subjects []*Subject) compiledMapping {
 	}
 	for _, strategy := range mapping.Mapping.MatchStrategies {
 		index := strategyIndex{
-			key:   strategy.Key,
-			pairs: make([]matchPair, 0, len(strategy.Match)),
-			hits:  make(map[string][]*Subject),
+			key:      strategy.Key,
+			pairs:    make([]matchPair, 0, len(strategy.Match)),
+			pairHits: make([]map[string][]*Subject, 0, len(strategy.Match)),
 		}
 		for _, attribute := range sortedRuleKeys(strategy.Match) {
 			index.pairs = append(index.pairs, matchPair{attribute: attribute, output: strategy.Match[attribute]})
 		}
-		for _, subject := range subjects {
-			signature, complete := subjectSignature(index.pairs, subject.Attrs)
-			if complete {
-				index.hits[signature] = append(index.hits[signature], subject)
+		for _, pair := range index.pairs {
+			hits := make(map[string][]*Subject)
+			for _, subject := range subjects {
+				attr, exists := subject.Attrs[pair.attribute]
+				if !exists {
+					continue
+				}
+				for _, value := range matchValueIdentities(attr.Value) {
+					hits[value] = append(hits[value], subject)
+				}
 			}
+			index.pairHits = append(index.pairHits, hits)
 		}
 		result.strategies = append(result.strategies, index)
 	}
 	return result
 }
 
-func subjectSignature(pairs []matchPair, attrs map[string]Attribute) (string, bool) {
-	values := make([]string, 0, len(pairs)*2)
-	for _, pair := range pairs {
-		attr := attrs[pair.attribute]
-		// 参与匹配由映射的查找策略决定,不看属性的 lookup 开关 ——
-		// 否则每份档案都要手工勾一遍,漏勾就永远匹配不上,数据只能不断新建档案。
-		if EmptyValue(attr.Value) {
-			return "", false
-		}
-		values = append(values, attr.Type, scalarIdentity(attr.Value))
+// matchValueIdentities 把一个字段值拆成可比对的标量身份。
+// 数组按元素展开:标量 × 数组、数组 × 标量、数组 × 数组都能落到「有没有共同元素」。
+func matchValueIdentities(raw json.RawMessage) []string {
+	trimmed := bytes.TrimSpace(raw)
+	if EmptyValue(trimmed) {
+		return nil
 	}
-	signature, _ := json.Marshal(values)
-	return string(signature), true
+	if trimmed[0] == '[' {
+		var items []json.RawMessage
+		if err := json.Unmarshal(trimmed, &items); err == nil {
+			seen := make(map[string]bool, len(items))
+			result := make([]string, 0, len(items))
+			for _, item := range items {
+				if EmptyValue(item) {
+					continue
+				}
+				identity := scalarIdentity(item)
+				if seen[identity] {
+					continue
+				}
+				seen[identity] = true
+				result = append(result, identity)
+			}
+			return result
+		}
+	}
+	return []string{scalarIdentity(trimmed)}
 }
 
 func rowSignature(pairs []matchPair, fields map[string]GovernedValue) (string, bool) {
@@ -144,13 +186,39 @@ func rowSignature(pairs []matchPair, fields map[string]GovernedValue) (string, b
 func findSubject(compiled compiledMapping, row GovernedRow, matched map[string]struct{}) (*Subject, *Issue) {
 	mapping := compiled.mapping
 	for _, strategy := range compiled.strategies {
-		signature, complete := rowSignature(strategy.pairs, row.Values)
-		if !complete {
+		var candidates map[*Subject]struct{}
+		complete := len(strategy.pairs) > 0
+		for index, pair := range strategy.pairs {
+			keys := matchValueIdentities(row.Values[pair.output].Value)
+			if len(keys) == 0 {
+				complete = false
+				break
+			}
+			current := make(map[*Subject]struct{})
+			for _, key := range keys {
+				for _, subject := range strategy.pairHits[index][key] {
+					current[subject] = struct{}{}
+				}
+			}
+			if index == 0 {
+				candidates = current
+			} else {
+				for subject := range candidates {
+					if _, ok := current[subject]; !ok {
+						delete(candidates, subject)
+					}
+				}
+			}
+			if len(candidates) == 0 {
+				break
+			}
+		}
+		if !complete || len(candidates) == 0 {
 			continue
 		}
-		hits := strategy.hits[signature]
-		if len(hits) == 0 {
-			continue
+		hits := make([]*Subject, 0, len(candidates))
+		for subject := range candidates {
+			hits = append(hits, subject)
 		}
 		for _, subject := range hits {
 			matched[subject.ID] = struct{}{}
@@ -165,8 +233,7 @@ func findSubject(compiled compiledMapping, row GovernedRow, matched map[string]s
 	return nil, &issue
 }
 
-// subjectNameWords 是档案名的候选顺序:人看的是名字,不是手机号或证件号。
-var subjectNameWords = []string{"姓名", "名称", "地址", "编号"}
+// 档案名只认映射到姓名/名称字段的值,没有就留空。
 
 func subjectNameFromRow(mapping compiledMapping, row GovernedRow) string {
 	keys := make([]string, 0, len(mapping.mapping.Mapping.FieldMap))
@@ -174,26 +241,28 @@ func subjectNameFromRow(mapping compiledMapping, row GovernedRow) string {
 		keys = append(keys, key)
 	}
 	slices.Sort(keys)
-	for _, word := range subjectNameWords {
-		for _, key := range keys {
-			field := mapping.mapping.Mapping.FieldMap[key]
-			value := row.Values[field.From]
-			if len(value.InputHeaders) == 0 || !strings.Contains(value.InputHeaders[0], word) {
-				continue
-			}
-			if text := governedText(value.Value); text != "" {
-				return text
-			}
+	// 档案名只认映射到「姓名/名称」这类字段的值。映射里没有这类字段、或值为空,
+	// 名称就留空;不再拿地址、手机号、行号兜底 —— 那样会造出看起来像名字的业务数据。
+	for _, key := range keys {
+		if !subjectNameKey(key) {
+			continue
+		}
+		field := mapping.mapping.Mapping.FieldMap[key]
+		if text := governedText(row.Values[field.From].Value); text != "" {
+			return text
 		}
 	}
-	for _, strategy := range mapping.strategies {
-		for _, pair := range strategy.pairs {
-			if text := governedText(row.Values[pair.output].Value); text != "" {
-				return text
-			}
-		}
+	return ""
+}
+
+// subjectNameKey 识别常见的姓名字段键;中文键直接命中,英文/拼音键按后缀判断。
+func subjectNameKey(key string) bool {
+	lower := strings.ToLower(strings.TrimSpace(key))
+	switch lower {
+	case "name", "xing_ming", "ming_cheng", "subject_name", "姓名", "名称":
+		return true
 	}
-	return fmt.Sprintf("新建档案 %d", row.Row)
+	return strings.HasSuffix(lower, "_name")
 }
 
 // newSubjectCandidates 把未命中的一行转成新档案的字段值。

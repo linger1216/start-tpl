@@ -58,7 +58,11 @@ type (
 	RelatedSubject     = datasystem.RelatedSubject
 	RelatedField       = datasystem.RelatedField
 	SubjectRelations   = datasystem.SubjectRelations
+	RecordLink         = datasystem.RecordLink
+	SubjectRecord      = datasystem.SubjectRecord
+	SubjectRecordField = datasystem.SubjectRecordField
 	SubjectTypeSchema  = datasystem.SubjectTypeSchema
+	SubjectTypeCount   = datasystem.SubjectTypeCount
 	SubjectFieldSchema = datasystem.SubjectFieldSchema
 	SubjectFieldUsage  = datasystem.SubjectFieldUsage
 	Origin             = datasystem.Origin

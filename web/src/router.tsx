@@ -10,8 +10,9 @@ const queryClient = new QueryClient({
 	queryCache: new QueryCache({ onError: toastQueryError }),
 	defaultOptions: {
 		queries: {
-			// 4xx 是「这个 id 不存在/没权限」,重试只会让详情弹窗干等十几秒才报错。
-			retry: (failureCount, error) => !(error instanceof ApiError && error.status < 500) && failureCount < 2,
+			// 4xx 是「这个 id 不存在/没权限」,0 是网络失败/后端没起,重试只会让页面多转几秒才报错。
+			retry: (failureCount, error) =>
+				!(error instanceof ApiError && (error.status < 500 || error.status === 0)) && failureCount < 2,
 		},
 	},
 });

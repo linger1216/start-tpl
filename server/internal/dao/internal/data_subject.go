@@ -22,7 +22,6 @@ type DataSubjectDao struct {
 // DataSubjectColumns defines and stores column names for the table data_subject.
 type DataSubjectColumns struct {
 	Id          string //
-	SubjectName string //
 	SubjectType string //
 	AttrsJson   string // 字段定义和当前值
 	HistoryJson string // 按字段依次保存生效值、更新时间和来源
@@ -37,7 +36,6 @@ type DataSubjectColumns struct {
 // dataSubjectColumns holds the columns for the table data_subject.
 var dataSubjectColumns = DataSubjectColumns{
 	Id:          "id",
-	SubjectName: "subject_name",
 	SubjectType: "subject_type",
 	AttrsJson:   "attrs_json",
 	HistoryJson: "history_json",

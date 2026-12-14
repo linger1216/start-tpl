@@ -19,9 +19,14 @@ type RequestOptions = {
 	query?: Record<string, string | number | boolean | undefined | null>;
 	body?: unknown;
 	signal?: AbortSignal;
+	/** 上传进度(0-100);传入时改用 XHR,因为 fetch 拿不到上传进度。 */
+	onUploadProgress?: (percent: number) => void;
 };
 
 type Envelope<T> = { code: number; message: string; data: T };
+
+/** 后端没起时请求可能挂在代理上;超过这个时间就按网络失败处理,别让页面一直 loading。 */
+const REQUEST_TIMEOUT_MS = 10_000;
 
 export async function apiRequest<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
 	const url = new URL(`/api/v1${path}`, window.location.origin);
@@ -36,18 +41,26 @@ export async function apiRequest<T>(method: string, path: string, options: Reque
 		headers["Content-Type"] = "application/json";
 		body = JSON.stringify(options.body);
 	}
+	if (options.onUploadProgress) {
+		return sendWithProgress<T>(url, method, headers, body, options);
+	}
 	let response: Response;
+	const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+	const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
 	try {
 		response = await fetch(url, {
 			method,
 			credentials: "include",
 			headers,
 			body,
-			signal: options.signal,
+			signal,
 		});
 	} catch (error) {
 		// 主动取消不算故障(切换页面 / 关闭弹窗),交给调用方处理。
 		if (error instanceof DOMException && error.name === "AbortError") throw error;
+		if (error instanceof DOMException && error.name === "TimeoutError") {
+			throw new ApiError(0, "请求超时,请确认后端服务已启动", 0);
+		}
 		throw new ApiError(0, navigator.onLine ? "网络请求失败,请稍后重试" : "当前处于离线状态,请检查网络连接", 0);
 	}
 	const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
@@ -63,4 +76,59 @@ export async function apiRequest<T>(method: string, path: string, options: Reque
 		);
 	}
 	return payload.data;
+}
+
+/** XHR 版本:只为上传进度存在,响应包络与错误口径和 fetch 版保持一致。 */
+function sendWithProgress<T>(
+	url: URL,
+	method: string,
+	headers: Record<string, string>,
+	body: string | undefined,
+	options: RequestOptions,
+): Promise<T> {
+	return new Promise((resolve, reject) => {
+		const request = new XMLHttpRequest();
+		request.open(method, url.toString());
+		request.withCredentials = true;
+		request.timeout = REQUEST_TIMEOUT_MS;
+		for (const [key, value] of Object.entries(headers)) request.setRequestHeader(key, value);
+		request.upload.onprogress = (event) => {
+			if (event.lengthComputable && event.total > 0) {
+				options.onUploadProgress?.(Math.round((event.loaded / event.total) * 100));
+			}
+		};
+		request.onerror = () => {
+			reject(new ApiError(0, navigator.onLine ? "网络请求失败,请稍后重试" : "当前处于离线状态,请检查网络连接", 0));
+		};
+		request.onabort = () => reject(new DOMException("Aborted", "AbortError"));
+		request.ontimeout = () => reject(new ApiError(0, "请求超时,请确认后端服务已启动", 0));
+		request.onload = () => {
+			const payload = (() => {
+				try {
+					return JSON.parse(request.responseText) as Envelope<T>;
+				} catch {
+					return null;
+				}
+			})();
+			if (request.status < 200 || request.status >= 300 || !payload || payload.code !== 0) {
+				if (request.status === 401) window.dispatchEvent(new Event("api:unauthorized"));
+				reject(
+					new ApiError(
+						payload?.code ?? request.status,
+						payload?.message ?? `请求失败(${request.status})`,
+						request.status,
+						request.getResponseHeader("X-Trace-Id") ?? undefined,
+					),
+				);
+				return;
+			}
+			resolve(payload.data);
+		};
+		if (options.signal) {
+			if (options.signal.aborted) request.abort();
+			else options.signal.addEventListener("abort", () => request.abort(), { once: true });
+		}
+		options.onUploadProgress?.(0);
+		request.send(body);
+	});
 }

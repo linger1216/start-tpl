@@ -162,7 +162,7 @@ export function SettingsDataPluginsPage() {
 		[dialogs, canEdit, canRemove, canTest],
 	);
 
-	const { table, persistColumns } = useLedgerTable({
+	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns,
 		data: filtered,
 		getRowId: (row) => `${row.kind}:${row.pluginKey}`,
@@ -237,6 +237,7 @@ export function SettingsDataPluginsPage() {
 				showSkeleton={listQuery.isPending}
 				emptyText={listQuery.isError ? "读取失败,请重试" : "没有符合条件的插件"}
 				table={table}
+				onColumnSizingChange={persistColumnSizing}
 			/>
 
 			<SettingsDataPluginsForm

@@ -218,7 +218,7 @@ func TestComputePreviewCreatesSubjectWhenMissing(t *testing.T) {
 		t.Fatalf("changes=%+v matched=%v", changes, matched)
 	}
 	change := changes[0]
-	if change.SubjectName != "H999" || change.SubjectType != "house" || change.FieldKey != "门牌号" {
+	if change.SubjectName != "" || change.SubjectType != "house" || change.FieldKey != "门牌号" {
 		t.Fatalf("change=%+v", change)
 	}
 	codes := map[string]bool{}
@@ -383,5 +383,19 @@ func TestNumericValuesSurviveJSONStorage(t *testing.T) {
 		if _, err := ParseValue("number", value); err == nil {
 			t.Errorf("number %s loses precision and must be rejected", value)
 		}
+	}
+}
+
+func TestReadSourceHeadersFallsBackToBusinessKey(t *testing.T) {
+	columns, issues := readSourceHeaders(
+		SourceConfig{Fields: []SourceField{{Key: "街镇", Label: "所属街镇"}}},
+		1,
+		[]string{"街镇"},
+	)
+	if len(issues) != 0 {
+		t.Fatalf("issues=%+v", issues)
+	}
+	if len(columns) != 1 || columns[0].key != "街镇" || columns[0].index != 0 {
+		t.Fatalf("columns=%+v", columns)
 	}
 }

@@ -23,16 +23,17 @@ type Metadata struct {
 }
 
 // SourceField 是数据源的一个有效列。
-// Key 是业务键(拼音),原始数据、治理输出、映射和档案都用它;
-// Label 是这个字段在源里的名字,含义随数据源类型变化(见 SourceType 常量注释)。
+// Key 是业务键,原始数据、治理输出、映射和档案都用它;Excel 直接取表头,
+// http/database 取属性名或列名。Label 是界面显示名(中文名),留空时回落到 Key。
 // 必填与否不在这里管:源只管把数据接进来,档案要不要这个字段由映射决定。
 type SourceField struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
 }
 
-// 数据源的对接方式。Fields[].Label 的含义随类型变化:
-// Excel 是表头文本,http 是 JSON 字段名(支持 a.b 点路径),database 是列名。
+// 数据源的对接方式。Fields[].Key 的含义随类型变化:
+// Excel 是表头文本,http 是 JSON 字段名(支持 a.b 点路径),database 是列名;
+// Fields[].Label 统一是界面显示的中文名。
 const (
 	SourceTypeExcel    = "excel"
 	SourceTypeHTTP     = "http"
@@ -218,14 +219,20 @@ type Source struct {
 // 它同时充当队列:入队时 RunStatus=pending,worker 抢占后改 running,结束写 success/failed。
 type SyncRun struct {
 	Metadata
-	ID              string `json:"-"`
-	SourceID        string `json:"sourceId"`
-	TriggerKind     string `json:"triggerKind"` // hook | schedule | manual
-	RunStatus       string `json:"runStatus"`   // pending | running | success | failed
-	FetchedRows     int    `json:"fetchedRows"`
-	UpdatedSubjects int    `json:"updatedSubjects"`
-	CreatedSubjects int    `json:"createdSubjects"`
-	UpdatedFields   int    `json:"updatedFields"`
+	ID       string `json:"-"`
+	SourceID string `json:"sourceId"`
+	// MappingID 非空表示这次只跑这一条映射;空表示整个数据源的全部映射。
+	MappingID string `json:"mappingId,omitempty"`
+	// SourceName 只在按主体类型查在建任务时补上,列表接口不必额外查。
+	SourceName  string `json:"sourceName,omitempty"`
+	TriggerKind string `json:"triggerKind"` // hook | schedule | manual
+	RunStatus   string `json:"runStatus"`   // pending | running | success | failed
+	FetchedRows int    `json:"fetchedRows"`
+	// ProcessedRows 是已经跑完治理的行数;与 FetchedRows 相除就是进度。
+	ProcessedRows   int `json:"processedRows"`
+	UpdatedSubjects int `json:"updatedSubjects"`
+	CreatedSubjects int `json:"createdSubjects"`
+	UpdatedFields   int `json:"updatedFields"`
 	// SkippedFields 是因类型不符或取值冲突没写进档案的字段数。
 	SkippedFields int `json:"skippedFields"`
 	// DataChanged 表示这次取到的数据和上次不同,前端用来区分「没变化」。
@@ -274,7 +281,7 @@ type OperatorDef struct {
 	ID      string `json:"id"`
 	Name    string `json:"name"`
 	Summary string `json:"summary"`
-	// Type 是输出值的类型建议(text/date/number/boolean),治理步骤默认采用它。
+	// Type 是输出值的类型建议(text/date/number/boolean/array),治理步骤默认采用它。
 	Type    string          `json:"type,omitempty"`
 	Params  []OperatorParam `json:"params,omitempty"`
 	Inputs  []OperatorSlot  `json:"inputs"`
@@ -333,7 +340,7 @@ type Step struct {
 type OutputField struct {
 	Key     string `json:"key"`
 	Label   string `json:"label,omitempty"`
-	Type    string `json:"type"` // text | date | number | boolean
+	Type    string `json:"type"` // text | date | number | boolean | array
 	FromRaw string `json:"fromRaw,omitempty"`
 }
 
@@ -357,6 +364,7 @@ type MappingPreview struct {
 	Matched     int                 `json:"matched"`
 	Created     int                 `json:"created"`
 	Changes     int                 `json:"changes"`
+	Links       int                 `json:"links"`
 	IssueCounts []PreviewIssueCount `json:"issueCounts"`
 }
 
@@ -408,6 +416,8 @@ type FieldMap struct {
 // MappingConfig 是一条映射的匹配与写入规则。
 // FieldMap 的键是主体档案属性(业务键),值描述从哪个治理字段取值。
 type MappingConfig struct {
+	// Mode 为空或 copy 表示把治理字段复制进主体档案;link 表示只把原始记录关联到主体档案。
+	Mode            string              `json:"mode,omitempty"`
 	MatchStrategies []MatchStrategy     `json:"matchStrategies"`
 	FieldMap        map[string]FieldMap `json:"fieldMap"`
 	// OnMissing 决定找不到主体档案时怎么办:空(或 skip)跳过该行,create 用未命中的行新建档案。
@@ -427,7 +437,7 @@ type Mapping struct {
 
 // Attribute 是档案里的一个字段。map 的键是对外业务键(拼音)。
 type Attribute struct {
-	Type string `json:"type"` // text | date | number | boolean
+	Type string `json:"type"` // text | date | number | boolean | array
 	// Label 是用户写的中文名,map 的 key 仍然是对外的业务键(拼音)。
 	Label string          `json:"label,omitempty"`
 	Value json.RawMessage `json:"value,omitempty"`
@@ -441,6 +451,13 @@ type SubjectTypeSchema struct {
 	// ID 是类型定义自己的 id:类型是档案的容器,不借用任何一份档案来存定义。
 	ID     string               `json:"id,omitempty"`
 	Fields []SubjectFieldSchema `json:"fields"`
+}
+
+// SubjectTypeCount 是某类主体档案的数量;只有一条时带 id,流程页可直接打开详情。
+type SubjectTypeCount struct {
+	Type    string `json:"type"`
+	Total   int    `json:"total"`
+	FirstID string `json:"firstId,omitempty"`
 }
 
 // SubjectFieldSchema 是字段的业务键与显示名;业务键写进映射,显示名给用户看。
@@ -471,8 +488,10 @@ type Subject struct {
 	Attrs       map[string]Attribute `json:"attrs"`
 	// RemoveAttrs 是要删掉的字段;属性没出现在 Attrs 里只表示这次没改它,不算删除。
 	RemoveAttrs []string `json:"removeAttrs,omitempty"`
-	Status      int      `json:"-"`
-	UpdatedAt   string   `json:"-"`
+	// Fields 是这类主体的字段定义。nil 表示不改类型结构;传空数组表示删掉全部固定字段。
+	Fields    []SubjectFieldSchema `json:"fields,omitempty"`
+	Status    int                  `json:"-"`
+	UpdatedAt string               `json:"-"`
 }
 
 // Origin 记录一个值从哪来:哪次导入、哪份文件、文件里哪一行。
@@ -521,8 +540,10 @@ type Preview struct {
 	Digest     string   `json:"digest"`
 	CanConfirm bool     `json:"canConfirm"`
 	Changes    []Change `json:"changes"`
-	Issues     []Issue  `json:"issues"`
-	RowCount   int      `json:"rowCount"`
+	// Links 是仅关联型映射会建立的关联条数;文件导入没有原始记录主键,只统计不落库。
+	Links    int     `json:"links"`
+	Issues   []Issue `json:"issues"`
+	RowCount int     `json:"rowCount"`
 }
 
 // HistoryEvent 是档案字段历史里的一次写入。
@@ -621,4 +642,35 @@ type RelatedField struct {
 type SubjectRelations struct {
 	Origins []SubjectOrigin  `json:"origins"`
 	Related []RelatedSubject `json:"related"`
+}
+
+// RecordLink 是仅关联型映射在同步时算出来的一条「原始记录 → 主体档案」关系。
+// RawRecordID 在文件导入预览里为空,因为那时原始记录还没落库。
+type RecordLink struct {
+	SubjectID   string `json:"subjectId"`
+	SubjectName string `json:"subjectName"`
+	SubjectType string `json:"subjectType"`
+	RawRecordID string `json:"rawRecordId"`
+	SourceID    string `json:"sourceId"`
+	MappingID   string `json:"mappingId"`
+	Row         int    `json:"row"`
+}
+
+// SubjectRecordField 是关联记录里的一列;顺序与数据源字段定义一致。
+type SubjectRecordField struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+// SubjectRecord 是主体档案详情里的一条关联原始记录。数据仍取自原始数据表,不复制进档案。
+type SubjectRecord struct {
+	ID          string               `json:"id"`
+	RawRecordID string               `json:"rawRecordId"`
+	SourceID    string               `json:"sourceId"`
+	SourceName  string               `json:"sourceName"`
+	MappingID   string               `json:"mappingId"`
+	MappingName string               `json:"mappingName"`
+	CreatedAt   string               `json:"createdAt"`
+	Cells       map[string]string    `json:"cells"`
+	Fields      []SubjectRecordField `json:"fields"`
 }

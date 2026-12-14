@@ -45,7 +45,7 @@ export function DataOperatorsPage() {
 	const rows = list.data?.rows ?? [];
 	const total = list.data?.total ?? 0;
 
-	const { table } = useLedgerTable({
+	const { table, persistColumnSizing } = useLedgerTable({
 		columns: col.columns([
 			col.accessor("name", {
 				header: "算子",
@@ -143,6 +143,7 @@ export function DataOperatorsPage() {
 					showSkeleton={list.isPending}
 					emptyText={list.isError ? "读取失败" : "没有匹配的算子"}
 					table={table}
+					onColumnSizingChange={persistColumnSizing}
 				/>
 			</div>
 			{viewing ? <OperatorDetails operator={viewing} onClose={() => setViewing(null)} /> : null}

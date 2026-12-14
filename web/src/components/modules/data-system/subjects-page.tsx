@@ -43,7 +43,6 @@ import { toApiError } from "#/lib/api/error";
 import { maskValue } from "#/lib/mask";
 import { pinyinKey } from "#/lib/pinyin-key";
 import {
-	ConfigBasics,
 	DataEditorDialog,
 	RuleGrid,
 	type RuleRow,
@@ -54,6 +53,7 @@ import {
 	valueTypeOptions,
 } from "./editor-kit";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
+import { SyncProgressNotice } from "./sync-progress";
 
 /** 已有档案的主体类型,新建时从里面挑;类型的中文名取自服务端汇总。 */
 function useSubjectTypes() {
@@ -71,19 +71,26 @@ type AttributeDraft = {
 	/** 用户写的中文名;新字段的业务键由它自动转拼音。 */
 	label: string;
 	key: string;
+	/** 用户改过业务键后,字段名再变也不覆盖它。 */
+	keyEdited?: boolean;
 	type: SubjectAttribute["type"];
 	/** 值按文本编辑,保存时按类型转换。 */
 	value: string;
 	/** 类型定义里的字段:页面上打码显示,导出仍给原值。 */
 	masked?: boolean;
 	original?: SubjectAttribute;
+	/** 是否属于主体类型的字段定义;新增字段默认写进类型,扩展字段为 false。 */
+	inType?: boolean;
+	schema?: SubjectFieldSchema;
 };
 
 const emptyAttribute = (): AttributeDraft => ({
 	label: "",
 	key: "",
+	keyEdited: false,
 	type: "text",
 	value: "",
+	inType: true,
 });
 
 /** 把界面上的文本转成档案里的值:数字转数字,布尔转布尔,日期补全到秒。 */
@@ -96,6 +103,16 @@ function attributeValue(label: string, type: SubjectAttribute["type"], text: str
 		return value;
 	}
 	if (type === "boolean") return text === "是";
+	if (type === "array") {
+		if (!trimmed) return [];
+		try {
+			const parsed: unknown = JSON.parse(trimmed);
+			if (!Array.isArray(parsed)) throw new Error("not array");
+			return parsed as FieldValue;
+		} catch {
+			throw new Error(`字段「${label}」的值必须是 JSON 数组`);
+		}
+	}
 	if (type === "date") {
 		if (!trimmed) return "";
 		// 只写日期时补成当天零点:服务端的日期字段统一按 YYYY-MM-DD HH:MM:SS 存。
@@ -104,10 +121,15 @@ function attributeValue(label: string, type: SubjectAttribute["type"], text: str
 	return text;
 }
 
+/** 档案里的值转成编辑器里的文本。 */
+function attributeText(attr: SubjectAttribute | undefined): string {
+	if (!attr || attr.value === undefined || attr.value === null) return "";
+	return typeof attr.value === "string" ? attr.value : JSON.stringify(attr.value);
+}
+
 export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataSubject, DataSubjectInput>) {
-	const { options: typeOptions, labelOf } = useSubjectTypes();
+	const { options: typeOptions, labelOf, types } = useSubjectTypes();
 	const [basics, setBasics] = useState(() => ({
-		subjectName: initial?.subjectName ?? "",
 		subjectType: initial?.subjectType ?? "",
 		status: initial?.status ?? 1,
 	}));
@@ -118,12 +140,56 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 				ruleRow({
 					label: attr.label || key,
 					key,
+					keyEdited: true,
 					type: attr.type,
-					value: attr.value === undefined || attr.value === null ? "" : String(attr.value),
+					value: attributeText(attr),
 					original: attr,
+					inType: false,
 				}),
 			),
 	);
+	// 类型字段即使档案里还没有值也要显示,才能在编辑时补值、改名或删除。
+	const seededType = useRef("");
+	useEffect(() => {
+		const type = types.find((item) => item.type === basics.subjectType);
+		if (!type || seededType.current === type.type) return;
+		const firstSeed = seededType.current === "";
+		seededType.current = type.type;
+		setFields((previous) => {
+			if (!initial && !firstSeed) {
+				return type.fields.map((field) =>
+					ruleRow({
+						label: field.label || field.key,
+						key: field.key,
+						keyEdited: true,
+						type: field.type as SubjectAttribute["type"],
+						value: "",
+						inType: true,
+						schema: field,
+					}),
+				);
+			}
+			const byKey = new Map(previous.map((row) => [row.data.key, row]));
+			const typeRows = type.fields.map((field) => {
+				const row = byKey.get(field.key);
+				if (row) {
+					byKey.delete(field.key);
+					return { ...row, data: { ...row.data, inType: true, schema: field } };
+				}
+				return ruleRow({
+					label: field.label || field.key,
+					key: field.key,
+					keyEdited: true,
+					type: field.type as SubjectAttribute["type"],
+					value: attributeText(initial?.attrs?.[field.key]),
+					original: initial?.attrs?.[field.key],
+					inType: true,
+					schema: field,
+				});
+			});
+			return [...typeRows, ...byKey.values()];
+		});
+	}, [basics.subjectType, types, initial]);
 	// 从数据流程页「未配置」点进来:直接把主体类型填好。
 	const prefilled = useRef(false);
 	useEffect(() => {
@@ -133,27 +199,57 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 	}, [prefill, initial]);
 
 	function saveSubject() {
-		const subjectName = requiredText(basics.subjectName, "名称");
 		const subjectType = requiredText(basics.subjectType, "主体类型");
 		const defs = fields.map((row) => {
 			const label = requiredText(row.data.label, "字段名");
-			const key = row.data.original ? row.data.key : pinyinKey(label);
-			const value = attributeValue(label, row.data.type, row.data.value);
-			return { label, key, value, type: row.data.type };
+			const key = row.data.key.trim() || pinyinKey(label);
+			return {
+				label,
+				key,
+				value: row.data.value,
+				type: row.data.type,
+				original: row.data.original,
+				inType: row.data.inType === true,
+				schema: row.data.schema,
+			};
 		});
 		uniqueText(
 			defs.map((def) => def.key),
 			"字段名",
 		);
 		const attrs = Object.fromEntries(
-			defs.map((def) => [def.key, { type: def.type, label: def.label, value: def.value } satisfies SubjectAttribute]),
+			defs
+				.filter((def) => def.original || def.value !== "")
+				.map((def) => [
+					def.key,
+					{
+						type: def.type,
+						label: def.label,
+						value: attributeValue(def.label, def.type, def.value),
+					} satisfies SubjectAttribute,
+				]),
 		);
-		const removeAttrs = Object.keys(initial?.attrs ?? {}).filter((key) => !(key in attrs));
+		const type = types.find((item) => item.type === subjectType);
+		const typeKeys = new Set((type?.fields ?? []).map((field) => field.key));
+		// 删掉类型字段只去掉定义,这份档案的值保留为扩展字段;扩展字段删掉才真的清值。
+		const removeAttrs = Object.keys(initial?.attrs ?? {}).filter((key) => !(key in attrs) && !typeKeys.has(key));
+		// 类型字段随档案一起保存:新增的字段进入清单列,删掉的字段也从类型里去掉。
+		// 类型定义还没读到时不要提交字段表,否则会把类型字段误删。
+		const typeLoaded = Boolean(type);
+		const typeFields = defs
+			.filter((def) => def.inType)
+			.map((def) => ({
+				key: def.key,
+				label: def.label,
+				type: def.type,
+				fixed: def.schema?.fixed ?? true,
+				masked: Boolean(def.schema?.masked),
+			}));
 		onSave({
 			...basics,
-			subjectName,
 			subjectType,
 			attrs,
+			...(typeLoaded ? { fields: typeFields } : {}),
 			...(removeAttrs.length ? { removeAttrs } : {}),
 		});
 	}
@@ -162,15 +258,19 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑主体档案" : "新建主体档案"}
-			description="档案名称、所属类型与各字段的值。字段可以随时新增、修改或删除。"
+			description="所属类型与各字段的值。新增或删除字段会同时更新这类主体的字段定义。"
 			onSubmit={saveSubject}
 		>
-			<ConfigBasics
-				name={basics.subjectName}
-				onName={(subjectName) => setBasics({ ...basics, subjectName })}
-				status={basics.status}
-				onStatus={(status) => setBasics({ ...basics, status })}
-			/>
+			<DetailRow label="状态">
+				<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+					<Switch
+						aria-label="启用"
+						checked={basics.status === 1}
+						onCheckedChange={(on) => setBasics({ ...basics, status: on ? 1 : 0 })}
+					/>
+					启用
+				</span>
+			</DetailRow>
 			<DetailRow
 				label="主体类型"
 				htmlFor="data-subject-type"
@@ -193,9 +293,9 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 			<RuleGrid
 				label="档案字段"
 				itemLabel="字段"
-				template="grid-cols-[minmax(0,1fr)_6rem_minmax(0,1.4fr)_1.5rem]"
-				header={["字段名", "类型", "值"]}
-				hint="字段名用中文;新字段的业务键按它自动生成。删除字段只从这份档案里去掉,源数据不受影响。"
+				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem_minmax(0,1.4fr)_1.5rem]"
+				header={["字段名", "业务键", "类型", "值"]}
+				hint="字段名用中文;业务键默认按字段名生成,可以改。新增或删除字段会同时改这类主体的字段定义,所有同类档案与清单列一起生效;其他档案里已有的历史值保留为扩展字段。"
 				rows={fields}
 				create={emptyAttribute}
 				onChange={setFields}
@@ -206,7 +306,18 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 						aria-label="字段名"
 						value={field.label}
 						placeholder="如 手机号"
-						onChange={(event) => set({ ...field, label: event.target.value })}
+						onChange={(event) => {
+							const label = event.target.value;
+							set({ ...field, label, ...(field.keyEdited ? {} : { key: pinyinKey(label.trim()) }) });
+						}}
+					/>,
+					<Input
+						key="key"
+						aria-label="业务键"
+						value={field.key}
+						placeholder="默认按字段名生成"
+						className="font-mono text-xs"
+						onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
 					/>,
 					<RuleSelect
 						key="type"
@@ -254,7 +365,9 @@ export function DataSubjectsPage({
 	createType?: string;
 }) {
 	const navigate = useNavigate();
+	const queryClient = useQueryClient();
 	const { types, labelOf } = useSubjectTypes();
+	const activeSyncs = useQuery(dataApi.syncRuns.activeForSubjectType.queryOptions(subjectType));
 	const canAdd = useHasPerm("sys:data_subject:add");
 	const [typesOpen, setTypesOpen] = useState(false);
 	// 老链接用 `?open=` 打开弹窗,现在统一跳到档案详情页。
@@ -307,12 +420,17 @@ export function DataSubjectsPage({
 				permission="data_subject"
 				resource={dataApi.subjects}
 				getName={(row) => row.subjectName}
+				showNameColumn={!subjectType}
+				notice={<SyncProgressNotice runs={activeSyncs.data ?? []} />}
 				columns={
 					subjectType
 						? fixedColumns(types.find((item) => item.type === subjectType)?.fields ?? [])
 						: [{ key: "type", label: "主体类型", render: (row) => labelOf(row.subjectType) }]
 				}
 				Editor={SubjectEditor}
+				onSaved={() => {
+					void queryClient.invalidateQueries({ queryKey: dataApi.subjectTypes.all.queryOptions().queryKey });
+				}}
 				onDetails={(row) => void navigate({ to: "/data-system/subjects/$id", params: { id: row.id } })}
 				onRowClick={(row) => void navigate({ to: "/data-system/subjects/$id", params: { id: row.id } })}
 				headerActions={
@@ -351,16 +469,20 @@ function SubjectExportButton({
 	fields: SubjectFieldSchema[];
 }) {
 	const fixed = fields.filter((field) => field.fixed);
-	const all = useQuery({ ...dataApi.subjects.all.queryOptions({ subjectType }), enabled: Boolean(subjectType) });
+	const client = useQueryClient();
 	const columns = [
 		{ key: "name", label: "主体名称" },
 		...fixed.map((field) => ({ key: field.key, label: field.label || field.key })),
 	];
-	const rows = (all.data ?? []).map((row) => ({
-		name: row.subjectName,
-		...Object.fromEntries(fixed.map((field) => [field.key, row.attrs?.[field.key]?.value ?? ""])),
-	}));
-	return <ExcelExportButton columns={columns} rows={rows} fileName={`${typeLabel}档案`} />;
+	// 导出才取全量:列清单页一打开就拉几十万行,会把后台分页接口打满。
+	const loadRows = async () => {
+		const all = await client.fetchQuery(dataApi.subjects.all.queryOptions({ subjectType }));
+		return all.map((row) => ({
+			name: row.subjectName,
+			...Object.fromEntries(fixed.map((field) => [field.key, row.attrs?.[field.key]?.value ?? ""])),
+		}));
+	};
+	return <ExcelExportButton columns={columns} rows={[]} loadRows={loadRows} fileName={`${typeLabel}档案`} />;
 }
 
 /** 固定字段直接当清单列;值是 JSON 标量,这里只做展示。 */
@@ -565,6 +687,7 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 			ruleRow({
 				label: field.label ?? "",
 				key: field.key,
+				keyEdited: true,
 				type: field.type as SubjectAttribute["type"],
 				value: "",
 				masked: field.masked,
@@ -587,7 +710,7 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 			const label = data.label.trim() || data.key;
 			if (!label) throw new Error("请填写字段名");
 			return {
-				key: data.original ? data.key : pinyinKey(label),
+				key: data.key.trim() || pinyinKey(label),
 				label,
 				type: data.type,
 				fixed: true,
@@ -632,23 +755,31 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 			<RuleGrid
 				label="固定字段"
 				itemLabel="字段"
-				template="grid-cols-[minmax(0,1fr)_6.5rem_5rem_6rem_1.5rem]"
-				header={["字段名", "字段类型", "脱敏", ""]}
-				hint="固定字段默认出现在档案清单的列里,也参与搜索。转为扩展字段后档案里的值和历史都保留,随时可以再固定回来。"
+				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6.5rem_5rem_6rem_1.5rem]"
+				header={["字段名", "业务键", "字段类型", "脱敏", ""]}
+				hint="固定字段默认出现在档案清单的列里,也参与搜索。业务键默认按字段名生成,可以改;删除字段只去掉固定列定义,档案里已有的值保留为扩展字段,随时可以再固定回来。"
 				rows={fields}
 				create={emptyAttribute}
 				onChange={setFields}
-				canRemove={() => false}
-				rowActions={(_field, _set, id) => (
-					<ActionButton onClick={() => setFields(fields.filter((row) => row.id !== id))}>转为扩展</ActionButton>
-				)}
+				canRemove={() => true}
 				render={(field, set) => [
 					<Input
 						key="n"
 						aria-label="字段名"
 						value={field.label}
 						placeholder="如 房屋编码"
-						onChange={(event) => set({ ...field, label: event.target.value })}
+						onChange={(event) => {
+							const label = event.target.value;
+							set({ ...field, label, ...(field.keyEdited ? {} : { key: pinyinKey(label.trim()) }) });
+						}}
+					/>,
+					<Input
+						key="k"
+						aria-label="业务键"
+						value={field.key}
+						placeholder="默认按字段名生成"
+						className="font-mono text-xs"
+						onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
 					/>,
 					<RuleSelect
 						key="t"
@@ -679,6 +810,7 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 							ruleRow({
 								label: field.label || field.key,
 								key: field.key,
+								keyEdited: true,
 								type: field.type as SubjectAttribute["type"],
 								value: "",
 								original: { type: field.type as SubjectAttribute["type"], label: field.label },

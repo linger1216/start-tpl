@@ -37,6 +37,7 @@ export function RawImportDialog({
 	const [file, setFile] = useState<File | null>(null);
 	const [replace, setReplace] = useState(true);
 	const [error, setError] = useState<string | null>(null);
+	const [progress, setProgress] = useState(0);
 	/** 下载模板:表头就是数据源的有效列,并落在配置的「表头行」上。 */
 	async function downloadTemplate() {
 		await writeTemplate({
@@ -108,6 +109,29 @@ export function RawImportDialog({
 					<p className="text-xs text-muted-foreground">
 						文件里的表头行要与数据源配置一致（第 {source.config.excel?.headerRow} 行）。
 					</p>
+					{upload.isPending ? (
+						<output className="block space-y-1">
+							<div className="flex items-center justify-between text-xs text-muted-foreground">
+								<span>
+									{progress === 0 ? "正在读取 Excel…" : progress >= 100 ? "服务端正在导入…" : "正在上传 Excel…"}
+								</span>
+								<span className="tabular-nums">{progress}%</span>
+							</div>
+							<div
+								className="h-1.5 overflow-hidden rounded-full bg-muted"
+								role="progressbar"
+								aria-label="导入进度"
+								aria-valuemin={0}
+								aria-valuemax={100}
+								aria-valuenow={progress}
+							>
+								<div
+									className="h-full rounded-full bg-primary transition-[width] duration-150"
+									style={{ width: `${progress}%` }}
+								/>
+							</div>
+						</output>
+					) : null}
 					{error ? (
 						<p role="alert" className="text-sm text-destructive">
 							{error}
@@ -123,10 +147,11 @@ export function RawImportDialog({
 						onClick={() => {
 							if (!file) return;
 							setError(null);
-							upload.mutate({ sourceId: source.id, file, replace });
+							setProgress(0);
+							upload.mutate({ sourceId: source.id, file, replace, onProgress: setProgress });
 						}}
 					>
-						{upload.isPending ? "导入中…" : "开始导入"}
+						{upload.isPending ? `导入中 ${progress}%` : "开始导入"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

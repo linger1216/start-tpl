@@ -6,7 +6,7 @@ import { PAGE_SIZES } from "#/lib/constants";
 import type { TableRowData, useAppTable } from "#/lib/table";
 
 /**
- * 「界面偏好」类参数:`page.columns`(列顺序 + 隐藏)、`page.tree`(树展开态)、
+ * 「界面偏好」类参数:`page.columns`(列顺序 + 隐藏 + 列宽)、`page.tree`(树展开态)、
  * `page.size`(每页条数)。三者都是**使用者的偏好**而不是这台机器的偏好 ——
  * 所以存 `sys_para`(换台电脑、换个浏览器还是自己那套,参数管理页也能看见 / 改 / 备份),
  * 而不是 `localStorage`。
@@ -25,8 +25,8 @@ const PAGE_FILTERS_KEY = "page.filters";
 /** 参数缺失 / 填坏时的落点 —— 与 `PARA_DEFAULTS` 里的默认值保持一致 */
 const PAGE_SIZE_FALLBACK = 20;
 
-/** 单个页面的列偏好:顺序 + 隐藏列 */
-type PageColumnPrefs = { order: string[]; hidden: string[] };
+/** 单个页面的列偏好:顺序 + 隐藏列 + 列宽 */
+type PageColumnPrefs = { order: string[]; hidden: string[]; sizing?: Record<string, number> };
 /** 单个页面记下的"展开到哪" —— 已展开节点的 id */
 type PageTreePrefs = { expanded: string[] };
 
@@ -99,7 +99,7 @@ function useParaRecord<T>(key: string) {
 }
 
 /**
- * 表格的列偏好(顺序 + 隐藏)持久化 —— 存在 `sys_para` 的 `page.columns` 里。
+ * 表格的列偏好(顺序 + 隐藏 + 列宽)持久化 —— 存在 `sys_para` 的 `page.columns` 里。
  *
  * 写入时机:每次勾选或拖动后立即写(单键 upsert,极轻)。
  * 应用时机:**只在库里的值第一次到位时套用一次**(用 ref 记住已套用的原始串),
@@ -135,11 +135,20 @@ export function useColumnPrefs<TRow extends TableRowData>(
 		table.setColumnOrder(merged);
 		// 传空对象 = 全部可见(把上一次渲染残留的隐藏态清掉)
 		table.setColumnVisibility(Object.fromEntries((mine.hidden ?? []).map((id) => [id, false])));
+		table.setColumnSizing(mine.sizing ?? {});
 	}, [raw, parsed, pageKey]);
 
-	const persist = useCallback((next: PageColumnPrefs) => persistRecord(next, pageKey), [persistRecord, pageKey]);
+	// 顺序/隐藏与列宽分开写,但都合并进同一条记录 —— 别把对方刚存的那半段覆盖掉。
+	const persist = useCallback(
+		(next: PageColumnPrefs) => persistRecord({ ...(parsed[pageKey] ?? {}), ...next }, pageKey),
+		[parsed, persistRecord, pageKey],
+	);
+	const persistSizing = useCallback(
+		(sizing: Record<string, number>) => persistRecord({ ...(parsed[pageKey] ?? {}), sizing }, pageKey),
+		[parsed, persistRecord, pageKey],
+	);
 
-	return { persist, remote: parsed[pageKey] ?? null };
+	return { persist, persistSizing, remote: parsed[pageKey] ?? null };
 }
 
 /**

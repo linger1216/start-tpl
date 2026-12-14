@@ -45,7 +45,7 @@ export function SettingsLogsPage() {
 	/** 导出的行(转好了状态与时间;xlsx 只在点导出时下载,这里便宜) */
 	const excelRows = useMemo(() => logExcelRows(filtered), [filtered]);
 
-	const { table, persistColumns } = useLedgerTable({
+	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns,
 		data: filtered,
 		getRowId: (row) => row.id,
@@ -122,6 +122,7 @@ export function SettingsLogsPage() {
 				busy={listQuery.isFetching}
 				emptyText={listQuery.isError ? "读取失败,请重试" : "这段时间还没有写操作"}
 				table={table}
+				onColumnSizingChange={persistColumnSizing}
 			/>
 
 			<SettingsLogsDetail

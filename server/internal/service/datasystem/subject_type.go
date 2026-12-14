@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
 
 	"stacktpl/server/internal/consts"
@@ -19,7 +20,7 @@ import (
 
 // 主体类型的名字与字段结构现在有独立的表(data_subject_type)。
 // data_subject.subject_type 仍存类型码,类型定义只解释这个码。
-var subjectValueTypes = map[string]struct{}{"text": {}, "date": {}, "number": {}, "boolean": {}}
+var subjectValueTypes = map[string]struct{}{"text": {}, "date": {}, "number": {}, "boolean": {}, "array": {}}
 
 // ListSubjectTypes 读类型定义。类型是档案的容器,独立创建,不从档案反推。
 func ListSubjectTypes(ctx context.Context) ([]SubjectTypeSchema, error) {
@@ -45,28 +46,37 @@ func ListSubjectTypes(ctx context.Context) ([]SubjectTypeSchema, error) {
 	return results, nil
 }
 
-// SaveSubjectType 新建或修改类型定义;删字段时先确认没有映射还引用它。
-func SaveSubjectType(ctx context.Context, actor Actor, id, code, name string, fields []SubjectFieldSchema) (SubjectTypeSchema, error) {
-	code, name = strings.TrimSpace(code), strings.TrimSpace(name)
-	if code == "" || name == "" || !subjectTypePattern.MatchString(code) {
-		return SubjectTypeSchema{}, configError(errors.New("请填写类型名与类型码，类型码由字母、数字、下划线或连字符组成"))
-	}
+// normalizeSubjectFields 校验并清洗字段定义;类型编辑器与档案编辑器共用。
+func normalizeSubjectFields(fields []SubjectFieldSchema) ([]SubjectFieldSchema, error) {
 	seen := map[string]struct{}{}
 	cleaned := make([]SubjectFieldSchema, 0, len(fields))
 	for _, field := range fields {
 		key := strings.TrimSpace(field.Key)
 		label := strings.TrimSpace(field.Label)
 		if key == "" {
-			return SubjectTypeSchema{}, configError(fmt.Errorf("字段「%s」缺少业务键", label))
+			return nil, configError(fmt.Errorf("字段「%s」缺少业务键", label))
 		}
 		if _, ok := seen[key]; ok {
-			return SubjectTypeSchema{}, configError(fmt.Errorf("字段「%s」重复", label))
+			return nil, configError(fmt.Errorf("字段「%s」重复", label))
 		}
 		seen[key] = struct{}{}
 		if _, ok := subjectValueTypes[field.Type]; !ok {
-			return SubjectTypeSchema{}, configError(fmt.Errorf("字段「%s」的类型无效", label))
+			return nil, configError(fmt.Errorf("字段「%s」的类型无效", label))
 		}
 		cleaned = append(cleaned, SubjectFieldSchema{Key: key, Label: label, Type: field.Type, Fixed: field.Fixed, Masked: field.Masked})
+	}
+	return cleaned, nil
+}
+
+// SaveSubjectType 新建或修改类型定义;删字段时先确认没有映射还引用它。
+func SaveSubjectType(ctx context.Context, actor Actor, id, code, name string, fields []SubjectFieldSchema) (SubjectTypeSchema, error) {
+	code, name = strings.TrimSpace(code), strings.TrimSpace(name)
+	if code == "" || name == "" || !subjectTypePattern.MatchString(code) {
+		return SubjectTypeSchema{}, configError(errors.New("请填写类型名与类型码，类型码由字母、数字、下划线或连字符组成"))
+	}
+	cleaned, err := normalizeSubjectFields(fields)
+	if err != nil {
+		return SubjectTypeSchema{}, err
 	}
 	dataWrites.Lock()
 	defer dataWrites.Unlock()
@@ -91,7 +101,7 @@ func SaveSubjectType(ctx context.Context, actor Actor, id, code, name string, fi
 		_ = json.Unmarshal([]byte(previous.FieldsJson), &old)
 		// 去掉字段只是转为扩展字段,档案里的值不动,所以不拦映射引用。
 		_ = old
-		_, err := dao.DataSubjectType.Ctx(ctx).Where("id", id).Data(do.DataSubjectType{
+		_, err = dao.DataSubjectType.Ctx(ctx).Where("id", id).Data(do.DataSubjectType{
 			Code: code, Name: name, FieldsJson: mustJSON(cleaned), UpdatedBy: actor.ID,
 		}).Update()
 		if err != nil {
@@ -159,6 +169,65 @@ func guardTypeFieldRemoval(ctx context.Context, code string, previous, next []Su
 		}
 	}
 	return nil
+}
+
+// applySubjectTypeFields 把档案编辑器里的字段结构写回类型定义;
+// 删字段只影响字段定义,其他档案里的历史值保留为扩展字段。
+func applySubjectTypeFields(ctx context.Context, tx gdb.TX, actorID, typeCode string, fields []SubjectFieldSchema) error {
+	var row entity.DataSubjectType
+	if err := dao.DataSubjectType.Ctx(ctx).TX(tx).Where("code", typeCode).Scan(&row); err != nil {
+		return err
+	}
+	if row.Id == "" {
+		return configError(fmt.Errorf("主体类型「%s」不存在", typeCode))
+	}
+	var previous []SubjectFieldSchema
+	_ = json.Unmarshal([]byte(row.FieldsJson), &previous)
+	if err := guardTypeFieldRemoval(ctx, typeCode, previous, fields); err != nil {
+		return err
+	}
+	_, err := dao.DataSubjectType.Ctx(ctx).TX(tx).Where("id", row.Id).Data(do.DataSubjectType{
+		FieldsJson: mustJSON(fields), UpdatedBy: actorID,
+	}).Update()
+	return err
+}
+
+// ensureSubjectTypeFields 把映射用到的业务键补进主体类型定义:
+// 映射写入档案时,业务键和中文名要一起落到类型里,清单列和后续编辑才不会只剩英文键。
+func ensureSubjectTypeFields(ctx context.Context, tx gdb.TX, actorID, typeCode string, additions []SubjectFieldSchema) error {
+	if len(additions) == 0 {
+		return nil
+	}
+	var row entity.DataSubjectType
+	if err := dao.DataSubjectType.Ctx(ctx).TX(tx).Where("code", typeCode).Scan(&row); err != nil {
+		return err
+	}
+	if row.Id == "" {
+		return configError(fmt.Errorf("主体类型「%s」不存在", typeCode))
+	}
+	var fields []SubjectFieldSchema
+	_ = json.Unmarshal([]byte(row.FieldsJson), &fields)
+	existing := make(map[string]bool, len(fields))
+	for _, field := range fields {
+		existing[field.Key] = true
+	}
+	changed := false
+	for _, field := range additions {
+		if existing[field.Key] {
+			continue
+		}
+		fields = append(fields, field)
+		existing[field.Key] = true
+		changed = true
+	}
+	if !changed {
+		return nil
+	}
+	cleaned, err := normalizeSubjectFields(fields)
+	if err != nil {
+		return err
+	}
+	return applySubjectTypeFields(ctx, tx, actorID, typeCode, cleaned)
 }
 
 // DeleteSubjectType 只删空类型:类型下还有档案时拒绝,避免档案变成无类型的孤儿。

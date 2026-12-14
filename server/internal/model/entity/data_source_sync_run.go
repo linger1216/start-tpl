@@ -12,9 +12,11 @@ import (
 type DataSourceSyncRun struct {
 	Id              string      `json:"id"              orm:"id"               ` //
 	SourceId        string      `json:"sourceId"        orm:"source_id"        ` //
+	MappingId       string      `json:"mappingId"       orm:"mapping_id"       ` //
 	TriggerKind     string      `json:"triggerKind"     orm:"trigger_kind"     ` // hook / schedule / manual
 	RunStatus       string      `json:"runStatus"       orm:"run_status"       ` // pending / running / success / failed
 	FetchedRows     int         `json:"fetchedRows"     orm:"fetched_rows"     ` // 从外部取到的行数
+	ProcessedRows   int         `json:"processedRows"   orm:"processed_rows"   ` //
 	UpdatedSubjects int         `json:"updatedSubjects" orm:"updated_subjects" ` // 本次更新的档案数
 	CreatedSubjects int         `json:"createdSubjects" orm:"created_subjects" ` // 本次新建的档案数
 	UpdatedFields   int         `json:"updatedFields"   orm:"updated_fields"   ` // 本次更新的字段数

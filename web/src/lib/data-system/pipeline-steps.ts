@@ -27,12 +27,19 @@ export type StepDraft = {
 	/** 原地修改:整条链的终值写回源字段键。这是用户意图,能否生效看 effectiveInPlace */
 	inPlace: boolean;
 	type: ValueType;
+	/** 用户手改过输出类型后,换算子不再覆盖。 */
+	typeEdited?: boolean;
 	open: boolean;
 };
 
-/** 单进单出的算子才能串进一条链;多槽算子(联系人拆分)只能独占一行。 */
+/** 单进单出的算子后面还能继续接;多输出算子(地址标准化)只能作为链尾。 */
 export function chainable(operator: OperatorDef | undefined) {
 	return Boolean(operator && operator.inputs.length === 1 && operator.outputs.length === 1);
+}
+
+/** 只要求单输入 —— 多输出算子可以接在链尾。 */
+export function singleInput(operator: OperatorDef | undefined) {
+	return Boolean(operator && operator.inputs.length === 1);
 }
 
 export function newStepDraft(): StepDraft {
@@ -76,7 +83,9 @@ export function withOps(draft: StepDraft, operatorMap: Map<string, OperatorDef>,
 	const last = operatorMap.get(ops[ops.length - 1]?.operatorId ?? "");
 	const outputs: Record<string, string> = {};
 	const names: Record<string, string> = {};
-	for (const slot of last?.outputs ?? []) {
+	// 单输出保持原来的空槽位;多输出默认不选,由用户在最后一步里按需添加。
+	if (last?.outputs.length === 1) {
+		const slot = last.outputs[0];
 		outputs[slot.key] = draft.outputs[slot.key] ?? "";
 		names[slot.key] = draft.names[slot.key] ?? "";
 	}
@@ -92,11 +101,8 @@ export function expandDraft(draft: StepDraft, operatorMap: Map<string, OperatorD
 	const ops = draft.ops.filter((op) => op.operatorId);
 	const defs = ops.map((op) => operatorMap.get(op.operatorId));
 	if (!ops.length || defs.some((def) => !def)) return [];
-	const last = defs[defs.length - 1];
-	// 链上每一步都写同一个键:原地修改就是源字段键,否则是末算子的输出键。
-	const chainKey = inPlaceEnabled(draft, operatorMap)
-		? draft.field
-		: (draft.outputs[last?.outputs[0]?.key ?? ""] ?? "").trim();
+	// 中间步骤写入内部临时键:末算子可能是多输出,不能再借用它的第一个输出来当链键。
+	const chainKey = (position: number) => `${draft.field}__chain_${position}`;
 	return ops.map((op, index) => {
 		const def = defs[index];
 		const isLast = index === ops.length - 1;
@@ -104,16 +110,17 @@ export function expandDraft(draft: StepDraft, operatorMap: Map<string, OperatorD
 		if (def) {
 			def.inputs.forEach((slot, position) => {
 				inputs[slot.key] =
-					position === 0 ? (index === 0 ? draft.field : chainKey) : (draft.extraInputs[slot.key] ?? "");
+					position === 0 ? (index === 0 ? draft.field : chainKey(index)) : (draft.extraInputs[slot.key] ?? "");
 			});
 		}
 		const outputs: Record<string, string> = {};
 		for (const slot of def?.outputs ?? []) {
-			outputs[slot.key] = isLast
-				? inPlaceEnabled(draft, operatorMap)
-					? draft.field
-					: (draft.outputs[slot.key] ?? "")
-				: chainKey;
+			if (isLast && !inPlaceEnabled(draft, operatorMap)) {
+				const key = (draft.outputs[slot.key] ?? "").trim();
+				if (key) outputs[slot.key] = key;
+				continue;
+			}
+			outputs[slot.key] = isLast ? draft.field : chainKey(index + 1);
 		}
 		const params: Record<string, string> = {};
 		for (const [key, value] of Object.entries(op.params)) {
@@ -155,8 +162,9 @@ export function groupSteps(
 		const outs: Record<string, string> = {};
 		for (const slot of lastDef?.outputs ?? []) {
 			const key = last.outputs[slot.key] ?? "";
+			if (!key) continue;
 			outs[slot.key] = key;
-			names[slot.key] = key ? (labels.get(key) ?? "") : "";
+			names[slot.key] = labels.get(key) ?? "";
 		}
 		const extraInputs: Record<string, string> = {};
 		firstDef?.inputs.forEach((slot, index) => {
@@ -164,10 +172,10 @@ export function groupSteps(
 		});
 		const output = outs[lastDef?.outputs[0]?.key ?? ""];
 		const field = first.inputs[firstDef?.inputs[0]?.key ?? "value"] ?? "";
-		// 原地修改的链上每一步都把终值写回源字段键,读回时按这个特征还原。
+		// 原地修改只要求末步把全部输出写回源字段键;中间步是内部临时键。
+		const lastOutputs = Object.values(last.outputs ?? {});
 		const inPlace =
-			group.every((step) => Object.values(step.outputs ?? {}).every((key) => key === field)) &&
-			group.every((step) => chainable(operatorMap.get(step.operatorId)));
+			Boolean(field) && lastOutputs.length > 0 && lastOutputs.every((key) => key === field) && chainable(lastDef);
 		return {
 			field,
 			ops: group.map((step) => ({ id: rowId(), operatorId: step.operatorId, params: { ...(step.params ?? {}) } })),

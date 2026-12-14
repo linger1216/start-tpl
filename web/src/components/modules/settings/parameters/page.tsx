@@ -131,7 +131,7 @@ export function SettingsParametersPage() {
 	// 导出的是**当前筛选结果**(与卡头「匹配 N 条」同源)
 	const excelRows = useMemo(() => paraExcelRows(filtered), [filtered]);
 
-	const { table, persistColumns } = useLedgerTable({
+	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns,
 		data: filtered,
 		// 行标识用 `para_key`(主键就是它;"纯代码内置"的参数压根没落库,但同样有 key)
@@ -216,6 +216,7 @@ export function SettingsParametersPage() {
 				busy={listQuery.isFetching}
 				emptyText={listQuery.isError ? "读取失败,请重试" : "没有符合条件的参数"}
 				table={table}
+				onColumnSizingChange={persistColumnSizing}
 			/>
 
 			<SettingsParametersForm

@@ -129,8 +129,14 @@ function SourceDetails({ record }: { record: DataSource }) {
 										title={`${TRIGGER_LABELS[run.triggerKind] ?? run.triggerKind} · ${syncRunSummary(run)}`}
 									>
 										<SyncStatusTag status={run.runStatus} />
-										<span className="text-muted-foreground">
-											{run.startedAt ? formatLocalMinute(run.startedAt) : "—"}
+										<span className="text-muted-foreground tabular-nums">
+											{run.runStatus === "running"
+												? `${run.processedRows.toLocaleString()} / ${run.fetchedRows.toLocaleString()}`
+												: run.runStatus === "pending"
+													? "排队中"
+													: run.startedAt
+														? formatLocalMinute(run.startedAt)
+														: "—"}
 										</span>
 									</span>
 								))}
