@@ -1,11 +1,26 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, ChevronUp, Database, ListChecks, User, X } from "lucide-react";
+import { ChevronDown, ChevronUp, Database, HelpCircle, ListChecks, User, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
-import { Button } from "#/components/ui/button";
+import { Button, buttonVariants } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
+import {
+	DIALOG_FIT,
+	Dialog,
+	DialogBody,
+	DialogContent,
+	DialogDescription,
+	DialogFooter,
+	DialogHeader,
+	DialogTitle,
+} from "#/components/ui/dialog";
+import { Input } from "#/components/ui/input";
+import { MultiSelect } from "#/components/ui/multi-select";
+import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
 import { SearchSelect } from "#/components/ui/search-select";
+import { Switch } from "#/components/ui/switch";
+import { Tag } from "#/components/ui/tag";
 import {
 	type DataMapping,
 	type DataMappingInput,
@@ -13,8 +28,13 @@ import {
 	type FieldMapping,
 	operatorsApi,
 	previewApi,
+	type SubjectFieldSchema,
+	type SubjectTypeSchema,
+	type ValueType,
 } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
+import { pinyinKey } from "#/lib/pinyin-key";
+import { formatLocalMinute } from "#/lib/time";
 import { DetailTable, RowIndex } from "./detail-kit";
 import {
 	ConfigBasics,
@@ -27,19 +47,198 @@ import {
 	requiredText,
 	ruleRow,
 	uniqueText,
+	valueTypeOptions,
 } from "./editor-kit";
-import { type DataEditorProps, DataResourcePage } from "./resource-page";
+import { type DataEditorProps, DataResourcePage, DataStatus } from "./resource-page";
 
-type FieldPair = { target: string; from: string };
-type StrategyDraft = { key: string; pairs: RuleRow<FieldPair>[] };
-type WriteDraft = FieldPair & {
+type StrategyPair = { target: string; from: string };
+type WritePair = { target: string; from: string[] };
+type StrategyDraft = { key: string; pairs: RuleRow<StrategyPair>[] };
+type WriteDraft = WritePair & {
 	writeMode: NonNullable<FieldMapping["writeMode"]>;
 	presence: NonNullable<FieldMapping["presence"]>;
 };
 
-const emptyPair = (): FieldPair => ({ target: "", from: "" });
-const emptyStrategy = (): StrategyDraft => ({ key: "", pairs: [ruleRow(emptyPair())] });
-const emptyWrite = (): WriteDraft => ({ ...emptyPair(), writeMode: "update", presence: "any" });
+const emptyStrategyPair = (): StrategyPair => ({ target: "", from: "" });
+const emptyStrategy = (): StrategyDraft => ({ key: "", pairs: [ruleRow(emptyStrategyPair())] });
+const emptyWrite = (): WriteDraft => ({ target: "", from: [], writeMode: "update", presence: "any" });
+
+const CREATE_SUBJECT_FIELD = "__create_subject_field__";
+type FieldPrefill = { label: string; key: string; type: ValueType };
+type FieldDialogTarget = { kind: "strategy"; rowId: string; pairId: string } | { kind: "write"; rowId: string };
+type FieldDialogState = { subjectType: SubjectTypeSchema; prefill: FieldPrefill; target: FieldDialogTarget };
+
+function asValueType(type: string | undefined): ValueType {
+	return type === "date" || type === "number" || type === "boolean" || type === "array" ? type : "text";
+}
+
+/** 兼容旧映射配置里单字符串 from;新配置始终是多选数组。 */
+function sourceKeys(value: unknown): string[] {
+	if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string");
+	return typeof value === "string" && value ? [value] : [];
+}
+
+/** 在映射编辑器内直接给目标主体类型补一个字段,保存后立即回填到当前行。 */
+function SubjectFieldDialog({
+	subjectType,
+	prefill,
+	onClose,
+	onCreated,
+}: {
+	subjectType: SubjectTypeSchema;
+	prefill: FieldPrefill;
+	onClose: () => void;
+	onCreated: (field: SubjectFieldSchema) => void;
+}) {
+	const queryClient = useQueryClient();
+	const [label, setLabel] = useState(prefill.label);
+	const [key, setKey] = useState(prefill.key);
+	const [keyEdited, setKeyEdited] = useState(false);
+	const [type, setType] = useState<ValueType>(prefill.type);
+	const [masked, setMasked] = useState(false);
+	const save = useMutation({
+		...dataApi.subjectTypes.save.mutationOptions(),
+		onSuccess: (updated) => {
+			const queryKey = dataApi.subjectTypes.all.queryOptions().queryKey;
+			queryClient.setQueryData<SubjectTypeSchema[]>(queryKey, (previous) =>
+				previous ? previous.map((item) => (item.type === updated.type ? updated : item)) : [updated],
+			);
+			void queryClient.invalidateQueries({ queryKey });
+			const added = updated.fields.at(-1);
+			if (added) onCreated(added);
+			else onClose();
+		},
+	});
+
+	function submit() {
+		const cleanLabel = requiredText(label, "字段名");
+		const cleanKey = key.trim() || pinyinKey(cleanLabel);
+		if (!cleanKey) throw new Error("请填写业务键");
+		if (subjectType.fields.some((field) => field.key === cleanKey)) {
+			throw new Error(`业务键「${cleanKey}」已存在`);
+		}
+		const field: SubjectFieldSchema = {
+			key: cleanKey,
+			label: cleanLabel,
+			type,
+			fixed: true,
+			masked,
+		};
+		save.mutate({
+			id: subjectType.id,
+			input: {
+				code: subjectType.type,
+				name: subjectType.label || subjectType.type,
+				fields: [...subjectType.fields, field],
+			},
+		});
+	}
+
+	return (
+		<DataEditorDialog
+			title="新建主体字段"
+			description={`添加到主体类型「${subjectType.label || subjectType.type}」；保存后可直接用于当前映射。`}
+			pending={save.isPending}
+			error={save.isError ? toApiError(save.error).message : null}
+			onCancel={onClose}
+			onSubmit={submit}
+			className="sm:max-w-lg"
+		>
+			<DetailRow label="字段名" htmlFor="mapping-subject-field-label">
+				<Input
+					id="mapping-subject-field-label"
+					aria-label="字段名"
+					value={label}
+					maxLength={128}
+					placeholder="如 手机号"
+					onChange={(event) => {
+						const next = event.target.value;
+						setLabel(next);
+						if (!keyEdited) setKey(pinyinKey(next.trim()));
+					}}
+				/>
+			</DetailRow>
+			<DetailRow label="业务键" htmlFor="mapping-subject-field-key" hint="默认按字段名生成；保存后作为主体字段的键。">
+				<Input
+					id="mapping-subject-field-key"
+					aria-label="业务键"
+					value={key}
+					maxLength={128}
+					placeholder="默认按字段名生成"
+					className="font-mono text-xs"
+					onChange={(event) => {
+						setKey(event.target.value);
+						setKeyEdited(true);
+					}}
+				/>
+			</DetailRow>
+			<DetailRow label="字段类型">
+				<RuleSelect
+					label="字段类型"
+					value={type}
+					options={valueTypeOptions}
+					onChange={(next) => {
+						if (next) setType(asValueType(next));
+					}}
+				/>
+			</DetailRow>
+			<DetailRow label="脱敏" hint="页面上把字段值打码显示；导出仍给原值。">
+				<span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+					<Switch aria-label="脱敏" checked={masked} onCheckedChange={setMasked} />
+					脱敏显示
+				</span>
+			</DetailRow>
+		</DataEditorDialog>
+	);
+}
+
+function WriteSourceSelect({
+	label,
+	value,
+	options,
+	disabled,
+	onChange,
+}: {
+	label: string;
+	value: string[];
+	options: ReadonlyArray<{ value: string; label: string }>;
+	disabled?: boolean;
+	onChange: (value: string[]) => void;
+}) {
+	const selectedLabels = value.map((item) => options.find((option) => option.value === item)?.label ?? item);
+	const placeholder = disabled ? "先选治理 Pipeline" : "请选择";
+	return (
+		<Popover>
+			<PopoverTrigger
+				type="button"
+				aria-label={label}
+				disabled={disabled}
+				className={buttonVariants({
+					variant: "outline",
+					size: "sm",
+					className: "h-8 w-full min-w-0 justify-between gap-1.5 border-input bg-card px-2.5 font-normal",
+				})}
+			>
+				<span className={`min-w-0 flex-1 truncate text-left ${value.length ? "" : "text-muted-foreground"}`}>
+					{selectedLabels.length ? selectedLabels.join(" + ") : placeholder}
+				</span>
+				<ChevronDown className="size-3.5 shrink-0 text-muted-foreground" />
+			</PopoverTrigger>
+			<PopoverContent align="start" className="w-80 p-2.5">
+				<MultiSelect
+					options={options}
+					value={value}
+					onChange={onChange}
+					placeholder="搜索数据源字段…"
+					emptyText="没有匹配的数据源字段"
+					minHeight={80}
+					maxHeight={200}
+					disabled={disabled}
+				/>
+			</PopoverContent>
+		</Popover>
+	);
+}
 // 写入方式也用互斥动词:只动该动的 / 只补空的 / 全部覆盖。
 const writeModes = [
 	{ value: "update", label: "仅更新不同值" },
@@ -52,16 +251,10 @@ const presenceModes = [
 	{ value: "existing", label: "只更新已有" },
 	{ value: "missing", label: "只新建缺失" },
 ] as const;
-const writeModeLabels: Record<string, string> = {
-	update: "仅更新不同值",
-	fill_empty: "仅填充空值",
-	overwrite: "无条件覆盖",
-};
-const presenceLabels: Record<string, string> = {
-	any: "更新或新建",
-	existing: "只更新已有",
-	missing: "只新建缺失",
-};
+const writeModeLabels: Record<string, string> = Object.fromEntries(writeModes.map((mode) => [mode.value, mode.label]));
+const presenceLabels: Record<string, string> = Object.fromEntries(
+	presenceModes.map((mode) => [mode.value, mode.label]),
+);
 const missingModes = [
 	{ value: "skip", label: "跳过该行" },
 	{ value: "create", label: "新建档案" },
@@ -92,6 +285,8 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 	}));
 	const preview = useMutation(previewApi.mapping.mutationOptions(basics.pipelineId));
 	const [previewError, setPreviewError] = useState("");
+	const [helpOpen, setHelpOpen] = useState(false);
+	const [fieldDialog, setFieldDialog] = useState<FieldDialogState | null>(null);
 	const [strategies, setStrategies] = useState<RuleRow<StrategyDraft>[]>(() =>
 		initial
 			? initial.mapping.matchStrategies.map((strategy) =>
@@ -107,7 +302,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			? Object.entries(initial.mapping.fieldMap ?? {}).map(([target, value]) =>
 					ruleRow({
 						target,
-						from: value.from,
+						from: sourceKeys(value.from),
 						writeMode: value.writeMode ?? "update",
 						presence: value.presence ?? "any",
 					}),
@@ -146,19 +341,66 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 	});
 	const outputLabels = outputLabelMap(pipeline, sourceQuery.data?.config.fields ?? [], operatorMap);
 	// 右侧一律叫「数据源字段」:它就是这条治理从数据源产出的列,用户不关心「输出」这个词。
-	const dataOptions = (pipeline?.output.fields ?? []).map((field) => ({
+	const dataOptions = (pipeline?.fields ?? []).map((field) => ({
 		value: field.key,
 		label: outputLabels.get(field.key) ?? field.label ?? field.key,
 	}));
-	const dataFieldTypes = new Map((pipeline?.output.fields ?? []).map((field) => [field.key, field.type]));
+	const dataFieldTypes = new Map((pipeline?.fields ?? []).map((field) => [field.key, field.type]));
 	const subjectTypesQuery = useQuery(dataApi.subjectTypes.all.queryOptions());
 	const subjectTypes = subjectTypesQuery.data ?? [];
 	const subjectTypeOptions = subjectTypes.map((item) => ({ value: item.type, label: item.label || item.type }));
 	const subjectFields = subjectTypes.find((item) => item.type === basics.targetSubjectType)?.fields ?? [];
 	const subjectFieldKeys = new Set(subjectFields.map((field) => field.key));
 	// 「主体字段」只列这类主体当前定义的字段 —— 不能拿数据源字段凑数,
-	// 否则用户会以为这些字段已经是主体的一部分。缺字段先去编辑主体类型。
+	// 否则用户会以为这些字段已经是主体的一部分。缺字段可在下拉里直接新建。
 	const subjectOptions = subjectFields.map((field) => ({ value: field.key, label: field.label || field.key }));
+	const subjectSelectOptions = basics.targetSubjectType
+		? [...subjectOptions, { value: CREATE_SUBJECT_FIELD, label: "＋ 新建主体字段…" }]
+		: subjectOptions;
+
+	function subjectFieldPrefill(froms: string[]): FieldPrefill {
+		const label = froms
+			.map((key) => dataOptions.find((option) => option.value === key)?.label ?? key)
+			.filter(Boolean)
+			.join(" + ");
+		const type: ValueType =
+			froms.length === 1
+				? asValueType(dataFieldTypes.get(froms[0]))
+				: froms.length > 1 && froms.every((key) => dataFieldTypes.get(key) === "number")
+					? "number"
+					: "text";
+		return { label, key: label ? pinyinKey(label) : "", type };
+	}
+
+	function openFieldDialog(target: FieldDialogTarget, froms: string[]) {
+		const subjectType = subjectTypes.find((item) => item.type === basics.targetSubjectType);
+		if (!subjectType) return;
+		setFieldDialog({ subjectType, prefill: subjectFieldPrefill(froms), target });
+	}
+
+	function selectCreatedSubjectField(target: FieldDialogTarget, fieldKey: string) {
+		if (target.kind === "write") {
+			setWrites((previous) =>
+				previous.map((row) => (row.id === target.rowId ? { ...row, data: { ...row.data, target: fieldKey } } : row)),
+			);
+			return;
+		}
+		setStrategies((previous) =>
+			previous.map((row) =>
+				row.id === target.rowId
+					? {
+							...row,
+							data: {
+								...row.data,
+								pairs: row.data.pairs.map((pair) =>
+									pair.id === target.pairId ? { ...pair, data: { ...pair.data, target: fieldKey } } : pair,
+								),
+							},
+						}
+					: row,
+			),
+		);
+	}
 
 	// 治理与目标主体都选好后,默认把数据源字段全部铺成写入行;同名的主体字段顺手对上。
 	const seededWrites = useRef(false);
@@ -179,7 +421,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		setWrites(
 			dataOptions.map((option) =>
 				ruleRow({
-					from: option.value,
+					from: [option.value],
 					// 只有同类的主体字段才自动对上;其余留空,让用户明确选字段。
 					target: subjectFieldKeys.has(option.value) ? option.value : "",
 					writeMode: "update" as const,
@@ -221,7 +463,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		if (!basics.pipelineId) throw new Error("请选择治理 Pipeline");
 		if (!strategies.length) throw new Error("请配置至少一个查找策略");
 		if (basics.mode === "copy" && !writes.length) throw new Error("请配置至少一个写入字段");
-		function validatePairs(pairs: RuleRow<FieldPair>[]) {
+		function validatePairs(pairs: RuleRow<StrategyPair>[]) {
 			const valid = pairs.map(({ data }) => {
 				const target = requiredText(data.target, "主体字段");
 				if (!dataOptions.some((option) => option.value === data.from)) throw new Error("请选择有效的数据源字段");
@@ -244,7 +486,10 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 				? {}
 				: Object.fromEntries(
 						writes.map(({ data }) => {
-							if (!dataOptions.some((option) => option.value === data.from)) throw new Error("请选择有效的数据源字段");
+							if (data.from.length === 0) throw new Error("写入字段至少选择一个数据源字段");
+							for (const from of data.from) {
+								if (!dataOptions.some((option) => option.value === from)) throw new Error("请选择有效的数据源字段");
+							}
 							// 目标必须是主体类型里已有的字段,不能拿数据源字段键现造一列。
 							const target = requiredText(data.target, "写入字段");
 							return [target, { from: data.from, writeMode: data.writeMode, presence: data.presence }];
@@ -277,272 +522,416 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 	}
 
 	return (
-		<DataEditorDialog
-			{...dialog}
-			title={initial ? "编辑数据映射" : "新建数据映射"}
-			description="按顺序尝试查找策略：上一个策略匹配不到，才换下一个；同一个策略内的条件要同时满足。"
-			onSubmit={saveMapping}
-		>
-			<ConfigBasics
-				name={basics.name}
-				onName={(name) => setBasics({ ...basics, name })}
-				status={basics.status}
-				onStatus={(status) => setBasics({ ...basics, status })}
-			/>
-			<DetailRow label="治理 Pipeline">
-				<SearchSelect
-					label="治理 Pipeline"
-					value={basics.pipelineId || undefined}
-					options={pipelineOptions}
-					loading={pipelineQuery.isPending}
-					onValueChange={(pipelineId) => setBasics({ ...basics, pipelineId })}
+		<>
+			<DataEditorDialog
+				{...dialog}
+				title={initial ? "编辑数据映射" : "新建数据映射"}
+				description="按顺序尝试查找策略：上一个策略匹配不到，才换下一个；同一个策略内的条件要同时满足。"
+				onSubmit={saveMapping}
+			>
+				<ConfigBasics
+					name={basics.name}
+					onName={(name) => setBasics({ ...basics, name })}
+					status={basics.status}
+					onStatus={(status) => setBasics({ ...basics, status })}
 				/>
-				{pipelineQuery.isError ? <Alert variant="danger">{toApiError(pipelineQuery.error).message}</Alert> : null}
-			</DetailRow>
-			<DetailRow label="目标主体" hint="选一个已有主体；下面的主体字段就是它的字段表。">
-				<RuleSelect
-					label="目标主体"
-					value={basics.targetSubjectType}
-					options={subjectTypeOptions}
-					emptyLabel={subjectTypesQuery.isPending ? "读取主体…" : "请选择目标主体"}
-					onChange={(targetSubjectType) => {
-						if (targetSubjectType) pickSubjectType(targetSubjectType);
-					}}
-				/>
-				{subjectTypesQuery.isError ? (
-					<Alert variant="danger">{toApiError(subjectTypesQuery.error).message}</Alert>
-				) : null}
-				{!subjectTypesQuery.isPending && subjectTypeOptions.length === 0 ? (
-					<p className="text-xs text-muted-foreground">还没有主体档案 —— 先到「主体档案」建一份，再回来配置映射。</p>
-				) : null}
-			</DetailRow>
-			<DetailRow label="映射方式" hint="复制字段会写进主体档案；仅关联记录只把原始数据挂到档案上，不改档案字段。">
-				<RuleSelect
-					label="映射方式"
-					value={basics.mode}
-					options={mappingModes}
-					onChange={(mode) => {
-						if (!mode) return;
-						setBasics({ ...basics, mode, ...(mode === "link" ? { onMissing: "skip" as const } : {}) });
-					}}
-				/>
-			</DetailRow>
-			<DetailRow label="未匹配时" hint="找不到档案时：跳过这一行，或用该行的值新建一份档案。">
-				<div className="flex items-center gap-2">
+				<DetailRow label="治理 Pipeline">
+					<SearchSelect
+						label="治理 Pipeline"
+						value={basics.pipelineId || undefined}
+						options={pipelineOptions}
+						loading={pipelineQuery.isPending}
+						onValueChange={(pipelineId) => setBasics({ ...basics, pipelineId })}
+					/>
+					{pipelineQuery.isError ? <Alert variant="danger">{toApiError(pipelineQuery.error).message}</Alert> : null}
+				</DetailRow>
+				<DetailRow label="目标主体" hint="选一个已有主体；下面的主体字段就是它的字段表。">
 					<RuleSelect
-						label="未匹配时"
-						value={basics.mode === "link" ? "skip" : basics.onMissing}
-						options={basics.mode === "link" ? missingModes.slice(0, 1) : missingModes}
-						disabled={basics.mode === "link"}
-						onChange={(onMissing) => {
-							if (onMissing) setBasics({ ...basics, onMissing });
+						label="目标主体"
+						value={basics.targetSubjectType}
+						options={subjectTypeOptions}
+						emptyLabel={subjectTypesQuery.isPending ? "读取主体…" : "请选择目标主体"}
+						onChange={(targetSubjectType) => {
+							if (targetSubjectType) pickSubjectType(targetSubjectType);
 						}}
 					/>
-					<Button
-						type="button"
-						variant="outline"
-						size="sm"
-						disabled={preview.isPending || !basics.pipelineId || !basics.targetSubjectType}
-						onClick={previewMapping}
-					>
-						{preview.isPending ? "计算中…" : "预览效果"}
-					</Button>
-				</div>
-				{previewError ? <Alert variant="danger">{previewError}</Alert> : null}
-				{preview.isError ? <Alert variant="danger">{toApiError(preview.error).message}</Alert> : null}
-				{preview.data && !preview.isPending ? (
-					<div className="space-y-1 rounded-md border border-border bg-muted/40 px-2.5 py-2 text-xs">
-						<p>
-							读取 {preview.data.rows} 行 · 命中档案 {preview.data.matched} 份 · 新建档案 {preview.data.created} 份 ·
-							写入 {preview.data.changes} 个字段
-							{preview.data.links ? ` · 建立关联 ${preview.data.links} 条` : ""}
-						</p>
-						{preview.data.issueCounts.map((issue) => (
-							<p key={issue.code} className="text-muted-foreground">
-								{issue.message} × {issue.count}
+					{subjectTypesQuery.isError ? (
+						<Alert variant="danger">{toApiError(subjectTypesQuery.error).message}</Alert>
+					) : null}
+					{!subjectTypesQuery.isPending && subjectTypeOptions.length === 0 ? (
+						<p className="text-xs text-muted-foreground">还没有主体档案 —— 先到「主体档案」建一份，再回来配置映射。</p>
+					) : null}
+				</DetailRow>
+				<DetailRow label="映射方式" hint="复制字段会写进主体档案；仅关联记录只把原始数据挂到档案上，不改档案字段。">
+					<RuleSelect
+						label="映射方式"
+						value={basics.mode}
+						options={mappingModes}
+						onChange={(mode) => {
+							if (!mode) return;
+							setBasics({ ...basics, mode, ...(mode === "link" ? { onMissing: "skip" as const } : {}) });
+						}}
+					/>
+				</DetailRow>
+				<DetailRow label="未匹配时" hint="找不到档案时：跳过这一行，或用该行的值新建一份档案。">
+					<div className="flex items-center gap-2">
+						<RuleSelect
+							label="未匹配时"
+							value={basics.mode === "link" ? "skip" : basics.onMissing}
+							options={basics.mode === "link" ? missingModes.slice(0, 1) : missingModes}
+							disabled={basics.mode === "link"}
+							onChange={(onMissing) => {
+								if (onMissing) setBasics({ ...basics, onMissing });
+							}}
+						/>
+						<Button
+							type="button"
+							variant="outline"
+							size="sm"
+							disabled={preview.isPending || !basics.pipelineId || !basics.targetSubjectType}
+							onClick={previewMapping}
+						>
+							{preview.isPending ? "计算中…" : "预览效果"}
+						</Button>
+					</div>
+					{previewError ? <Alert variant="danger">{previewError}</Alert> : null}
+					{preview.isError ? <Alert variant="danger">{toApiError(preview.error).message}</Alert> : null}
+					{preview.data && !preview.isPending ? (
+						<div className="space-y-1 rounded-md border border-border bg-muted/40 px-2.5 py-2 text-xs">
+							<p>
+								读取 {preview.data.rows} 行 · 命中档案 {preview.data.matched} 份 · 新建档案 {preview.data.created} 份 ·
+								写入 {preview.data.changes} 个字段
+								{preview.data.links ? ` · 建立关联 ${preview.data.links} 条` : ""}
 							</p>
+							{preview.data.issueCounts.map((issue) => (
+								<p key={issue.code} className="text-muted-foreground">
+									{issue.message} × {issue.count}
+								</p>
+							))}
+						</div>
+					) : null}
+				</DetailRow>
+				<section className="space-y-2">
+					<div className="flex items-center justify-between gap-2">
+						<div className="min-w-0">
+							<h3 className="text-sm font-medium">查找策略</h3>
+							<p className="text-xs text-muted-foreground">
+								按顺序尝试，命中即止。同一策略内条件要同时满足；标量按相等匹配，数组自动判断归属/包含/任意相等。
+							</p>
+						</div>
+						<ActionButton
+							onClick={() =>
+								setStrategies([
+									...strategies,
+									ruleRow({ ...emptyStrategy(), key: String.fromCharCode(65 + strategies.length) }),
+								])
+							}
+						>
+							新增策略
+						</ActionButton>
+					</div>
+					{strategies.map((row, index) => (
+						<div key={row.id} className="space-y-1.5 rounded-md border border-border px-2 py-1.5">
+							<div className="flex items-center justify-between gap-2">
+								<span className="text-xs text-muted-foreground">策略 {index + 1}</span>
+								<span className="flex items-center gap-0.5">
+									<ActionIconButton
+										label={`上移策略 ${index + 1}`}
+										disabled={index === 0}
+										onClick={() => setStrategies(moveRule(strategies, index, -1))}
+									>
+										<ChevronUp className="size-3.5" />
+									</ActionIconButton>
+									<ActionIconButton
+										label={`下移策略 ${index + 1}`}
+										disabled={index === strategies.length - 1}
+										onClick={() => setStrategies(moveRule(strategies, index, 1))}
+									>
+										<ChevronDown className="size-3.5" />
+									</ActionIconButton>
+									<ActionIconButton
+										label={`移除策略 ${index + 1}`}
+										tone="danger"
+										onClick={() => setStrategies(strategies.filter((item) => item.id !== row.id))}
+									>
+										<X className="size-3.5" />
+									</ActionIconButton>
+								</span>
+							</div>
+							<RuleGrid
+								boxed={false}
+								label="匹配条件"
+								itemLabel="条件"
+								template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5.5rem_1.5rem]"
+								header={[
+									<span key="source" className="flex items-center gap-1">
+										<Database className="size-3" aria-hidden="true" />
+										数据源字段
+									</span>,
+									<span key="subject" className="flex items-center gap-1">
+										<User className="size-3" aria-hidden="true" />
+										主体字段
+									</span>,
+									<span key="operator">匹配方式</span>,
+								]}
+								rows={row.data.pairs}
+								create={emptyStrategyPair}
+								onChange={(pairs) =>
+									setStrategies(
+										strategies.map((item) => (item.id === row.id ? { ...item, data: { ...item.data, pairs } } : item)),
+									)
+								}
+								render={(pair, set, pairId) => [
+									<RuleSelect
+										key="f"
+										label="数据源字段"
+										value={pair.from}
+										options={dataOptions}
+										emptyLabel={basics.pipelineId ? "请选择" : "先选治理 Pipeline"}
+										disabled={!basics.pipelineId}
+										onChange={(from) => set({ ...pair, from })}
+									/>,
+									<RuleSelect
+										key="t"
+										label="主体字段"
+										value={pair.target}
+										options={subjectSelectOptions}
+										emptyLabel={basics.targetSubjectType ? "请选择" : "先选目标主体"}
+										disabled={!basics.targetSubjectType}
+										onChange={(target) => {
+											if (target === CREATE_SUBJECT_FIELD) {
+												openFieldDialog({ kind: "strategy", rowId: row.id, pairId }, pair.from ? [pair.from] : []);
+												return;
+											}
+											set({ ...pair, target });
+										}}
+									/>,
+									<span key="op" className="truncate text-xs text-muted-foreground">
+										{pair.from && pair.target
+											? matchOperatorLabel(
+													dataFieldTypes.get(pair.from),
+													subjectFields.find((field) => field.key === pair.target)?.type,
+													arrayFieldKeys.has(pair.from),
+												)
+											: "—"}
+									</span>,
+								]}
+							/>
+						</div>
+					))}
+				</section>
+				{basics.mode === "copy" ? (
+					<RuleGrid
+						label="写入档案"
+						itemLabel="写入字段"
+						hint="数据源字段可多选：目标为数字类型时自动加和，其他类型按选择顺序拼接；字段不够时可在下拉里新建主体字段。"
+						template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem_8.5rem_1.5rem]"
+						header={["数据源字段", "写入字段", "写入方式", "存在方式"]}
+						rows={writes}
+						create={emptyWrite}
+						onChange={setWrites}
+						extra={
+							<>
+								<ActionIconButton label="写入方式和存在方式说明" onClick={() => setHelpOpen(true)}>
+									<HelpCircle className="size-3.5" />
+								</ActionIconButton>
+								<ActionButton
+									onClick={() => {
+										setWrites((previous) => [
+											...previous,
+											...dataOptions
+												.filter((option) => !previous.some((row) => row.data.from.includes(option.value)))
+												.map((option) =>
+													ruleRow({
+														from: [option.value],
+														target: subjectFieldKeys.has(option.value) ? option.value : "",
+														writeMode: "update" as const,
+														presence: "any" as const,
+													}),
+												),
+										]);
+									}}
+								>
+									新增全部
+								</ActionButton>
+							</>
+						}
+						render={(write, set, rowId) => [
+							<WriteSourceSelect
+								key="f"
+								label="数据源字段"
+								value={write.from}
+								options={dataOptions}
+								disabled={!basics.pipelineId}
+								onChange={(from) => set({ ...write, from })}
+							/>,
+							<RuleSelect
+								key="t"
+								label="写入字段"
+								value={write.target}
+								options={subjectSelectOptions}
+								emptyLabel={!basics.targetSubjectType ? "先选目标主体" : "请选择"}
+								disabled={!basics.targetSubjectType}
+								onChange={(target) => {
+									if (target === CREATE_SUBJECT_FIELD) {
+										openFieldDialog({ kind: "write", rowId }, write.from);
+										return;
+									}
+									set({ ...write, target });
+								}}
+							/>,
+							<RuleSelect
+								key="m"
+								label="写入方式"
+								value={write.writeMode}
+								options={writeModes}
+								onChange={(writeMode) => {
+									if (writeMode) set({ ...write, writeMode });
+								}}
+							/>,
+							<RuleSelect
+								key="p"
+								label="存在方式"
+								value={write.presence}
+								options={presenceModes}
+								onChange={(presence) => {
+									if (presence) set({ ...write, presence });
+								}}
+							/>,
+						]}
+					/>
+				) : (
+					<p className="rounded-md border border-dashed border-border-strong px-3 py-2 text-xs text-muted-foreground">
+						仅关联记录：只按查找策略找到已有档案，并把原始记录关联过去；不复制字段，也不新建档案。
+					</p>
+				)}
+			</DataEditorDialog>
+			<WriteModeHelpDialog open={helpOpen} onOpenChange={setHelpOpen} />
+			{fieldDialog ? (
+				<SubjectFieldDialog
+					subjectType={fieldDialog.subjectType}
+					prefill={fieldDialog.prefill}
+					onClose={() => setFieldDialog(null)}
+					onCreated={(field) => {
+						selectCreatedSubjectField(fieldDialog.target, field.key);
+						setFieldDialog(null);
+					}}
+				/>
+			) : null}
+		</>
+	);
+}
+
+const helpExamples = [
+	{
+		title: "例 1 · 值不同，正常更新",
+		source: "投诉人手机号 = 13900000000",
+		subject: "人档案「张三」手机号码 = 13800000000",
+		options: "仅更新不同值 + 更新或新建",
+		result: "会更新",
+		changed: true,
+	},
+	{
+		title: "例 2 · 值相同，不重复写",
+		source: "投诉人手机号 = 13800000000",
+		subject: "人档案「张三」手机号码 = 13800000000",
+		options: "仅更新不同值 + 更新或新建",
+		result: "不更新",
+		changed: false,
+	},
+	{
+		title: "例 3 · 已有值，不覆盖人工修改",
+		source: "投诉人 = 张小三",
+		subject: "人档案「张三」姓名 = 张三",
+		options: "仅填充空值 + 更新或新建",
+		result: "不更新",
+		changed: false,
+	},
+	{
+		title: "例 4 · 字段为空，补上",
+		source: "投诉内容 = 路灯不亮",
+		subject: "人档案「张三」投诉内容 = 空",
+		options: "仅填充空值 + 更新或新建",
+		result: "会更新",
+		changed: true,
+	},
+	{
+		title: "例 5 · 主体没有这个字段，新建字段",
+		source: "街镇 = 古美路街道",
+		subject: "人档案「张三」没有「街镇」字段",
+		options: "仅更新不同值 + 更新或新建",
+		result: "会更新",
+		changed: true,
+	},
+	{
+		title: "例 6 · 主体没有这个字段，只更新已有",
+		source: "街镇 = 古美路街道",
+		subject: "人档案「张三」没有「街镇」字段",
+		options: "仅更新不同值 + 只更新已有",
+		result: "跳过",
+		changed: false,
+	},
+	{
+		title: "例 7 · 主体已有值，只新建缺失",
+		source: "投诉人 = 李四",
+		subject: "人档案「张三」姓名 = 张三",
+		options: "仅更新不同值 + 只新建缺失",
+		result: "不更新",
+		changed: false,
+	},
+	{
+		title: "例 8 · 无条件覆盖，相同也写",
+		source: "投诉人 = 张三",
+		subject: "人档案「张三」姓名 = 张三",
+		options: "无条件覆盖 + 更新或新建",
+		result: "仍写一次",
+		changed: true,
+	},
+];
+
+/** 「写入方式 / 存在方式」的说明弹窗。 */
+function WriteModeHelpDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
+	return (
+		<Dialog open={open} onOpenChange={onOpenChange}>
+			<DialogContent className={`${DIALOG_FIT} sm:max-w-2xl`}>
+				<DialogHeader>
+					<DialogTitle>写入方式与存在方式</DialogTitle>
+					<DialogDescription>
+						两列各管一件事：写入方式决定「已有值要不要改」，存在方式决定「字段不存在时怎么处理」。
+					</DialogDescription>
+				</DialogHeader>
+				<DialogBody className="space-y-3 pr-1 text-sm leading-relaxed">
+					<p className="text-xs text-muted-foreground">
+						写入方式 = 已有值怎么处理；存在方式 = 档案里没有这个字段怎么处理。看例子最快：
+					</p>
+					<div className="grid gap-2 sm:grid-cols-2">
+						{helpExamples.map((item) => (
+							<section key={item.title} className="rounded-md border border-border p-2.5">
+								<div className="flex items-center justify-between gap-2 text-xs">
+									<span className="font-medium text-foreground">{item.title}</span>
+									<span className={item.changed ? "text-primary" : "text-muted-foreground"}>{item.result}</span>
+								</div>
+								<dl className="mt-1.5 space-y-0.5 text-xs text-muted-foreground">
+									<div>源数据：{item.source}</div>
+									<div>主体：{item.subject}</div>
+									<div>选择：{item.options}</div>
+								</dl>
+							</section>
 						))}
 					</div>
-				) : null}
-			</DetailRow>
-			<section className="space-y-2">
-				<div className="flex items-center justify-between gap-2">
-					<div className="min-w-0">
-						<h3 className="text-sm font-medium">查找策略</h3>
-						<p className="text-xs text-muted-foreground">
-							按顺序尝试，命中即止。同一策略内条件要同时满足；标量按相等匹配，数组自动判断归属/包含/任意相等。
-						</p>
-					</div>
-					<ActionButton
-						onClick={() =>
-							setStrategies([
-								...strategies,
-								ruleRow({ ...emptyStrategy(), key: String.fromCharCode(65 + strategies.length) }),
-							])
-						}
-					>
-						新增策略
-					</ActionButton>
-				</div>
-				{strategies.map((row, index) => (
-					<div key={row.id} className="space-y-1.5 rounded-md border border-border px-2 py-1.5">
-						<div className="flex items-center justify-between gap-2">
-							<span className="text-xs text-muted-foreground">策略 {index + 1}</span>
-							<span className="flex items-center gap-0.5">
-								<ActionIconButton
-									label={`上移策略 ${index + 1}`}
-									disabled={index === 0}
-									onClick={() => setStrategies(moveRule(strategies, index, -1))}
-								>
-									<ChevronUp className="size-3.5" />
-								</ActionIconButton>
-								<ActionIconButton
-									label={`下移策略 ${index + 1}`}
-									disabled={index === strategies.length - 1}
-									onClick={() => setStrategies(moveRule(strategies, index, 1))}
-								>
-									<ChevronDown className="size-3.5" />
-								</ActionIconButton>
-								<ActionIconButton
-									label={`移除策略 ${index + 1}`}
-									tone="danger"
-									onClick={() => setStrategies(strategies.filter((item) => item.id !== row.id))}
-								>
-									<X className="size-3.5" />
-								</ActionIconButton>
-							</span>
-						</div>
-						<RuleGrid
-							boxed={false}
-							label="匹配条件"
-							itemLabel="条件"
-							template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5.5rem_1.5rem]"
-							header={[
-								<span key="source" className="flex items-center gap-1">
-									<Database className="size-3" aria-hidden="true" />
-									数据源字段
-								</span>,
-								<span key="subject" className="flex items-center gap-1">
-									<User className="size-3" aria-hidden="true" />
-									主体字段
-								</span>,
-								<span key="operator">匹配方式</span>,
-							]}
-							rows={row.data.pairs}
-							create={emptyPair}
-							onChange={(pairs) =>
-								setStrategies(
-									strategies.map((item) => (item.id === row.id ? { ...item, data: { ...item.data, pairs } } : item)),
-								)
-							}
-							render={(pair, set) => [
-								<RuleSelect
-									key="f"
-									label="数据源字段"
-									value={pair.from}
-									options={dataOptions}
-									emptyLabel={basics.pipelineId ? "请选择" : "先选治理 Pipeline"}
-									disabled={!basics.pipelineId}
-									onChange={(from) => set({ ...pair, from })}
-								/>,
-								<RuleSelect
-									key="t"
-									label="主体字段"
-									value={pair.target}
-									options={subjectOptions}
-									emptyLabel={basics.targetSubjectType ? "请选择" : "先选目标主体"}
-									disabled={!basics.targetSubjectType}
-									onChange={(target) => set({ ...pair, target })}
-								/>,
-								<span key="op" className="truncate text-xs text-muted-foreground">
-									{pair.from && pair.target
-										? matchOperatorLabel(
-												dataFieldTypes.get(pair.from),
-												subjectFields.find((field) => field.key === pair.target)?.type,
-												arrayFieldKeys.has(pair.from),
-											)
-										: "—"}
-								</span>,
-							]}
-						/>
-					</div>
-				))}
-			</section>
-			{basics.mode === "copy" ? (
-				<RuleGrid
-					label="写入档案"
-					itemLabel="写入字段"
-					template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem_8.5rem_1.5rem]"
-					header={["数据源字段", "写入字段", "写入方式", "存在方式"]}
-					rows={writes}
-					create={emptyWrite}
-					onChange={setWrites}
-					extra={
-						<ActionButton
-							onClick={() => {
-								setWrites((previous) => [
-									...previous,
-									...dataOptions
-										.filter((option) => !previous.some((row) => row.data.from === option.value))
-										.map((option) =>
-											ruleRow({
-												from: option.value,
-												target: subjectFieldKeys.has(option.value) ? option.value : "",
-												writeMode: "update" as const,
-												presence: "any" as const,
-											}),
-										),
-								]);
-							}}
-						>
-							新增全部
-						</ActionButton>
-					}
-					render={(write, set) => [
-						<RuleSelect
-							key="f"
-							label="数据源字段"
-							value={write.from}
-							options={dataOptions}
-							emptyLabel={basics.pipelineId ? "请选择" : "先选治理 Pipeline"}
-							disabled={!basics.pipelineId}
-							onChange={(from) => set({ ...write, from })}
-						/>,
-						<RuleSelect
-							key="t"
-							label="写入字段"
-							value={write.target}
-							options={subjectOptions}
-							emptyLabel={!basics.targetSubjectType ? "先选目标主体" : "请选择"}
-							disabled={!basics.targetSubjectType}
-							onChange={(target) => set({ ...write, target })}
-						/>,
-						<RuleSelect
-							key="m"
-							label="写入方式"
-							value={write.writeMode}
-							options={writeModes}
-							onChange={(writeMode) => {
-								if (writeMode) set({ ...write, writeMode });
-							}}
-						/>,
-						<RuleSelect
-							key="p"
-							label="存在方式"
-							value={write.presence}
-							options={presenceModes}
-							onChange={(presence) => {
-								if (presence) set({ ...write, presence });
-							}}
-						/>,
-					]}
-				/>
-			) : (
-				<p className="rounded-md border border-dashed border-border-strong px-3 py-2 text-xs text-muted-foreground">
-					仅关联记录：只按查找策略找到已有档案，并把原始记录关联过去；不复制字段，也不新建档案。
-				</p>
-			)}
-		</DataEditorDialog>
+					<p className="rounded-md border border-border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+						多数情况选「仅更新不同值 + 更新或新建」。怕冲掉人工修改选「仅填充空值 +
+						更新或新建」；只补缺失字段选「仅更新不同值 +
+						只新建缺失」。新建档案没有旧字段：存在方式选「只更新已有」时不会写这一行字段。
+					</p>
+				</DialogBody>
+				<DialogFooter>
+					<Button type="button" onClick={() => onOpenChange(false)}>
+						知道了
+					</Button>
+				</DialogFooter>
+			</DialogContent>
+		</Dialog>
 	);
 }
 
@@ -608,20 +997,23 @@ function MappingDetails({ record }: { record: DataMapping }) {
 					count={Object.keys(record.mapping.fieldMap ?? {}).length}
 					template="grid-cols-[2rem_minmax(0,1fr)_minmax(0,1fr)_6rem_7rem]"
 					header={["", "数据源字段", "写入字段", "写入方式", "存在方式"]}
-					rows={Object.entries(record.mapping.fieldMap ?? {}).map(([target, rule], index) => ({
-						key: target,
-						cells: [
-							<RowIndex key="i" index={index} />,
-							<span key="f" className="truncate text-muted-foreground" title={rule.from}>
-								{label(rule.from)}
-							</span>,
-							<span key="t" className="truncate" title={target}>
-								{subjectFieldLabels.get(target) ?? target}
-							</span>,
-							<span key="m">{writeModeLabels[rule.writeMode ?? "update"] ?? "仅更新不同值"}</span>,
-							<span key="p">{presenceLabels[rule.presence ?? "any"] ?? "更新或新建"}</span>,
-						],
-					}))}
+					rows={Object.entries(record.mapping.fieldMap ?? {}).map(([target, rule], index) => {
+						const sourceLabels = sourceKeys(rule.from).map(label);
+						return {
+							key: target,
+							cells: [
+								<RowIndex key="i" index={index} />,
+								<span key="f" className="truncate text-muted-foreground" title={sourceLabels.join(" + ")}>
+									{sourceLabels.length ? sourceLabels.join(" + ") : "—"}
+								</span>,
+								<span key="t" className="truncate" title={target}>
+									{subjectFieldLabels.get(target) ?? target}
+								</span>,
+								<span key="m">{writeModeLabels[rule.writeMode ?? "update"] ?? "仅更新不同值"}</span>,
+								<span key="p">{presenceLabels[rule.presence ?? "any"] ?? "更新或新建"}</span>,
+							],
+						};
+					})}
 				/>
 			)}
 		</div>
@@ -632,6 +1024,8 @@ export function DataMappingsPage({ openId, createId }: { openId?: string; create
 	const queryClient = useQueryClient();
 	const subjectTypes = useQuery(dataApi.subjectTypes.all.queryOptions());
 	const subjectTypeLabel = new Map((subjectTypes.data ?? []).map((item) => [item.type, item.label || item.type]));
+	const pipelines = useQuery(dataApi.pipelines.options.queryOptions());
+	const pipelineLabel = new Map((pipelines.data ?? []).map((item) => [item.id, item.name]));
 	return (
 		<DataResourcePage
 			openId={openId}
@@ -641,7 +1035,33 @@ export function DataMappingsPage({ openId, createId }: { openId?: string; create
 			Icon={ListChecks}
 			permission="data_mapping"
 			resource={dataApi.mappings}
+			impactTarget="data_mapping"
 			getName={(row) => row.name}
+			card={{
+				icon: () => ListChecks,
+				badges: (row) => (
+					<>
+						<DataStatus value={row.status} />
+						<Tag variant="outline">{row.mapping.mode === "link" ? "仅关联记录" : "复制字段"}</Tag>
+					</>
+				),
+				summary: (row) => {
+					const missing = row.mapping.onMissing === "create" ? "未匹配时新建档案" : "未匹配时跳过";
+					return `治理：${pipelineLabel.get(row.pipelineId) ?? row.pipelineId} · ${row.mapping.mode === "link" ? "只关联原始记录，不写档案字段" : missing}`;
+				},
+				metrics: (row) => {
+					const target = subjectTypeLabel.get(row.targetSubjectType) ?? row.targetSubjectType;
+					return [
+						{ label: "目标主体", value: target, title: target },
+						{ label: "查找策略", value: `${row.mapping.matchStrategies?.length ?? 0} 条` },
+						{ label: "写入字段", value: `${Object.keys(row.mapping.fieldMap ?? {}).length} 个` },
+					];
+				},
+				footer: (row) => {
+					const updated = formatLocalMinute(row.updatedAt);
+					return updated ? `更新于 ${updated}` : "暂无更新时间";
+				},
+			}}
 			columns={[
 				{
 					key: "target",

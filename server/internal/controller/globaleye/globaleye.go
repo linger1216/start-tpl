@@ -3,6 +3,7 @@ package globaleye
 
 import (
 	"context"
+	"errors"
 
 	"github.com/gogf/gf/v2/errors/gerror"
 
@@ -18,14 +19,30 @@ type Controller struct{}
 // New 创建供 GoFrame 路由绑定的控制器。
 func New() *Controller { return &Controller{} }
 
+// Accounts 返回可切换的全球眼账户列表。
+func (c *Controller) Accounts(ctx context.Context, _ *v1.GlobalEyeAccountsReq) (*v1.GlobalEyeAccountsRes, error) {
+	if _, err := guard.Require(ctx, "page:global_eye:view"); err != nil {
+		return nil, err
+	}
+	rows, err := globaleyesvc.Accounts()
+	if err != nil {
+		return nil, gerror.NewCode(consts.CodeUnavailable, err.Error())
+	}
+	items := make([]*v1.GlobalEyeAccount, 0, len(rows))
+	for _, username := range rows {
+		items = append(items, &v1.GlobalEyeAccount{Username: username})
+	}
+	return &v1.GlobalEyeAccountsRes{Rows: items}, nil
+}
+
 // Tree 处理通道树请求。
 func (c *Controller) Tree(ctx context.Context, req *v1.GlobalEyeTreeReq) (*v1.GlobalEyeTreeRes, error) {
 	if _, err := guard.Require(ctx, "page:global_eye:view"); err != nil {
 		return nil, err
 	}
-	client, err := globaleyesvc.Get()
+	client, err := globaleyesvc.Get(req.Account)
 	if err != nil {
-		return nil, gerror.NewCode(consts.CodeUnavailable, err.Error())
+		return nil, clientError(err)
 	}
 	rows, err := client.Tree(ctx, req.Refresh)
 	if err != nil {
@@ -43,11 +60,11 @@ func (c *Controller) Stream(ctx context.Context, req *v1.GlobalEyeStreamReq) (*v
 	if _, err := guard.Require(ctx, "page:global_eye:view"); err != nil {
 		return nil, err
 	}
-	client, err := globaleyesvc.Get()
+	client, err := globaleyesvc.Get(req.Account)
 	if err != nil {
-		return nil, gerror.NewCode(consts.CodeUnavailable, err.Error())
+		return nil, clientError(err)
 	}
-	result, err := client.StreamURL(ctx, req.ChannelId)
+	result, err := client.StreamURL(ctx, req.ChannelId, req.Scheme)
 	if err != nil {
 		return nil, gerror.NewCode(consts.CodeBadGateway, err.Error())
 	}
@@ -56,4 +73,11 @@ func (c *Controller) Stream(ctx context.Context, req *v1.GlobalEyeStreamReq) (*v
 		return nil, err
 	}
 	return stream, nil
+}
+
+func clientError(err error) error {
+	if errors.Is(err, globaleyesvc.ErrUnknownAccount) {
+		return gerror.NewCode(consts.CodeBadRequest, err.Error())
+	}
+	return gerror.NewCode(consts.CodeUnavailable, err.Error())
 }

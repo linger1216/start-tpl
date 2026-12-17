@@ -128,9 +128,9 @@ export function expandDraft(draft: StepDraft, operatorMap: Map<string, OperatorD
 			if (trimmed) params[key] = trimmed;
 		}
 		return {
-			operatorId: op.operatorId,
-			inputs,
-			outputs,
+			op: op.operatorId,
+			in: inputs,
+			out: outputs,
 			...(Object.keys(params).length ? { params } : {}),
 			...(group ? { group } : {}),
 		};
@@ -156,29 +156,29 @@ export function groupSteps(
 	return groups.map((group) => {
 		const first = group[0];
 		const last = group[group.length - 1];
-		const firstDef = operatorMap.get(first.operatorId);
-		const lastDef = operatorMap.get(last.operatorId);
+		const firstDef = operatorMap.get(first.op);
+		const lastDef = operatorMap.get(last.op);
 		const names: Record<string, string> = {};
 		const outs: Record<string, string> = {};
 		for (const slot of lastDef?.outputs ?? []) {
-			const key = last.outputs[slot.key] ?? "";
+			const key = last.out[slot.key] ?? "";
 			if (!key) continue;
 			outs[slot.key] = key;
 			names[slot.key] = labels.get(key) ?? "";
 		}
 		const extraInputs: Record<string, string> = {};
 		firstDef?.inputs.forEach((slot, index) => {
-			if (index > 0) extraInputs[slot.key] = first.inputs[slot.key] ?? "";
+			if (index > 0) extraInputs[slot.key] = first.in[slot.key] ?? "";
 		});
 		const output = outs[lastDef?.outputs[0]?.key ?? ""];
-		const field = first.inputs[firstDef?.inputs[0]?.key ?? "value"] ?? "";
+		const field = first.in[firstDef?.inputs[0]?.key ?? "value"] ?? "";
 		// 原地修改只要求末步把全部输出写回源字段键;中间步是内部临时键。
-		const lastOutputs = Object.values(last.outputs ?? {});
+		const lastOutputs = Object.values(last.out ?? {});
 		const inPlace =
 			Boolean(field) && lastOutputs.length > 0 && lastOutputs.every((key) => key === field) && chainable(lastDef);
 		return {
 			field,
-			ops: group.map((step) => ({ id: rowId(), operatorId: step.operatorId, params: { ...(step.params ?? {}) } })),
+			ops: group.map((step) => ({ id: rowId(), operatorId: step.op, params: { ...(step.params ?? {}) } })),
 			extraInputs,
 			outputs: outs,
 			names,

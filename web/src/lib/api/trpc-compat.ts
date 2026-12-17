@@ -7,6 +7,7 @@ import type { NoticeRow } from "#/components/modules/notice/notice-table";
 import type { FileRow } from "#/components/modules/settings/files/table";
 import { apiRequest } from "./client";
 import type {
+	DataBureauResource,
 	DataPluginList,
 	DataPluginRow,
 	DataPluginTest,
@@ -18,6 +19,7 @@ import type {
 	DepartmentRow,
 	DictOptionRef,
 	DictRowShape,
+	GlobalEyeAccount,
 	GlobalEyeTreeNode,
 	JobExecution,
 	LogRowShape,
@@ -615,12 +617,20 @@ export const apiTables = {
 	},
 	globalEye: {
 		pathFilter: () => filter("globalEye"),
+		accounts: {
+			queryOptions: (input: Record<string, never> = {}, options?: Record<string, unknown>) => ({
+				...query<GlobalEyeAccount[]>(["globalEye", "accounts", input], async () => {
+					return (await apiRequest<{ rows: GlobalEyeAccount[] }>("GET", "/global-eye/accounts")).rows;
+				}),
+				...options,
+			}),
+		},
 		channelTree: {
-			queryOptions: (input: { refresh?: boolean } = {}, options?: Record<string, unknown>) => ({
+			queryOptions: (input: { account?: string; refresh?: boolean } = {}, options?: Record<string, unknown>) => ({
 				...query<GlobalEyeTreeNode[]>(["globalEye", "channelTree", input], async () => {
 					return (
 						await apiRequest<{ rows: GlobalEyeTreeNode[] }>("GET", "/global-eye/tree", {
-							query: { refresh: input.refresh },
+							query: { account: input.account, refresh: input.refresh },
 						})
 					).rows;
 				}),
@@ -628,9 +638,33 @@ export const apiTables = {
 			}),
 		},
 		streamUrl: {
-			queryOptions: (input: { channelId: string }, options?: Record<string, unknown>) => ({
+			queryOptions: (
+				input: { account?: string; channelId: string; scheme?: "HLS" | "HLS_HTTPS" },
+				options?: Record<string, unknown>,
+			) => ({
 				...query<{ url: string; httpPlayerUrl: string | null }>(["globalEye", "streamUrl", input], () =>
-					apiRequest("GET", "/global-eye/stream-url", { query: { channelId: input.channelId } }),
+					apiRequest("GET", "/global-eye/stream-url", {
+						query: { account: input.account, channelId: input.channelId, scheme: input.scheme },
+					}),
+				),
+				...options,
+			}),
+		},
+	},
+	dataBureau: {
+		pathFilter: () => filter("dataBureau"),
+		resources: {
+			queryOptions: (input: Record<string, never> = {}, options?: Record<string, unknown>) => ({
+				...query<DataBureauResource[]>(["dataBureau", "resources", input], async () => {
+					return (await apiRequest<{ rows: DataBureauResource[] }>("GET", "/data-bureau/resources")).rows;
+				}),
+				...options,
+			}),
+		},
+		streamUrl: {
+			queryOptions: (input: { resourceId: string }, options?: Record<string, unknown>) => ({
+				...query<{ url: string }>(["dataBureau", "streamUrl", input], () =>
+					apiRequest("GET", "/data-bureau/stream-url", { query: { resourceId: input.resourceId } }),
 				),
 				...options,
 			}),

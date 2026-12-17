@@ -114,18 +114,18 @@ func TestDataSystemExcelWorkflow(t *testing.T) {
 	// 算子写在代码注册表里,治理步骤直接引用稳定 ID。
 	trimOp, splitOp, dateOp := "trim", "split_contact", "normalize_date"
 	steps := []map[string]any{
-		{"operatorId": trimOp, "inputs": map[string]string{"value": "房屋编码"}, "outputs": map[string]string{"value": "房屋编码"}},
-		{"operatorId": trimOp, "inputs": map[string]string{"value": "门牌号原文"}, "outputs": map[string]string{"value": "标准门牌号"}},
-		{"operatorId": splitOp, "inputs": map[string]string{"value": "负责人"},
-			"outputs": map[string]string{"name": "负责人姓名", "phone": "负责人手机号"}},
-		{"operatorId": dateOp, "inputs": map[string]string{"value": "登记日期"}, "outputs": map[string]string{"value": "登记日期"}},
+		{"op": trimOp, "in": map[string]string{"value": "房屋编码"}, "out": map[string]string{"value": "房屋编码"}},
+		{"op": trimOp, "in": map[string]string{"value": "门牌号原文"}, "out": map[string]string{"value": "标准门牌号"}},
+		{"op": splitOp, "in": map[string]string{"value": "负责人"},
+			"out": map[string]string{"name": "负责人姓名", "phone": "负责人手机号"}},
+		{"op": dateOp, "in": map[string]string{"value": "登记日期"}, "out": map[string]string{"value": "登记日期"}},
 	}
-	output := map[string]any{"fields": []map[string]any{
+	outputFields := []map[string]any{
 		{"key": "房屋编码", "type": "text"}, {"key": "标准门牌号", "type": "text"},
 		{"key": "负责人姓名", "type": "text"}, {"key": "负责人手机号", "type": "text"}, {"key": "登记日期", "type": "date"},
-	}}
+	}
 	// 步骤对象与 request 提交的 JSON 同形:只存算子引用与字段绑定。
-	pipeline := map[string]any{"name": "房屋治理-" + suffix, "sourceId": sourceID, "steps": steps, "output": output, "share": 1}
+	pipeline := map[string]any{"name": "房屋治理-" + suffix, "sourceId": sourceID, "steps": steps, "fields": outputFields, "share": 1}
 	pipelineID := create("/data-pipelines", pipeline)
 	pipelinePath := "/data-pipelines/" + pipelineID
 	mapping := func(name, target, lookup, from string, writes map[string]any) map[string]any {

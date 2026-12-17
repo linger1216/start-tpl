@@ -4,24 +4,21 @@ import { useEffect, useMemo, useState } from "react";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
-import { LedgerCard } from "#/components/modules/shared/ledger-card";
 import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
+import { PaginationControl } from "#/components/modules/shared/pagination-control";
 import { StatCards } from "#/components/modules/shared/stat-cards";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Tag } from "#/components/ui/tag";
-import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { usePageSize } from "#/hooks/use-para-prefs";
 import { type OperatorDef, type OperatorSample, operatorsApi } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { newId } from "#/lib/ids";
-import { createAppColumnHelper } from "#/lib/table";
+import { CatalogCard, CatalogCardSkeletons } from "./catalog-card";
 import { DetailTable, RowIndex } from "./detail-kit";
-import { paramDisplay } from "./editor-kit";
-
-const col = createAppColumnHelper<OperatorDef>();
+import { paramDisplay, valueTypes } from "./editor-kit";
 
 /**
  * 数据算子 —— **只读目录**。
@@ -44,59 +41,6 @@ export function DataOperatorsPage() {
 	});
 	const rows = list.data?.rows ?? [];
 	const total = list.data?.total ?? 0;
-
-	const { table, persistColumnSizing } = useLedgerTable({
-		columns: col.columns([
-			col.accessor("name", {
-				header: "算子",
-				size: 220,
-				cell: ({ row }) => (
-					<div className="min-w-0">
-						<span className="block truncate font-medium" title={row.original.name}>
-							{row.original.name}
-						</span>
-						<span className="block truncate font-mono text-xs text-muted-foreground" title={row.original.id}>
-							{row.original.id}
-						</span>
-					</div>
-				),
-			}),
-			col.accessor("summary", {
-				header: "说明",
-				size: 320,
-				cell: ({ row }) => (
-					<span className="block max-w-80 truncate text-muted-foreground" title={row.original.summary}>
-						{row.original.summary}
-					</span>
-				),
-			}),
-			col.display({
-				id: "params",
-				header: "参数",
-				size: 180,
-				cell: ({ row }) => <ParamSummary operator={row.original} />,
-			}),
-			col.display({
-				id: "slots",
-				header: "槽位",
-				size: 200,
-				cell: ({ row }) => <SlotSummary operator={row.original} />,
-			}),
-			col.display({
-				id: "actions",
-				header: "操作",
-				size: 96,
-				cell: ({ row }) => <ActionButton onClick={() => setViewing(row.original)}>详情</ActionButton>,
-			}),
-		]),
-		data: rows,
-		getRowId: (row) => row.id,
-		prefKey: "data-operators",
-		manualPagination: true,
-		rowCount: total,
-		state: { pagination },
-		onPaginationChange: setPagination,
-	});
 
 	return (
 		<PageFrame>
@@ -134,45 +78,56 @@ export function DataOperatorsPage() {
 					}}
 				/>
 				{list.isError ? <Alert variant="danger">{toApiError(list.error).message}</Alert> : null}
-				<LedgerCard
-					title="算子目录"
-					Icon={SlidersHorizontal}
-					count={total}
-					total={total}
-					busy={list.isFetching}
-					showSkeleton={list.isPending}
-					emptyText={list.isError ? "读取失败" : "没有匹配的算子"}
-					table={table}
-					onColumnSizingChange={persistColumnSizing}
-				/>
+				{list.isPending && rows.length === 0 ? (
+					<CatalogCardSkeletons />
+				) : list.isError && rows.length === 0 ? null : rows.length === 0 ? (
+					<div className="rounded-xl border border-dashed border-border-strong bg-card px-4 py-12 text-center text-sm text-muted-foreground">
+						没有匹配的算子
+					</div>
+				) : (
+					<>
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+							{rows.map((operator) => (
+								<CatalogCard
+									key={operator.id}
+									title={operator.name}
+									icon={operator.outputs.length > 1 ? Waypoints : SlidersHorizontal}
+									badges={
+										<>
+											<Tag variant="outline">
+												{operator.type ? (valueTypes[operator.type] ?? operator.type) : "文本"}
+											</Tag>
+											{operator.outputs.length > 1 ? <Tag variant="outline">多输出</Tag> : null}
+										</>
+									}
+									summary={operator.summary}
+									metrics={[
+										{ label: "输入槽", value: `${operator.inputs.length} 个` },
+										{ label: "输出槽", value: `${operator.outputs.length} 个` },
+										{ label: "参数", value: `${operator.params?.length ?? 0} 个` },
+									]}
+									footer={
+										<span className="font-mono" title={operator.id}>
+											{operator.id}
+										</span>
+									}
+									onOpen={() => setViewing(operator)}
+								/>
+							))}
+						</div>
+						<div className="shrink-0 border-t border-border pt-1">
+							<PaginationControl
+								page={pagination.pageIndex + 1}
+								pageSize={pagination.pageSize}
+								total={total}
+								onPageChange={(next) => setPagination((prev) => ({ ...prev, pageIndex: next - 1 }))}
+							/>
+						</div>
+					</>
+				)}
 			</div>
 			{viewing ? <OperatorDetails operator={viewing} onClose={() => setViewing(null)} /> : null}
 		</PageFrame>
-	);
-}
-
-function ParamSummary({ operator }: { operator: OperatorDef }) {
-	const params = operator.params ?? [];
-	if (params.length === 0) return <span className="text-muted-foreground/60">—</span>;
-	const text = params.map((param) => `${param.label}：${paramDisplay(param.default)}`).join("、");
-	return (
-		<span className="block truncate font-mono text-xs" title={text}>
-			{text}
-		</span>
-	);
-}
-
-function SlotSummary({ operator }: { operator: OperatorDef }) {
-	return (
-		<div className="flex min-w-0 items-center gap-1 text-xs">
-			<span className="truncate text-muted-foreground" title={operator.inputs.map((slot) => slot.label).join("、")}>
-				{operator.inputs.map((slot) => slot.label).join("、")}
-			</span>
-			<span className="text-muted-foreground/50">→</span>
-			<span className="truncate" title={operator.outputs.map((slot) => slot.label).join("、")}>
-				{operator.outputs.map((slot) => slot.label).join("、")}
-			</span>
-		</div>
 	);
 }
 

@@ -21,92 +21,60 @@ func rawSourceVisible(ctx context.Context, actor Actor, sourceID string) (Source
 	return GetSource(ctx, actor, sourceID)
 }
 
-func decodeRawRecord(row entity.DataRawRecord) (RawRecord, error) {
+func decodeRawRecord(row entity.DataRaw) (RawRecord, error) {
 	result := RawRecord{
 		Metadata: configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
 		ID:       row.Id, SourceID: row.SourceId, Status: row.Status,
 		Cells: map[string]string{},
 	}
-	if row.CellsJson == "" {
-		return result, nil
+	if row.AttrsJson != "" {
+		if err := json.Unmarshal([]byte(row.AttrsJson), &result.Cells); err != nil {
+			return result, err
+		}
 	}
-	return result, json.Unmarshal([]byte(row.CellsJson), &result.Cells)
+	if row.ArchiveJson != "" {
+		var archive RawArchive
+		if err := json.Unmarshal([]byte(row.ArchiveJson), &archive); err != nil {
+			return result, err
+		}
+		if archive.Status != "" || archive.Reason != "" || archive.Message != "" || archive.At != "" {
+			result.Archive = &archive
+		}
+	}
+	return result, nil
 }
 
 func ListRawRecords(ctx context.Context, actor Actor, sourceID string, filter ListFilter) ([]RawRecord, int, error) {
 	if _, err := rawSourceVisible(ctx, actor, sourceID); err != nil {
 		return nil, 0, err
 	}
-	model := dao.DataRawRecord.Ctx(ctx).Where("source_id", sourceID)
+	model := dao.DataRaw.Ctx(ctx).Where("source_id", sourceID)
 	if term := strings.TrimSpace(filter.Keyword); term != "" {
-		// 关键字在整段 cells JSON 里匹配:原始数据列不定,逐列 OR 反而是伪精确。
-		model = model.WhereLike("cells_json", "%"+term+"%")
+		// 关键字在整段 attrs JSON 里匹配:原始数据列不定,逐列 OR 反而是伪精确。
+		model = model.WhereLike("attrs_json", "%"+term+"%")
 	}
 	if filter.Status != nil {
 		model = model.Where("status", *filter.Status)
-	}
-	if status := strings.TrimSpace(filter.IngestStatus); status != "" {
-		model = model.Where("ingest_status", status)
 	}
 	total, err := model.Count()
 	if err != nil {
 		return nil, 0, err
 	}
 	page, size := pageBounds(filter.Page, filter.PageSize)
-	var rows []entity.DataRawRecord
+	var rows []entity.DataRaw
 	if total > 0 {
-		err = model.Fields("id, source_id, cells_json, status, created_at, updated_at, created_by, updated_by").
+		err = model.Fields("id, source_id, attrs_json, archive_json, status, created_at, updated_at, created_by, updated_by").
 			OrderAsc("created_at").OrderAsc("id").Page(page, size).Scan(&rows)
 	}
 	results, err := dataResources(rows, decodeRawRecord)
 	if err != nil {
 		return results, total, err
 	}
-	attachIngestStates(ctx, results)
 	return results, total, nil
 }
 
-// attachIngestStates 把入档结果补到列表行上。查询列不扩 entity,单独按 ID 取一次。
-func attachIngestStates(ctx context.Context, rows []RawRecord) {
-	ids := make([]string, 0, len(rows))
-	for _, row := range rows {
-		if row.ID != "" {
-			ids = append(ids, row.ID)
-		}
-	}
-	if len(ids) == 0 {
-		return
-	}
-	records, err := dao.DataRawRecord.Ctx(ctx).
-		Fields("id, ingest_status, ingest_reason, ingest_message, ingest_at").
-		WhereIn("id", ids).All()
-	if err != nil {
-		return
-	}
-	type state struct {
-		status, reason, message, at string
-	}
-	states := make(map[string]state, len(records))
-	for _, record := range records {
-		states[record["id"].String()] = state{
-			status:  record["ingest_status"].String(),
-			reason:  record["ingest_reason"].String(),
-			message: record["ingest_message"].String(),
-			at:      record["ingest_at"].String(),
-		}
-	}
-	for index := range rows {
-		if item, ok := states[rows[index].ID]; ok {
-			rows[index].IngestStatus = item.status
-			rows[index].IngestReason = item.reason
-			rows[index].IngestMessage = item.message
-			rows[index].IngestAt = item.at
-		}
-	}
-}
-
 func GetRawRecord(ctx context.Context, actor Actor, id string) (RawRecord, error) {
-	row, err := dataRecord[entity.DataRawRecord](dao.DataRawRecord.Ctx(ctx).Where("id", id), "原始数据")
+	row, err := dataRecord[entity.DataRaw](dao.DataRaw.Ctx(ctx).Where("id", id), "原始数据")
 	if err != nil {
 		return RawRecord{}, err
 	}
@@ -136,14 +104,14 @@ func SaveRawRecord(ctx context.Context, actor Actor, item RawRecord) (RawRecord,
 	}
 	dataWrites.Lock()
 	defer dataWrites.Unlock()
-	data := do.DataRawRecord{SourceId: item.SourceID, CellsJson: string(cells), UpdatedBy: actor.ID}
+	data := do.DataRaw{SourceId: item.SourceID, AttrsJson: string(cells), UpdatedBy: actor.ID}
 	if item.ID == "" {
 		item.ID = ids.New()
 		data.Id, data.CreatedBy = item.ID, actor.ID
-		_, err = dao.DataRawRecord.Ctx(ctx).Data(data).Insert()
+		_, err = dao.DataRaw.Ctx(ctx).Data(data).Insert()
 	} else {
 		if _, err = GetRawRecord(ctx, actor, item.ID); err == nil {
-			_, err = dao.DataRawRecord.Ctx(ctx).Where("id", item.ID).Data(data).Update()
+			_, err = dao.DataRaw.Ctx(ctx).Where("id", item.ID).Data(data).Update()
 		}
 	}
 	if err != nil {
@@ -153,8 +121,8 @@ func SaveRawRecord(ctx context.Context, actor Actor, item RawRecord) (RawRecord,
 }
 
 func RemoveRawRecords(ctx context.Context, actor Actor, ids []string) (int, error) {
-	removed, err := removeDataRecords(ctx, ids, dao.DataRawRecord.Ctx, func(ctx context.Context, id string) error {
-		row, err := dataRecord[entity.DataRawRecord](dao.DataRawRecord.Ctx(ctx).Where("id", id), "原始数据")
+	removed, err := removeDataRecords(ctx, ids, dao.DataRaw.Ctx, func(ctx context.Context, id string) error {
+		row, err := dataRecord[entity.DataRaw](dao.DataRaw.Ctx(ctx).Where("id", id), "原始数据")
 		if err != nil {
 			return err
 		}
@@ -199,7 +167,7 @@ func ImportRawRecords(ctx context.Context, actor Actor, sourceID, fileName, cont
 		defer dataWrites.Unlock()
 		return dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 			if replace {
-				count, err := dao.DataRawRecord.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Count()
+				count, err := dao.DataRaw.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Count()
 				if err != nil {
 					return err
 				}
@@ -207,7 +175,7 @@ func ImportRawRecords(ctx context.Context, actor Actor, sourceID, fileName, cont
 				if err = deleteSourceRecordLinks(ctx, tx, sourceID); err != nil {
 					return err
 				}
-				if _, err = dao.DataRawRecord.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Delete(); err != nil {
+				if _, err = dao.DataRaw.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Delete(); err != nil {
 					return err
 				}
 			}
@@ -216,8 +184,8 @@ func ImportRawRecords(ctx context.Context, actor Actor, sourceID, fileName, cont
 				if err != nil {
 					return err
 				}
-				_, err = dao.DataRawRecord.Ctx(ctx).TX(tx).Data(do.DataRawRecord{
-					Id: ids.New(), SourceId: sourceID, CellsJson: string(cells),
+				_, err = dao.DataRaw.Ctx(ctx).TX(tx).Data(do.DataRaw{
+					Id: ids.New(), SourceId: sourceID, AttrsJson: string(cells),
 					Status: 1, CreatedBy: actor.ID, UpdatedBy: actor.ID,
 				}).Insert()
 				if err != nil {
@@ -230,10 +198,6 @@ func ImportRawRecords(ctx context.Context, actor Actor, sourceID, fileName, cont
 	}()
 	if err != nil {
 		return RawImportResult{}, err
-	}
-	// 导入就是 Excel 源的触发契机:排一次建档,失败不影响导入结果(可能还没配治理)。
-	if _, err := RequestSync(ctx, actor, sourceID, SyncTriggerImport); err != nil {
-		_ = err
 	}
 	return result, nil
 }

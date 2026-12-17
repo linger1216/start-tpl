@@ -15,8 +15,7 @@ type DataPipeline struct {
 	Id         any         //
 	SourceId   any         //
 	Name       any         //
-	StepsJson  any         // 按序执行的字段治理步骤
-	OutputJson any         // 治理输出字段、类型和约束
+	ConfigJson any         // 治理步骤与输出字段
 	Share      any         // 授权范围内是否共享配置
 	CreatedAt  *gtime.Time //
 	UpdatedAt  *gtime.Time //

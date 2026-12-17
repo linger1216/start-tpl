@@ -76,12 +76,10 @@ func SaveSource(ctx context.Context, actor Actor, item Source) (Source, error) {
 		data.Id, data.CreatedBy = item.ID, actor.ID
 		_, err = dao.DataSource.Ctx(ctx).Data(data).Insert()
 	} else {
-		if err == nil {
-			err = checkDependentPipelines(ctx, item.ID, item.Status, item.Config)
+		if err = checkDependentPipelines(ctx, item.ID, item.Status, item.Config); err != nil {
+			return Source{}, err
 		}
-		if err == nil {
-			_, err = dao.DataSource.Ctx(ctx).Where("id", item.ID).Data(data).Update()
-		}
+		_, err = dao.DataSource.Ctx(ctx).Where("id", item.ID).Data(data).Update()
 	}
 	if err != nil {
 		return Source{}, err
@@ -137,15 +135,11 @@ func SavePipeline(ctx context.Context, actor Actor, item Pipeline) (Pipeline, er
 	if err = ValidatePipeline(source.Config, item.Steps, item.Output); err != nil {
 		return Pipeline{}, configError(err)
 	}
-	steps, err := json.Marshal(item.Steps)
+	config, err := json.Marshal(pipelineConfig{Steps: item.Steps, Fields: item.Output})
 	if err != nil {
 		return Pipeline{}, err
 	}
-	output, err := json.Marshal(item.Output)
-	if err != nil {
-		return Pipeline{}, err
-	}
-	data := do.DataPipeline{Name: item.Name, SourceId: item.SourceID, StepsJson: string(steps), OutputJson: string(output), Share: item.Share, Status: item.Status, UpdatedBy: actor.ID}
+	data := do.DataPipeline{Name: item.Name, SourceId: item.SourceID, ConfigJson: string(config), Share: item.Share, Status: item.Status, UpdatedBy: actor.ID}
 	if item.ID == "" {
 		item.ID = ids.New()
 		data.Id, data.CreatedBy = item.ID, actor.ID
@@ -260,13 +254,13 @@ func mappingSubjectFields(output OutputSchema, mapping MappingConfig) []SubjectF
 	for _, field := range output.Fields {
 		fields[field.Key] = field
 	}
-	sources := make(map[string]string)
+	sources := make(map[string][]string)
 	for target, rule := range mapping.FieldMap {
 		sources[target] = rule.From
 	}
 	for _, strategy := range mapping.MatchStrategies {
 		for target, from := range strategy.Match {
-			sources[target] = from
+			sources[target] = []string{from}
 		}
 	}
 	keys := make([]string, 0, len(sources))
@@ -278,9 +272,17 @@ func mappingSubjectFields(output OutputSchema, mapping MappingConfig) []SubjectF
 	for index, field := range output.Fields {
 		order[field.Key] = index
 	}
+	firstOrder := func(froms []string) (int, bool) {
+		for _, from := range froms {
+			if index, ok := order[from]; ok {
+				return index, true
+			}
+		}
+		return 0, false
+	}
 	sort.Slice(keys, func(left, right int) bool {
-		leftOrder, leftOK := order[sources[keys[left]]]
-		rightOrder, rightOK := order[sources[keys[right]]]
+		leftOrder, leftOK := firstOrder(sources[keys[left]])
+		rightOrder, rightOK := firstOrder(sources[keys[right]])
 		if leftOK != rightOK {
 			return leftOK
 		}
@@ -291,70 +293,190 @@ func mappingSubjectFields(output OutputSchema, mapping MappingConfig) []SubjectF
 	})
 	additions := make([]SubjectFieldSchema, 0, len(keys))
 	for _, target := range keys {
-		source, exists := fields[sources[target]]
+		froms := sources[target]
 		label := target
-		if exists && source.Label != "" {
-			label = source.Label
-		}
 		fieldType := "text"
-		if exists && source.Type != "" {
-			fieldType = source.Type
+		if len(froms) == 1 {
+			if source, exists := fields[froms[0]]; exists {
+				if source.Label != "" {
+					label = source.Label
+				}
+				if source.Type != "" {
+					fieldType = source.Type
+				}
+			}
+		} else {
+			labels := make([]string, 0, len(froms))
+			allNumber := true
+			for _, from := range froms {
+				source, exists := fields[from]
+				if !exists || source.Type != "number" {
+					allNumber = false
+				}
+				if exists && source.Label != "" {
+					labels = append(labels, source.Label)
+				}
+			}
+			if len(labels) > 0 {
+				label = strings.Join(labels, " + ")
+			}
+			if allNumber {
+				fieldType = "number"
+			}
 		}
 		additions = append(additions, SubjectFieldSchema{Key: target, Label: label, Type: fieldType, Fixed: true})
 	}
 	return additions
 }
 
-func RemoveSources(ctx context.Context, actor Actor, ids []string) (int, error) {
-	return removeDataRecords(ctx, ids, dao.DataSource.Ctx, func(ctx context.Context, id string) error {
-		item, err := GetSource(ctx, actor, id)
+func RemoveSources(ctx context.Context, actor Actor, ids []string, opts DeleteOptions) (int, error) {
+	if err := validateDeleteOptions(actor, opts); err != nil {
+		return 0, err
+	}
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+	removed := 0
+	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		for _, id := range ids {
+			item, err := GetSource(ctx, actor, id)
+			if err != nil {
+				return err
+			}
+			if err = requireConfigManager(item.CanManage); err != nil {
+				return err
+			}
+		}
+		var pipelines []entity.DataPipeline
+		if err := dao.DataPipeline.Ctx(ctx).WhereIn("source_id", ids).Fields("id, name").Scan(&pipelines); err != nil {
+			return err
+		}
+		if len(pipelines) > 0 && !canCascadeDelete(opts) {
+			return gerror.NewCodef(consts.CodeConflict, "数据治理配置「%s」仍引用此数据源，请先调整或删除该配置", pipelines[0].Name)
+		}
+		mappingIDs, err := mappingIDsBySource(ctx, ids)
 		if err != nil {
 			return err
 		}
-		if err = requireConfigManager(item.CanManage); err != nil {
+		if _, err = dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).WhereIn("source_id", ids).Unscoped().Delete(); err != nil {
 			return err
 		}
-		return requireNoConfigReferences(dao.DataPipeline.Ctx(ctx), "source_id", id, "数据治理配置")
-	})
-}
-
-func RemovePipelines(ctx context.Context, actor Actor, ids []string) (int, error) {
-	return removeDataRecords(ctx, ids, dao.DataPipeline.Ctx, func(ctx context.Context, id string) error {
-		item, err := GetPipeline(ctx, actor, id)
+		if _, err = dao.DataRaw.Ctx(ctx).TX(tx).WhereIn("source_id", ids).Delete(); err != nil {
+			return err
+		}
+		if _, err = dao.DataSourceSyncRun.Ctx(ctx).TX(tx).WhereIn("source_id", ids).Delete(); err != nil {
+			return err
+		}
+		if canCascadeDelete(opts) && len(pipelines) > 0 {
+			if len(mappingIDs) > 0 {
+				if _, err = dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).WhereIn("mapping_id", mappingIDs).Unscoped().Delete(); err != nil {
+					return err
+				}
+			}
+			pipelineIDs := make([]string, 0, len(pipelines))
+			for _, row := range pipelines {
+				pipelineIDs = append(pipelineIDs, row.Id)
+			}
+			if _, err = dao.DataMapping.Ctx(ctx).TX(tx).WhereIn("pipeline_id", pipelineIDs).Delete(); err != nil {
+				return err
+			}
+			if _, err = dao.DataPipeline.Ctx(ctx).TX(tx).WhereIn("id", pipelineIDs).Delete(); err != nil {
+				return err
+			}
+		}
+		result, err := dao.DataSource.Ctx(ctx).TX(tx).WhereIn("id", ids).Delete()
 		if err != nil {
 			return err
 		}
-		if err = requireConfigManager(item.CanManage); err != nil {
-			return err
-		}
-		return requireNoConfigReferences(dao.DataMapping.Ctx(ctx), "pipeline_id", id, "数据映射")
-	})
-}
-
-func RemoveMappings(ctx context.Context, actor Actor, ids []string) (int, error) {
-	removed, err := removeDataRecords(ctx, ids, dao.DataMapping.Ctx, func(ctx context.Context, id string) error {
-		_, err := GetMapping(ctx, actor, id)
+		count, err := result.RowsAffected()
+		removed = int(count)
 		return err
 	})
-	if err != nil || removed == 0 {
-		return removed, err
-	}
-	// 关联是映射算出来的派生数据,映射没了就不该继续挂在档案上。
-	if _, err = dao.DataSubjectRecordLink.Ctx(ctx).WhereIn("mapping_id", ids).Unscoped().Delete(); err != nil {
+	if err != nil {
 		return 0, err
 	}
 	return removed, nil
 }
 
-func requireNoConfigReferences(model *gdb.Model, foreignKey, id, label string) error {
-	name, err := model.Where(foreignKey, id).OrderAsc("id").Value("name")
-	if err != nil {
+func RemovePipelines(ctx context.Context, actor Actor, ids []string, opts DeleteOptions) (int, error) {
+	if err := validateDeleteOptions(actor, opts); err != nil {
+		return 0, err
+	}
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+	removed := 0
+	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		for _, id := range ids {
+			item, err := GetPipeline(ctx, actor, id)
+			if err != nil {
+				return err
+			}
+			if err = requireConfigManager(item.CanManage); err != nil {
+				return err
+			}
+		}
+		var mappings []entity.DataMapping
+		if err := dao.DataMapping.Ctx(ctx).WhereIn("pipeline_id", ids).Fields("id, name").Scan(&mappings); err != nil {
+			return err
+		}
+		if len(mappings) > 0 && !canCascadeDelete(opts) {
+			return gerror.NewCodef(consts.CodeConflict, "数据映射「%s」仍引用此治理配置，请先调整或删除该配置", mappings[0].Name)
+		}
+		if canCascadeDelete(opts) && len(mappings) > 0 {
+			mappingIDs := make([]string, 0, len(mappings))
+			for _, row := range mappings {
+				mappingIDs = append(mappingIDs, row.Id)
+			}
+			if _, err := dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).WhereIn("mapping_id", mappingIDs).Unscoped().Delete(); err != nil {
+				return err
+			}
+			if _, err := dao.DataMapping.Ctx(ctx).TX(tx).WhereIn("pipeline_id", ids).Delete(); err != nil {
+				return err
+			}
+		}
+		result, err := dao.DataPipeline.Ctx(ctx).TX(tx).WhereIn("id", ids).Delete()
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		removed = int(count)
 		return err
+	})
+	if err != nil {
+		return 0, err
 	}
-	if !name.IsNil() {
-		return gerror.NewCodef(consts.CodeConflict, "%s「%s」仍引用此配置，请先调整或删除该配置", label, name.String())
+	return removed, nil
+}
+
+func RemoveMappings(ctx context.Context, actor Actor, ids []string) (int, error) {
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
+	removed := 0
+	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		for _, id := range ids {
+			if _, err := GetMapping(ctx, actor, id); err != nil {
+				return err
+			}
+		}
+		result, err := dao.DataMapping.Ctx(ctx).TX(tx).WhereIn("id", ids).Delete()
+		if err != nil {
+			return err
+		}
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		removed = int(count)
+		if removed == 0 {
+			return nil
+		}
+		// 关联是映射算出来的派生数据,映射没了就不该继续挂在档案上。
+		_, err = dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).WhereIn("mapping_id", ids).Unscoped().Delete()
+		return err
+	})
+	if err != nil {
+		return 0, err
 	}
-	return nil
+	return removed, nil
 }
 
 func removeDataRecords(ctx context.Context, ids []string, model func(context.Context) *gdb.Model, check func(context.Context, string) error) (int, error) {

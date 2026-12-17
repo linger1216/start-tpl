@@ -196,8 +196,8 @@ func TestMappingSubjectFieldsCopiesBusinessKeyAndLabel(t *testing.T) {
 	}}
 	mapping := MappingConfig{
 		FieldMap: map[string]FieldMap{
-			"description":    {From: "description"},
-			"shou_ji_hao_ma": {From: "contactinfo"},
+			"description":    {From: []string{"description"}},
+			"shou_ji_hao_ma": {From: []string{"contactinfo"}},
 		},
 		MatchStrategies: []MatchStrategy{{Key: "策略1", Match: map[string]string{"shou_ji_hao_ma": "contactinfo"}}},
 	}

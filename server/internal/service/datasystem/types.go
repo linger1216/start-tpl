@@ -43,6 +43,7 @@ type (
 	PreviewIssueCount  = datasystem.PreviewIssueCount
 	OperatorSample     = datasystem.OperatorSample
 	RawRecord          = datasystem.RawRecord
+	RawArchive         = datasystem.RawArchive
 	RawImportResult    = datasystem.RawImportResult
 	OutputField        = datasystem.OutputField
 	OutputSchema       = datasystem.OutputSchema
@@ -61,6 +62,11 @@ type (
 	RecordLink         = datasystem.RecordLink
 	SubjectRecord      = datasystem.SubjectRecord
 	SubjectRecordField = datasystem.SubjectRecordField
+	DeleteImpactItem   = datasystem.DeleteImpactItem
+	DeleteImpactGroup  = datasystem.DeleteImpactGroup
+	DeleteImpactEffect = datasystem.DeleteImpactEffect
+	DeleteImpactChoice = datasystem.DeleteImpactChoice
+	DeleteImpact       = datasystem.DeleteImpact
 	SubjectTypeSchema  = datasystem.SubjectTypeSchema
 	SubjectTypeCount   = datasystem.SubjectTypeCount
 	SubjectFieldSchema = datasystem.SubjectFieldSchema

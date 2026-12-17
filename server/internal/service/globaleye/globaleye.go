@@ -74,9 +74,13 @@ type authError struct{ message string }
 
 func (e *authError) Error() string { return e.message }
 
+// ErrUnknownAccount 表示请求的全球眼账户不在 GLOBALEYE_ACCOUNTS 配置中。
+var ErrUnknownAccount = errors.New("未知的全球眼账户")
+
 var (
 	clientMu sync.Mutex
-	client   *Client
+	clients  map[string]*Client
+	accounts []string
 )
 
 // Client 是平台客户端(进程内单例)。
@@ -98,38 +102,100 @@ func New(cfg Config) *Client {
 	return &Client{cfg: cfg, http: &http.Client{Timeout: requestTimeout, Transport: transport}}
 }
 
-// Get 返回进程内单例;配置缺失时返回错误,错误不会被永久缓存。
-func Get() (*Client, error) {
+// Accounts 返回配置中的全球眼账户用户名,顺序与 GLOBALEYE_ACCOUNTS 一致。
+func Accounts() ([]string, error) {
 	clientMu.Lock()
 	defer clientMu.Unlock()
-	if client != nil {
-		return client, nil
-	}
-	cfg, err := readConfig()
-	if err != nil {
+	if err := loadClients(); err != nil {
 		return nil, err
 	}
-	client = New(cfg)
-	return client, nil
+	return append([]string(nil), accounts...), nil
 }
 
-func readConfig() (Config, error) {
+// Get 返回指定账户的进程内客户端;account 为空时取第一个账户。
+func Get(account string) (*Client, error) {
+	clientMu.Lock()
+	defer clientMu.Unlock()
+	if err := loadClients(); err != nil {
+		return nil, err
+	}
+	account = strings.TrimSpace(account)
+	if account == "" {
+		account = accounts[0]
+	}
+	item, ok := clients[account]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", ErrUnknownAccount, account)
+	}
+	return item, nil
+}
+
+// loadClients 按配置创建各账户客户端;初始化失败不缓存,修正 env 后可重试。
+func loadClients() error {
+	if clients != nil {
+		return nil
+	}
+	configs, err := readConfigs()
+	if err != nil {
+		return err
+	}
+	clients = make(map[string]*Client, len(configs))
+	accounts = make([]string, 0, len(configs))
+	for _, cfg := range configs {
+		clients[cfg.Username] = New(cfg)
+		accounts = append(accounts, cfg.Username)
+	}
+	return nil
+}
+
+func readConfigs() ([]Config, error) {
 	raw := strings.TrimSpace(os.Getenv("GLOBALEYE_URL"))
-	username := strings.TrimSpace(os.Getenv("GLOBALEYE_USERNAME"))
-	password := os.Getenv("GLOBALEYE_PASSWORD")
-	if raw == "" || username == "" || password == "" {
-		return Config{}, errors.New("缺全球眼配置:请填写 GLOBALEYE_URL / GLOBALEYE_USERNAME / GLOBALEYE_PASSWORD")
+	if raw == "" {
+		return nil, errors.New("缺全球眼配置:请填写 GLOBALEYE_URL 与 GLOBALEYE_ACCOUNTS")
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme == "" || u.Host == "" {
-		return Config{}, errors.New("GLOBALEYE_URL 不是合法地址(应形如 https://host:port)")
+		return nil, errors.New("GLOBALEYE_URL 不是合法地址(应形如 https://host:port)")
 	}
-	return Config{
-		Base:      u.Scheme + "://" + u.Host,
-		Username:  username,
-		Password:  password,
-		VerifyTLS: strings.TrimSpace(os.Getenv("GLOBALEYE_VERIFY_TLS")) == "1",
-	}, nil
+	base := u.Scheme + "://" + u.Host
+	verifyTLS := strings.TrimSpace(os.Getenv("GLOBALEYE_VERIFY_TLS")) == "1"
+
+	var pairs [][2]string
+	if rawAccounts := strings.TrimSpace(os.Getenv("GLOBALEYE_ACCOUNTS")); rawAccounts != "" {
+		for _, item := range strings.Split(rawAccounts, ",") {
+			item = strings.TrimSpace(item)
+			if item == "" {
+				continue
+			}
+			username, password, ok := strings.Cut(item, ":")
+			username = strings.TrimSpace(username)
+			if !ok || username == "" || password == "" {
+				return nil, fmt.Errorf("GLOBALEYE_ACCOUNTS 项格式应为 用户名:密码,实际为 %q", item)
+			}
+			pairs = append(pairs, [2]string{username, password})
+		}
+	} else {
+		username := strings.TrimSpace(os.Getenv("GLOBALEYE_USERNAME"))
+		password := os.Getenv("GLOBALEYE_PASSWORD")
+		if username != "" && password != "" {
+			pairs = append(pairs, [2]string{username, password})
+		}
+	}
+	if len(pairs) == 0 {
+		return nil, errors.New("缺全球眼账户配置:请填写 GLOBALEYE_ACCOUNTS(用户名:密码,多个用逗号分隔) 或 GLOBALEYE_USERNAME / GLOBALEYE_PASSWORD")
+	}
+	seen := make(map[string]bool, len(pairs))
+	configs := make([]Config, 0, len(pairs))
+	for _, pair := range pairs {
+		if seen[pair[0]] {
+			return nil, fmt.Errorf("GLOBALEYE_ACCOUNTS 用户名重复: %s", pair[0])
+		}
+		seen[pair[0]] = true
+		configs = append(configs, Config{
+			Base: base, Username: pair[0], Password: pair[1], VerifyTLS: verifyTLS,
+		})
+	}
+	return configs, nil
 }
 
 // Signature 计算平台登录签名(五次 MD5)。
@@ -173,10 +239,16 @@ func (c *Client) Tree(ctx context.Context, refresh bool) ([]*TreeNode, error) {
 	return buildTree(rows), nil
 }
 
-// StreamURL 返回通道 HLS 地址。
-func (c *Client) StreamURL(ctx context.Context, channelID string) (*StreamResult, error) {
+// StreamURL 返回通道 HLS 地址;scheme 为空时默认 HLS_HTTPS。
+func (c *Client) StreamURL(ctx context.Context, channelID, scheme string) (*StreamResult, error) {
 	if strings.TrimSpace(channelID) == "" {
 		return nil, errors.New("缺少通道 ID")
+	}
+	if scheme == "" {
+		scheme = "HLS_HTTPS"
+	}
+	if scheme != "HLS" && scheme != "HLS_HTTPS" {
+		return nil, fmt.Errorf("不支持的取流协议: %s", scheme)
 	}
 	var streamURL string
 	err := c.withAuth(ctx, func(token string) error {
@@ -185,7 +257,7 @@ func (c *Client) StreamURL(ctx context.Context, channelID string) (*StreamResult
 				result, err := c.request(ctx, http.MethodGet, realMonitorPath, map[string]string{
 					"channelId": channelID,
 					"subType":   fmt.Sprintf("%d", subType),
-					"scheme":    "HLS",
+					"scheme":    scheme,
 				}, map[string]string{"X-Subject-Token": token}, nil)
 				if err != nil {
 					return err

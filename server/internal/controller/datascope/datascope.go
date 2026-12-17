@@ -11,6 +11,7 @@ import (
 	"stacktpl/server/internal/controller/guard"
 	"stacktpl/server/internal/library/audit"
 	datascopesvc "stacktpl/server/internal/service/datascope"
+	"stacktpl/server/internal/service/permission"
 )
 
 // Controller 承接 HTTP 请求，负责权限检查、调用业务服务和组装响应。
@@ -270,6 +271,15 @@ func (c *Controller) RemovePlugins(ctx context.Context, req *v1.RemoveDataPlugin
 	identity, err := guard.Identity(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if req.Force {
+		admin, err := permission.IsAdmin(ctx, identity.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !admin {
+			return nil, gerror.NewCode(consts.CodeForbidden, "只有管理员可以强制删除")
+		}
 	}
 	keys := splitCSV(req.PluginKeys)
 	removed, err := datascopesvc.RemovePlugins(ctx, keys, req.Force, identity.ID)

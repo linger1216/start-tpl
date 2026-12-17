@@ -316,7 +316,7 @@ func commitImportChanges(ctx context.Context, tx gdb.TX, actor Actor, output Out
 		}
 		for _, change := range updates {
 			attr, exists := current.Attrs[change.FieldKey]
-			attrType := outputTypeFor(outputTypes[change.Source.OutputField], change.Value)
+			attrType := changeValueType(change, outputTypes)
 			if attrType != "" && (!exists || attr.Type != attrType) {
 				attr.Type = attrType
 			}
@@ -358,7 +358,7 @@ func commitImportChanges(ctx context.Context, tx gdb.TX, actor Actor, output Out
 		history := make(subjectHistory)
 		for _, change := range updates {
 			attrs[change.FieldKey] = Attribute{
-				Type: outputTypeFor(outputTypes[change.Source.OutputField], change.Value), Label: outputLabels[change.Source.OutputField], Value: change.Value,
+				Type: changeValueType(change, outputTypes), Label: outputLabels[change.Source.OutputField], Value: change.Value,
 			}
 			// 建档值也记来源,档案详情才能按数据源分 Tab 展示扩展字段。
 			history.appendValue(change.FieldKey, change.Value, now, actor.ID, change.Source)
@@ -391,6 +391,15 @@ func sameImportSubject(expected, current Subject) bool {
 		}
 	}
 	return true
+}
+
+// changeValueType 优先采用合并写入带回来的结果类型,单字段仍按治理输出声明推断。
+func changeValueType(change Change, outputTypes map[string]string) string {
+	declared := change.ValueType
+	if declared == "" {
+		declared = outputTypes[change.Source.OutputField]
+	}
+	return outputTypeFor(declared, change.Value)
 }
 
 // outputTypeFor 以治理输出声明为基础;值实际是 JSON 数组时升级成 array,

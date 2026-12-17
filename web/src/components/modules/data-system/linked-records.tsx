@@ -37,7 +37,7 @@ export function LinkedRecords({ subjectId }: { subjectId: string }) {
 			{records.isError ? <p className="text-sm text-destructive">{toApiError(records.error).message}</p> : null}
 			{!records.isPending && !records.isError && rows.length === 0 ? (
 				<p className="rounded-md border border-dashed border-border-strong px-3 py-2 text-xs text-muted-foreground">
-					还没有关联记录 —— 在数据映射里选择「仅关联记录」后，同步会把原始数据关联到这里。
+					还没有关联记录 —— 在数据映射里选择「仅关联记录」后，应用映射会把原始数据关联到这里。
 				</p>
 			) : null}
 			{rows.length ? (

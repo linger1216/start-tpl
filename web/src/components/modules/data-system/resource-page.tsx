@@ -1,16 +1,18 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { CheckCircle2, CirclePause, type LucideIcon, Plus } from "lucide-react";
+import { CheckCircle2, CirclePause, type LucideIcon, Pencil, Plus, Trash2 } from "lucide-react";
 import { type ComponentType, type ReactNode, useDeferredValue, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
+import { DeleteImpactDialog } from "#/components/modules/shared/delete-impact-dialog";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
 import { LedgerCard } from "#/components/modules/shared/ledger-card";
 import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
+import { PaginationControl } from "#/components/modules/shared/pagination-control";
 import { StatCards } from "#/components/modules/shared/stat-cards";
-import { ActionButton } from "#/components/ui/action-button";
+import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
@@ -22,9 +24,11 @@ import { Tag } from "#/components/ui/tag";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { usePageSize } from "#/hooks/use-para-prefs";
 import { useHasPerm } from "#/hooks/use-perms";
-import type { DataResource } from "#/lib/api/data-system";
+import { type DataDeleteImpactTarget, type DataResource, dataApi } from "#/lib/api/data-system";
 import { toApiError, toastApiError } from "#/lib/api/error";
 import { createAppColumnHelper } from "#/lib/table";
+import { CatalogCard, CatalogCardSkeletons, type CatalogMetric } from "./catalog-card";
+import { DataReferenceCard } from "./reference-card";
 
 type Row = { id: string; status: 0 | 1; canManage?: boolean; updatedAt?: string };
 
@@ -36,6 +40,15 @@ export type DataEditorProps<T, TInput> = {
 	error: string | null;
 	onCancel: () => void;
 	onSave: (input: TInput) => void;
+};
+
+export type DataCardConfig<T> = {
+	icon: (row: T) => LucideIcon;
+	badges?: (row: T) => ReactNode;
+	summary: (row: T) => ReactNode;
+	metrics: (row: T) => CatalogMetric[];
+	footer?: (row: T) => ReactNode;
+	openLabel?: string;
 };
 
 type DataPageProps<T extends Row, TInput> = {
@@ -75,6 +88,10 @@ type DataPageProps<T extends Row, TInput> = {
 	createId?: string;
 	/** 详情弹窗的更宽一档(含关系图等宽内容时用)。 */
 	detailSizeClass?: string;
+	/** 删除前展示引用关系与后果预检的数据系统对象类型。 */
+	impactTarget?: DataDeleteImpactTarget;
+	/** 提供时以卡片栅格展示清单，与主体档案的类型卡片保持同一套骨架。 */
+	card?: DataCardConfig<T>;
 };
 
 export function DataResourcePage<T extends Row, TInput>({
@@ -101,6 +118,8 @@ export function DataResourcePage<T extends Row, TInput>({
 	initialSubjectType,
 	createId,
 	detailSizeClass,
+	impactTarget,
+	card,
 }: DataPageProps<T, TInput>) {
 	const client = useQueryClient();
 	const navigate = useNavigate();
@@ -135,6 +154,10 @@ export function DataResourcePage<T extends Row, TInput>({
 	});
 	// `?open=` 的记录和点「详情」打开的走同一条详情查询:谁在前面用谁。
 	const details = useQuery(resource.detail.queryOptions(form?.id ?? viewing?.id ?? openId ?? ""));
+	const impactQuery = useQuery({
+		...dataApi.deleteImpact.queryOptions(impactTarget ?? "data_source", deleting ? [deleting.id] : []),
+		enabled: Boolean(deleting && impactTarget),
+	});
 	const rows = list.data?.rows ?? [];
 	const total = list.data?.total ?? 0;
 	const invalidate = () => client.invalidateQueries({ queryKey: resource.queryKey });
@@ -325,18 +348,75 @@ export function DataResourcePage<T extends Row, TInput>({
 			/>
 			{list.isError ? <Alert variant="danger">{toApiError(list.error).message}</Alert> : null}
 			{notice}
-			<LedgerCard
-				title={`${title}清单`}
-				Icon={Icon}
-				count={total}
-				total={total}
-				busy={list.isFetching}
-				showSkeleton={list.isPending}
-				emptyText={list.isError ? "读取失败" : "暂无匹配记录"}
-				table={table}
-				onColumnSizingChange={persistColumnSizing}
-				onRowClick={onRowClick}
-			/>
+			{card ? (
+				<>
+					{list.isPending && rows.length === 0 ? (
+						<CatalogCardSkeletons />
+					) : list.isError && rows.length === 0 ? null : rows.length === 0 ? (
+						<div className="rounded-xl border border-dashed border-border-strong bg-card px-4 py-12 text-center text-sm text-muted-foreground">
+							暂无匹配记录
+						</div>
+					) : (
+						<>
+							<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+								{rows.map((row) => (
+									<CatalogCard
+										key={row.id}
+										title={getName(row)}
+										icon={card.icon(row)}
+										badges={card.badges?.(row)}
+										summary={card.summary(row)}
+										metrics={card.metrics(row)}
+										footer={card.footer?.(row)}
+										openLabel={card.openLabel ?? "查看详情"}
+										onOpen={() => (onRowClick ? onRowClick(row) : onDetails ? onDetails(row) : setViewing(row))}
+										actions={
+											<>
+												{extraAction?.(row)}
+												{canEdit && row.canManage !== false ? (
+													<ActionIconButton label={`编辑${getName(row)}`} onClick={() => openEditor(row.id)}>
+														<Pencil className="size-3.5" />
+													</ActionIconButton>
+												) : null}
+												{canRemove && row.canManage !== false ? (
+													<ActionIconButton
+														label={`删除${getName(row)}`}
+														tone="danger"
+														onClick={() => setDeleting(row)}
+													>
+														<Trash2 className="size-3.5" />
+													</ActionIconButton>
+												) : null}
+											</>
+										}
+									/>
+								))}
+							</div>
+							<div className="shrink-0 border-t border-border pt-1">
+								<PaginationControl
+									page={pagination.pageIndex + 1}
+									pageSize={pagination.pageSize}
+									total={total}
+									onPageChange={(next) => setPagination((prev) => ({ ...prev, pageIndex: next - 1 }))}
+								/>
+							</div>
+						</>
+					)}
+				</>
+			) : (
+				<LedgerCard
+					title={`${title}清单`}
+					Icon={Icon}
+					count={total}
+					total={total}
+					busy={list.isFetching}
+					showSkeleton={list.isPending}
+					emptyText={list.isError ? "读取失败" : "暂无匹配记录"}
+					table={table}
+					onColumnSizingChange={persistColumnSizing}
+					onRowClick={onRowClick}
+				/>
+			)}
 
 			{form && (!form.id || editing) ? (
 				<Editor
@@ -371,7 +451,10 @@ export function DataResourcePage<T extends Row, TInput>({
 					}
 				>
 					{details.data ? (
-						<Details record={details.data} />
+						<>
+							<Details record={details.data} />
+							{impactTarget ? <DataReferenceCard target={impactTarget} id={details.data.id} /> : null}
+						</>
 					) : detailError ? (
 						<Alert variant="danger">{detailError}</Alert>
 					) : (
@@ -379,18 +462,36 @@ export function DataResourcePage<T extends Row, TInput>({
 					)}
 				</DetailDialog>
 			) : null}
-			<ConfirmDialog
-				open={Boolean(deleting)}
-				onOpenChange={(open) => {
-					if (!open && !remove.isPending) setDeleting(null);
-				}}
-				title={deleting ? `删除「${getName(deleting)}」？` : "删除记录"}
-				description="删除后，该记录将退出当前清单。"
-				isPending={remove.isPending}
-				onConfirm={() => {
-					if (deleting) remove.mutate(deleting.id);
-				}}
-			/>
+			{impactTarget ? (
+				<DeleteImpactDialog
+					open={Boolean(deleting)}
+					onOpenChange={(open) => {
+						if (!open && !remove.isPending) setDeleting(null);
+					}}
+					title={deleting ? `删除「${getName(deleting)}」？` : "删除记录"}
+					impact={impactQuery.data}
+					loading={impactQuery.isPending}
+					error={impactQuery.isError ? toApiError(impactQuery.error).message : null}
+					onRetry={() => void impactQuery.refetch()}
+					pending={remove.isPending}
+					onConfirm={({ force, choice }) => {
+						if (deleting) remove.mutate({ id: deleting.id, force, choice });
+					}}
+				/>
+			) : (
+				<ConfirmDialog
+					open={Boolean(deleting)}
+					onOpenChange={(open) => {
+						if (!open && !remove.isPending) setDeleting(null);
+					}}
+					title={deleting ? `删除「${getName(deleting)}」？` : "删除记录"}
+					description="删除后，该记录将退出当前清单。"
+					isPending={remove.isPending}
+					onConfirm={() => {
+						if (deleting) remove.mutate(deleting.id);
+					}}
+				/>
+			)}
 		</PageFrame>
 	);
 }

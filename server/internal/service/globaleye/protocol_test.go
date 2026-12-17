@@ -41,7 +41,11 @@ func TestClientProtocol(t *testing.T) {
 				_, _ = w.Write([]byte(`{"result":0,"data":{"results":[]}}`))
 			}
 		case realMonitorPath:
-			_, _ = w.Write([]byte(`{"result":0,"data":{"url":"http://media.example/ch-1.m3u8"}}`))
+			scheme := r.URL.Query().Get("scheme")
+			if scheme != "HLS_HTTPS" && scheme != "HLS" {
+				t.Errorf("取流 scheme = %q", scheme)
+			}
+			_, _ = w.Write([]byte(`{"result":0,"data":{"url":"https://media.example/ch-1.m3u8"}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -74,12 +78,17 @@ func TestClientProtocol(t *testing.T) {
 	if treeCalls != before {
 		t.Fatal("第二次 Tree 不应重新请求平台")
 	}
-	stream, err := client.StreamURL(context.Background(), "ch-1")
-	if err != nil {
-		t.Fatalf("StreamURL: %v", err)
+	for _, scheme := range []string{"", "HLS_HTTPS", "HLS"} {
+		stream, err := client.StreamURL(context.Background(), "ch-1", scheme)
+		if err != nil {
+			t.Fatalf("StreamURL(%q): %v", scheme, err)
+		}
+		if stream.URL != "https://media.example/ch-1.m3u8" {
+			t.Fatalf("取流地址不正确: %+v", stream)
+		}
 	}
-	if stream.URL != "http://media.example/ch-1.m3u8" {
-		t.Fatalf("取流地址不正确: %+v", stream)
+	if _, err := client.StreamURL(context.Background(), "ch-1", "RTMP"); err == nil {
+		t.Fatal("不支持的协议应报错")
 	}
 }
 
@@ -97,15 +106,39 @@ func TestInterpretErrors(t *testing.T) {
 
 func TestReadConfigValidation(t *testing.T) {
 	t.Setenv("GLOBALEYE_URL", "")
+	t.Setenv("GLOBALEYE_ACCOUNTS", "")
 	t.Setenv("GLOBALEYE_USERNAME", "")
 	t.Setenv("GLOBALEYE_PASSWORD", "")
-	if _, err := readConfig(); err == nil {
+	if _, err := readConfigs(); err == nil {
 		t.Fatal("缺配置应失败")
 	}
 	t.Setenv("GLOBALEYE_URL", "not-a-url")
 	t.Setenv("GLOBALEYE_USERNAME", "u")
 	t.Setenv("GLOBALEYE_PASSWORD", "p")
-	if _, err := readConfig(); err == nil {
+	if _, err := readConfigs(); err == nil {
 		t.Fatal("非法 URL 应失败")
+	}
+}
+
+func TestReadConfigsAccounts(t *testing.T) {
+	t.Setenv("GLOBALEYE_URL", "https://platform.example:8282/path")
+	t.Setenv("GLOBALEYE_ACCOUNTS", "a:pass@1, b:pass2 ")
+	t.Setenv("GLOBALEYE_USERNAME", "ignored")
+	t.Setenv("GLOBALEYE_PASSWORD", "ignored")
+	got, err := readConfigs()
+	if err != nil {
+		t.Fatalf("readConfigs: %v", err)
+	}
+	if len(got) != 2 || got[0].Username != "a" || got[0].Password != "pass@1" ||
+		got[1].Username != "b" || got[1].Password != "pass2" || got[0].Base != "https://platform.example:8282" {
+		t.Fatalf("账户配置不正确: %+v", got)
+	}
+	t.Setenv("GLOBALEYE_ACCOUNTS", "a:1,a:2")
+	if _, err := readConfigs(); err == nil {
+		t.Fatal("重复用户名应失败")
+	}
+	t.Setenv("GLOBALEYE_ACCOUNTS", "bad-entry")
+	if _, err := readConfigs(); err == nil {
+		t.Fatal("非法账户项应失败")
 	}
 }

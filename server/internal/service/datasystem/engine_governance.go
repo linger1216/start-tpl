@@ -23,7 +23,7 @@ type GovernedValue struct {
 type GovernedRow struct {
 	Row    int
 	Values map[string]GovernedValue
-	// RawRecordID 是这一行在 data_raw_record 里的主键;仅关联映射靠它把原始记录挂到档案上。
+	// RawRecordID 是这一行在 data_raw 里的主键;仅关联映射靠它把原始记录挂到档案上。
 	RawRecordID string
 }
 

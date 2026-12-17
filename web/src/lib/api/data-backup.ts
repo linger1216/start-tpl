@@ -96,7 +96,7 @@ export async function restoreBackup(backup: GovernanceBackup): Promise<RestoreOu
 				name: row.name,
 				sourceId: source.id,
 				steps: row.steps,
-				output: row.output,
+				fields: row.fields,
 				share: row.share,
 				status: row.status,
 			},

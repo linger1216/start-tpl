@@ -8,9 +8,9 @@ import (
 func TestSubjectNameUsesNameFieldBeforeAddress(t *testing.T) {
 	mapping := Mapping{
 		Mapping: MappingConfig{FieldMap: map[string]FieldMap{
-			"xing_ming":      {From: "reporter"},
-			"ju_zhu_di_zhi":  {From: "biao_zhun_di_zhi"},
-			"shou_ji_hao_ma": {From: "contactinfo"},
+			"xing_ming":      {From: []string{"reporter"}},
+			"ju_zhu_di_zhi":  {From: []string{"biao_zhun_di_zhi"}},
+			"shou_ji_hao_ma": {From: []string{"contactinfo"}},
 		}},
 	}
 	row := GovernedRow{Row: 2, Values: map[string]GovernedValue{
@@ -27,8 +27,8 @@ func TestSubjectNameUsesNameFieldBeforeAddress(t *testing.T) {
 func TestSubjectNameEmptyWithoutNameField(t *testing.T) {
 	mapping := Mapping{
 		Mapping: MappingConfig{FieldMap: map[string]FieldMap{
-			"ju_zhu_di_zhi":  {From: "biao_zhun_di_zhi"},
-			"shou_ji_hao_ma": {From: "contactinfo"},
+			"ju_zhu_di_zhi":  {From: []string{"biao_zhun_di_zhi"}},
+			"shou_ji_hao_ma": {From: []string{"contactinfo"}},
 		}},
 	}
 	row := GovernedRow{Row: 2, Values: map[string]GovernedValue{

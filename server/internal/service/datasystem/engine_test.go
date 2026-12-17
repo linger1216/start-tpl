@@ -149,7 +149,7 @@ func TestConfigurationReferencesRespectGovernanceOrder(t *testing.T) {
 	}
 	mapping := MappingConfig{
 		MatchStrategies: []MatchStrategy{{Key: "A", Match: map[string]string{"登记日期": "登记日期"}}},
-		FieldMap:        map[string]FieldMap{"上次登记日期": {From: "已删除输出"}},
+		FieldMap:        map[string]FieldMap{"上次登记日期": {From: []string{"已删除输出"}}},
 	}
 	if err := ValidateMapping(output, mapping); err == nil {
 		t.Fatal("a mapping referenced a deleted output")
@@ -180,8 +180,8 @@ func TestComputePreviewFallsBackToLaterStrategy(t *testing.T) {
 
 func TestComputePreviewUsesPreImportValuesAndKeepsTypedZero(t *testing.T) {
 	mapping := engineTestMapping()
-	mapping.Mapping.FieldMap["数"] = FieldMap{From: "数值", WriteMode: "fill_empty"}
-	mapping.Mapping.FieldMap["启用"] = FieldMap{From: "状态", WriteMode: "fill_empty"}
+	mapping.Mapping.FieldMap["数"] = FieldMap{From: []string{"数值"}, WriteMode: "fill_empty"}
+	mapping.Mapping.FieldMap["启用"] = FieldMap{From: []string{"状态"}, WriteMode: "fill_empty"}
 	subject := engineTestSubject("first", "H001", "东庭", "1")
 	subject.Attrs["数"] = Attribute{Type: "number", Value: json.RawMessage("0")}
 	subject.Attrs["启用"] = Attribute{Type: "boolean", Value: json.RawMessage("false")}
@@ -236,8 +236,8 @@ func TestComputePreviewNamesNewSubjectAfterIdentityField(t *testing.T) {
 		Mapping: MappingConfig{
 			MatchStrategies: []MatchStrategy{{Key: "手机", Match: map[string]string{"手机号": "手机号"}}},
 			FieldMap: map[string]FieldMap{
-				"手机号": {From: "手机号"},
-				"姓名":  {From: "姓名"},
+				"手机号": {From: []string{"手机号"}},
+				"姓名":  {From: []string{"姓名"}},
 			},
 			OnMissing: "create",
 		},
@@ -257,12 +257,12 @@ func TestComputePreviewPresenceAndOverwrite(t *testing.T) {
 	mapping := engineTestMapping()
 	mapping.Mapping.FieldMap = map[string]FieldMap{
 		// 档案里没有「新字段」才建;已有「门牌号」则跳过不动。
-		"新字段": {From: "门牌", WriteMode: "update", Presence: "missing"},
-		"门牌号": {From: "门牌", WriteMode: "update", Presence: "missing"},
+		"新字段": {From: []string{"门牌"}, WriteMode: "update", Presence: "missing"},
+		"门牌号": {From: []string{"门牌"}, WriteMode: "update", Presence: "missing"},
 		// 只在已有字段写:档案没有「只写已有」时跳过。
-		"只写已有": {From: "门牌", WriteMode: "update", Presence: "existing"},
+		"只写已有": {From: []string{"门牌"}, WriteMode: "update", Presence: "existing"},
 		// overwrite 连相同值也写:备注当前就是 12号,仍要落一次变更。
-		"备注": {From: "门牌", WriteMode: "overwrite"},
+		"备注": {From: []string{"门牌"}, WriteMode: "overwrite"},
 	}
 	subject := engineTestSubject("first", "H001", "东庭", "1")
 	subject.Attrs["门牌号"] = Attribute{Type: "text", Value: engineTestJSON("12号")}
@@ -319,10 +319,10 @@ func TestComputePreviewReportsAmbiguousMatchAndDeduplicatesSameValue(t *testing.
 
 func TestComputePreviewConflictsOnDifferentTypesForANewField(t *testing.T) {
 	first := engineTestMapping()
-	first.Mapping.FieldMap = map[string]FieldMap{"新增字段": {From: "门牌"}}
+	first.Mapping.FieldMap = map[string]FieldMap{"新增字段": {From: []string{"门牌"}}}
 	second := engineTestMapping()
 	second.ID = "m2"
-	second.Mapping.FieldMap = map[string]FieldMap{"新增字段": {From: "日期"}}
+	second.Mapping.FieldMap = map[string]FieldMap{"新增字段": {From: []string{"日期"}}}
 	subject := engineTestSubject("first", "H001", "东庭", "1")
 	row := GovernedRow{Row: 2, Values: engineTestValues(map[string]string{"编码": "\"H001\"", "门牌": "\"2026-12-05\""})}
 	row.Values["日期"] = GovernedValue{Type: "date", Value: engineTestJSON("2026-12-05")}
@@ -341,7 +341,7 @@ func engineTestMapping() Mapping {
 				{Key: "B", Match: map[string]string{"地址": "标准地址"}},
 				{Key: "C", Match: map[string]string{"地址": "片区", "楼号": "幢"}},
 			},
-			FieldMap: map[string]FieldMap{"门牌号": {From: "门牌"}},
+			FieldMap: map[string]FieldMap{"门牌号": {From: []string{"门牌"}}},
 		},
 	}
 }

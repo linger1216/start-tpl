@@ -247,6 +247,15 @@ export type JobExecution = {
 	finishedAt: string | null;
 };
 
+export type DataBureauResource = {
+	id: string;
+	name: string;
+};
+
+export type GlobalEyeAccount = {
+	username: string;
+};
+
 export type GlobalEyeNodeKind = "org" | "device" | "channel";
 export type GlobalEyeNode = {
 	id: string;

@@ -17,13 +17,12 @@ import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
-import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
+import { DeleteImpactDialog } from "#/components/modules/shared/delete-impact-dialog";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
 import { ExcelExportButton } from "#/components/modules/shared/excel-actions";
 import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
 import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
-import { Card } from "#/components/ui/card";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Switch } from "#/components/ui/switch";
@@ -42,6 +41,7 @@ import {
 import { toApiError } from "#/lib/api/error";
 import { maskValue } from "#/lib/mask";
 import { pinyinKey } from "#/lib/pinyin-key";
+import { CatalogCard } from "./catalog-card";
 import {
 	DataEditorDialog,
 	RuleGrid,
@@ -53,7 +53,6 @@ import {
 	valueTypeOptions,
 } from "./editor-kit";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
-import { SyncProgressNotice } from "./sync-progress";
 
 /** 已有档案的主体类型,新建时从里面挑;类型的中文名取自服务端汇总。 */
 function useSubjectTypes() {
@@ -367,7 +366,6 @@ export function DataSubjectsPage({
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
 	const { types, labelOf } = useSubjectTypes();
-	const activeSyncs = useQuery(dataApi.syncRuns.activeForSubjectType.queryOptions(subjectType));
 	const canAdd = useHasPerm("sys:data_subject:add");
 	const [typesOpen, setTypesOpen] = useState(false);
 	// 老链接用 `?open=` 打开弹窗,现在统一跳到档案详情页。
@@ -419,9 +417,9 @@ export function DataSubjectsPage({
 				Icon={Library}
 				permission="data_subject"
 				resource={dataApi.subjects}
+				impactTarget="data_subject"
 				getName={(row) => row.subjectName}
 				showNameColumn={!subjectType}
-				notice={<SyncProgressNotice runs={activeSyncs.data ?? []} />}
 				columns={
 					subjectType
 						? fixedColumns(types.find((item) => item.type === subjectType)?.fields ?? [])
@@ -521,6 +519,10 @@ function SubjectTypeCards({
 	const queryClient = useQueryClient();
 	const [editingType, setEditingType] = useState<SubjectTypeSchema | "new" | null>(null);
 	const [removing, setRemoving] = useState<{ type: SubjectTypeSchema; count: number } | null>(null);
+	const impactQuery = useQuery({
+		...dataApi.deleteImpact.queryOptions("data_subject_type", removing?.type.id ? [removing.type.id] : []),
+		enabled: Boolean(removing?.type.id),
+	});
 	const refresh = () => {
 		void queryClient.invalidateQueries({ queryKey: dataApi.subjectTypes.all.queryOptions().queryKey });
 		void queryClient.invalidateQueries({ queryKey: dataApi.subjects.queryKey });
@@ -587,30 +589,26 @@ function SubjectTypeCards({
 						count={counts[index]?.data ?? 0}
 						onOpen={() => onOpen(type.type)}
 						onRename={() => setEditingType(type)}
-						onRemove={(count) => {
-							if (count > 0) {
-								toast.error(`「${type.label || type.type}」还有 ${count} 份档案，先删除档案再删类型`);
-								return;
-							}
-							setRemoving({ type, count });
-						}}
+						onRemove={(count) => setRemoving({ type, count })}
 					/>
 				))}
 			</div>
 			{editingType ? (
 				<SubjectTypeEditor type={editingType === "new" ? null : editingType} onClose={() => setEditingType(null)} />
 			) : null}
-			<ConfirmDialog
+			<DeleteImpactDialog
 				open={Boolean(removing)}
 				onOpenChange={(open) => {
 					if (!open && !remove.isPending) setRemoving(null);
 				}}
 				title={removing ? `删除类型「${removing.type.label || removing.type.type}」？` : "删除类型"}
-				description="只会删除类型定义,不会删除任何档案。"
-				isPending={remove.isPending}
-				confirmText="删除"
-				onConfirm={() => {
-					if (removing?.type.id) remove.mutate(removing.type.id);
+				impact={impactQuery.data}
+				loading={impactQuery.isPending}
+				error={impactQuery.isError ? toApiError(impactQuery.error).message : null}
+				onRetry={() => void impactQuery.refetch()}
+				pending={remove.isPending}
+				onConfirm={({ force, choice }) => {
+					if (removing?.type.id) remove.mutate({ id: removing.type.id, force, choice });
 					else setRemoving(null);
 				}}
 			/>
@@ -635,45 +633,35 @@ function SubjectTypeCard({
 	const Icon = TYPE_ICONS[type.type] ?? FolderOpen;
 	const label = type.label || type.type;
 	return (
-		<Card interactive className="group relative flex h-48 min-w-0 flex-col gap-0 bg-card p-4">
-			<button
-				type="button"
-				aria-label={`打开${label}的档案清单`}
-				onClick={onOpen}
-				className="absolute inset-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
-			/>
-			<div className="flex min-w-0 items-start justify-between gap-3">
-				<h2 className="min-w-0 flex-1 line-clamp-2 text-lg leading-snug font-semibold text-foreground">{label}</h2>
-				<span className="grid size-6 shrink-0 place-items-center rounded-md bg-brand-soft text-primary">
-					<Icon className="size-3.5" aria-hidden />
-				</span>
-			</div>
-			<div className="mt-2 flex min-h-7 items-center justify-between gap-2">
-				<Tag variant="outline">{count} 份档案</Tag>
-				<div className="relative z-10 flex shrink-0 items-center gap-3">
-					<ActionButton onClick={onOpen}>查看清单</ActionButton>
-				</div>
-			</div>
-			<p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">
-				{fields.length
+		<CatalogCard
+			title={label}
+			icon={Icon}
+			ariaLabel={`打开${label}的档案清单`}
+			badges={<Tag variant="outline">{count} 份档案</Tag>}
+			summary={
+				fields.length
 					? fields.map((field) => field.label || field.key).join(" · ")
-					: "还没有字段，进入后可以新建档案并定义字段。"}
-			</p>
-			<div className="mt-auto flex min-w-0 items-center gap-3 border-t border-border/60 pt-2 text-xs text-muted-foreground">
-				<span>{fields.length} 个字段</span>
-				<span className="ml-auto inline-flex items-center gap-1">
-					<Users className="size-3" aria-hidden />共 {count} 份
-				</span>
-				<span className="relative z-10 flex shrink-0 items-center gap-1">
+					: "还没有字段，进入后可以新建档案并定义字段。"
+			}
+			metrics={[
+				{ label: "字段", value: `${fields.length} 个` },
+				{ label: "固定字段", value: `${fields.filter((field) => field.fixed).length} 个` },
+				{ label: "档案", value: `${count} 份` },
+			]}
+			footer={`共 ${count} 份档案`}
+			openLabel="查看清单"
+			onOpen={onOpen}
+			actions={
+				<>
 					<ActionIconButton label={`编辑${label}类型`} onClick={onRename}>
 						<Pencil className="size-3.5" />
 					</ActionIconButton>
 					<ActionIconButton label={`删除类型${label}`} tone="danger" onClick={() => onRemove(count)}>
 						<Trash2 className="size-3.5" />
 					</ActionIconButton>
-				</span>
-			</div>
-		</Card>
+				</>
+			}
+		/>
 	);
 }
 

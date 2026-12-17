@@ -3,7 +3,6 @@ import { Link } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import { ChevronRight, Database, FolderOpen, GitMerge, Table2, Workflow } from "lucide-react";
 import { Spinner } from "#/components/ui/spinner";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import {
 	dataApi,
@@ -19,12 +18,9 @@ const nodeClass =
 	"flex min-w-0 flex-col gap-0.5 rounded-md border border-border bg-background px-2 py-1.5 text-left outline-none transition-colors duration-150 ease-brand hover:border-primary focus-visible:ring-[2px] focus-visible:ring-ring/40";
 
 /**
- * 档案关系视图,拆成两半:
- * - `RelatedData`:数据关联视角 —— 关联档案自己带着什么数据,只看值不看配置。
- * - `SubjectStructure`:关系构成视角 —— 谁构建了它(来源),它和谁相关(关系树)。
- *
- * 档案自己不产生数据,所以构成视角必须是图:来源是数据源 → 治理 → 映射 → 本档案的输送带,
- * 关联是本档案向其他档案发散的树。点任一节点都跳到那份记录的详情,不用先回清单去找。
+ * 档案关系视图:谁构建了它(来源),它和谁相关(关系树)。
+ * 来源是数据源 → 治理 → 映射 → 本档案的输送带,关联是本档案向其他档案发散的树。
+ * 点任一节点都跳到那份记录的详情,不用先回清单去找。
  */
 export function SubjectRelationsView({ id, name, type }: { id: string; name: string; type: string }) {
 	const relations = useQuery(dataApi.subjectRelations.queryOptions(id));
@@ -43,99 +39,6 @@ export function SubjectRelationsView({ id, name, type }: { id: string; name: str
 function useTypeLabel() {
 	const types = useQuery(dataApi.subjectTypes.all.queryOptions());
 	return (type: string) => types.data?.find((item) => item.type === type)?.label || type || "未分类";
-}
-
-/** 点关联档案进它的详情页,和从清单点「详情」是同一个页面。 */
-/**
- * 数据关联视角:关联档案各自的数据。按主体类型分组,字段按「名 值」平铺 ——
- * 这里不出现业务键、字段类型这些配置,看的是数据本身。
- */
-export function RelatedDataView({ id }: { id: string }) {
-	const relations = useQuery(dataApi.subjectRelations.queryOptions(id));
-	const typeLabel = useTypeLabel();
-	if (relations.isPending) return <Spinner className="size-4" />;
-	if (relations.isError) return <p className="text-sm text-destructive">{toApiError(relations.error).message}</p>;
-	const data = relations.data as SubjectRelations;
-	if (data.related.length === 0) {
-		return (
-			<section className="rounded-md border border-dashed border-border-strong px-3 py-2 text-sm text-muted-foreground">
-				暂无关联档案 —— 两份档案有同名字段且取值相同时,这里会自动连起来。
-			</section>
-		);
-	}
-	const groups = groupByType(data.related);
-	return (
-		<section className="space-y-2">
-			<div className="flex items-center justify-between gap-2">
-				<span className="text-xs font-medium text-muted-foreground">关联档案的数据</span>
-				<Tag variant="secondary" className="tabular-nums text-xs">
-					{data.related.length} 份
-				</Tag>
-			</div>
-			<Tabs variant="card" defaultValue={groups[0][0]}>
-				<TabsList>
-					{groups.map(([type, items]) => (
-						<TabsTrigger key={type} value={type}>
-							{typeLabel(type)}
-							<span className="ml-1 text-xs opacity-60 tabular-nums">{items.length}</span>
-						</TabsTrigger>
-					))}
-				</TabsList>
-				{groups.map(([type, items]) => (
-					<TabsContent key={type} value={type} className="pt-2">
-						<ul className="divide-y divide-border rounded-md border border-border">
-							{items.map((item) => (
-								<li key={item.id} className="px-2.5 py-1.5">
-									<Link
-										to="/data-system/subjects/$id"
-										params={{ id: item.id }}
-										className="text-xs font-medium hover:text-primary hover:underline"
-									>
-										{item.subjectName}
-									</Link>
-									<dl className="mt-1 space-y-0.5">
-										{item.fields.map((field) => {
-											const linked = item.links.some((link) => link.targetFieldKey === field.key);
-											return (
-												<div key={field.key} className="flex min-w-0 items-baseline gap-2 text-xs">
-													<dt className="w-16 shrink-0 truncate text-muted-foreground">{field.label}</dt>
-													<dd
-														className={cn(
-															"min-w-0 flex-1 truncate",
-															linked ? "font-medium text-primary" : "text-foreground",
-														)}
-														title={field.value}
-													>
-														{field.type === "date" ? field.value.slice(0, 10) : field.value}
-													</dd>
-												</div>
-											);
-										})}
-									</dl>
-								</li>
-							))}
-						</ul>
-					</TabsContent>
-				))}
-			</Tabs>
-			<p className="flex items-center gap-1 text-xs text-muted-foreground">
-				<Table2 className="size-3 shrink-0" aria-hidden="true" />
-				高亮的值是和这份档案相同的取值。
-			</p>
-		</section>
-	);
-}
-
-/** 按主体类型分组,类型少时读起来像目录;组内保持接口顺序。 */
-function groupByType(related: RelatedSubject[]): Array<[string, RelatedSubject[]]> {
-	const groups = new Map<string, RelatedSubject[]>();
-	for (const item of related) {
-		const type = item.subjectType || "未分类";
-		const bucket = groups.get(type);
-		if (bucket) bucket.push(item);
-		else groups.set(type, [item]);
-	}
-	return Array.from(groups.entries());
 }
 
 function OriginsGraph({ origins, currentName }: { origins: SubjectOrigin[]; currentName: string }) {

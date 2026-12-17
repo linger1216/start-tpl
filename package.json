@@ -10,9 +10,8 @@
     "#/*": "./web/src/*"
   },
   "scripts": {
-    "dev": "sh dev.sh",
-    "dev:web": "dotenv -e .env.local -- vite dev --port 3000 --host",
-    "dev:all": "sh dev.sh",
+    "dev": "dotenv -e .env.local -- vite dev --host",
+    "dev:web": "dotenv -e .env.local -- vite dev --host",
     "generate-routes": "tsr generate",
     "build": "vite build",
     "preview": "vite preview",

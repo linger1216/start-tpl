@@ -36,7 +36,7 @@ export type BackupPipeline = {
 	/** 引用的数据源名称。 */
 	sourceName: string;
 	steps: GovernanceStep[];
-	output: { fields: GovernanceOutput[] };
+	fields: GovernanceOutput[];
 	share: 0 | 1;
 	status: 0 | 1;
 };
@@ -90,7 +90,7 @@ export function buildBackup(input: {
 			name: row.name,
 			sourceName,
 			steps: row.steps ?? [],
-			output: { fields: row.output?.fields ?? [] },
+			fields: row.fields ?? [],
 			share: row.share,
 			status: row.status,
 		});
@@ -187,12 +187,11 @@ function parseSource(raw: unknown, index: number): BackupSource {
 function parsePipeline(raw: unknown, index: number): BackupPipeline {
 	const item = object(raw, `第 ${index + 1} 个治理流程`);
 	const name = text(item.name, `第 ${index + 1} 个治理流程的名称`);
-	const output = object(item.output, `治理流程「${name}」的输出字段`);
 	return {
 		name,
 		sourceName: text(item.sourceName, `治理流程「${name}」的数据源名称`),
 		steps: Array.isArray(item.steps) ? (item.steps as GovernanceStep[]) : [],
-		output: { fields: Array.isArray(output.fields) ? (output.fields as GovernanceOutput[]) : [] },
+		fields: Array.isArray(item.fields) ? (item.fields as GovernanceOutput[]) : [],
 		share: status(item.share),
 		status: status(item.status),
 	};
@@ -207,7 +206,7 @@ function parseMapping(raw: unknown, index: number): BackupMapping {
 		pipelineName: text(item.pipelineName, `数据映射「${name}」的治理流程名称`),
 		targetSubjectType: text(item.targetSubjectType, `数据映射「${name}」的主体类型`),
 		mapping: {
-			mode: mapping.mode === "link" ? "link" : "copy",
+			...(mapping.mode === "link" || mapping.mode === "copy" ? { mode: mapping.mode } : {}),
 			matchStrategies: Array.isArray(mapping.matchStrategies) ? (mapping.matchStrategies as MatchStrategy[]) : [],
 			fieldMap:
 				mapping.fieldMap && typeof mapping.fieldMap === "object"

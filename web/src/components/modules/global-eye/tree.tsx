@@ -29,10 +29,12 @@ export function GlobalEyeTree({
 	nodes,
 	selectedId,
 	onSelect,
+	showStatus = true,
 }: {
 	nodes: GlobalEyeTreeNode[];
 	selectedId: string | null;
 	onSelect: (node: GlobalEyeTreeNode) => void;
+	showStatus?: boolean;
 }) {
 	/** 展开态记在参数管理的 `page.tree` 里(hook 必须在所有 return 之前) */
 	const { initialExpandedIds, persist: persistTree } = useTreePrefs("globalEye.channels");
@@ -66,7 +68,7 @@ export function GlobalEyeTree({
 					<>
 						<Icon className="size-3.5 shrink-0 text-muted-foreground" />
 						<span className="min-w-0 flex-1 truncate text-sm">{node.name}</span>
-						{node.kind === "channel" ? (
+						{node.kind === "channel" && showStatus ? (
 							node.online ? (
 								<Tag className="border-transparent bg-hue-teal-soft px-1.5 text-xs text-hue-teal-fg">在线</Tag>
 							) : (

@@ -13,6 +13,11 @@ type GlobalEyeNode struct {
 	Children []*GlobalEyeNode `json:"children"`
 }
 
+// GlobalEyeAccount 是全球眼平台账户(只暴露用户名,不返回密码)。
+type GlobalEyeAccount struct {
+	Username string `json:"username"`
+}
+
 // GlobalEyeStream 是通道播放地址。
 type GlobalEyeStream struct {
 	URL           string  `json:"url"`

@@ -105,6 +105,59 @@ export type SourceConfig = {
 	schedule?: SyncSchedule;
 };
 
+/** 删除影响里各引用对象对应的管理页入口。 */
+export const DELETE_IMPACT_KIND_PATHS: Record<string, string> = {
+	data_source: "/data-system/sources",
+	data_pipeline: "/data-system/pipelines",
+	data_mapping: "/data-system/mappings",
+	data_raw: "/data-system/raw",
+	data_subject: "/data-system/subjects",
+	data_subject_type: "/data-system/subjects",
+};
+
+export const DELETE_IMPACT_ACTION_LABELS: Record<string, string> = {
+	delete: "删除",
+	cleanup: "清理",
+	detach: "解除关联",
+};
+
+export type DataDeleteImpactTarget =
+	| "data_source"
+	| "data_pipeline"
+	| "data_mapping"
+	| "data_raw"
+	| "data_subject"
+	| "data_subject_type";
+
+export type DeleteImpactItem = { id: string; name: string };
+export type DeleteImpactGroup = {
+	kind: string;
+	label: string;
+	count: number;
+	items?: DeleteImpactItem[];
+	message?: string;
+};
+export type DeleteImpactEffect = {
+	kind: string;
+	label: string;
+	count: number;
+	action: string;
+};
+export type DeleteImpactChoice = {
+	key: string;
+	label: string;
+	description?: string;
+	danger: boolean;
+};
+export type DeleteImpact = {
+	target: DataDeleteImpactTarget;
+	targets: DeleteImpactItem[];
+	blockers: DeleteImpactGroup[];
+	effects: DeleteImpactEffect[];
+	choices: DeleteImpactChoice[];
+	forceAllowed: boolean;
+};
+
 export type DataSourceInput = {
 	name: string;
 	sourceType: SourceType;
@@ -180,22 +233,25 @@ export type OperatorDef = {
 
 /** 治理步骤:引用一个算子,按槽位绑定本数据源的输入/输出业务键;params 只存覆盖值。 */
 export type GovernanceStep = {
-	operatorId: string;
-	inputs: Record<string, string>;
-	outputs: Record<string, string>;
+	op: string;
+	in: Record<string, string>;
+	out: Record<string, string>;
 	params?: Record<string, string>;
 	/** 编辑器里同一行的算子链共用这个标记;执行与校验都不看它。 */
 	group?: string;
 };
 
+export type RawArchive = {
+	status: string;
+	reason?: string;
+	message?: string;
+	at?: string;
+};
 export type RawRecord = {
 	sourceId: string;
 	cells: Record<string, string>;
-	/** 最近一次同步的入档结果:done/partial/skipped/failed/pending。 */
-	ingestStatus?: string;
-	ingestReason?: string;
-	ingestMessage?: string;
-	ingestAt?: string;
+	/** 最近一次同步的入档结果,只在详情追溯时展示:done/partial/skipped/failed/pending。 */
+	archive?: RawArchive;
 };
 export type RawRecordRow = RawRecord & ResourceRow;
 export type RawImportResult = { inserted: number; replaced: number; skipped: number };
@@ -204,7 +260,7 @@ export type DataPipelineInput = {
 	name: string;
 	sourceId: string;
 	steps: GovernanceStep[];
-	output: { fields: GovernanceOutput[] };
+	fields: GovernanceOutput[];
 	share: Status;
 	status: Status;
 };
@@ -214,7 +270,8 @@ type WriteMode = "update" | "fill_empty" | "overwrite";
 /** 存在方式:any 不存在就建、existing 只写已有字段、missing 只在不存在时创建。 */
 export type FieldPresence = "any" | "existing" | "missing";
 export type MatchStrategy = { key: string; match: Record<string, string> };
-export type FieldMapping = { from: string; writeMode?: WriteMode; presence?: FieldPresence };
+/** 写入规则:from 可选多个治理字段;目标为数字时相加,其他类型按顺序拼接。 */
+export type FieldMapping = { from: string[]; writeMode?: WriteMode; presence?: FieldPresence };
 export type DataMappingInput = {
 	name: string;
 	pipelineId: string;
@@ -362,7 +419,6 @@ type ListQuery = {
 	sourceId?: string;
 	pipelineId?: string;
 	subjectType?: string;
-	ingestStatus?: string;
 };
 type Page<T> = { rows: T[]; total: number };
 
@@ -460,7 +516,15 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 		remove: {
 			mutationOptions: () =>
 				mutationOptions({
-					mutationFn: (id: string) => apiRequest("DELETE", path, { query: { ids: id } }),
+					mutationFn: (input: string | { id: string; force?: boolean; choice?: string }) => {
+						const id = typeof input === "string" ? input : input.id;
+						const query: Record<string, string> = { ids: id };
+						if (typeof input !== "string" && input.force) {
+							query.force = "true";
+							if (input.choice) query.choice = input.choice;
+						}
+						return apiRequest("DELETE", path, { query });
+					},
 				}),
 		},
 	};
@@ -500,30 +564,11 @@ export const dataApi = {
 						}),
 				}),
 		},
-		activeForSubjectType: {
-			queryOptions: (subjectType: string | undefined) =>
-				queryOptions({
-					queryKey: ["data-system", "/data-source-syncs", "active", subjectType ?? ""],
-					queryFn: ({ signal }) =>
-						apiRequest<{ rows: SyncRun[] }>("GET", "/data-source-syncs/active", {
-							query: { subjectType },
-							signal,
-						}),
-					select: (data) => data.rows,
-					enabled: Boolean(subjectType),
-					refetchInterval: 5_000,
-				}),
-		},
 		request: {
 			mutationOptions: () =>
 				mutationOptions({
-					mutationFn: (input: string | { sourceId: string; mappingId?: string }) => {
-						const sourceId = typeof input === "string" ? input : input.sourceId;
-						const mappingId = typeof input === "string" ? "" : (input.mappingId ?? "");
-						return apiRequest<SyncRun>("POST", `/data-sources/${encodeURIComponent(sourceId)}/syncs`, {
-							...(mappingId ? { body: { mappingId } } : {}),
-						});
-					},
+					mutationFn: (sourceId: string) =>
+						apiRequest<SyncRun>("POST", `/data-sources/${encodeURIComponent(sourceId)}/syncs`),
 				}),
 		},
 		token: {
@@ -604,9 +649,29 @@ export const dataApi = {
 		remove: {
 			mutationOptions: () =>
 				mutationOptions({
-					mutationFn: (id: string) => apiRequest("DELETE", `/data-subject-types/${encodeURIComponent(id)}`),
+					mutationFn: (input: string | { id: string; force?: boolean; choice?: string }) => {
+						const id = typeof input === "string" ? input : input.id;
+						const query: Record<string, string> = {};
+						if (typeof input !== "string" && input.force) {
+							query.force = "true";
+							if (input.choice) query.choice = input.choice;
+						}
+						return apiRequest("DELETE", `/data-subject-types/${encodeURIComponent(id)}`, { query });
+					},
 				}),
 		},
+	},
+	deleteImpact: {
+		queryOptions: (target: DataDeleteImpactTarget, ids: string[]) =>
+			queryOptions({
+				queryKey: ["data-system", "delete-impact", target, ids],
+				queryFn: ({ signal }) =>
+					apiRequest<DeleteImpact>("GET", "/data-system/delete-impacts", {
+						query: { target, ids: ids.join(",") },
+						signal,
+					}),
+				enabled: ids.length > 0,
+			}),
 	},
 	subjectProfile: {
 		queryOptions: (id: string) =>

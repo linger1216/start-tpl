@@ -13,6 +13,7 @@ import (
 	"stacktpl/server/api/v1"
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/controller/guard"
+	"stacktpl/server/internal/library/audit"
 	"stacktpl/server/internal/library/session"
 	service "stacktpl/server/internal/service/datasystem"
 	"stacktpl/server/internal/service/permission"
@@ -33,6 +34,15 @@ const (
 	mappingPath  = "/data-system/mappings"
 	subjectPath  = "/data-system/subjects"
 )
+
+func auditForcedDelete(ctx context.Context, path, label, target string, err error) {
+	identity, _ := guard.Identity(ctx)
+	entry := audit.Entry{Path: path, Label: label, Target: target, Input: "force=cascade", Err: err}
+	if identity != nil {
+		entry.OperatorID, entry.OperatorName = identity.ID, identity.Name
+	}
+	audit.Write(ctx, entry)
+}
 
 func dataActor(ctx context.Context, action string, paths ...string) (service.Actor, error) {
 	var identity *session.Identity
@@ -97,6 +107,37 @@ func dataRemoveIDs(value string) ([]string, error) {
 	}
 	slices.Sort(ids)
 	return slices.Compact(ids), nil
+}
+
+func dataImpactPath(target string) string {
+	switch target {
+	case "data_source":
+		return sourcePath
+	case "data_pipeline":
+		return pipelinePath
+	case "data_mapping":
+		return mappingPath
+	case "data_raw":
+		return rawPath
+	default:
+		return subjectPath
+	}
+}
+
+func (c *Controller) GetDataDeleteImpact(ctx context.Context, req *v1.GetDataDeleteImpactReq) (*v1.GetDataDeleteImpactRes, error) {
+	actor, err := dataActor(ctx, "", dataImpactPath(req.Target))
+	if err != nil {
+		return nil, err
+	}
+	ids, err := dataRemoveIDs(req.Ids)
+	if err != nil {
+		return nil, err
+	}
+	impact, err := service.PreviewDeleteImpact(ctx, actor, req.Target, ids)
+	if err != nil {
+		return nil, err
+	}
+	return &impact, nil
 }
 
 func dataItems[T, V any](rows []T, wrap func(T) V) []V {
@@ -182,29 +223,12 @@ func (c *Controller) ListDataSyncRuns(ctx context.Context, req *v1.ListDataSyncR
 	return &v1.ListDataSyncRunsRes{Rows: dataItems(items, dataSyncRun), Total: total}, nil
 }
 
-func (c *Controller) ListActiveSubjectSyncRuns(ctx context.Context, req *v1.ListActiveSubjectSyncRunsReq) (*v1.ListActiveSubjectSyncRunsRes, error) {
-	actor, err := dataActor(ctx, "", sourcePath)
-	if err != nil {
-		return nil, err
-	}
-	items, err := service.ListActiveSubjectSyncRuns(ctx, actor, req.SubjectType)
-	if err != nil {
-		return nil, err
-	}
-	return &v1.ListActiveSubjectSyncRunsRes{Rows: dataItems(items, dataSyncRun)}, nil
-}
-
 func (c *Controller) RequestDataSourceSync(ctx context.Context, req *v1.RequestDataSourceSyncReq) (*v1.RequestDataSourceSyncRes, error) {
 	actor, err := dataActor(ctx, "sys:data_source:sync", sourcePath)
 	if err != nil {
 		return nil, err
 	}
-	var run service.SyncRun
-	if req.MappingId != "" {
-		run, err = service.RequestSyncForMapping(ctx, actor, req.Id, req.MappingId)
-	} else {
-		run, err = service.RequestSync(ctx, actor, req.Id, service.SyncTriggerManual)
-	}
+	run, err := service.RequestSync(ctx, actor, req.Id, service.SyncTriggerManual)
 	if err != nil {
 		return nil, err
 	}
@@ -251,7 +275,10 @@ func (c *Controller) RemoveDataSources(ctx context.Context, req *v1.RemoveDataSo
 	if err != nil {
 		return nil, err
 	}
-	removed, err := service.RemoveSources(ctx, actor, ids)
+	removed, err := service.RemoveSources(ctx, actor, ids, service.DeleteOptions{Force: req.Force, Choice: req.Choice})
+	if req.Force {
+		auditForcedDelete(ctx, sourcePath, "强制删除数据源", req.Ids, err)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +298,6 @@ func (c *Controller) ListDataRawRecords(ctx context.Context, req *v1.ListDataRaw
 		return nil, err
 	}
 	filter := dataListFilter(req.DataPageReq, "", "")
-	filter.IngestStatus = req.IngestStatus
 	items, total, err := service.ListRawRecords(ctx, actor, req.SourceId, filter)
 	if err != nil {
 		return nil, err
@@ -458,7 +484,11 @@ func (c *Controller) DeleteDataSubjectType(ctx context.Context, req *v1.DeleteDa
 	if err != nil {
 		return nil, err
 	}
-	if err := service.DeleteSubjectType(ctx, actor, req.Id); err != nil {
+	err = service.DeleteSubjectType(ctx, actor, req.Id, service.DeleteOptions{Force: req.Force, Choice: req.Choice})
+	if req.Force {
+		auditForcedDelete(ctx, subjectPath, "强制删除主体类型", req.Id, err)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return &v1.DeleteDataSubjectTypeRes{}, nil
@@ -586,7 +616,10 @@ func (c *Controller) RemoveDataPipelines(ctx context.Context, req *v1.RemoveData
 	if err != nil {
 		return nil, err
 	}
-	removed, err := service.RemovePipelines(ctx, actor, ids)
+	removed, err := service.RemovePipelines(ctx, actor, ids, service.DeleteOptions{Force: req.Force, Choice: req.Choice})
+	if req.Force {
+		auditForcedDelete(ctx, pipelinePath, "强制删除数据治理", req.Ids, err)
+	}
 	if err != nil {
 		return nil, err
 	}

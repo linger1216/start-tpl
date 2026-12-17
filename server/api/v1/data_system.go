@@ -59,6 +59,8 @@ type UpdateDataSourceRes = DataSource
 type RemoveDataSourcesReq struct {
 	g.Meta `path:"/data-sources" method:"delete" tags:"DataSystem" summary:"删除数据源"`
 	Ids    string `json:"ids" in:"query" p:"ID 列表" v:"required|max-length:3699"`
+	Force  bool   `json:"force" in:"query" p:"管理员强制删除"`
+	Choice string `json:"choice" in:"query" p:"处理方式" v:"in:cascade"`
 }
 type RemoveDataSourcesRes = RemovedRes
 
@@ -137,8 +139,10 @@ type UpdateDataSubjectTypeReq struct {
 }
 type UpdateDataSubjectTypeRes = datasystem.SubjectTypeSchema
 type DeleteDataSubjectTypeReq struct {
-	g.Meta `path:"/data-subject-types/{id}" method:"delete" tags:"DataSystem" summary:"删除空的主体类型"`
+	g.Meta `path:"/data-subject-types/{id}" method:"delete" tags:"DataSystem" summary:"删除主体类型"`
 	Id     string `json:"id" in:"path" p:"类型 ID" v:"required|max-length:36"`
+	Force  bool   `json:"force" in:"query" p:"管理员强制删除"`
+	Choice string `json:"choice" in:"query" p:"处理方式" v:"in:cascade"`
 }
 type DeleteDataSubjectTypeRes struct{}
 
@@ -208,7 +212,7 @@ type DataPipelineInput struct {
 	Name     string                  `json:"name" p:"名称" v:"required|max-length:128"`
 	SourceId string                  `json:"sourceId" p:"数据源 ID" v:"required|max-length:36"`
 	Steps    []datasystem.Step       `json:"steps" p:"治理步骤"`
-	Output   datasystem.OutputSchema `json:"output" p:"治理输出"`
+	Output   datasystem.OutputSchema `json:"fields" p:"治理输出字段"`
 	Share    int                     `json:"share" p:"共享" v:"in:0,1"`
 	Status   *int                    `json:"status" p:"状态" v:"in:0,1"`
 }
@@ -245,6 +249,8 @@ type UpdateDataPipelineRes = DataPipeline
 type RemoveDataPipelinesReq struct {
 	g.Meta `path:"/data-pipelines" method:"delete" tags:"DataSystem" summary:"删除数据治理"`
 	Ids    string `json:"ids" in:"query" p:"ID 列表" v:"required|max-length:3699"`
+	Force  bool   `json:"force" in:"query" p:"管理员强制删除"`
+	Choice string `json:"choice" in:"query" p:"处理方式" v:"in:cascade"`
 }
 type RemoveDataPipelinesRes = RemovedRes
 
@@ -370,8 +376,7 @@ type DataRawRecordInput struct {
 type ListDataRawRecordsReq struct {
 	g.Meta `path:"/data-raw-records" method:"get" tags:"DataSystem" summary:"原始数据列表"`
 	DataPageReq
-	SourceId     string `json:"sourceId" p:"数据源 ID" v:"required|max-length:36"`
-	IngestStatus string `json:"ingestStatus" p:"入档结果" v:"in:done,partial,skipped,failed,pending"`
+	SourceId string `json:"sourceId" p:"数据源 ID" v:"required|max-length:36"`
 }
 type ListDataRawRecordsRes struct {
 	Rows  []DataRawRecord `json:"rows"`
@@ -485,18 +490,9 @@ type ListDataSyncRunsRes struct {
 	Total int           `json:"total"`
 }
 
-type ListActiveSubjectSyncRunsReq struct {
-	g.Meta      `path:"/data-source-syncs/active" method:"get" tags:"DataSystem" summary:"主体建档中的同步任务"`
-	SubjectType string `json:"subjectType" in:"query" p:"主体类型" v:"required|max-length:64"`
-}
-type ListActiveSubjectSyncRunsRes struct {
-	Rows []DataSyncRun `json:"rows"`
-}
-
 type RequestDataSourceSyncReq struct {
-	g.Meta    `path:"/data-sources/{id}/syncs" method:"post" tags:"DataSystem" summary:"立即同步"`
-	Id        string `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
-	MappingId string `json:"mappingId" p:"映射 ID" v:"max-length:36"`
+	g.Meta `path:"/data-sources/{id}/syncs" method:"post" tags:"DataSystem" summary:"立即同步原始数据"`
+	Id     string `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
 }
 type RequestDataSourceSyncRes = DataSyncRun
 

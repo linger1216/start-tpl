@@ -35,9 +35,9 @@ export const TRIGGER_LABELS: Record<string, string> = {
 export function syncRunSummary(run: SyncRun): string {
 	if (run.error) return run.error;
 	if (run.runStatus === "pending") return "等待开始";
-	if (run.runStatus === "running") return "正在写入档案";
+	if (run.runStatus === "running") return "正在同步原始数据";
 	if (run.runStatus === "success" && !run.dataChanged) return `取 ${run.fetchedRows} 行 · 数据无变化`;
-	return `取 ${run.fetchedRows} 行 · 更新 ${run.updatedSubjects} 份档案${run.createdSubjects ? ` · 新建 ${run.createdSubjects} 份` : ""} / ${run.updatedFields} 个字段${run.skippedFields ? ` · 跳过 ${run.skippedFields} 个字段(类型不符或取值冲突)` : ""}`;
+	return `取 ${run.fetchedRows} 行 · 已写入原始数据`;
 }
 
 /** 同步记录行:弹窗里的分页列表。 */

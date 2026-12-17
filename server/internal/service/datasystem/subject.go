@@ -32,17 +32,11 @@ func SaveSubject(ctx context.Context, actor Actor, input Subject) (Subject, erro
 	if !subjectTypePattern.MatchString(input.SubjectType) {
 		return Subject{}, configError(errors.New("请填写主体类型，类型由字母、数字、下划线或连字符组成"))
 	}
-	// 类型是档案的容器:档案必须落在一个已存在的类型里。
-	if n, err := dao.DataSubjectType.Ctx(ctx).Where("code", input.SubjectType).Count(); err != nil {
-		return Subject{}, err
-	} else if n == 0 {
-		return Subject{}, configError(fmt.Errorf("主体类型「%s」不存在，请先新建这类主体", input.SubjectType))
-	}
 	// 类型是档案的容器:先有类型,才能往里新建档案。
 	if n, err := dao.DataSubjectType.Ctx(ctx).Where("code", input.SubjectType).Count(); err != nil {
 		return Subject{}, err
 	} else if n == 0 {
-		return Subject{}, configError(errors.New("主体类型不存在，请先在类型卡片上新建类型"))
+		return Subject{}, configError(fmt.Errorf("主体类型「%s」不存在，请先新建这类主体", input.SubjectType))
 	}
 	var nextFields []SubjectFieldSchema
 	if input.Fields != nil {
@@ -173,14 +167,19 @@ func guardRemovedFields(ctx context.Context, previous Subject, requested []strin
 			removed = append(removed, key)
 		}
 	}
-	if len(removed) == 0 {
+	return guardMappingFieldReferences(ctx, previous.SubjectType, removed)
+}
+
+// guardMappingFieldReferences 拒绝删除仍被映射当作匹配条件或写入目标的字段。
+func guardMappingFieldReferences(ctx context.Context, typeCode string, fields []string) error {
+	if len(fields) == 0 {
 		return nil
 	}
-	slices.Sort(removed)
+	slices.Sort(fields)
 	var rows []entity.DataMapping
 	if err := dao.DataMapping.Ctx(ctx).
 		Fields("id, name, mapping_json").
-		Where("target_subject_type", previous.SubjectType).
+		Where("target_subject_type", typeCode).
 		Scan(&rows); err != nil {
 		return err
 	}
@@ -189,19 +188,14 @@ func guardRemovedFields(ctx context.Context, previous Subject, requested []strin
 		if err := json.Unmarshal([]byte(row.MappingJson), &config); err != nil {
 			continue
 		}
-		for _, key := range removed {
-			used := false
+		for _, key := range fields {
 			if _, ok := config.FieldMap[key]; ok {
-				used = true
+				return configError(fmt.Errorf("字段「%s」仍被数据映射「%s」使用，请先在映射里去掉再删", key, row.Name))
 			}
 			for _, strategy := range config.MatchStrategies {
 				if _, ok := strategy.Match[key]; ok {
-					used = true
-					break
+					return configError(fmt.Errorf("字段「%s」仍被数据映射「%s」使用，请先在映射里去掉再删", key, row.Name))
 				}
-			}
-			if used {
-				return configError(fmt.Errorf("字段「%s」仍被数据映射「%s」使用，请先在映射里去掉再删", key, row.Name))
 			}
 		}
 	}

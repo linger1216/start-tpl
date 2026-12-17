@@ -291,6 +291,14 @@ type OperatorDef struct {
 	Run     func(inputs, params map[string]string) (map[string]string, error) `json:"-"`
 }
 
+// RawArchive 是原始数据行最近一次同步的入档结果,只在详情追溯时读取。
+type RawArchive struct {
+	Status  string `json:"status"`
+	Reason  string `json:"reason,omitempty"`
+	Message string `json:"message,omitempty"`
+	At      string `json:"at,omitempty"`
+}
+
 // RawRecord 是一条原始数据记录:cells 的键是数据源业务键,值是该单元格的原始文本。
 // 没有行号:原始数据不定义业务字段,顺序由写入时间决定。
 // 窗口增量写入的行还带 source_key/source_time,用于识别「同一行」和圈定覆盖范围。
@@ -300,12 +308,9 @@ type RawRecord struct {
 	SourceID string            `json:"sourceId"`
 	Cells    map[string]string `json:"cells"`
 	Status   int               `json:"-"`
-	// IngestStatus 是这条原始数据最近一次同步的入档结果:
+	// Archive 是这条原始数据最近一次同步的入档结果:
 	// done 已入档 / partial 部分入档 / skipped 未入档 / failed 出错 / pending 未处理。
-	IngestStatus  string `json:"ingestStatus"`
-	IngestReason  string `json:"ingestReason,omitempty"`
-	IngestMessage string `json:"ingestMessage,omitempty"`
-	IngestAt      string `json:"ingestAt,omitempty"`
+	Archive *RawArchive `json:"archive,omitempty"`
 }
 
 // RawImportResult 是写入原始数据的统计。覆盖导入时 Replaced 是覆盖前的行数。
@@ -324,18 +329,17 @@ type OperatorSample struct {
 
 // Step 是治理步骤:引用一个代码注册的算子,并绑定本数据源里实际的输入/输出字段。
 //
-// Inputs / Outputs 的键是算子槽位 Key,值是本数据源里的业务键。
-// Params 只保存被显式覆盖的参数;未填的参数在运行时取注册项默认值。
+// JSON 用短键:op/in/out。in/out 的键是算子槽位 Key,值是本数据源里的业务键。
+// params 只保存被显式覆盖的参数;group 只用于编辑器把同一行的算子链还原成一行。
 type Step struct {
-	OperatorID string            `json:"operatorId"`
-	Inputs     map[string]string `json:"inputs"`
-	Outputs    map[string]string `json:"outputs"`
+	OperatorID string            `json:"op"`
+	Inputs     map[string]string `json:"in"`
+	Outputs    map[string]string `json:"out"`
 	Params     map[string]string `json:"params,omitempty"`
-	// Group 标记同一行里的算子链;执行与校验都不看它,只用于编辑器把多步还原成一行。
-	Group string `json:"group,omitempty"`
+	Group      string            `json:"group,omitempty"`
 }
 
-// OutputField 是治理的输出字段。Key 是业务键(拼音),Label 是用户写的中文名。
+// OutputField 是治理的输出字段。Key 是业务键,Label 是用户写的中文名。
 // FromRaw 非空时直接取原始列的值,跳过算子产出;空值不写,是否必填由映射决定。
 type OutputField struct {
 	Key     string `json:"key"`
@@ -345,8 +349,20 @@ type OutputField struct {
 }
 
 // OutputSchema 是一次治理产出的字段清单,映射只能引用这里的 Key。
+// JSON 直接写成数组(字段清单),不再包一层 {"fields": ...}。
 type OutputSchema struct {
-	Fields []OutputField `json:"fields"`
+	Fields []OutputField `json:"-"`
+}
+
+func (o OutputSchema) MarshalJSON() ([]byte, error) {
+	if o.Fields == nil {
+		return []byte("[]"), nil
+	}
+	return json.Marshal(o.Fields)
+}
+
+func (o *OutputSchema) UnmarshalJSON(data []byte) error {
+	return json.Unmarshal(data, &o.Fields)
 }
 
 // StepPreviewRow 是步骤预览的一行:输入槽值与输出槽值都以槽位 Key 为键。
@@ -389,7 +405,7 @@ type Pipeline struct {
 	SourceID  string       `json:"sourceId"`
 	Name      string       `json:"name"`
 	Steps     []Step       `json:"steps"`
-	Output    OutputSchema `json:"output"`
+	Output    OutputSchema `json:"fields"`
 	Share     int          `json:"share"`
 	Status    int          `json:"-"` // 0 停用,1 启用;停用后同步会跳过
 	CanManage bool         `json:"canManage"`
@@ -403,14 +419,40 @@ type MatchStrategy struct {
 	Match map[string]string `json:"match"`
 }
 
-// FieldMap 是一条写入规则。From 是治理输出字段 Key;
+// FieldMap 是一条写入规则。From 是一个或多个治理输出字段 Key:
+// 单字段直接取值;多字段时数字类型相加,其他类型按顺序拼接。
 // WriteMode 为 fill_empty 时只在档案该字段为空时写入,否则一律覆盖。
 type FieldMap struct {
-	From      string `json:"from"`
-	WriteMode string `json:"writeMode,omitempty"`
+	From      []string `json:"from"`
+	WriteMode string   `json:"writeMode,omitempty"`
 	// Presence 决定字段不存在时怎么办:any(空)更新或新建、existing 只更新已有字段、
 	// missing 只新建缺失字段。它和 WriteMode 是两件事。
 	Presence string `json:"presence,omitempty"`
+}
+
+// UnmarshalJSON 兼容旧配置里的单字符串 from。
+func (f *FieldMap) UnmarshalJSON(data []byte) error {
+	type plain FieldMap
+	var raw struct {
+		plain
+		From json.RawMessage `json:"from"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return err
+	}
+	*f = FieldMap(raw.plain)
+	f.From = nil
+	if len(raw.From) == 0 || string(raw.From) == "null" {
+		return nil
+	}
+	var single string
+	if json.Unmarshal(raw.From, &single) == nil {
+		if single != "" {
+			f.From = []string{single}
+		}
+		return nil
+	}
+	return json.Unmarshal(raw.From, &f.From)
 }
 
 // MappingConfig 是一条映射的匹配与写入规则。
@@ -531,7 +573,9 @@ type Change struct {
 	BeforePresent bool            `json:"beforePresent"`
 	Before        json.RawMessage `json:"before,omitempty"`
 	Value         json.RawMessage `json:"value"`
-	Source        Origin          `json:"source"`
+	// ValueType 是多字段合并写入时的结果类型;单字段沿用治理输出类型,留空。
+	ValueType string `json:"valueType,omitempty"`
+	Source    Origin `json:"source"`
 }
 
 // Preview 是一次导入的预演结果。Digest 绑定「文件 + 配置 + 命中档案」,
@@ -673,4 +717,45 @@ type SubjectRecord struct {
 	CreatedAt   string               `json:"createdAt"`
 	Cells       map[string]string    `json:"cells"`
 	Fields      []SubjectRecordField `json:"fields"`
+}
+
+// DeleteImpactItem 是删除影响里的一个关联对象。
+type DeleteImpactItem struct {
+	Id   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// DeleteImpactGroup 是一组阻塞删除的引用。
+type DeleteImpactGroup struct {
+	Kind    string             `json:"kind"`
+	Label   string             `json:"label"`
+	Message string             `json:"message,omitempty"`
+	Count   int                `json:"count"`
+	Items   []DeleteImpactItem `json:"items"`
+}
+
+// DeleteImpactEffect 是删除会连带清理或解除关联的数据。
+type DeleteImpactEffect struct {
+	Kind   string `json:"kind"`
+	Label  string `json:"label"`
+	Action string `json:"action"` // delete | detach
+	Count  int    `json:"count"`
+}
+
+// DeleteImpactChoice 是管理员可选的强制处理方式。
+type DeleteImpactChoice struct {
+	Key         string `json:"key"`
+	Label       string `json:"label"`
+	Description string `json:"description"`
+	Danger      bool   `json:"danger"`
+}
+
+// DeleteImpact 是删除前的引用与后果预检结果。
+type DeleteImpact struct {
+	Target       string               `json:"target"`
+	Targets      []DeleteImpactItem   `json:"targets"`
+	Blockers     []DeleteImpactGroup  `json:"blockers"`
+	Effects      []DeleteImpactEffect `json:"effects"`
+	Choices      []DeleteImpactChoice `json:"choices"`
+	ForceAllowed bool                 `json:"forceAllowed"`
 }

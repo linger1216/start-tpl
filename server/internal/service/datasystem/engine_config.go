@@ -347,8 +347,18 @@ func ValidateMapping(output OutputSchema, mapping MappingConfig) error {
 	for _, key := range sortedRuleKeys(mapping.FieldMap) {
 		field := mapping.FieldMap[key]
 		normalizePresence(&field)
-		if !validAttributeRuleKey(key) || !fields[field.From] {
+		if !validAttributeRuleKey(key) || len(field.From) == 0 {
 			return fmt.Errorf("写入属性「%s」引用的治理字段无效", key)
+		}
+		seen := make(map[string]bool, len(field.From))
+		for _, from := range field.From {
+			if !fields[from] {
+				return fmt.Errorf("写入属性「%s」引用的治理字段无效", key)
+			}
+			if seen[from] {
+				return fmt.Errorf("写入属性「%s」重复选择治理字段「%s」", key, from)
+			}
+			seen[from] = true
 		}
 		if field.WriteMode != "" && !writeModes[field.WriteMode] {
 			return fmt.Errorf("写入属性「%s」的写入方式无效", key)

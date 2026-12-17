@@ -32,18 +32,18 @@ func previewLimit(limit int) int {
 
 // previewCells 读数据源最早的若干条原始记录,还原成治理内部单元格结构。
 func previewCells(ctx context.Context, sourceID string, limit int) ([]map[string]sourceCell, error) {
-	var rows []entity.DataRawRecord
-	if err := dao.DataRawRecord.Ctx(ctx).
+	var rows []entity.DataRaw
+	if err := dao.DataRaw.Ctx(ctx).
 		Where("source_id", sourceID).
-		Fields("id, source_id, cells_json, status, created_at, updated_at, created_by, updated_by").
+		Fields("id, source_id, attrs_json, status, created_at, updated_at, created_by, updated_by").
 		OrderAsc("created_at").OrderAsc("id").Limit(limit).Scan(&rows); err != nil {
 		return nil, err
 	}
 	results := make([]map[string]sourceCell, 0, len(rows))
 	for _, row := range rows {
 		cells := map[string]string{}
-		if row.CellsJson != "" {
-			if err := json.Unmarshal([]byte(row.CellsJson), &cells); err != nil {
+		if row.AttrsJson != "" {
+			if err := json.Unmarshal([]byte(row.AttrsJson), &cells); err != nil {
 				return nil, err
 			}
 		}

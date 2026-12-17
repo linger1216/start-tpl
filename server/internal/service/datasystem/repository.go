@@ -28,7 +28,6 @@ type ListFilter struct {
 	Status         *int
 	ParentID       string
 	SubjectType    string
-	IngestStatus   string
 }
 
 func pageBounds(page, size int) (int, int) {
@@ -136,16 +135,27 @@ func maskSourceCredentials(config *SourceConfig) {
 	}
 }
 
+// pipelineConfig 是 data_pipeline.config_json 的精简结构:步骤与输出字段合并存一份。
+type pipelineConfig struct {
+	Steps  []Step       `json:"steps"`
+	Fields OutputSchema `json:"fields"`
+}
+
 func decodePipeline(row entity.DataPipeline, actor Actor) (Pipeline, error) {
 	result := Pipeline{
 		Metadata: configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
 		ID:       row.Id, Name: row.Name, SourceID: row.SourceId, Status: row.Status,
 		Share: row.Share, CanManage: actor.Admin || actor.ID == row.CreatedBy,
 	}
-	if err := json.Unmarshal([]byte(row.StepsJson), &result.Steps); err != nil {
-		return result, err
+	var config pipelineConfig
+	if row.ConfigJson != "" {
+		if err := json.Unmarshal([]byte(row.ConfigJson), &config); err != nil {
+			return result, err
+		}
 	}
-	return result, json.Unmarshal([]byte(row.OutputJson), &result.Output)
+	result.Steps = config.Steps
+	result.Output = config.Fields
+	return result, nil
 }
 
 func decodeMapping(row entity.DataMapping) (Mapping, error) {

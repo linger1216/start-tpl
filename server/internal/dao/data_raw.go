@@ -8,15 +8,15 @@ import (
 	"stacktpl/server/internal/dao/internal"
 )
 
-// dataRawRecordDao is the data access object for the table data_raw_record.
+// dataRawDao is the data access object for the table data_raw.
 // You can define custom methods on it to extend its functionality as needed.
-type dataRawRecordDao struct {
-	*internal.DataRawRecordDao
+type dataRawDao struct {
+	*internal.DataRawDao
 }
 
 var (
-	// DataRawRecord is a globally accessible object for table data_raw_record operations.
-	DataRawRecord = dataRawRecordDao{internal.NewDataRawRecordDao()}
+	// DataRaw is a globally accessible object for table data_raw operations.
+	DataRaw = dataRawDao{internal.NewDataRawDao()}
 )
 
 // Add your custom methods and functionality below.

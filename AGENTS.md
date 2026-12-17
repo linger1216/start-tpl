@@ -27,9 +27,8 @@ hack/    GF CLI 配置在 server/hack/config.yaml
 ## 常用命令(根目录)
 
 ```bash
-pnpm dev              # 同时起 Go(8090) + Vite(3000)
-pnpm dev:web          # 只起前端
-pnpm server           # 只起后端
+pnpm dev              # 只起前端(端口取 WEB_PORT)
+pnpm server           # 只起后端(端口取 SERVER_PORT)
 pnpm typecheck        # tsc --noEmit
 pnpm check            # biome check --write
 pnpm build            # 前端生产构建

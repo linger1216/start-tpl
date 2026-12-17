@@ -29,10 +29,10 @@ func Load() (Config, error) {
 	loadEnvFiles()
 
 	port := 8090
-	if raw := os.Getenv("PORT"); raw != "" {
+	if raw := strings.TrimSpace(os.Getenv("SERVER_PORT")); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil || n <= 0 || n > 65535 {
-			return Config{}, fmt.Errorf("PORT 无效: %q", raw)
+			return Config{}, fmt.Errorf("SERVER_PORT 无效: %q", raw)
 		}
 		port = n
 	}

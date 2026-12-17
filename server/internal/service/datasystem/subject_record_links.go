@@ -2,53 +2,13 @@ package datasystem
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"strings"
 
 	"github.com/gogf/gf/v2/database/gdb"
 
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/model/do"
-	"stacktpl/server/internal/model/entity"
 )
-
-// linkMappingFingerprint 把启用的仅关联映射算成一个指纹。
-// 原始数据没变但只关联映射改过时,也要重新跑一轮才能把关联补齐。
-func linkMappingFingerprint(ctx context.Context, sourceID string) (string, error) {
-	var pipelines []entity.DataPipeline
-	if err := dao.DataPipeline.Ctx(ctx).Where("source_id", sourceID).Fields("id").Scan(&pipelines); err != nil {
-		return "", err
-	}
-	parts := make([]string, 0)
-	for _, pipeline := range pipelines {
-		var mappings []entity.DataMapping
-		if err := dao.DataMapping.Ctx(ctx).Where("pipeline_id", pipeline.Id).Where("status", 1).OrderAsc("id").Scan(&mappings); err != nil {
-			return "", err
-		}
-		for _, row := range mappings {
-			mapping, err := decodeMapping(row)
-			if err != nil {
-				return "", err
-			}
-			if mappingMode(mapping.Mapping) != mappingModeLink {
-				continue
-			}
-			encoded, err := json.Marshal(mapping.Mapping)
-			if err != nil {
-				return "", err
-			}
-			parts = append(parts, mapping.ID+"|"+string(encoded))
-		}
-	}
-	if len(parts) == 0 {
-		return "", nil
-	}
-	sum := sha256.Sum256([]byte(strings.Join(parts, "\x1d")))
-	return hex.EncodeToString(sum[:]), nil
-}
 
 // replaceSubjectRecordLinks 用本批算出的关联替换这些原始记录上的旧关联。
 // 只动当前这批 raw record 与当前映射,增量同步不会碰窗口外已有关联。

@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"math/big"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -248,7 +250,8 @@ func subjectNameFromRow(mapping compiledMapping, row GovernedRow) string {
 			continue
 		}
 		field := mapping.mapping.Mapping.FieldMap[key]
-		if text := governedText(row.Values[field.From].Value); text != "" {
+		value, _, _ := combineFieldValue(field.From, row, OutputSchema{}, "")
+		if text := governedText(value.Value); text != "" {
 			return text
 		}
 	}
@@ -283,9 +286,9 @@ func newSubjectCandidates(fileName string, source Source, pipeline Pipeline, map
 	for _, key := range mapping.fieldKeys {
 		fieldMap := mapping.mapping.Mapping.FieldMap[key]
 		normalizePresence(&fieldMap)
-		value := row.Values[fieldMap.From]
-		if EmptyValue(value.Value) {
-			issues = append(issues, mappingIssue("empty_input", "来源字段为空，跳过写入", mapping.mapping.ID, key, row.Row))
+		value, issueCode, issueMessage := combineFieldValue(fieldMap.From, row, pipeline.Output, "")
+		if issueCode != "" {
+			issues = append(issues, mappingIssue(issueCode, issueMessage, mapping.mapping.ID, key, row.Row))
 			continue
 		}
 		if fieldMap.Presence == presenceExisting {
@@ -295,10 +298,10 @@ func newSubjectCandidates(fileName string, source Source, pipeline Pipeline, map
 		changes = append(changes, fieldCandidate{
 			Change: Change{
 				SubjectID: subjectID, SubjectName: name, SubjectType: mapping.mapping.TargetSubjectType, FieldKey: key,
-				Value: value.Value,
+				Value: value.Value, ValueType: combinedValueType(fieldMap.From, value),
 				Source: Origin{
 					Kind: "import", SourceID: source.ID, SourceName: source.Name, PipelineID: pipeline.ID, MappingID: mapping.mapping.ID,
-					FileName: fileName, Sheet: source.Config.ExcelSpec().Sheet, Row: row.Row, InputHeaders: value.InputHeaders, OutputField: fieldMap.From,
+					FileName: fileName, Sheet: source.Config.ExcelSpec().Sheet, Row: row.Row, InputHeaders: value.InputHeaders, OutputField: fieldMap.From[0],
 				},
 			},
 			valueType: value.Type,
@@ -315,12 +318,16 @@ func rowCandidates(fileName string, source Source, pipeline Pipeline, compiled c
 	for _, key := range compiled.fieldKeys {
 		fieldMap := mapping.Mapping.FieldMap[key]
 		normalizePresence(&fieldMap)
-		value := row.Values[fieldMap.From]
-		if EmptyValue(value.Value) {
-			issues = append(issues, mappingIssue("empty_input", "来源字段为空，跳过写入", mapping.ID, key, row.Row))
+		attr, exists := subject.Attrs[key]
+		targetType := ""
+		if exists {
+			targetType = attr.Type
+		}
+		value, issueCode, issueMessage := combineFieldValue(fieldMap.From, row, pipeline.Output, targetType)
+		if issueCode != "" {
+			issues = append(issues, mappingIssue(issueCode, issueMessage, mapping.ID, key, row.Row))
 			continue
 		}
-		attr, exists := subject.Attrs[key]
 		if exists && attr.Type != value.Type {
 			issues = append(issues, mappingIssue("type_mismatch", fmt.Sprintf("治理输出类型为 %s，档案属性类型为 %s", value.Type, attr.Type), mapping.ID, key, row.Row))
 			continue
@@ -341,9 +348,10 @@ func rowCandidates(fileName string, source Source, pipeline Pipeline, compiled c
 			Change: Change{
 				SubjectID: subject.ID, SubjectName: subject.SubjectName, FieldKey: key,
 				BeforePresent: len(attr.Value) > 0, Before: attr.Value, Value: value.Value,
+				ValueType: combinedValueType(fieldMap.From, value),
 				Source: Origin{
 					Kind: "import", SourceID: source.ID, SourceName: source.Name, PipelineID: pipeline.ID, MappingID: mapping.ID,
-					FileName: fileName, Sheet: source.Config.ExcelSpec().Sheet, Row: row.Row, InputHeaders: value.InputHeaders, OutputField: fieldMap.From,
+					FileName: fileName, Sheet: source.Config.ExcelSpec().Sheet, Row: row.Row, InputHeaders: value.InputHeaders, OutputField: fieldMap.From[0],
 				},
 			},
 			valueType: value.Type,
@@ -351,6 +359,114 @@ func rowCandidates(fileName string, source Source, pipeline Pipeline, compiled c
 		})
 	}
 	return changes, issues
+}
+
+// combinedValueType 只在多字段合并时带出结果类型,单字段仍沿用治理输出声明。
+func combinedValueType(froms []string, value GovernedValue) string {
+	if len(froms) <= 1 {
+		return ""
+	}
+	return value.Type
+}
+
+// combineFieldValue 把一个写入规则的多来源字段合成一个值:
+// 目标类型为数字(或未指定目标类型且所有来源都是数字)时按数值加和,否则按顺序拼接文本。
+// 空来源值跳过;全部为空时报 empty_input。
+func combineFieldValue(froms []string, row GovernedRow, output OutputSchema, targetType string) (GovernedValue, string, string) {
+	if len(froms) == 0 {
+		return GovernedValue{}, "empty_input", "来源字段为空，跳过写入"
+	}
+	if len(froms) == 1 {
+		value, ok := row.Values[froms[0]]
+		if !ok || EmptyValue(value.Value) {
+			return GovernedValue{}, "empty_input", "来源字段为空，跳过写入"
+		}
+		return value, "", ""
+	}
+	headers := make([]string, 0)
+	if targetType == "number" || (targetType == "" && sourcesAllNumbers(froms, row, output)) {
+		sum := new(big.Rat)
+		found := false
+		for _, from := range froms {
+			value, ok := row.Values[from]
+			if !ok || EmptyValue(value.Value) {
+				continue
+			}
+			decimal, ok := numericValue(bytes.TrimSpace(value.Value))
+			if !ok {
+				return GovernedValue{}, "invalid_input", fmt.Sprintf("字段「%s」不是有效数字，无法加和", from)
+			}
+			sum.Add(sum, decimal)
+			found = true
+			headers = append(headers, value.InputHeaders...)
+		}
+		if !found {
+			return GovernedValue{}, "empty_input", "来源字段为空，跳过写入"
+		}
+		return GovernedValue{Type: "number", Value: json.RawMessage(rationalJSONNumber(sum)), InputHeaders: uniqueStrings(headers)}, "", ""
+	}
+	parts := make([]string, 0, len(froms))
+	for _, from := range froms {
+		value, ok := row.Values[from]
+		if !ok || EmptyValue(value.Value) {
+			continue
+		}
+		text := governedText(value.Value)
+		if text == "" {
+			continue
+		}
+		parts = append(parts, text)
+		headers = append(headers, value.InputHeaders...)
+	}
+	if len(parts) == 0 {
+		return GovernedValue{}, "empty_input", "来源字段为空，跳过写入"
+	}
+	encoded, _ := json.Marshal(strings.Join(parts, ""))
+	return GovernedValue{Type: "text", Value: encoded, InputHeaders: uniqueStrings(headers)}, "", ""
+}
+
+func sourcesAllNumbers(froms []string, row GovernedRow, output OutputSchema) bool {
+	declared := make(map[string]string, len(output.Fields))
+	for _, field := range output.Fields {
+		declared[field.Key] = field.Type
+	}
+	for _, from := range froms {
+		valueType := declared[from]
+		if valueType == "" {
+			if value, ok := row.Values[from]; ok {
+				valueType = value.Type
+			}
+		}
+		if valueType != "number" {
+			return false
+		}
+	}
+	return true
+}
+
+// rationalJSONNumber 把有限小数 / 整数精确格式化成 JSON 数字。
+func rationalJSONNumber(value *big.Rat) string {
+	if value.IsInt() {
+		return value.Num().String()
+	}
+	denom := new(big.Int).Set(value.Denom())
+	two, five, one := big.NewInt(2), big.NewInt(5), big.NewInt(1)
+	twos, fives := 0, 0
+	for new(big.Int).Mod(denom, two).Sign() == 0 {
+		denom.Div(denom, two)
+		twos++
+	}
+	for new(big.Int).Mod(denom, five).Sign() == 0 {
+		denom.Div(denom, five)
+		fives++
+	}
+	if denom.Cmp(one) != 0 {
+		f, _ := value.Float64()
+		return strconv.FormatFloat(f, 'g', -1, 64)
+	}
+	text := value.FloatString(max(twos, fives))
+	text = strings.TrimRight(text, "0")
+	return strings.TrimRight(text, ".")
 }
 
 func resolveCandidates(candidates map[candidateKey][]fieldCandidate) ([]Change, []Issue) {

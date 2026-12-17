@@ -19,7 +19,7 @@ const col = createAppColumnHelper<SyncRun>();
 /**
  * 数据日志 —— 每次同步一行:谁触发、取了哪份数据、结果与错误。
  *
- * 报错最终都落在这里。治理/映射没配好导致同步失败,也能从这一页直接看到原因。
+ * 同步只更新原始数据,不触发数据治理和数据映射。
  */
 export function DataSyncLogsPage() {
 	const defaultPageSize = usePageSize();
@@ -119,7 +119,7 @@ export function DataSyncLogsPage() {
 		<PageFrame>
 			<PageHeader
 				title="数据日志"
-				description="每次同步的触发方式、取数结果与错误。治理或映射没配好导致的失败也会记在这里。"
+				description="每次同步的触发方式、取数结果与错误。同步只更新原始数据，不触发数据治理与数据映射。"
 			/>
 			<div className="space-y-3">
 				{runs.isError ? <Alert variant="danger">{toApiError(runs.error).message}</Alert> : null}
@@ -160,11 +160,5 @@ function RunSummary({ run }: { run: SyncRun }) {
 	if (!run.dataChanged) {
 		return <span className="text-muted-foreground">取 {run.fetchedRows} 行 · 无变化</span>;
 	}
-	return (
-		<span className="text-muted-foreground">
-			取 {run.fetchedRows} 行 · 更新 {run.updatedSubjects} 份
-			{run.createdSubjects ? ` · 新建 ${run.createdSubjects} 份` : ""} / {run.updatedFields} 个字段
-			{run.skippedFields ? ` · 跳过 ${run.skippedFields} 个` : ""}
-		</span>
-	);
+	return <span className="text-muted-foreground">取 {run.fetchedRows} 行 · 已写入原始数据</span>;
 }

@@ -37,8 +37,8 @@ test("单算子一行展开成一步", () => {
 	draft.outputs = { value: "xing_ming" };
 	const steps = expandDraft(withOps(draft, operatorMap, draft.ops), operatorMap, "g1");
 	assert.equal(steps.length, 1);
-	assert.deepEqual(steps[0].inputs, { value: "xing_ming" });
-	assert.deepEqual(steps[0].outputs, { value: "xing_ming" });
+	assert.deepEqual(steps[0].in, { value: "xing_ming" });
+	assert.deepEqual(steps[0].out, { value: "xing_ming" });
 	assert.equal(steps[0].group, "g1");
 });
 
@@ -54,17 +54,17 @@ test("两个算子串成一条链,共享中间键", () => {
 	const draft = withOps(base, operatorMap, base.ops);
 	const steps = expandDraft(draft, operatorMap, "g1");
 	assert.equal(steps.length, 2);
-	assert.deepEqual(steps[0].inputs, { value: "shen_fen_zheng_hao" });
-	assert.deepEqual(steps[0].outputs, { value: "shen_fen_zheng_hao_gui_fan" });
-	assert.deepEqual(steps[1].inputs, { value: "shen_fen_zheng_hao_gui_fan" });
-	assert.deepEqual(steps[1].outputs, { value: "shen_fen_zheng_hao_gui_fan" });
+	assert.deepEqual(steps[0].in, { value: "shen_fen_zheng_hao" });
+	assert.deepEqual(steps[0].out, { value: "shen_fen_zheng_hao__chain_1" });
+	assert.deepEqual(steps[1].in, { value: "shen_fen_zheng_hao__chain_1" });
+	assert.deepEqual(steps[1].out, { value: "shen_fen_zheng_hao_gui_fan" });
 });
 
 test("读回时同组步骤还原成一行", () => {
 	const steps: GovernanceStep[] = [
-		{ operatorId: "trim", inputs: { value: "xing_ming" }, outputs: { value: "xing_ming_2" }, group: "g1" },
-		{ operatorId: "upper_text", inputs: { value: "xing_ming_2" }, outputs: { value: "xing_ming_2" }, group: "g1" },
-		{ operatorId: "trim", inputs: { value: "shen_fen_zheng_hao" }, outputs: { value: "sfz" }, group: "g2" },
+		{ op: "trim", in: { value: "xing_ming" }, out: { value: "xing_ming_2" }, group: "g1" },
+		{ op: "upper_text", in: { value: "xing_ming_2" }, out: { value: "xing_ming_2" }, group: "g1" },
+		{ op: "trim", in: { value: "shen_fen_zheng_hao" }, out: { value: "sfz" }, group: "g2" },
 	];
 	const outputs: GovernanceOutput[] = [{ key: "xing_ming_2", label: "姓名规范", type: "text" }];
 	const drafts = groupSteps(steps, operatorMap, outputs);
@@ -86,7 +86,7 @@ test("原地修改把终值写回源字段键", () => {
 	const draft = withOps(base, operatorMap, base.ops);
 	assert.equal(draft.outputs.value, "xing_ming");
 	const steps = expandDraft(draft, operatorMap, "");
-	assert.deepEqual(steps[0].outputs, { value: "xing_ming" });
+	assert.deepEqual(steps[0].out, { value: "xing_ming" });
 	assert.equal(steps[0].group, undefined);
 });
 
@@ -111,8 +111,8 @@ test("多输出算子不能串链", () => {
 
 test("无 group 的旧数据一步一行", () => {
 	const steps: GovernanceStep[] = [
-		{ operatorId: "trim", inputs: { value: "xing_ming" }, outputs: { value: "xing_ming" } },
-		{ operatorId: "trim", inputs: { value: "shen_fen_zheng_hao" }, outputs: { value: "sfz" } },
+		{ op: "trim", in: { value: "xing_ming" }, out: { value: "xing_ming" } },
+		{ op: "trim", in: { value: "shen_fen_zheng_hao" }, out: { value: "sfz" } },
 	];
 	assert.equal(groupSteps(steps, operatorMap, []).length, 2);
 });

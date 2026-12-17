@@ -4,7 +4,7 @@ import { ArrowLeft, History, Network, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
-import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
+import { DeleteImpactDialog } from "#/components/modules/shared/delete-impact-dialog";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
 import { ActionIconButton } from "#/components/ui/action-button";
@@ -24,6 +24,7 @@ import { formatLocalDateTime } from "#/lib/time";
 import { fieldValueText } from "./editor-kit";
 import { LinkedRecords } from "./linked-records";
 import { FieldProvenance } from "./provenance";
+import { DataReferenceCard } from "./reference-card";
 import { SubjectRelationsView } from "./subject-relations";
 import { SubjectEditor } from "./subjects-page";
 
@@ -44,6 +45,10 @@ export function SubjectDetailPage({ id }: { id: string }) {
 	const [relationsOpen, setRelationsOpen] = useState(false);
 	const [editing, setEditing] = useState(false);
 	const [deleting, setDeleting] = useState(false);
+	const impactQuery = useQuery({
+		...dataApi.deleteImpact.queryOptions("data_subject", deleting ? [id] : []),
+		enabled: deleting,
+	});
 	const canEdit = useHasPerm("sys:data_subject:edit");
 	const canRemove = useHasPerm("sys:data_subject:remove");
 	const save = useMutation({
@@ -146,6 +151,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 					) : null}
 				</section>
 
+				{data ? <DataReferenceCard target="data_subject" id={id} /> : null}
 				{profile.isError ? <Alert variant="danger">{toApiError(profile.error).message}</Alert> : null}
 				{profile.isPending ? <Spinner className="size-4" /> : null}
 				{data ? (
@@ -228,15 +234,18 @@ export function SubjectDetailPage({ id }: { id: string }) {
 					onSave={(input) => save.mutate({ id, input })}
 				/>
 			) : null}
-			<ConfirmDialog
+			<DeleteImpactDialog
 				open={deleting}
 				onOpenChange={(open) => {
 					if (!open && !remove.isPending) setDeleting(false);
 				}}
 				title={data ? `删除「${data.subject.subjectName}」？` : "删除档案"}
-				description="删除后，这份档案会退出档案清单；原始数据与历史记录不受影响。"
-				isPending={remove.isPending}
-				onConfirm={() => remove.mutate(id)}
+				impact={impactQuery.data}
+				loading={impactQuery.isPending}
+				error={impactQuery.isError ? toApiError(impactQuery.error).message : null}
+				onRetry={() => void impactQuery.refetch()}
+				pending={remove.isPending}
+				onConfirm={({ force, choice }) => remove.mutate({ id, force, choice })}
 			/>
 		</PageFrame>
 	);

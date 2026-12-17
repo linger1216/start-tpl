@@ -33,7 +33,7 @@ export function SourceSyncPanel({
 }: {
 	sourceId: string;
 	sourceName: string;
-	/** Excel 源没有外部拉取,只有「用已导入的原始行建档」。 */
+	/** Excel 源由人工导入,不参与同步。 */
 	excel?: boolean;
 }) {
 	const client = useQueryClient();
@@ -76,9 +76,9 @@ export function SourceSyncPanel({
 					<Button variant="outline" size="sm" onClick={() => void runs.refetch()}>
 						<RefreshCw className="size-3.5" /> 刷新
 					</Button>
-					{canSync ? (
+					{canSync && !excel ? (
 						<Button size="sm" disabled={request.isPending} onClick={() => request.mutate(sourceId)}>
-							{request.isPending ? "提交中…" : excel ? "立即建档" : "立即同步"}
+							{request.isPending ? "提交中…" : "立即同步"}
 						</Button>
 					) : null}
 				</div>
@@ -88,7 +88,7 @@ export function SourceSyncPanel({
 			{!runs.isPending && rows.length === 0 ? (
 				<p className="text-xs text-muted-foreground">
 					{excel
-						? "还没有建档记录 —— 导入原始数据会自动跑一次，也可以点「立即建档」。"
+						? "Excel 数据源通过「导入数据」更新原始数据，不参与同步。"
 						: "还没有同步记录 —— 点「立即同步」或等定时调度触发。"}
 				</p>
 			) : null}
@@ -186,7 +186,9 @@ export function SourceSyncPanel({
 			) : null}
 
 			<p className="text-xs text-muted-foreground">
-				「{sourceName}」的同步是全量重灌：每轮先清空该源原始数据再写入，随后按治理与映射写档案；重复跑不会产生重复历史。
+				{excel
+					? "Excel 数据源由人工导入工作簿，不参与自动同步。"
+					: `「${sourceName}」的同步会按配置全量或增量更新原始数据，不触发数据治理与数据映射。`}
 			</p>
 		</section>
 	);
@@ -211,12 +213,10 @@ export function SourceSyncDialog({
 			<DialogContent className={`${DIALOG_FIT} sm:max-w-3xl`}>
 				<DialogHeader>
 					<DialogTitle>
-						{excel ? "建档" : "同步"} · {sourceName}
+						{excel ? "同步记录" : "同步"} · {sourceName}
 					</DialogTitle>
 					<DialogDescription>
-						{excel
-							? "用已导入的原始数据跑一次建档，并查看运行记录。"
-							: "手动触发一次同步，查看运行记录与外部推送地址。"}
+						{excel ? "查看 Excel 数据源的历史同步记录。" : "手动触发一次原始数据同步，查看运行记录与外部推送地址。"}
 					</DialogDescription>
 				</DialogHeader>
 				<DialogBody>

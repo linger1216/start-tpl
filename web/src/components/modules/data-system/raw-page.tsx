@@ -5,7 +5,7 @@ import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { ColumnToggle } from "#/components/modules/shared/column-toggle";
-import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
+import { DeleteImpactDialog } from "#/components/modules/shared/delete-impact-dialog";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
 import { ExcelExportButton } from "#/components/modules/shared/excel-actions";
 import { LedgerCard } from "#/components/modules/shared/ledger-card";
@@ -17,19 +17,19 @@ import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Spinner } from "#/components/ui/spinner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { usePageSize } from "#/hooks/use-para-prefs";
 import { useHasPerm } from "#/hooks/use-perms";
-import { type DataSource, dataApi, type RawRecordRow } from "#/lib/api/data-system";
+import { type DataSource, dataApi, type RawArchive, type RawRecordRow } from "#/lib/api/data-system";
 import { toApiError, toastApiError } from "#/lib/api/error";
 import { createAppColumnHelper } from "#/lib/table";
 import { ArrayCellValue } from "./array-cell";
 import { DataEditorDialog } from "./editor-kit";
 import { RawImportDialog } from "./raw-import-dialog";
+import { DataReferenceCard } from "./reference-card";
 
 /**
  * 原始数据 —— **一个数据源一个页签**,页签按数据源动态生成。
@@ -39,7 +39,7 @@ import { RawImportDialog } from "./raw-import-dialog";
  */
 
 /** 入档结果的显示口径:状态只回答「在不在档案里」,原因在悬停里。 */
-const INGEST_LABELS: Record<string, string> = {
+const ARCHIVE_LABELS: Record<string, string> = {
 	done: "已入档",
 	partial: "部分入档",
 	skipped: "未入档",
@@ -47,7 +47,7 @@ const INGEST_LABELS: Record<string, string> = {
 	pending: "未处理",
 };
 
-const INGEST_CLASSES: Record<string, string> = {
+const ARCHIVE_CLASSES: Record<string, string> = {
 	done: "bg-hue-teal-soft text-hue-teal-fg",
 	partial: "bg-hue-amber-soft text-hue-amber-fg",
 	skipped: "bg-muted text-muted-foreground",
@@ -55,12 +55,12 @@ const INGEST_CLASSES: Record<string, string> = {
 	pending: "border-dashed border-border-strong text-muted-foreground",
 };
 
-function IngestBadge({ row }: { row: RawRecordRow }) {
-	const status = row.ingestStatus || "pending";
-	const label = INGEST_LABELS[status] ?? status;
+function ArchiveBadge({ archive }: { archive?: RawArchive }) {
+	const status = archive?.status || "pending";
+	const label = ARCHIVE_LABELS[status] ?? status;
 	return (
-		<span title={row.ingestMessage || label}>
-			<Tag variant="outline" className={INGEST_CLASSES[status] ?? INGEST_CLASSES.pending}>
+		<span title={archive?.message || label}>
+			<Tag variant="outline" className={ARCHIVE_CLASSES[status] ?? ARCHIVE_CLASSES.pending}>
 				{label}
 			</Tag>
 		</span>
@@ -113,11 +113,14 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 	const defaultPageSize = usePageSize();
 	const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: defaultPageSize });
 	const [keyword, setKeyword] = useState("");
-	const [ingestStatus, setIngestStatus] = useState("");
 	const [form, setForm] = useState<{ id?: string } | null>(null);
 	const [viewing, setViewing] = useState<RawRecordRow | null>(null);
 	const [deleting, setDeleting] = useState<RawRecordRow | null>(null);
 	const [importing, setImporting] = useState(false);
+	const impactQuery = useQuery({
+		...dataApi.deleteImpact.queryOptions("data_raw", deleting ? [deleting.id] : []),
+		enabled: Boolean(deleting),
+	});
 
 	const list = useQuery({
 		...dataApi.rawRecords.list.queryOptions({
@@ -125,7 +128,6 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 			page: pagination.pageIndex + 1,
 			pageSize: pagination.pageSize,
 			keyword: keyword.trim(),
-			...(ingestStatus ? { ingestStatus } : {}),
 		}),
 		enabled: active,
 		placeholderData: keepPreviousData,
@@ -179,11 +181,6 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 					cell: ({ row }) => <ArrayCellValue value={row.original.cells[field.key] ?? ""} />,
 				}),
 			),
-			col.display({
-				id: "ingestStatus",
-				header: "入档结果",
-				cell: ({ row }) => <IngestBadge row={row.original} />,
-			}),
 			col.display({
 				id: "actions",
 				header: "操作",
@@ -252,7 +249,7 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 				<div className="flex items-center gap-2">
 					{source.sourceType === "excel" && canImport ? (
 						<Button variant="outline" size="sm" onClick={() => setImporting(true)}>
-							<Upload className="size-3.5" /> 导入 Excel
+							<Upload className="size-3.5" /> 导入数据
 						</Button>
 					) : null}
 					{source.sourceType !== "excel" && canSync ? (
@@ -276,25 +273,6 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 				}}
 				actions={
 					<>
-						<Select
-							value={ingestStatus || "all"}
-							onValueChange={(value) => {
-								setIngestStatus(value === "all" ? "" : (value ?? ""));
-								setPagination((prev) => ({ ...prev, pageIndex: 0 }));
-							}}
-						>
-							<SelectTrigger className="h-8 w-32" aria-label="入档结果">
-								<SelectValue>{INGEST_LABELS[ingestStatus] ?? "全部结果"}</SelectValue>
-							</SelectTrigger>
-							<SelectContent alignItemWithTrigger={false} align="start">
-								<SelectItem value="all">全部结果</SelectItem>
-								<SelectItem value="done">已入档</SelectItem>
-								<SelectItem value="partial">部分入档</SelectItem>
-								<SelectItem value="skipped">未入档</SelectItem>
-								<SelectItem value="failed">出错</SelectItem>
-								<SelectItem value="pending">未处理</SelectItem>
-							</SelectContent>
-						</Select>
 						<ColumnToggle table={table} onPersist={persistColumns} />
 						<ExcelExportButton
 							columns={excelColumns}
@@ -324,7 +302,7 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 					list.isError
 						? "读取失败"
 						: source.sourceType === "excel"
-							? "还没有原始数据 —— 导入 Excel 或新增一行"
+							? "还没有原始数据 —— 导入数据或新增一行"
 							: "还没有原始数据 —— 点「同步」从数据源拉取"
 				}
 				table={table}
@@ -351,6 +329,25 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 					}}
 					onEdit={canEdit ? () => setForm({ id: viewing.id }) : undefined}
 				>
+					<DataReferenceCard target="data_raw" id={viewing.id} />
+					<DetailRow label="入档结果">
+						{viewing.archive ? (
+							<div className="flex flex-wrap items-center gap-2">
+								<ArchiveBadge archive={viewing.archive} />
+								{viewing.archive.at ? (
+									<span className="font-mono text-xs text-muted-foreground">{viewing.archive.at}</span>
+								) : null}
+								{viewing.archive.reason ? (
+									<span className="font-mono text-xs text-muted-foreground">{viewing.archive.reason}</span>
+								) : null}
+								{viewing.archive.message ? (
+									<span className="text-xs text-muted-foreground">{viewing.archive.message}</span>
+								) : null}
+							</div>
+						) : (
+							<span className="text-xs text-muted-foreground">未处理</span>
+						)}
+					</DetailRow>
 					<div>
 						{source.config.fields.map((field) => (
 							<DetailRow key={field.key} label={field.label}>
@@ -366,16 +363,19 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 					</div>
 				</DetailDialog>
 			) : null}
-			<ConfirmDialog
+			<DeleteImpactDialog
 				open={Boolean(deleting)}
 				onOpenChange={(open) => {
 					if (!open && !remove.isPending) setDeleting(null);
 				}}
 				title="删除这条原始数据？"
-				description="删除后该行不再出现在原始数据里。"
-				isPending={remove.isPending}
-				onConfirm={() => {
-					if (deleting) remove.mutate(deleting.id);
+				impact={impactQuery.data}
+				loading={impactQuery.isPending}
+				error={impactQuery.isError ? toApiError(impactQuery.error).message : null}
+				onRetry={() => void impactQuery.refetch()}
+				pending={remove.isPending}
+				onConfirm={({ force, choice }) => {
+					if (deleting) remove.mutate({ id: deleting.id, force, choice });
 				}}
 			/>
 			{importing ? (

@@ -24,6 +24,10 @@ const reactPdfDir = path.dirname(require.resolve("react-pdf/package.json"));
 const pdfWorkerPath = require.resolve("pdfjs-dist/build/pdf.worker.min.mjs", { paths: [reactPdfDir] });
 
 const webRoot = fileURLToPath(new URL("./web", import.meta.url));
+// 端口优先级:portless 注入的 PORT > .env.local 的 WEB_PORT > 3000。
+// portless 按注入的 PORT 转发 https://<name>.localhost,不跟随它就会 502。
+const webPort = Number(process.env.PORT || process.env.WEB_PORT || 3000);
+const serverPort = process.env.SERVER_PORT || "8090";
 
 const config = defineConfig({
 	root: webRoot,
@@ -37,9 +41,11 @@ const config = defineConfig({
 	},
 	plugins: [tanstackRouter({ target: "react", autoCodeSplitting: true }), devtools(), tailwindcss(), viteReact()],
 	server: {
+		port: webPort,
+		strictPort: true,
 		proxy: {
-			// 后端端口与 dev.sh 的 SERVER_PORT 对齐(默认 8090)。
-			"/api": `http://127.0.0.1:${process.env.SERVER_PORT ?? "8090"}`,
+			// 后端端口来自同一份 .env.local 的 SERVER_PORT。
+			"/api": `http://127.0.0.1:${serverPort}`,
 		},
 	},
 });

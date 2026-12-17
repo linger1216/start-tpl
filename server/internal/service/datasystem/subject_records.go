@@ -8,7 +8,7 @@ import (
 	"stacktpl/server/internal/model/entity"
 )
 
-// ListSubjectRecords 返回关联到这份档案的原始记录。数据现取 data_raw_record,
+// ListSubjectRecords 返回关联到这份档案的原始记录。数据现取 data_raw,
 // 不复制进档案;原始记录被删掉的关联直接跳过。
 func ListSubjectRecords(ctx context.Context, actor Actor, subjectID string, page, pageSize int) ([]SubjectRecord, int, error) {
 	if _, err := GetSubject(ctx, subjectID); err != nil {
@@ -90,14 +90,14 @@ type subjectRecordSource struct {
 }
 
 func rawRecordsByIDs(ctx context.Context, ids []string) (map[string]map[string]string, error) {
-	var rows []entity.DataRawRecord
-	if err := dao.DataRawRecord.Ctx(ctx).WhereIn("id", ids).Where("status", 1).Scan(&rows); err != nil {
+	var rows []entity.DataRaw
+	if err := dao.DataRaw.Ctx(ctx).WhereIn("id", ids).Where("status", 1).Scan(&rows); err != nil {
 		return nil, err
 	}
 	result := make(map[string]map[string]string, len(rows))
 	for _, row := range rows {
 		cells := map[string]string{}
-		if err := json.Unmarshal([]byte(row.CellsJson), &cells); err != nil {
+		if err := json.Unmarshal([]byte(row.AttrsJson), &cells); err != nil {
 			return nil, err
 		}
 		result[row.Id] = cells

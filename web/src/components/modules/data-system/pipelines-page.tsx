@@ -22,6 +22,7 @@ import { Input } from "#/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
 import { SearchSelect } from "#/components/ui/search-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
+import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
 import { accessQueryOptions } from "#/lib/api/auth";
 import {
@@ -51,6 +52,7 @@ import {
 } from "#/lib/data-system/pipeline-steps";
 import { newId } from "#/lib/ids";
 import { pinyinKey } from "#/lib/pinyin-key";
+import { formatLocalMinute } from "#/lib/time";
 import { cn } from "#/lib/utils";
 import { BackupExportDialog, BackupImportDialog } from "./backup-dialog";
 import { DetailTable, RowIndex } from "./detail-kit";
@@ -67,7 +69,7 @@ import {
 	valueTypeOptions,
 } from "./editor-kit";
 import { PipelineImportDialog } from "./import-dialog";
-import { type DataEditorProps, DataResourcePage } from "./resource-page";
+import { type DataEditorProps, DataResourcePage, DataStatus } from "./resource-page";
 
 /** 一行里可以引用的输入:源字段表头 + 前面各行产出的中文名。 */
 function inputOptions(
@@ -210,13 +212,13 @@ function StepPreviewPanel({
 		return () => clearTimeout(timer);
 	}, [sourceId, chain.json, target, first, limit, mutate]);
 
-	const originDef = operatorMap.get(steps[first]?.operatorId ?? "");
-	const targetDef = operatorMap.get(steps[target]?.operatorId ?? "");
+	const originDef = operatorMap.get(steps[first]?.op ?? "");
+	const targetDef = operatorMap.get(steps[target]?.op ?? "");
 	const originSlots = originDef?.inputs ?? [];
 	const outputSlots = targetDef?.outputs ?? [];
 	const headerName = (slot: { key: string; label: string }, kind: "in" | "out") => {
 		if (kind === "out") return outputNames[slot.key]?.trim() || slot.label;
-		const bound = steps[first]?.inputs[slot.key];
+		const bound = steps[first]?.in?.[slot.key];
 		return sourceFields.find((field) => field.key === bound)?.label || bound || slot.label;
 	};
 	const template = `1.75rem repeat(${originSlots.length}, minmax(0,1fr)) repeat(${outputSlots.length}, minmax(0,1fr))`;
@@ -331,7 +333,7 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 		if (seeded.current || !operatorQuery.data) return;
 		seeded.current = true;
 		if (initial) {
-			const drafts = groupSteps(initial.steps ?? [], operatorMap, initial.output.fields ?? []);
+			const drafts = groupSteps(initial.steps ?? [], operatorMap, initial.fields ?? []);
 			setSteps((drafts.length ? drafts : [newStepDraft()]).map(ruleRow));
 		}
 	}, [operatorQuery.data, operatorMap, initial]);
@@ -340,8 +342,8 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 	 * 否则一保存就被步骤产出的字段覆盖掉了。
 	 */
 	const [carriedOutputs] = useState<GovernanceOutput[]>(() => {
-		const produced = new Set((initial?.steps ?? []).flatMap((step) => Object.values(step.outputs ?? {})));
-		return (initial?.output.fields ?? []).filter((field) => !produced.has(field.key));
+		const produced = new Set((initial?.steps ?? []).flatMap((step) => Object.values(step.out ?? {})));
+		return (initial?.fields ?? []).filter((field) => !produced.has(field.key));
 	});
 	const sourceQuery = useQuery(dataApi.sources.options.queryOptions());
 	const sources = sourceQuery.data ?? [];
@@ -411,14 +413,14 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 			const expanded = expandDraft(normalizeDraft(data, operatorMap), operatorMap, newId());
 			if (!expanded.length) throw new Error(`第 ${index + 1} 步还没有选择算子`);
 			for (const step of expanded) {
-				for (const slot of Object.keys(step.inputs)) {
-					const key = step.inputs[slot].trim();
+				for (const slot of Object.keys(step.in)) {
+					const key = step.in[slot].trim();
 					if (!key) throw new Error(`第 ${index + 1} 步请补齐算子的输入字段`);
 					// 上游步骤改过产出名时,这里是最常见的失效点,错误里带上步骤序号更好找。
 					if (!available.has(key)) throw new Error(`第 ${index + 1} 步找不到输入字段「${key}」,请重新选一次源字段`);
-					step.inputs[slot] = key;
+					step.in[slot] = key;
 				}
-				const keys = Object.values(step.outputs);
+				const keys = Object.values(step.out);
 				if (keys.some((key) => !key.trim())) throw new Error(`第 ${index + 1} 步请填写输出中文名`);
 				for (const key of keys) available.add(key);
 				payloadSteps.push(step);
@@ -453,7 +455,7 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 			fields.map(({ key }) => key),
 			"输出名",
 		);
-		onSave({ ...basics, name, steps: payloadSteps, output: { fields } });
+		onSave({ ...basics, name, steps: payloadSteps, fields });
 	}
 
 	const chain = useMemo(() => chainOf(steps, operatorMap), [steps, operatorMap]);
@@ -957,7 +959,7 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 	const steps = record.steps ?? [];
 	const labels = outputLabels(record, source.data?.config.fields ?? [], operatorMap);
 	const rowsPreview = useQuery(previewApi.pipelineRows.queryOptions(record.id, 10));
-	const previewFields = rowsPreview.data?.fields ?? record.output.fields;
+	const previewFields = rowsPreview.data?.fields ?? record.fields;
 	const previewRows = rowsPreview.data?.rows ?? [];
 	return (
 		<div className="space-y-4">
@@ -971,22 +973,22 @@ function PipelineDetails({ record }: { record: DataPipeline }) {
 				template="grid-cols-[2rem_minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.5fr)]"
 				header={["", "数据算子", "输入", "输出"]}
 				rows={steps.map((step, index) => {
-					const operator = operatorMap.get(step.operatorId);
+					const operator = operatorMap.get(step.op);
 					const inputs = operator
-						? operator.inputs.map((slot) => step.inputs[slot.key]).filter(Boolean)
-						: Object.values(step.inputs ?? {});
+						? operator.inputs.map((slot) => step.in?.[slot.key]).filter(Boolean)
+						: Object.values(step.in ?? {});
 					const outputs = operator
-						? operator.outputs.map((slot) => step.outputs[slot.key]).filter(Boolean)
-						: Object.values(step.outputs ?? {});
+						? operator.outputs.map((slot) => step.out?.[slot.key]).filter(Boolean)
+						: Object.values(step.out ?? {});
 					const continued = index > 0 && Boolean(step.group) && steps[index - 1].group === step.group;
 					return {
-						key: `${index}-${step.operatorId}`,
+						key: `${index}-${step.op}`,
 						cells: [
 							<RowIndex key="i" index={index} />,
 							<div key="op" className="min-w-0">
-								<span className="block truncate" title={operator?.name ?? step.operatorId}>
+								<span className="block truncate" title={operator?.name ?? step.op}>
 									{continued ? <span className="mr-1 text-muted-foreground">↳</span> : null}
-									{operator?.name ?? `已移除的算子（${step.operatorId}）`}
+									{operator?.name ?? `已移除的算子（${step.op}）`}
 								</span>
 								{operator?.params?.length ? (
 									<span className="block truncate font-mono text-xs text-muted-foreground">
@@ -1049,6 +1051,8 @@ export function DataPipelinesPage({ openId, createId }: { openId?: string; creat
 	const canAdd = useHasPerm("sys:data_pipeline:add");
 	const mappingAccess = useQuery({ ...accessQueryOptions("/data-system/mappings"), enabled: canImport });
 	const subjectAccess = useQuery({ ...accessQueryOptions("/data-system/subjects"), enabled: canImport });
+	const sources = useQuery(dataApi.sources.options.queryOptions());
+	const sourceNames = new Map((sources.data ?? []).map((item) => [item.id, item.name]));
 	return (
 		<>
 			<DataResourcePage
@@ -1059,6 +1063,7 @@ export function DataPipelinesPage({ openId, createId }: { openId?: string; creat
 				Icon={Workflow}
 				permission="data_pipeline"
 				resource={dataApi.pipelines}
+				impactTarget="data_pipeline"
 				headerActions={
 					<>
 						<Button size="sm" variant="outline" onClick={() => setBackup("export")}>
@@ -1072,9 +1077,34 @@ export function DataPipelinesPage({ openId, createId }: { openId?: string; creat
 					</>
 				}
 				getName={(row) => row.name}
+				card={{
+					icon: () => Workflow,
+					badges: (row) => (
+						<>
+							<DataStatus value={row.status} />
+							<Tag variant="outline">{row.share === 1 ? "已共享" : "私有"}</Tag>
+						</>
+					),
+					summary: (row) => {
+						const outputs = (row.fields ?? []).map((field) => field.label || field.key).join("、");
+						return `数据源：${sourceNames.get(row.sourceId) ?? row.sourceId} · 输出：${outputs || "还没有输出字段"}`;
+					},
+					metrics: (row) => [
+						{ label: "治理步骤", value: `${row.steps?.length ?? 0} 步` },
+						{ label: "输出字段", value: `${row.fields?.length ?? 0} 个` },
+						{
+							label: "算子种类",
+							value: `${new Set((row.steps ?? []).map((step) => step.op).filter(Boolean)).size} 种`,
+						},
+					],
+					footer: (row) => {
+						const updated = formatLocalMinute(row.updatedAt);
+						return updated ? `更新于 ${updated}` : "暂无更新时间";
+					},
+				}}
 				columns={[
 					{ key: "steps", label: "治理步骤", render: (row) => row.steps?.length ?? 0 },
-					{ key: "output", label: "输出字段", render: (row) => row.output.fields.length },
+					{ key: "output", label: "输出字段", render: (row) => row.fields.length },
 					{ key: "share", label: "共享", render: (row) => (row.share === 1 ? "已共享" : "私有") },
 				]}
 				Editor={PipelineEditor}

@@ -19,8 +19,8 @@ const pipelineA: DataPipeline = {
 	id: "pipe-a",
 	name: "企业治理",
 	sourceId: "src-a",
-	steps: [{ operatorId: "trim", inputs: { value: "qi_ye" }, outputs: { value: "qi_ye" } }],
-	output: { fields: [{ key: "qi_ye", type: "text" }] },
+	steps: [{ op: "trim", in: { value: "qi_ye" }, out: { value: "qi_ye" } }],
+	fields: [{ key: "qi_ye", type: "text" }],
 };
 const pipelineOrphan: DataPipeline = {
 	...row,
@@ -28,7 +28,7 @@ const pipelineOrphan: DataPipeline = {
 	name: "孤儿治理",
 	sourceId: "src-missing",
 	steps: [],
-	output: { fields: [] },
+	fields: [],
 };
 
 const mappingA: DataMapping = {
@@ -95,7 +95,7 @@ test("解析点名缺失的引用名称", () => {
 		scope: "pipeline",
 		exportedAt: "",
 		sources: [],
-		pipelines: [{ name: "企业治理", sourceName: "", steps: [], output: { fields: [] }, share: 1, status: 1 }],
+		pipelines: [{ name: "企业治理", sourceName: "", steps: [], fields: [], share: 1, status: 1 }],
 		mappings: [],
 	};
 	assert.throws(() => parseBackup(JSON.stringify(broken)), /治理流程「企业治理」的数据源名称不能为空/);

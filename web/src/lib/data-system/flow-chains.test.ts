@@ -15,7 +15,7 @@ function source(id: string, name: string): DataSource {
 }
 
 function pipeline(id: string, name: string, sourceId: string): DataPipeline {
-	return { id, name, sourceId, steps: [], output: { fields: [] }, share: 1, status: 1 };
+	return { id, name, sourceId, steps: [], fields: [], share: 1, status: 1 };
 }
 
 function mapping(id: string, name: string, pipelineId: string, targetSubjectType: string): DataMapping {

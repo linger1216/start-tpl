@@ -13,6 +13,7 @@ import (
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/dbtx"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
@@ -97,10 +98,6 @@ func SaveSubjectType(ctx context.Context, actor Actor, id, code, name string, fi
 				return SubjectTypeSchema{}, configError(errors.New("类型下已有档案，不能改类型码"))
 			}
 		}
-		var old []SubjectFieldSchema
-		_ = json.Unmarshal([]byte(previous.FieldsJson), &old)
-		// 去掉字段只是转为扩展字段,档案里的值不动,所以不拦映射引用。
-		_ = old
 		_, err = dao.DataSubjectType.Ctx(ctx).Where("id", id).Data(do.DataSubjectType{
 			Code: code, Name: name, FieldsJson: mustJSON(cleaned), UpdatedBy: actor.ID,
 		}).Update()
@@ -128,8 +125,7 @@ func SaveSubjectType(ctx context.Context, actor Actor, id, code, name string, fi
 	return SubjectTypeSchema{Type: code, Label: name, ID: id, Fields: cleaned}, nil
 }
 
-// guardTypeFieldRemoval 类型里去掉的字段如果还被映射引用来写作目标,先拒绝。
-// 保留给需要真正删字段的场景;当前编辑只做固定/扩展转换,不调用。
+// guardTypeFieldRemoval 类型里去掉的字段如果还被映射引用,先拒绝。
 func guardTypeFieldRemoval(ctx context.Context, code string, previous, next []SubjectFieldSchema) error {
 	kept := make(map[string]struct{}, len(next))
 	for _, field := range next {
@@ -141,34 +137,7 @@ func guardTypeFieldRemoval(ctx context.Context, code string, previous, next []Su
 			removed = append(removed, field.Key)
 		}
 	}
-	if len(removed) == 0 {
-		return nil
-	}
-	var mappings []entity.DataMapping
-	if err := dao.DataMapping.Ctx(ctx).Fields("id, name, mapping_json").Where("target_subject_type", code).Scan(&mappings); err != nil {
-		return err
-	}
-	for _, row := range mappings {
-		var config MappingConfig
-		if err := json.Unmarshal([]byte(row.MappingJson), &config); err != nil {
-			continue
-		}
-		for _, key := range removed {
-			used := false
-			if _, ok := config.FieldMap[key]; ok {
-				used = true
-			}
-			for _, strategy := range config.MatchStrategies {
-				if _, ok := strategy.Match[key]; ok {
-					used = true
-				}
-			}
-			if used {
-				return configError(fmt.Errorf("字段「%s」仍被数据映射「%s」使用，请先在映射里去掉再删", key, row.Name))
-			}
-		}
-	}
-	return nil
+	return guardMappingFieldReferences(ctx, code, removed)
 }
 
 // applySubjectTypeFields 把档案编辑器里的字段结构写回类型定义;
@@ -230,8 +199,11 @@ func ensureSubjectTypeFields(ctx context.Context, tx gdb.TX, actorID, typeCode s
 	return applySubjectTypeFields(ctx, tx, actorID, typeCode, cleaned)
 }
 
-// DeleteSubjectType 只删空类型:类型下还有档案时拒绝,避免档案变成无类型的孤儿。
-func DeleteSubjectType(ctx context.Context, actor Actor, id string) error {
+// DeleteSubjectType 删除主体类型:有档案或被数据映射引用时拒绝,管理员可选择级联删除。
+func DeleteSubjectType(ctx context.Context, actor Actor, id string, opts DeleteOptions) error {
+	if err := validateDeleteOptions(actor, opts); err != nil {
+		return err
+	}
 	dataWrites.Lock()
 	defer dataWrites.Unlock()
 	var row entity.DataSubjectType
@@ -245,13 +217,75 @@ func DeleteSubjectType(ctx context.Context, actor Actor, id string) error {
 	if err != nil {
 		return err
 	}
-	if used > 0 {
-		return configError(fmt.Errorf("「%s」还有 %d 份档案，先删除档案再删类型", row.Name, used))
-	}
-	if _, err := dao.DataSubjectType.Ctx(ctx).Where("id", id).Delete(); err != nil {
+	mappingCount, err := dao.DataMapping.Ctx(ctx).Where("target_subject_type", row.Code).Count()
+	if err != nil {
 		return err
 	}
-	return nil
+	if (used > 0 || mappingCount > 0) && !canCascadeDelete(opts) {
+		if used > 0 && mappingCount > 0 {
+			return gerror.NewCodef(consts.CodeConflict, "「%s」还有 %d 份档案、%d 个数据映射在使用，请先处理", row.Name, used, mappingCount)
+		}
+		if used > 0 {
+			return gerror.NewCodef(consts.CodeConflict, "「%s」还有 %d 份档案，先删除档案再删类型", row.Name, used)
+		}
+		return gerror.NewCodef(consts.CodeConflict, "「%s」仍被 %d 个数据映射引用，请先调整映射", row.Name, mappingCount)
+	}
+	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		if canCascadeDelete(opts) {
+			var subjectRows []entity.DataSubject
+			if err := dao.DataSubject.Ctx(ctx).Where("subject_type", row.Code).Fields("id").Scan(&subjectRows); err != nil {
+				return err
+			}
+			subjectIDs := make([]string, 0, len(subjectRows))
+			for _, item := range subjectRows {
+				subjectIDs = append(subjectIDs, item.Id)
+			}
+			var mappingRows []entity.DataMapping
+			if err := dao.DataMapping.Ctx(ctx).Where("target_subject_type", row.Code).Fields("id, pipeline_id").Scan(&mappingRows); err != nil {
+				return err
+			}
+			mappingIDs := make([]string, 0, len(mappingRows))
+			pipelineSet := map[string]bool{}
+			for _, item := range mappingRows {
+				mappingIDs = append(mappingIDs, item.Id)
+				if item.PipelineId != "" {
+					pipelineSet[item.PipelineId] = true
+				}
+			}
+			if len(subjectIDs) > 0 || len(mappingIDs) > 0 {
+				linkModel := dao.DataSubjectRecordLink.Ctx(ctx).TX(tx)
+				if len(subjectIDs) > 0 {
+					if _, err = linkModel.WhereIn("subject_id", subjectIDs).Unscoped().Delete(); err != nil {
+						return err
+					}
+				}
+				if len(mappingIDs) > 0 {
+					if _, err = dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).WhereIn("mapping_id", mappingIDs).Unscoped().Delete(); err != nil {
+						return err
+					}
+				}
+			}
+			if _, err = dao.DataSubject.Ctx(ctx).TX(tx).Where("subject_type", row.Code).Delete(); err != nil {
+				return err
+			}
+			if _, err = dao.DataMapping.Ctx(ctx).TX(tx).Where("target_subject_type", row.Code).Delete(); err != nil {
+				return err
+			}
+			// 档案删了以后要清对应源的同步指纹,否则源内容没变时下次同步会直接跳过。
+			for pipelineID := range pipelineSet {
+				var pipeline entity.DataPipeline
+				if err := dao.DataPipeline.Ctx(ctx).Where("id", pipelineID).Fields("source_id").Scan(&pipeline); err != nil {
+					return err
+				}
+				if pipeline.SourceId != "" {
+					clearSyncFingerprint(ctx, pipeline.SourceId)
+				}
+			}
+		}
+		_, err := dao.DataSubjectType.Ctx(ctx).TX(tx).Where("id", id).Delete()
+		return err
+	})
+	return err
 }
 
 func mustJSON(value any) string {

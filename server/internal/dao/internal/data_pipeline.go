@@ -24,8 +24,7 @@ type DataPipelineColumns struct {
 	Id         string //
 	SourceId   string //
 	Name       string //
-	StepsJson  string // 按序执行的字段治理步骤
-	OutputJson string // 治理输出字段、类型和约束
+	ConfigJson string // 治理步骤与输出字段
 	Share      string // 授权范围内是否共享配置
 	CreatedAt  string //
 	UpdatedAt  string //
@@ -40,8 +39,7 @@ var dataPipelineColumns = DataPipelineColumns{
 	Id:         "id",
 	SourceId:   "source_id",
 	Name:       "name",
-	StepsJson:  "steps_json",
-	OutputJson: "output_json",
+	ConfigJson: "config_json",
 	Share:      "share",
 	CreatedAt:  "created_at",
 	UpdatedAt:  "updated_at",

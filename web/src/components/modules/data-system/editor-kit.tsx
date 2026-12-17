@@ -265,23 +265,23 @@ export function outputLabels(
 	const labels = new Map<string, string>();
 	// 用户写的中文名优先:显式命名过的输出,不再按「输入名·槽标签」自动拼。
 	const explicit = new Map<string, string>();
-	for (const field of pipeline?.output.fields ?? []) {
+	for (const field of pipeline?.fields ?? []) {
 		if (field.label) explicit.set(field.key, field.label);
 	}
 	for (const field of sourceFields) labels.set(field.key, field.label);
 	for (const step of pipeline?.steps ?? []) {
-		const operator = operatorMap.get(step.operatorId);
+		const operator = operatorMap.get(step.op);
 		if (!operator) {
-			for (const key of Object.values(step.outputs ?? {})) labels.set(key, labels.get(key) ?? key);
+			for (const key of Object.values(step.out ?? {})) labels.set(key, labels.get(key) ?? key);
 			continue;
 		}
 		const inputLabel = operator.inputs
-			.map((slot) => labels.get(step.inputs[slot.key]) ?? step.inputs[slot.key])
+			.map((slot) => labels.get(step.in?.[slot.key]) ?? step.in?.[slot.key])
 			.filter(Boolean)
 			.join("·");
 		const single = operator.outputs.length === 1;
 		for (const slot of operator.outputs) {
-			const key = step.outputs[slot.key];
+			const key = step.out?.[slot.key];
 			if (!key) continue;
 			labels.set(key, explicit.get(key) ?? (single ? inputLabel || key : `${inputLabel}·${slot.label}`));
 		}

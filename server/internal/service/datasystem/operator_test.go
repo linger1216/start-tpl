@@ -277,7 +277,7 @@ func TestValidatePipelineChecksSlots(t *testing.T) {
 	source := SourceConfig{Excel: &ExcelSource{Sheet: "S", HeaderRow: 1, DataStartRow: 2}, Fields: []SourceField{{Key: "a", Label: "A"}}}
 	output := OutputSchema{Fields: []OutputField{{Key: "a", Type: "text"}}}
 	if err := ValidatePipeline(source, []Step{{OperatorID: ""}}, output); err == nil {
-		t.Fatal("缺少 operatorId 的步骤应被拒绝")
+		t.Fatal("缺少 op 的步骤应被拒绝")
 	}
 	unknown := Step{OperatorID: "nope", Inputs: map[string]string{"value": "a"}, Outputs: map[string]string{"value": "a"}}
 	if err := ValidatePipeline(source, []Step{unknown}, output); err == nil || !strings.Contains(err.Error(), "未知的治理算子") {
