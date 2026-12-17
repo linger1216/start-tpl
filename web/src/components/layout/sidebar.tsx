@@ -8,7 +8,14 @@ import { taskClose } from "#/lib/api/task-close";
 import { APP_SUBTITLE, APP_TITLE } from "#/lib/app-meta";
 import { parseSidebarCollapseMode, SIDEBAR_MODE_CONFIG_KEY, type SidebarCollapseMode } from "#/lib/sidebar-mode";
 import { cn } from "#/lib/utils";
-import { collectNavGroupIds, findNavTrailIn, NAV_ICON_MAP, type NavNode, navNodeContains } from "./nav-config";
+import {
+	collectNavGroupIds,
+	findNavTrailIn,
+	NAV_ICON_MAP,
+	type NavNode,
+	navNodeContains,
+	navToneOf,
+} from "./nav-config";
 import { useNavNodes } from "./nav-data";
 import { SidebarHeader } from "./sidebar-header";
 
@@ -177,6 +184,7 @@ function NavItem({
 	taskDot: boolean;
 }) {
 	const Icon = NAV_ICON_MAP[node.icon] ?? Layers;
+	const tone = navToneOf(node.path ?? node.children?.find((child) => child.path)?.path);
 	const hasChildren = !!node.children?.length;
 	// 折叠态的稳定 key:有 path 用 path,纯分组(没 path)用 name —— 同一棵树内都唯一
 	const nodeId = node.path ?? node.name;
@@ -214,10 +222,7 @@ function NavItem({
 					)}
 				>
 					<Icon
-						className={cn(
-							"size-4 shrink-0 transition-colors duration-150",
-							selfSelected ? "text-primary" : "text-foreground",
-						)}
+						className={cn("size-4 shrink-0 transition-colors duration-150", selfSelected ? "text-primary" : tone.fg)}
 					/>
 					<span
 						className={cn(
@@ -268,12 +273,7 @@ function NavItem({
 					: "text-foreground hover:bg-hover hover:text-foreground",
 			)}
 		>
-			<Icon
-				className={cn(
-					"size-4 shrink-0 transition-colors duration-150",
-					active ? "text-primary" : "text-foreground group-hover/nav:text-foreground",
-				)}
-			/>
+			<Icon className={cn("size-4 shrink-0 transition-colors duration-150", active ? "text-primary" : tone.fg)} />
 			<span className="flex-1 truncate">{node.name}</span>
 			{/* 「我的任务」的红点:有待办动作(被审批 / 被征询)或未读任务通知(@提及…就有) */}
 			{taskDot && node.path === TASK_MENU_PATH ? <MenuDot /> : null}
@@ -350,6 +350,7 @@ function RailItem({
 	taskDot: boolean;
 }) {
 	const Icon = NAV_ICON_MAP[node.icon] ?? Layers;
+	const tone = navToneOf(node.path ?? node.children?.find((child) => child.path)?.path);
 	const own = !!node.path && node.path === activePath;
 	/** 含当前页的分组也要高亮 —— 否则停在子页(/settings/users)时整条栏没有一个亮点 */
 	const active = own || navNodeContains(node, pathname);
@@ -372,7 +373,7 @@ function RailItem({
 					: "text-muted-foreground hover:bg-hover hover:text-foreground",
 			)}
 		>
-			<Icon className="size-4" />
+			<Icon className={cn("size-4", active ? "text-primary" : tone.fg)} />
 			{taskDot && navNodeContains(node, TASK_MENU_PATH) ? (
 				<span aria-hidden className="absolute top-1 right-1 size-1.5 rounded-full bg-destructive" />
 			) : null}

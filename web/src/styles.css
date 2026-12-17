@@ -28,12 +28,12 @@
   --af-warn: #8a6100;
   --af-danger: oklch(0.47 0.13 20);
 
-  /* ── 点缀色谱(6 色相 × 4 角色)─────────────────────────────────────
+  /* ── 点缀色谱(8 色相 × 4 角色)─────────────────────────────────────
      为什么要有这一层:单一蓝强调色在长列表/大密度后台里「能看但不鲜活」。
-     这里给出 6 个**低饱和**色相(oklch chroma 0.086–0.135,约 9%–13% 彩度,
+     这里给出 8 个**低饱和**色相(oklch chroma 0.09–0.12,约 9%–12% 彩度,
      远低于 Material 的 0.18+ 鲜艳档),用来做**有含义的配色编码**而不是装饰:
 
-       ① 指标卡与分类标签 —— 同一张表里的不同口径用不同色相区分;
+       ① 指标卡、导航图标、页面标题图标与分类标签 —— 不同模块/口径用不同色相区分;
        ② 状态强调 —— 与 --success / --warn / --danger 互补,不做告警语义。
 
      每个色相四个角色(务必配对使用):
@@ -49,6 +49,8 @@
   --hue-amber: oklch(0.6 0.11 80);
   --hue-rose: oklch(0.54 0.11 14);
   --hue-emerald: oklch(0.5 0.1 162);
+  --hue-sky: oklch(0.56 0.1 232);
+  --hue-orange: oklch(0.6 0.12 55);
 
   /* 文字态:实体色往墨压一档 —— 纸面上仍满足 4.5:1 */
   --hue-blue-fg: color-mix(in oklab, var(--hue-blue) 88%, var(--ink));
@@ -57,6 +59,8 @@
   --hue-amber-fg: color-mix(in oklab, var(--hue-amber) 78%, var(--ink));
   --hue-rose-fg: color-mix(in oklab, var(--hue-rose) 86%, var(--ink));
   --hue-emerald-fg: color-mix(in oklab, var(--hue-emerald) 84%, var(--ink));
+  --hue-sky-fg: color-mix(in oklab, var(--hue-sky) 85%, var(--ink));
+  --hue-orange-fg: color-mix(in oklab, var(--hue-orange) 80%, var(--ink));
 
   /* 软底 / 描边:统一从实体色与纸面混出来,不写死第二组十六进制 */
   --hue-blue-soft: color-mix(in oklab, var(--hue-blue) 10%, var(--paper-raised));
@@ -65,6 +69,8 @@
   --hue-amber-soft: color-mix(in oklab, var(--hue-amber) 13%, var(--paper-raised));
   --hue-rose-soft: color-mix(in oklab, var(--hue-rose) 10%, var(--paper-raised));
   --hue-emerald-soft: color-mix(in oklab, var(--hue-emerald) 11%, var(--paper-raised));
+  --hue-sky-soft: color-mix(in oklab, var(--hue-sky) 11%, var(--paper-raised));
+  --hue-orange-soft: color-mix(in oklab, var(--hue-orange) 12%, var(--paper-raised));
 
   --hue-blue-line: color-mix(in oklab, var(--hue-blue) 28%, transparent);
   --hue-violet-line: color-mix(in oklab, var(--hue-violet) 28%, transparent);
@@ -72,6 +78,8 @@
   --hue-amber-line: color-mix(in oklab, var(--hue-amber) 32%, transparent);
   --hue-rose-line: color-mix(in oklab, var(--hue-rose) 28%, transparent);
   --hue-emerald-line: color-mix(in oklab, var(--hue-emerald) 30%, transparent);
+  --hue-sky-line: color-mix(in oklab, var(--hue-sky) 29%, transparent);
+  --hue-orange-line: color-mix(in oklab, var(--hue-orange) 31%, transparent);
 
   /* 实心色块上的前景色。浅色模式 = 纸白;深色模式下实体色被提亮,
      前景改用夜墨(见 .dark),组件用 `text-hue-X-on`,不要硬编码 `text-white`。 */
@@ -81,6 +89,8 @@
   --hue-amber-on: var(--paper-raised);
   --hue-rose-on: var(--paper-raised);
   --hue-emerald-on: var(--paper-raised);
+  --hue-sky-on: var(--paper-raised);
+  --hue-orange-on: var(--paper-raised);
 
   /* 细高光边:1px,用于卡片/控件顶部,模拟受光面 */
   --hairline-light: color-mix(in oklab, var(--paper-raised) 70%, transparent);
@@ -186,6 +196,8 @@
   --hue-amber: oklch(0.68 0.11 80);
   --hue-rose: oklch(0.64 0.11 14);
   --hue-emerald: oklch(0.6 0.1 162);
+  --hue-sky: oklch(0.64 0.1 232);
+  --hue-orange: oklch(0.68 0.12 55);
 
   /* 状态字 / 软底:往夜墨压 */
   --success-fg: color-mix(in oklab, var(--success) 55%, var(--ink));
@@ -202,6 +214,8 @@
   --hue-amber-on: var(--paper);
   --hue-rose-on: var(--paper);
   --hue-emerald-on: var(--paper);
+  --hue-sky-on: var(--paper);
+  --hue-orange-on: var(--paper);
 
   --hairline-light: color-mix(in oklab, var(--paper-raised) 10%, transparent);
 
@@ -306,6 +320,16 @@
   --color-hue-emerald-soft: var(--hue-emerald-soft);
   --color-hue-emerald-line: var(--hue-emerald-line);
   --color-hue-emerald-on: var(--hue-emerald-on);
+  --color-hue-sky: var(--hue-sky);
+  --color-hue-sky-fg: var(--hue-sky-fg);
+  --color-hue-sky-soft: var(--hue-sky-soft);
+  --color-hue-sky-line: var(--hue-sky-line);
+  --color-hue-sky-on: var(--hue-sky-on);
+  --color-hue-orange: var(--hue-orange);
+  --color-hue-orange-fg: var(--hue-orange-fg);
+  --color-hue-orange-soft: var(--hue-orange-soft);
+  --color-hue-orange-line: var(--hue-orange-line);
+  --color-hue-orange-on: var(--hue-orange-on);
 
   /* 圆角只有三档角色:2px 小方角 / 6px 控件 / 10px 面板。 */
   --radius-sm: 0.125rem;

@@ -1,10 +1,10 @@
 import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import { useMemo } from "react";
-
-import { findNavNodeIn, NAV_ICON_MAP, type NavNode } from "#/components/layout/nav-config";
+import { findNavNodeIn, NAV_ICON_MAP, type NavNode, navToneOf } from "#/components/layout/nav-config";
 import { useNavNodes } from "#/components/layout/nav-data";
 import { PageHeader } from "#/components/layout/page-header";
+import { cn } from "#/lib/utils";
 
 /**
  * 模块首页(Menu 一级模块的落地页)—— 直接渲染该模块子树里的分组与页面。
@@ -65,18 +65,14 @@ export function ModuleOverview({ path }: { path: string }) {
 
 function NavLink({ node }: { node: NavNode }) {
 	const Icon = NAV_ICON_MAP[node.icon];
+	const tone = navToneOf(node.path);
 	if (!node.path) return null;
 	return (
 		<Link
 			to={node.path}
 			className="group flex items-center gap-3 px-1 py-1.5 text-sm text-foreground/80 transition-colors duration-150 hover:text-foreground"
 		>
-			{Icon && (
-				<Icon
-					className="size-3.5 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-foreground/80"
-					strokeWidth={1.5}
-				/>
-			)}
+			{Icon && <Icon className={cn("size-3.5 shrink-0 transition-opacity", tone.fg)} strokeWidth={1.5} />}
 			<span className="flex-1 truncate">{node.name}</span>
 			<ChevronRight
 				// 常显、不做位移动效:之前是 hover 时从左滑入,鼠标停在边缘会反复触发

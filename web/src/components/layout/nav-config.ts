@@ -111,6 +111,60 @@ export const NAV_ICON_MAP = {
 
 export type NavIcon = keyof typeof NAV_ICON_MAP;
 
+/**
+ * 导航模块点缀色:每个一级模块固定一个低饱和色相,只用于图标/小面积色块。
+ * 类名必须写成完整字面量,否则 Tailwind 扫不到。
+ */
+export type NavTone = { fg: string; soft: string; tile: string };
+
+const NAV_TONE_BLUE: NavTone = {
+	fg: "text-hue-blue-fg",
+	soft: "bg-hue-blue-soft",
+	tile: "bg-hue-blue-soft text-hue-blue-fg",
+};
+const NAV_TONE_ORANGE: NavTone = {
+	fg: "text-hue-orange-fg",
+	soft: "bg-hue-orange-soft",
+	tile: "bg-hue-orange-soft text-hue-orange-fg",
+};
+const NAV_TONE_SKY: NavTone = {
+	fg: "text-hue-sky-fg",
+	soft: "bg-hue-sky-soft",
+	tile: "bg-hue-sky-soft text-hue-sky-fg",
+};
+const NAV_TONE_VIOLET: NavTone = {
+	fg: "text-hue-violet-fg",
+	soft: "bg-hue-violet-soft",
+	tile: "bg-hue-violet-soft text-hue-violet-fg",
+};
+const NAV_TONE_TEAL: NavTone = {
+	fg: "text-hue-teal-fg",
+	soft: "bg-hue-teal-soft",
+	tile: "bg-hue-teal-soft text-hue-teal-fg",
+};
+const NAV_TONE_EMERALD: NavTone = {
+	fg: "text-hue-emerald-fg",
+	soft: "bg-hue-emerald-soft",
+	tile: "bg-hue-emerald-soft text-hue-emerald-fg",
+};
+
+const NAV_TONE_BY_SECTION: Record<string, NavTone> = {
+	"/": NAV_TONE_BLUE,
+	"/notices": NAV_TONE_ORANGE,
+	"/global-eye": NAV_TONE_SKY,
+	"/task-close": NAV_TONE_VIOLET,
+	"/data-system": NAV_TONE_TEAL,
+	"/settings": NAV_TONE_EMERALD,
+};
+
+/** 按路径取模块点缀色;子路由沿用一级模块的颜色。 */
+export function navToneOf(path?: string): NavTone {
+	if (!path || !path.startsWith("/")) return NAV_TONE_BLUE;
+	if (path === "/") return NAV_TONE_BLUE;
+	const section = `/${path.split("/")[1]}`;
+	return NAV_TONE_BY_SECTION[section] ?? NAV_TONE_BLUE;
+}
+
 export type NavNode = {
 	name: string;
 	path?: string;

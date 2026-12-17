@@ -109,7 +109,7 @@ export function NoticePage() {
 				value: unread,
 				description: "点开或「全部已读」都会清掉",
 				Icon: MailOpen,
-				tone: "bg-hue-teal-soft text-hue-teal-fg",
+				tone: "bg-hue-orange-soft text-hue-orange-fg",
 				unit: "条",
 			},
 			{
@@ -118,7 +118,7 @@ export function NoticePage() {
 				value: rows.filter((row) => row.read).length,
 				description: "",
 				Icon: CheckCheck,
-				tone: "bg-secondary text-foreground",
+				tone: "bg-hue-emerald-soft text-hue-emerald-fg",
 				unit: "条",
 			},
 		],

@@ -1,7 +1,10 @@
-import { Info } from "lucide-react";
+import { useLocation } from "@tanstack/react-router";
+import { FileText, Info } from "lucide-react";
 import { useId, useState } from "react";
 import { PageTitle } from "#/components/ui/typography";
 import { cn } from "#/lib/utils";
+import { NAV_ICON_MAP, navToneOf } from "./nav-config";
+import { useNavTrail } from "./nav-data";
 
 /**
  * 标准页面头部 —— 画布纸面 + 底部 1px 分隔,与 DESIGN.md §5.2 一致。
@@ -29,10 +32,20 @@ export function PageHeader({
 	const hasDescription = description !== undefined && description !== null;
 	const descriptionId = useId();
 	const [showInfo, setShowInfo] = useState(false);
+	const { pathname } = useLocation();
+	const trail = useNavTrail(pathname);
+	const currentNode = trail.at(-1);
+	const TitleIcon = currentNode ? (NAV_ICON_MAP[currentNode.icon] ?? FileText) : null;
+	const tone = navToneOf(currentNode?.path ?? pathname);
 	return (
 		<section className={cn("page-head", className)}>
 			<div className="page-head-row">
 				<div className="flex min-w-0 items-start gap-2.5">
+					{TitleIcon ? (
+						<span className={cn("mt-0.5 grid size-8 shrink-0 place-items-center rounded-md", tone.tile)}>
+							<TitleIcon className="size-4" aria-hidden="true" />
+						</span>
+					) : null}
 					{/* 标题走无衬线(--font-heading);不做色相强调条(页头是版记,不是海报) */}
 					<div className="page-title-group">
 						{title && <PageTitle>{title}</PageTitle>}

@@ -187,7 +187,7 @@ export function SettingsSchedulerPage() {
 						value: rows.filter((job) => !job.enabled).length,
 						description: "不会自动领取",
 						Icon: PauseCircle,
-						tone: "bg-secondary text-foreground",
+						tone: "bg-hue-amber-soft text-hue-amber-fg",
 						unit: "项",
 					},
 				]}

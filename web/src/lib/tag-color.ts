@@ -1,5 +1,5 @@
 /**
- * 「点色」公共件:6 个低饱和色相(soft 底 + fg 字)+ 按值稳定哈希选色。
+ * 「点色」公共件:8 个低饱和色相(soft 底 + fg 字)+ 按值稳定哈希选色。
  *
  * 原本 `ui/tag.tsx` 与 `ui/tag-list.tsx` 各自带一份 `RANDOM_PALLETTE` + 哈希函数 —— 同色板
  * 改了不同步会立刻穿帮(整页同一种「随机色」看起来却不随机),哈希口径漂移会导致 SSR 水合
@@ -10,7 +10,7 @@
  * SSR 与重渲染都稳。
  */
 
-/** 6 个低饱和色相 —— 与 DESIGN.md §2 的品牌色分得开,给"分类点色"用 */
+/** 8 个低饱和色相 —— 与 DESIGN.md §1.3 的品牌色分得开,给"分类点色"用 */
 export const RANDOM_PALETTE = [
 	"bg-hue-violet-soft text-hue-violet-fg",
 	"bg-hue-amber-soft text-hue-amber-fg",
@@ -18,6 +18,8 @@ export const RANDOM_PALETTE = [
 	"bg-hue-blue-soft text-hue-blue-fg",
 	"bg-hue-rose-soft text-hue-rose-fg",
 	"bg-hue-teal-soft text-hue-teal-fg",
+	"bg-hue-sky-soft text-hue-sky-fg",
+	"bg-hue-orange-soft text-hue-orange-fg",
 ] as const;
 
 /** 按 key 稳定哈希(31 进制)取下标 —— SSR 水合一致 + 重渲染不跳色 */

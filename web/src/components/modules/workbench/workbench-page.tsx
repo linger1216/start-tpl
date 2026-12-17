@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { BellRing, CalendarClock, CalendarX, ChevronRight, ClipboardList, Inbox, LayoutGrid } from "lucide-react";
+import { NAV_ICON_MAP, navToneOf } from "#/components/layout/nav-config";
 import { useNavNodes } from "#/components/layout/nav-data";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
@@ -10,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
 import { taskClose } from "#/lib/api/task-close";
 import { useTRPC } from "#/lib/api/trpc-compat";
 import { formatLocalMinute } from "#/lib/time";
+import { cn } from "#/lib/utils";
 
 /**
  * 工作台 —— 登录后的落地页。
@@ -67,7 +69,9 @@ export function WorkbenchPage() {
 					<CardHeader>
 						<div className="flex items-center justify-between gap-2">
 							<CardTitle className="flex items-center gap-2">
-								<ClipboardList className="size-4 text-muted-foreground" aria-hidden />
+								<span className="grid size-6 place-items-center rounded-md bg-hue-blue-soft text-hue-blue-fg">
+									<ClipboardList className="size-3.5" aria-hidden />
+								</span>
 								最近任务
 							</CardTitle>
 							<Link to="/task-close" className="text-xs text-primary hover:underline">
@@ -114,7 +118,9 @@ export function WorkbenchPage() {
 					<CardHeader>
 						<div className="flex items-center justify-between gap-2">
 							<CardTitle className="flex items-center gap-2">
-								<Inbox className="size-4 text-muted-foreground" aria-hidden />
+								<span className="grid size-6 place-items-center rounded-md bg-hue-amber-soft text-hue-amber-fg">
+									<Inbox className="size-3.5" aria-hidden />
+								</span>
 								最新通知
 							</CardTitle>
 							<Link to="/notices" className="text-xs text-primary hover:underline">
@@ -161,22 +167,31 @@ export function WorkbenchPage() {
 			<Card>
 				<CardHeader>
 					<CardTitle className="flex items-center gap-2">
-						<LayoutGrid className="size-4 text-muted-foreground" aria-hidden />
+						<span className="grid size-6 place-items-center rounded-md bg-hue-teal-soft text-hue-teal-fg">
+							<LayoutGrid className="size-3.5" aria-hidden />
+						</span>
 						快捷入口
 					</CardTitle>
 				</CardHeader>
 				<CardContent>
 					<div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-						{entries.map((node) => (
-							<Link
-								key={node.path}
-								to={node.path}
-								className="flex items-center justify-between gap-2 rounded-md border border-border px-3 py-2 text-sm transition-colors duration-150 hover:border-border-strong hover:text-primary"
-							>
-								<span className="truncate">{node.name}</span>
-								<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-							</Link>
-						))}
+						{entries.map((node) => {
+							const EntryIcon = NAV_ICON_MAP[node.icon] ?? LayoutGrid;
+							const tone = navToneOf(node.path);
+							return (
+								<Link
+									key={node.path}
+									to={node.path}
+									className="flex items-center gap-2.5 rounded-md border border-border px-3 py-2 text-sm transition-colors duration-150 hover:border-border-strong hover:text-primary"
+								>
+									<span className={cn("grid size-7 shrink-0 place-items-center rounded-md", tone.tile)}>
+										<EntryIcon className="size-3.5" aria-hidden />
+									</span>
+									<span className="min-w-0 flex-1 truncate">{node.name}</span>
+									<ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+								</Link>
+							);
+						})}
 					</div>
 				</CardContent>
 			</Card>
