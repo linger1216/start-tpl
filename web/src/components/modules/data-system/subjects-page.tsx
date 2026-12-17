@@ -67,10 +67,10 @@ function useSubjectTypes() {
 }
 
 type AttributeDraft = {
-	/** 用户写的中文名;新字段的业务键由它自动转拼音。 */
+	/** 用户写的显示名;新字段的业务键由它自动转拼音。 */
 	label: string;
 	key: string;
-	/** 用户改过业务键后,字段名再变也不覆盖它。 */
+	/** 用户改过业务键后,显示名再变也不覆盖它。 */
 	keyEdited?: boolean;
 	type: SubjectAttribute["type"];
 	/** 值按文本编辑,保存时按类型转换。 */
@@ -200,7 +200,7 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 	function saveSubject() {
 		const subjectType = requiredText(basics.subjectType, "主体类型");
 		const defs = fields.map((row) => {
-			const label = requiredText(row.data.label, "字段名");
+			const label = requiredText(row.data.label, "显示名");
 			const key = row.data.key.trim() || pinyinKey(label);
 			return {
 				label,
@@ -214,7 +214,7 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 		});
 		uniqueText(
 			defs.map((def) => def.key),
-			"字段名",
+			"业务键",
 		);
 		const attrs = Object.fromEntries(
 			defs
@@ -293,8 +293,8 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 				label="档案字段"
 				itemLabel="字段"
 				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem_minmax(0,1.4fr)_1.5rem]"
-				header={["字段名", "业务键", "类型", "值"]}
-				hint="字段名用中文;业务键默认按字段名生成,可以改。新增或删除字段会同时改这类主体的字段定义,所有同类档案与清单列一起生效;其他档案里已有的历史值保留为扩展字段。"
+				header={["显示名", "业务键", "类型", "值"]}
+				hint="显示名用中文;业务键默认按显示名生成,可以改。新增或删除字段会同时改这类主体的字段定义,所有同类档案与清单列一起生效;其他档案里已有的历史值保留为扩展字段。"
 				rows={fields}
 				create={emptyAttribute}
 				onChange={setFields}
@@ -302,7 +302,7 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 				render={(field, set) => [
 					<Input
 						key="label"
-						aria-label="字段名"
+						aria-label="显示名"
 						value={field.label}
 						placeholder="如 手机号"
 						onChange={(event) => {
@@ -314,7 +314,7 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 						key="key"
 						aria-label="业务键"
 						value={field.key}
-						placeholder="默认按字段名生成"
+						placeholder="默认按显示名生成"
 						className="font-mono text-xs"
 						onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
 					/>,
@@ -581,7 +581,7 @@ function SubjectTypeCards({
 					</Button>
 				) : null}
 			</div>
-			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 				{types.map((type, index) => (
 					<SubjectTypeCard
 						key={type.type}
@@ -637,7 +637,11 @@ function SubjectTypeCard({
 			title={label}
 			icon={Icon}
 			ariaLabel={`打开${label}的档案清单`}
-			badges={<Tag variant="outline">{count} 份档案</Tag>}
+			badges={
+				<Tag variant="outline" className="border-transparent bg-hue-blue-soft text-hue-blue-fg">
+					{count} 份档案
+				</Tag>
+			}
 			summary={
 				fields.length
 					? fields.map((field) => field.label || field.key).join(" · ")
@@ -696,7 +700,7 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 		const trimmed = requiredText(name, "类型名称");
 		const defs = fields.map(({ data }) => {
 			const label = data.label.trim() || data.key;
-			if (!label) throw new Error("请填写字段名");
+			if (!label) throw new Error("请填写显示名");
 			return {
 				key: data.key.trim() || pinyinKey(label),
 				label,
@@ -707,7 +711,7 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 		});
 		uniqueText(
 			defs.map((field) => field.key),
-			"字段名",
+			"业务键",
 		);
 		save.mutate({ id: type?.id, input: { code: requiredText(code, "类型码"), name: trimmed, fields: defs } });
 	}
@@ -744,8 +748,8 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 				label="固定字段"
 				itemLabel="字段"
 				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6.5rem_5rem_6rem_1.5rem]"
-				header={["字段名", "业务键", "字段类型", "脱敏", ""]}
-				hint="固定字段默认出现在档案清单的列里,也参与搜索。业务键默认按字段名生成,可以改;删除字段只去掉固定列定义,档案里已有的值保留为扩展字段,随时可以再固定回来。"
+				header={["显示名", "业务键", "字段类型", "脱敏", ""]}
+				hint="固定字段默认出现在档案清单的列里,也参与搜索。业务键默认按显示名生成,可以改;删除字段只去掉固定列定义,档案里已有的值保留为扩展字段,随时可以再固定回来。"
 				rows={fields}
 				create={emptyAttribute}
 				onChange={setFields}
@@ -753,7 +757,7 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 				render={(field, set) => [
 					<Input
 						key="n"
-						aria-label="字段名"
+						aria-label="显示名"
 						value={field.label}
 						placeholder="如 房屋编码"
 						onChange={(event) => {
@@ -765,7 +769,7 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 						key="k"
 						aria-label="业务键"
 						value={field.key}
-						placeholder="默认按字段名生成"
+						placeholder="默认按显示名生成"
 						className="font-mono text-xs"
 						onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
 					/>,

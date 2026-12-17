@@ -86,7 +86,7 @@ export function DataOperatorsPage() {
 					</div>
 				) : (
 					<>
-						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 							{rows.map((operator) => (
 								<CatalogCard
 									key={operator.id}
@@ -94,10 +94,14 @@ export function DataOperatorsPage() {
 									icon={operator.outputs.length > 1 ? Waypoints : SlidersHorizontal}
 									badges={
 										<>
-											<Tag variant="outline">
+											<Tag variant="outline" className="border-transparent bg-hue-blue-soft text-hue-blue-fg">
 												{operator.type ? (valueTypes[operator.type] ?? operator.type) : "文本"}
 											</Tag>
-											{operator.outputs.length > 1 ? <Tag variant="outline">多输出</Tag> : null}
+											{operator.outputs.length > 1 ? (
+												<Tag variant="outline" className="border-transparent bg-hue-violet-soft text-hue-violet-fg">
+													多输出
+												</Tag>
+											) : null}
 										</>
 									}
 									summary={operator.summary}

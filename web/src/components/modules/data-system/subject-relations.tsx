@@ -189,7 +189,7 @@ function RelationTree({
 	if (related.length === 0) {
 		return (
 			<section className="rounded-md border border-dashed border-border-strong px-3 py-2 text-sm text-muted-foreground">
-				暂无关联档案 —— 两份档案有同名字段(业务键或中文名相同)且取值相同、非空时,这里会自动连起来。
+				暂无关联档案 —— 两份档案有同名字段(业务键或显示名相同)且取值相同、非空时,这里会自动连起来。
 			</section>
 		);
 	}
@@ -257,7 +257,7 @@ function RelationTree({
 			</div>
 			<p className="flex items-center gap-1 text-xs text-muted-foreground">
 				<Table2 className="size-3 shrink-0" aria-hidden="true" />
-				关联规则:两份档案有同名字段(业务键或中文名相同)且取值相同、非空,即自动建立关联。
+				关联规则:两份档案有同名字段(业务键或显示名相同)且取值相同、非空,即自动建立关联。
 			</p>
 		</section>
 	);

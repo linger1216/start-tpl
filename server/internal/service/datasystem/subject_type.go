@@ -253,14 +253,14 @@ func DeleteSubjectType(ctx context.Context, actor Actor, id string, opts DeleteO
 				}
 			}
 			if len(subjectIDs) > 0 || len(mappingIDs) > 0 {
-				linkModel := dao.DataSubjectRecordLink.Ctx(ctx).TX(tx)
+				linkModel := dao.DataSubjectLink.Ctx(ctx).TX(tx)
 				if len(subjectIDs) > 0 {
 					if _, err = linkModel.WhereIn("subject_id", subjectIDs).Unscoped().Delete(); err != nil {
 						return err
 					}
 				}
 				if len(mappingIDs) > 0 {
-					if _, err = dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).WhereIn("mapping_id", mappingIDs).Unscoped().Delete(); err != nil {
+					if _, err = dao.DataSubjectLink.Ctx(ctx).TX(tx).WhereIn("mapping_id", mappingIDs).Unscoped().Delete(); err != nil {
 						return err
 					}
 				}

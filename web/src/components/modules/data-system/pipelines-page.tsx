@@ -71,7 +71,7 @@ import {
 import { PipelineImportDialog } from "./import-dialog";
 import { type DataEditorProps, DataResourcePage, DataStatus } from "./resource-page";
 
-/** 一行里可以引用的输入:源字段表头 + 前面各行产出的中文名。 */
+/** 一行里可以引用的输入:源字段表头 + 前面各行产出的显示名。 */
 function inputOptions(
 	rows: RuleRow<StepDraft>[],
 	sourceFields: SourceField[],
@@ -189,7 +189,7 @@ function StepPreviewPanel({
 	/** 到本行为止的扁平步骤 */
 	steps: GovernanceStep[];
 	sourceFields: SourceField[];
-	/** 末算子输出槽 → 用户写的中文名 */
+	/** 末算子输出槽 → 用户写的显示名 */
 	outputNames: Record<string, string>;
 	operatorMap: Map<string, OperatorDef>;
 }) {
@@ -421,7 +421,7 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 					step.in[slot] = key;
 				}
 				const keys = Object.values(step.out);
-				if (keys.some((key) => !key.trim())) throw new Error(`第 ${index + 1} 步请填写输出中文名`);
+				if (keys.some((key) => !key.trim())) throw new Error(`第 ${index + 1} 步请填写输出显示名`);
 				for (const key of keys) available.add(key);
 				payloadSteps.push(step);
 			}
@@ -438,8 +438,8 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 				const key = draft.outputs[slot.key]?.trim();
 				if (!key || seen.has(key)) continue;
 				seen.add(key);
-				// 原地修改沿用源字段的中文名;新字段用用户写的中文名。label 落库后,
-				// 自动建档的档案字段才能显示中文,而不是业务键。
+				// 原地修改沿用源字段的显示名;新字段用用户写的显示名。label 落库后,
+				// 自动建档的档案字段才能显示显示名,而不是业务键。
 				const typed = inPlaceEnabled(draft, operatorMap) ? "" : (draft.names[slot.key]?.trim() ?? "");
 				const label = typed || sourceFields.find((field) => field.key === draft.field)?.label || "";
 				fields.push({ key, type: draft.type, ...(label ? { label } : {}) });
@@ -464,7 +464,7 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑数据治理" : "新建数据治理"}
-			description="一行治理一个源字段:先选源字段，再按顺序选算子（可拖拽把手调次序）。默认原地修改，改成新字段时填中文名，会自动转成拼音业务键。"
+			description="一行治理一个源字段:先选源字段，再按顺序选算子（可拖拽把手调次序）。默认原地修改，改成新字段时填显示名，会自动转成拼音业务键。"
 			onSubmit={savePipeline}
 			className="sm:max-w-4xl"
 		>
@@ -849,7 +849,7 @@ function StepCard({
 						title={inPlace ? "取消原地修改,改为产出新字段" : "原地修改:结果写回源字段"}
 						disabled={!allChainable || !draft.field}
 						onClick={() => {
-							// 关掉原地修改时,输出业务键得让位给用户填的中文名,否则会留着源字段键。
+							// 关掉原地修改时,输出业务键得让位给用户填的显示名,否则会留着源字段键。
 							if (inPlace) {
 								const outputs = Object.fromEntries(Object.keys(draft.outputs).map((slot) => [slot, ""]));
 								set({ ...draft, inPlace: false, outputs });
@@ -879,9 +879,9 @@ function StepCard({
 								<span key={slot.key} className="flex min-w-0 items-center gap-1">
 									{multiOutput ? <span className="shrink-0 text-xs text-muted-foreground">{slot.label}</span> : null}
 									<Input
-										aria-label={`步骤 ${index + 1} 输出·${slot.label}的中文名`}
+										aria-label={`步骤 ${index + 1} 输出·${slot.label}的显示名`}
 										className="h-7 w-32 min-w-0 text-xs"
-										placeholder="中文名"
+										placeholder="显示名"
 										value={draft.names[slot.key] ?? ""}
 										onChange={(event) => {
 											const label = event.target.value;
@@ -1082,7 +1082,14 @@ export function DataPipelinesPage({ openId, createId }: { openId?: string; creat
 					badges: (row) => (
 						<>
 							<DataStatus value={row.status} />
-							<Tag variant="outline">{row.share === 1 ? "已共享" : "私有"}</Tag>
+							<Tag
+								variant="outline"
+								className={
+									row.share === 1 ? "border-transparent bg-hue-blue-soft text-hue-blue-fg" : "text-muted-foreground"
+								}
+							>
+								{row.share === 1 ? "已共享" : "私有"}
+							</Tag>
 						</>
 					),
 					summary: (row) => {

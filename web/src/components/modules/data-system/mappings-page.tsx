@@ -111,7 +111,7 @@ function SubjectFieldDialog({
 	});
 
 	function submit() {
-		const cleanLabel = requiredText(label, "字段名");
+		const cleanLabel = requiredText(label, "显示名");
 		const cleanKey = key.trim() || pinyinKey(cleanLabel);
 		if (!cleanKey) throw new Error("请填写业务键");
 		if (subjectType.fields.some((field) => field.key === cleanKey)) {
@@ -144,10 +144,10 @@ function SubjectFieldDialog({
 			onSubmit={submit}
 			className="sm:max-w-lg"
 		>
-			<DetailRow label="字段名" htmlFor="mapping-subject-field-label">
+			<DetailRow label="显示名" htmlFor="mapping-subject-field-label">
 				<Input
 					id="mapping-subject-field-label"
-					aria-label="字段名"
+					aria-label="显示名"
 					value={label}
 					maxLength={128}
 					placeholder="如 手机号"
@@ -158,13 +158,13 @@ function SubjectFieldDialog({
 					}}
 				/>
 			</DetailRow>
-			<DetailRow label="业务键" htmlFor="mapping-subject-field-key" hint="默认按字段名生成；保存后作为主体字段的键。">
+			<DetailRow label="业务键" htmlFor="mapping-subject-field-key" hint="默认按显示名生成；保存后作为主体字段的键。">
 				<Input
 					id="mapping-subject-field-key"
 					aria-label="业务键"
 					value={key}
 					maxLength={128}
-					placeholder="默认按字段名生成"
+					placeholder="默认按显示名生成"
 					className="font-mono text-xs"
 					onChange={(event) => {
 						setKey(event.target.value);
@@ -938,7 +938,7 @@ function WriteModeHelpDialog({ open, onOpenChange }: { open: boolean; onOpenChan
 function MappingDetails({ record }: { record: DataMapping }) {
 	const subjectTypes = useQuery(dataApi.subjectTypes.all.queryOptions());
 	const subjectTypeLabel = new Map((subjectTypes.data ?? []).map((item) => [item.type, item.label || item.type]));
-	// 主体字段也显示中文名:档案字段的定义里有 label,查不到再退回业务键。
+	// 主体字段也显示显示名:档案字段的定义里有 label,查不到再退回业务键。
 	const subjectFieldLabels = new Map(
 		(subjectTypes.data ?? [])
 			.filter((item) => item.type === record.targetSubjectType)
@@ -1042,7 +1042,16 @@ export function DataMappingsPage({ openId, createId }: { openId?: string; create
 				badges: (row) => (
 					<>
 						<DataStatus value={row.status} />
-						<Tag variant="outline">{row.mapping.mode === "link" ? "仅关联记录" : "复制字段"}</Tag>
+						<Tag
+							variant="outline"
+							className={
+								row.mapping.mode === "link"
+									? "border-transparent bg-hue-violet-soft text-hue-violet-fg"
+									: "border-transparent bg-hue-blue-soft text-hue-blue-fg"
+							}
+						>
+							{row.mapping.mode === "link" ? "仅关联记录" : "复制字段"}
+						</Tag>
 					</>
 				),
 				summary: (row) => {

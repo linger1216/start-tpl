@@ -9,9 +9,9 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 )
 
-// DataSubjectRecordLink is the golang structure of table data_subject_record_link for DAO operations like Where/Data.
-type DataSubjectRecordLink struct {
-	g.Meta      `orm:"table:data_subject_record_link, do:true"`
+// DataSubjectLink is the golang structure of table data_subject_link for DAO operations like Where/Data.
+type DataSubjectLink struct {
+	g.Meta      `orm:"table:data_subject_link, do:true"`
 	Id          any         //
 	SubjectId   any         //
 	RawRecordId any         //

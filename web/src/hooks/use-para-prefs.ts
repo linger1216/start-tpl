@@ -129,12 +129,14 @@ export function useColumnPrefs<TRow extends TableRowData>(
 		const currentIds = table.getAllLeafColumns().map((column) => column.id);
 		// 保存的顺序只决定「**已知列之间**的相对次序」;新列(没有记录的)要回到它在**代码里的声明位置**,
 		// 不能一律追加到末尾 —— 否则新加的勾选列会跑到最后一列去(实测踩到)。
-		const savedKnown = mine.order.filter((id) => currentIds.includes(id));
+		const order = Array.isArray(mine.order) ? mine.order : [];
+		const hidden = Array.isArray(mine.hidden) ? mine.hidden : [];
+		const savedKnown = order.filter((id) => currentIds.includes(id));
 		const knownSlots = currentIds.filter((id) => savedKnown.includes(id));
 		const merged = currentIds.map((id) => (savedKnown.includes(id) ? savedKnown[knownSlots.indexOf(id)] : id));
 		table.setColumnOrder(merged);
 		// 传空对象 = 全部可见(把上一次渲染残留的隐藏态清掉)
-		table.setColumnVisibility(Object.fromEntries((mine.hidden ?? []).map((id) => [id, false])));
+		table.setColumnVisibility(Object.fromEntries(hidden.map((id) => [id, false])));
 		table.setColumnSizing(mine.sizing ?? {});
 	}, [raw, parsed, pageKey]);
 
@@ -144,7 +146,10 @@ export function useColumnPrefs<TRow extends TableRowData>(
 		[parsed, persistRecord, pageKey],
 	);
 	const persistSizing = useCallback(
-		(sizing: Record<string, number>) => persistRecord({ ...(parsed[pageKey] ?? {}), sizing }, pageKey),
+		(sizing: Record<string, number>) => {
+			const current = parsed[pageKey] ?? { order: [], hidden: [] };
+			persistRecord({ ...current, order: current.order ?? [], hidden: current.hidden ?? [], sizing }, pageKey);
+		},
 		[parsed, persistRecord, pageKey],
 	);
 

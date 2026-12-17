@@ -8,8 +8,8 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 )
 
-// DataSourceSyncRun is the golang structure for table data_source_sync_run.
-type DataSourceSyncRun struct {
+// DataLog is the golang structure for table data_log.
+type DataLog struct {
 	Id              string      `json:"id"              orm:"id"               ` //
 	SourceId        string      `json:"sourceId"        orm:"source_id"        ` //
 	MappingId       string      `json:"mappingId"       orm:"mapping_id"       ` //

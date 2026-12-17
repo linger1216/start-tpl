@@ -92,6 +92,7 @@ export function DataEditorDialog({
 	children,
 	aside,
 	className,
+	bodyClassName,
 }: {
 	title: string;
 	description?: string;
@@ -104,6 +105,8 @@ export function DataEditorDialog({
 	aside?: ReactNode;
 	/** 弹窗宽度;列多的表单(如治理步骤)可以要更宽的弹窗 */
 	className?: string;
+	/** 内容区附加类(如更紧凑的纵向间距);默认 space-y-3 */
+	bodyClassName?: string;
 }) {
 	const [validationError, setValidationError] = useState<string | null>(null);
 	return (
@@ -127,7 +130,7 @@ export function DataEditorDialog({
 							}
 						}}
 					>
-						<DialogBody className="space-y-3 pr-1">
+						<DialogBody className={cn("space-y-3 pr-1", bodyClassName)}>
 							{children}
 							{validationError || error ? (
 								<p role="alert" className="text-sm text-destructive">
@@ -263,7 +266,7 @@ export function outputLabels(
 	operatorMap: Map<string, OperatorDef>,
 ) {
 	const labels = new Map<string, string>();
-	// 用户写的中文名优先:显式命名过的输出,不再按「输入名·槽标签」自动拼。
+	// 用户写的显示名优先:显式命名过的输出,不再按「输入名·槽标签」自动拼。
 	const explicit = new Map<string, string>();
 	for (const field of pipeline?.fields ?? []) {
 		if (field.label) explicit.set(field.key, field.label);

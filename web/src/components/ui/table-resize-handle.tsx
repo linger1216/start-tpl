@@ -80,8 +80,9 @@ export function TableResizeHandle({
 			title="拖拽调整列宽;双击重置"
 			onPointerDown={handlePointerDown}
 			onDoubleClick={handleDoubleClick}
-			className="absolute top-0 right-0 z-10 h-full w-1 cursor-col-resize touch-none bg-transparent
-			select-none appearance-none border-0 p-0 transition-[background-color,border-color] hover:border-primary hover:bg-primary/15 active:border-primary active:bg-primary/15"
+			className="group absolute top-0 right-0 z-10 h-full w-2 cursor-col-resize touch-none appearance-none border-0 bg-transparent p-0 select-none
+			after:absolute after:inset-y-1.5 after:right-0 after:w-px after:rounded-full after:bg-border-strong/70 after:transition-colors
+			transition-colors hover:bg-primary/10 hover:after:bg-primary active:bg-primary/15 active:after:bg-primary focus-visible:after:bg-primary"
 		/>
 	);
 }

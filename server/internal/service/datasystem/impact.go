@@ -92,14 +92,14 @@ func PreviewDeleteImpact(ctx context.Context, actor Actor, target string, ids []
 		if err := appendCountEffect(ctx, &result, "data_raw", "原始数据", "delete", dao.DataRaw.Ctx(ctx).WhereIn("source_id", ids)); err != nil {
 			return DeleteImpact{}, err
 		}
-		if err := appendCountEffect(ctx, &result, "data_source_sync_run", "同步记录", "delete", dao.DataSourceSyncRun.Ctx(ctx).WhereIn("source_id", ids)); err != nil {
+		if err := appendCountEffect(ctx, &result, "data_log", "数据日志", "delete", dao.DataLog.Ctx(ctx).WhereIn("source_id", ids)); err != nil {
 			return DeleteImpact{}, err
 		}
-		if n, err := dao.DataSubjectRecordLink.Ctx(ctx).WhereIn("source_id", ids).Count(); err != nil {
+		if n, err := dao.DataSubjectLink.Ctx(ctx).WhereIn("source_id", ids).Count(); err != nil {
 			return DeleteImpact{}, err
 		} else if n > 0 {
 			result.Effects = append(result.Effects, DeleteImpactEffect{
-				Kind: "subject_record_link", Label: "档案关联记录", Action: "delete", Count: n,
+				Kind: "subject_link", Label: "档案关联记录", Action: "delete", Count: n,
 			})
 		}
 		if actor.Admin {
@@ -137,11 +137,11 @@ func PreviewDeleteImpact(ctx context.Context, actor Actor, target string, ids []
 			for _, row := range mappings {
 				mappingIDs = append(mappingIDs, row.Id)
 			}
-			if n, err := dao.DataSubjectRecordLink.Ctx(ctx).WhereIn("mapping_id", mappingIDs).Count(); err != nil {
+			if n, err := dao.DataSubjectLink.Ctx(ctx).WhereIn("mapping_id", mappingIDs).Count(); err != nil {
 				return DeleteImpact{}, err
 			} else if n > 0 {
 				result.Effects = append(result.Effects, DeleteImpactEffect{
-					Kind: "subject_record_link", Label: "档案关联记录", Action: "delete", Count: n,
+					Kind: "subject_link", Label: "档案关联记录", Action: "delete", Count: n,
 				})
 			}
 		}
@@ -257,13 +257,13 @@ func appendCountEffect(ctx context.Context, result *DeleteImpact, kind, label, a
 }
 
 func appendLinkEffectByColumn(ctx context.Context, result *DeleteImpact, column string, ids []string) error {
-	count, err := dao.DataSubjectRecordLink.Ctx(ctx).WhereIn(column, ids).Count()
+	count, err := dao.DataSubjectLink.Ctx(ctx).WhereIn(column, ids).Count()
 	if err != nil {
 		return err
 	}
 	if count > 0 {
 		result.Effects = append(result.Effects, DeleteImpactEffect{
-			Kind: "subject_record_link", Label: "档案关联记录", Action: "delete", Count: count,
+			Kind: "subject_link", Label: "档案关联记录", Action: "delete", Count: count,
 		})
 	}
 	return nil

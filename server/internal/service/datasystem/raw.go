@@ -132,7 +132,7 @@ func RemoveRawRecords(ctx context.Context, actor Actor, ids []string) (int, erro
 	if err != nil || removed == 0 {
 		return removed, err
 	}
-	if _, err = dao.DataSubjectRecordLink.Ctx(ctx).WhereIn("raw_record_id", ids).Unscoped().Delete(); err != nil {
+	if _, err = dao.DataSubjectLink.Ctx(ctx).WhereIn("raw_record_id", ids).Unscoped().Delete(); err != nil {
 		return 0, err
 	}
 	return removed, nil
@@ -172,7 +172,7 @@ func ImportRawRecords(ctx context.Context, actor Actor, sourceID, fileName, cont
 					return err
 				}
 				result.Replaced = count
-				if err = deleteSourceRecordLinks(ctx, tx, sourceID); err != nil {
+				if err = deleteSourceSubjectLinks(ctx, tx, sourceID); err != nil {
 					return err
 				}
 				if _, err = dao.DataRaw.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Delete(); err != nil {

@@ -239,7 +239,7 @@ func SaveMapping(ctx context.Context, actor Actor, item Mapping) (Mapping, error
 	if item.Status != 1 ||
 		(previous.ID != "" && mappingMode(previous.Mapping) == mappingModeLink && mappingMode(item.Mapping) != mappingModeLink) {
 		// 停用或改成复制字段后,这条映射不再产生关联,旧关联一并清掉。
-		if _, cleanupErr := dao.DataSubjectRecordLink.Ctx(ctx).Where("mapping_id", item.ID).Unscoped().Delete(); cleanupErr != nil {
+		if _, cleanupErr := dao.DataSubjectLink.Ctx(ctx).Where("mapping_id", item.ID).Unscoped().Delete(); cleanupErr != nil {
 			return Mapping{}, cleanupErr
 		}
 	}
@@ -357,18 +357,18 @@ func RemoveSources(ctx context.Context, actor Actor, ids []string, opts DeleteOp
 		if err != nil {
 			return err
 		}
-		if _, err = dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).WhereIn("source_id", ids).Unscoped().Delete(); err != nil {
+		if _, err = dao.DataSubjectLink.Ctx(ctx).TX(tx).WhereIn("source_id", ids).Unscoped().Delete(); err != nil {
 			return err
 		}
 		if _, err = dao.DataRaw.Ctx(ctx).TX(tx).WhereIn("source_id", ids).Delete(); err != nil {
 			return err
 		}
-		if _, err = dao.DataSourceSyncRun.Ctx(ctx).TX(tx).WhereIn("source_id", ids).Delete(); err != nil {
+		if _, err = dao.DataLog.Ctx(ctx).TX(tx).WhereIn("source_id", ids).Delete(); err != nil {
 			return err
 		}
 		if canCascadeDelete(opts) && len(pipelines) > 0 {
 			if len(mappingIDs) > 0 {
-				if _, err = dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).WhereIn("mapping_id", mappingIDs).Unscoped().Delete(); err != nil {
+				if _, err = dao.DataSubjectLink.Ctx(ctx).TX(tx).WhereIn("mapping_id", mappingIDs).Unscoped().Delete(); err != nil {
 					return err
 				}
 			}
@@ -426,7 +426,7 @@ func RemovePipelines(ctx context.Context, actor Actor, ids []string, opts Delete
 			for _, row := range mappings {
 				mappingIDs = append(mappingIDs, row.Id)
 			}
-			if _, err := dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).WhereIn("mapping_id", mappingIDs).Unscoped().Delete(); err != nil {
+			if _, err := dao.DataSubjectLink.Ctx(ctx).TX(tx).WhereIn("mapping_id", mappingIDs).Unscoped().Delete(); err != nil {
 				return err
 			}
 			if _, err := dao.DataMapping.Ctx(ctx).TX(tx).WhereIn("pipeline_id", ids).Delete(); err != nil {
@@ -470,7 +470,7 @@ func RemoveMappings(ctx context.Context, actor Actor, ids []string) (int, error)
 			return nil
 		}
 		// 关联是映射算出来的派生数据,映射没了就不该继续挂在档案上。
-		_, err = dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).WhereIn("mapping_id", ids).Unscoped().Delete()
+		_, err = dao.DataSubjectLink.Ctx(ctx).TX(tx).WhereIn("mapping_id", ids).Unscoped().Delete()
 		return err
 	})
 	if err != nil {

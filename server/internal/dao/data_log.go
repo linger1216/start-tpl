@@ -8,15 +8,15 @@ import (
 	"stacktpl/server/internal/dao/internal"
 )
 
-// dataSubjectRecordLinkDao is the data access object for the table data_subject_record_link.
+// dataLogDao is the data access object for the table data_log.
 // You can define custom methods on it to extend its functionality as needed.
-type dataSubjectRecordLinkDao struct {
-	*internal.DataSubjectRecordLinkDao
+type dataLogDao struct {
+	*internal.DataLogDao
 }
 
 var (
-	// DataSubjectRecordLink is a globally accessible object for table data_subject_record_link operations.
-	DataSubjectRecordLink = dataSubjectRecordLinkDao{internal.NewDataSubjectRecordLinkDao()}
+	// DataLog is a globally accessible object for table data_log operations.
+	DataLog = dataLogDao{internal.NewDataLogDao()}
 )
 
 // Add your custom methods and functionality below.

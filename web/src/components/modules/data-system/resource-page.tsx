@@ -358,7 +358,7 @@ export function DataResourcePage<T extends Row, TInput>({
 						</div>
 					) : (
 						<>
-							<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+							<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 								{rows.map((row) => (
 									<CatalogCard
 										key={row.id}
@@ -497,7 +497,15 @@ export function DataResourcePage<T extends Row, TInput>({
 }
 
 export function DataStatus({ value }: { value: 0 | 1 }) {
-	return <Tag variant={value === 1 ? "outline" : "secondary"}>{value === 1 ? "启用" : "停用"}</Tag>;
+	return value === 1 ? (
+		<Tag variant="outline" className="border-transparent bg-hue-teal-soft text-hue-teal-fg">
+			启用
+		</Tag>
+	) : (
+		<Tag variant="outline" className="text-muted-foreground">
+			停用
+		</Tag>
+	);
 }
 
 /** URL 里的类型值可能已经不存在,下拉只认当前选项;不认时显示「全部类型」。 */

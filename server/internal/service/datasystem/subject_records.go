@@ -24,14 +24,14 @@ func ListSubjectRecords(ctx context.Context, actor Actor, subjectID string, page
 		pageSize = 100
 	}
 	visible := visibleSources(ctx, actor).Fields("id")
-	base := dao.DataSubjectRecordLink.Ctx(ctx).
+	base := dao.DataSubjectLink.Ctx(ctx).
 		Where("subject_id", subjectID).Where("status", 1).WhereIn("source_id", visible)
 	total, err := base.Count()
 	if err != nil {
 		return nil, 0, err
 	}
-	var links []entity.DataSubjectRecordLink
-	if err = dao.DataSubjectRecordLink.Ctx(ctx).
+	var links []entity.DataSubjectLink
+	if err = dao.DataSubjectLink.Ctx(ctx).
 		Where("subject_id", subjectID).Where("status", 1).WhereIn("source_id", visible).
 		OrderDesc("created_at").OrderDesc("id").
 		Page(page, pageSize).Scan(&links); err != nil {

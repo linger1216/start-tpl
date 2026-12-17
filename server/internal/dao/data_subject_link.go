@@ -8,15 +8,15 @@ import (
 	"stacktpl/server/internal/dao/internal"
 )
 
-// dataSourceSyncRunDao is the data access object for the table data_source_sync_run.
+// dataSubjectLinkDao is the data access object for the table data_subject_link.
 // You can define custom methods on it to extend its functionality as needed.
-type dataSourceSyncRunDao struct {
-	*internal.DataSourceSyncRunDao
+type dataSubjectLinkDao struct {
+	*internal.DataSubjectLinkDao
 }
 
 var (
-	// DataSourceSyncRun is a globally accessible object for table data_source_sync_run operations.
-	DataSourceSyncRun = dataSourceSyncRunDao{internal.NewDataSourceSyncRunDao()}
+	// DataSubjectLink is a globally accessible object for table data_subject_link operations.
+	DataSubjectLink = dataSubjectLinkDao{internal.NewDataSubjectLinkDao()}
 )
 
 // Add your custom methods and functionality below.

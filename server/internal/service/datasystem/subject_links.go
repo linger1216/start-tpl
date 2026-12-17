@@ -10,18 +10,18 @@ import (
 	"stacktpl/server/internal/model/do"
 )
 
-// replaceSubjectRecordLinks 用本批算出的关联替换这些原始记录上的旧关联。
+// replaceSubjectLinks 用本批算出的关联替换这些原始记录上的旧关联。
 // 只动当前这批 raw record 与当前映射,增量同步不会碰窗口外已有关联。
-func replaceSubjectRecordLinks(ctx context.Context, tx gdb.TX, actor Actor, mappingIDs, rawIDs []string, links []RecordLink) error {
+func replaceSubjectLinks(ctx context.Context, tx gdb.TX, actor Actor, mappingIDs, rawIDs []string, links []RecordLink) error {
 	if len(rawIDs) == 0 || len(mappingIDs) == 0 {
 		return nil
 	}
-	if _, err := dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).
+	if _, err := dao.DataSubjectLink.Ctx(ctx).TX(tx).
 		WhereIn("mapping_id", mappingIDs).WhereIn("raw_record_id", rawIDs).Unscoped().Delete(); err != nil {
 		return err
 	}
 	for _, link := range links {
-		_, err := dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).Data(do.DataSubjectRecordLink{
+		_, err := dao.DataSubjectLink.Ctx(ctx).TX(tx).Data(do.DataSubjectLink{
 			Id: ids.New(), SubjectId: link.SubjectID, RawRecordId: link.RawRecordID,
 			SourceId: link.SourceID, MappingId: link.MappingID,
 			Status: 1, CreatedBy: actor.ID, UpdatedBy: actor.ID,
@@ -33,9 +33,9 @@ func replaceSubjectRecordLinks(ctx context.Context, tx gdb.TX, actor Actor, mapp
 	return nil
 }
 
-// deleteSourceRecordLinks 清掉一个数据源的全部关联;整表替换原始记录时用。
-func deleteSourceRecordLinks(ctx context.Context, tx gdb.TX, sourceID string) error {
-	_, err := dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Delete()
+// deleteSourceSubjectLinks 清掉一个数据源的全部关联;整表替换原始记录时用。
+func deleteSourceSubjectLinks(ctx context.Context, tx gdb.TX, sourceID string) error {
+	_, err := dao.DataSubjectLink.Ctx(ctx).TX(tx).Where("source_id", sourceID).Unscoped().Delete()
 	return err
 }
 
@@ -44,7 +44,7 @@ func deleteRawRecordLinks(ctx context.Context, tx gdb.TX, rawIDs []string) error
 	if len(rawIDs) == 0 {
 		return nil
 	}
-	_, err := dao.DataSubjectRecordLink.Ctx(ctx).TX(tx).WhereIn("raw_record_id", rawIDs).Unscoped().Delete()
+	_, err := dao.DataSubjectLink.Ctx(ctx).TX(tx).WhereIn("raw_record_id", rawIDs).Unscoped().Delete()
 	return err
 }
 

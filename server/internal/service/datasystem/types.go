@@ -18,6 +18,9 @@ const (
 	SyncStatusRunning = datasystem.SyncStatusRunning
 	SyncStatusSuccess = datasystem.SyncStatusSuccess
 	SyncStatusFailed  = datasystem.SyncStatusFailed
+
+	SourceHealthHealthy   = datasystem.SourceHealthHealthy
+	SourceHealthUnhealthy = datasystem.SourceHealthUnhealthy
 )
 
 type (

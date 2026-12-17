@@ -21,6 +21,22 @@ const TYPE_LABELS: Record<SourceType, string> = {
 	database: "数据库表",
 };
 
+/** 数据源健康标签:定时检查后写入,未检查显示「未检测」。 */
+function SourceHealthTag({ status }: { status?: string }) {
+	const label = status === "healthy" ? "健康" : status === "unhealthy" ? "不健康" : "未检测";
+	const toneClass =
+		status === "healthy"
+			? "border-transparent bg-hue-teal-soft text-hue-teal-fg"
+			: status === "unhealthy"
+				? "border-transparent bg-destructive/10 text-destructive"
+				: "text-muted-foreground";
+	return (
+		<Tag variant="outline" className={`px-1.5 text-xs ${toneClass}`}>
+			{label}
+		</Tag>
+	);
+}
+
 /**
  * 数据源详情(只读)。
  *
@@ -44,6 +60,19 @@ function SourceDetails({ record }: { record: DataSource }) {
 					</Tag>
 				</DetailRow>
 				<DetailRow label="共享范围">{record.share === 1 ? "已共享" : "私有"}</DetailRow>
+				{type !== "excel" ? (
+					<DetailRow label="健康状态">
+						<span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+							<SourceHealthTag status={record.healthStatus} />
+							{record.healthCheckedAt ? (
+								<span className="text-muted-foreground">最近检查 {formatLocalMinute(record.healthCheckedAt)}</span>
+							) : (
+								<span className="text-muted-foreground">尚未检查</span>
+							)}
+						</span>
+					</DetailRow>
+				) : null}
+				{type !== "excel" && record.healthError ? <DetailRow label="检查失败">{record.healthError}</DetailRow> : null}
 				{type === "excel" ? (
 					<DetailRow label="读取位置">
 						<span className="flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -353,7 +382,19 @@ export function DataSourcesPage({ openId }: { openId?: string }) {
 				badges: (row) => (
 					<>
 						<DataStatus value={row.status} />
-						<Tag variant="outline">{TYPE_LABELS[row.sourceType] ?? row.sourceType}</Tag>
+						<Tag
+							variant="outline"
+							className={
+								row.sourceType === "excel"
+									? "border-transparent bg-hue-emerald-soft text-hue-emerald-fg"
+									: row.sourceType === "http"
+										? "border-transparent bg-hue-violet-soft text-hue-violet-fg"
+										: "border-transparent bg-hue-blue-soft text-hue-blue-fg"
+							}
+						>
+							{TYPE_LABELS[row.sourceType] ?? row.sourceType}
+						</Tag>
+						{row.sourceType !== "excel" ? <SourceHealthTag status={row.healthStatus} /> : null}
 					</>
 				),
 				summary: (row) => sourceEndpoint(row),
@@ -399,6 +440,16 @@ export function DataSourcesPage({ openId }: { openId?: string }) {
 					key: "sourceType",
 					label: "对接方式",
 					render: (row) => TYPE_LABELS[row.sourceType] ?? row.sourceType,
+				},
+				{
+					key: "health",
+					label: "健康状态",
+					render: (row) =>
+						row.sourceType === "excel" ? (
+							<span className="text-xs text-muted-foreground">不检查</span>
+						) : (
+							<SourceHealthTag status={row.healthStatus} />
+						),
 				},
 				{ key: "fields", label: "有效列", render: (row) => row.config.fields.length },
 				{

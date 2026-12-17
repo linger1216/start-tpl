@@ -245,7 +245,7 @@ func RemoveSubjects(ctx context.Context, ids []string) (int, error) {
 	if err != nil || removed == 0 {
 		return removed, err
 	}
-	if _, err = dao.DataSubjectRecordLink.Ctx(ctx).WhereIn("subject_id", ids).Unscoped().Delete(); err != nil {
+	if _, err = dao.DataSubjectLink.Ctx(ctx).WhereIn("subject_id", ids).Unscoped().Delete(); err != nil {
 		return 0, err
 	}
 	return removed, nil

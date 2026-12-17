@@ -8,8 +8,8 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 )
 
-// DataSubjectRecordLink is the golang structure for table data_subject_record_link.
-type DataSubjectRecordLink struct {
+// DataSubjectLink is the golang structure for table data_subject_link.
+type DataSubjectLink struct {
 	Id          string      `json:"id"          orm:"id"            ` //
 	SubjectId   string      `json:"subjectId"   orm:"subject_id"    ` //
 	RawRecordId string      `json:"rawRecordId" orm:"raw_record_id" ` //

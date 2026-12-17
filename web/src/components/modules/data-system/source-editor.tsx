@@ -60,7 +60,7 @@ const SOURCE_TYPES: Array<{ value: SourceType; label: string; hint: string; Icon
 	{ value: "database", label: "数据库表", hint: "直接读业务库的一张表", Icon: Database },
 ];
 
-/** 有效列的表头列名随对接方式变:同一个 `label` 字段在三种源里含义不同。 */
+/** 有效列第一列的展示名:三种源里都代表业务键概念,Excel 额外标明来自表头。 */
 /** 由上传文件名推一个数据源名称:去掉扩展名,没有「台账」后缀就补上。 */
 function sourceNameFromFile(fileName: string): string {
 	const base = fileName.replace(/\.[^.]+$/, "").trim();
@@ -70,8 +70,8 @@ function sourceNameFromFile(fileName: string): string {
 
 export const HEADER_LABELS: Record<SourceType, string> = {
 	excel: "Excel 表头",
-	http: "JSON 字段",
-	database: "列名",
+	http: "业务键",
+	database: "业务键",
 };
 
 const TIME_FORMAT_LABELS = {
@@ -211,7 +211,7 @@ function ProbePanel({
 	body?: string;
 }) {
 	return (
-		<div className="mt-1 space-y-2 rounded-md border border-border bg-muted/40 p-2">
+		<div className="mt-0.5 space-y-1.5 rounded-md border border-border/70 bg-muted/40 px-2.5 py-2">
 			<div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
 				<span className={error ? "font-medium text-destructive" : "font-medium"}>{error || message}</span>
 				{hint ? <span className="text-muted-foreground">{hint}</span> : null}
@@ -338,15 +338,15 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 		const sourceFields = fields.map(({ data }, index) => {
 			const n = index + 1;
 			if (type === "http" || type === "database") {
-				// 接口属性名 / 数据库列名本身就是业务键与取数路径,不能按中文名转拼音;
-				// 中文名只用于界面展示,可以留空。
+				// 接口属性名 / 数据库列名本身就是业务键与取数路径,不能按显示名转拼音;
+				// 显示名只用于界面展示,可以留空。
 				const key = data.key.trim();
 				if (!key) throw new Error(`第 ${n} 个字段的${headerLabel}不能为空`);
 				return { key, label: data.label.trim() || key };
 			}
 			const key = data.key.trim();
 			if (!key) throw new Error(`第 ${n} 个字段的${headerLabel}不能为空`);
-			// Excel 表头就是业务键;中文名只用于界面展示,留空就显示表头。
+			// Excel 表头就是业务键;显示名只用于界面展示,留空就显示表头。
 			return { key, label: data.label.trim() || key };
 		});
 		if (type === "excel") {
@@ -357,7 +357,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 		}
 		uniqueText(
 			sourceFields.map(({ key }) => key),
-			"字段名",
+			"业务键",
 		);
 		const schedule = config.schedule.mode === "manual" ? { mode: "manual" as const } : config.schedule;
 		onSave({
@@ -385,7 +385,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 			return;
 		}
 		setSheetNames(result.sheets);
-		// 识别出的表头直接作为业务键,中文名默认同表头。
+		// 识别出的表头直接作为业务键,显示名默认同表头。
 		const detected = headers.map((header) => ({ key: header, label: header }));
 		const detectedHeaders = new Set(headers);
 		const kept = fields.filter((row) => !detectedHeaders.has(row.data.label.trim()));
@@ -481,7 +481,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 		}
 	}
 
-	/** 测试数据库连接;通过后按列生成有效列,中文名留空时显示列名。 */
+	/** 测试数据库连接;通过后按列生成有效列,显示名留空时显示业务键。 */
 	async function probeDatabase() {
 		try {
 			const result = await databaseProbe.mutateAsync(config.database);
@@ -507,6 +507,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 			{...dialog}
 			title={initial ? "编辑数据源" : "新建数据源"}
 			description="选一种对接方式，再配置要读取的列；Excel 表头就是业务键。"
+			bodyClassName="space-y-1 pr-1"
 			onSubmit={saveSource}
 			aside={
 				type === "excel" ? (
@@ -530,7 +531,11 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 				shared={config.share}
 				onShared={(share) => setConfig({ ...config, share })}
 			/>
-			<DetailRow label="对接方式" hint={initial ? "类型创建后不能修改：原始与治理都是按读法配置的。" : undefined}>
+			<DetailRow
+				className="py-1.5"
+				label="对接方式"
+				hint={initial ? "类型创建后不能修改：原始与治理都是按读法配置的。" : undefined}
+			>
 				<div className="flex flex-wrap gap-2">
 					{SOURCE_TYPES.map((item) => {
 						const active = item.value === type;
@@ -541,13 +546,13 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 								disabled={Boolean(initial) && !active}
 								title={item.hint}
 								onClick={() => setConfig({ ...config, sourceType: item.value })}
-								className={`flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
+								className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
 									active
 										? "border-primary/45 bg-primary/5 text-foreground"
 										: "border-border text-muted-foreground hover:border-border-strong"
 								}`}
 							>
-								<item.Icon className={`size-4 ${active ? "text-primary" : ""}`} />
+								<item.Icon className={`size-3.5 ${active ? "text-primary" : ""}`} />
 								{item.label}
 							</button>
 						);
@@ -557,6 +562,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 
 			{type === "excel" ? (
 				<DetailRow
+					className="py-1.5"
 					label="读取位置"
 					hint={
 						sheetNames.length > 0
@@ -564,8 +570,8 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 							: "先「从 Excel 识别」可把工作表变成下拉；没识别过就手填页签名。"
 					}
 				>
-					<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem]">
-						<Label htmlFor="data-source-sheet" className="grid gap-1 text-xs font-normal text-muted-foreground">
+					<div className="grid gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_5.5rem_5.5rem]">
+						<Label htmlFor="data-source-sheet" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 							工作表
 							{sheetNames.length > 0 ? (
 								<Select value={config.sheet} onValueChange={(value) => setConfig({ ...config, sheet: value ?? "" })}>
@@ -590,7 +596,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 								/>
 							)}
 						</Label>
-						<Label htmlFor="data-source-header-row" className="grid gap-1 text-xs font-normal text-muted-foreground">
+						<Label htmlFor="data-source-header-row" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 							表头行
 							<Input
 								id="data-source-header-row"
@@ -601,7 +607,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 								onChange={(event) => setConfig({ ...config, headerRow: Number(event.target.value) })}
 							/>
 						</Label>
-						<Label htmlFor="data-source-data-row" className="grid gap-1 text-xs font-normal text-muted-foreground">
+						<Label htmlFor="data-source-data-row" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 							数据起始行
 							<Input
 								id="data-source-data-row"
@@ -619,12 +625,13 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 			{type === "http" ? (
 				<>
 					<DetailRow
+						className="py-1.5"
 						label="接口"
 						hint="服务端按调度或推送触发时拉取；可以先「试调接口」，按地址与返回把能确定的参数回填。"
 					>
-						<div className="grid gap-2">
-							<div className="grid gap-2 sm:grid-cols-[5.5rem_minmax(0,1fr)]">
-								<Label htmlFor="data-source-method" className="grid gap-1 text-xs font-normal text-muted-foreground">
+						<div className="grid gap-x-2 gap-y-1.5">
+							<div className="grid gap-x-2 gap-y-1.5 sm:grid-cols-[5.5rem_minmax(0,1fr)]">
+								<Label htmlFor="data-source-method" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 									方法
 									<Select
 										value={config.http.method}
@@ -667,8 +674,11 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 									</div>
 								</Label>
 							</div>
-							<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem]">
-								<Label htmlFor="data-source-rows-path" className="grid gap-1 text-xs font-normal text-muted-foreground">
+							<div className="grid gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem]">
+								<Label
+									htmlFor="data-source-rows-path"
+									className="grid gap-0.5 text-xs font-normal text-muted-foreground"
+								>
 									数据路径
 									<Input
 										id="data-source-rows-path"
@@ -679,7 +689,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 										}
 									/>
 								</Label>
-								<Label htmlFor="data-source-token" className="grid gap-1 text-xs font-normal text-muted-foreground">
+								<Label htmlFor="data-source-token" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 									访问口令
 									<Input
 										id="data-source-token"
@@ -690,7 +700,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 										onChange={(event) => setConfig({ ...config, http: { ...config.http, token: event.target.value } })}
 									/>
 								</Label>
-								<Label htmlFor="data-source-timeout" className="grid gap-1 text-xs font-normal text-muted-foreground">
+								<Label htmlFor="data-source-timeout" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 									超时（秒）
 									<Input
 										id="data-source-timeout"
@@ -720,9 +730,12 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 							) : null}
 						</div>
 					</DetailRow>
-					<DetailRow label="分页" hint="页码参数留空表示不分页；起始页为 0 还是 1 由对方接口决定。">
-						<div className="grid gap-2 sm:grid-cols-3">
-							<Label htmlFor="data-source-page-param" className="grid gap-1 text-xs font-normal text-muted-foreground">
+					<DetailRow className="py-1.5" label="分页" hint="页码参数留空表示不分页；起始页为 0 还是 1 由对方接口决定。">
+						<div className="grid gap-x-2 gap-y-1.5 sm:grid-cols-3">
+							<Label
+								htmlFor="data-source-page-param"
+								className="grid gap-0.5 text-xs font-normal text-muted-foreground"
+							>
 								页码参数
 								<Input
 									id="data-source-page-param"
@@ -735,7 +748,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 							</Label>
 							<Label
 								htmlFor="data-source-page-size-param"
-								className="grid gap-1 text-xs font-normal text-muted-foreground"
+								className="grid gap-0.5 text-xs font-normal text-muted-foreground"
 							>
 								每页条数参数
 								<Input
@@ -747,7 +760,10 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 									}
 								/>
 							</Label>
-							<Label htmlFor="data-source-page-start" className="grid gap-1 text-xs font-normal text-muted-foreground">
+							<Label
+								htmlFor="data-source-page-start"
+								className="grid gap-0.5 text-xs font-normal text-muted-foreground"
+							>
 								起始页码
 								<Input
 									id="data-source-page-start"
@@ -759,7 +775,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 									}
 								/>
 							</Label>
-							<Label htmlFor="data-source-page-size" className="grid gap-1 text-xs font-normal text-muted-foreground">
+							<Label htmlFor="data-source-page-size" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 								每页条数
 								<Input
 									id="data-source-page-size"
@@ -772,7 +788,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 									}
 								/>
 							</Label>
-							<Label htmlFor="data-source-max-pages" className="grid gap-1 text-xs font-normal text-muted-foreground">
+							<Label htmlFor="data-source-max-pages" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 								最多页数
 								<Input
 									id="data-source-max-pages"
@@ -788,11 +804,15 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 						</div>
 					</DetailRow>
 					<DetailRow
+						className="py-1.5"
 						label="增量同步"
 						hint="配了窗口后只取最近 N 分钟；起止时间用下面的开始/结束时间参数传给对方，时间字段与唯一字段用于去重。"
 					>
-						<div className="grid gap-2 sm:grid-cols-3">
-							<Label htmlFor="data-source-start-param" className="grid gap-1 text-xs font-normal text-muted-foreground">
+						<div className="grid gap-x-2 gap-y-1.5 sm:grid-cols-3">
+							<Label
+								htmlFor="data-source-start-param"
+								className="grid gap-0.5 text-xs font-normal text-muted-foreground"
+							>
 								开始时间参数
 								<Input
 									id="data-source-start-param"
@@ -803,7 +823,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 									}
 								/>
 							</Label>
-							<Label htmlFor="data-source-end-param" className="grid gap-1 text-xs font-normal text-muted-foreground">
+							<Label htmlFor="data-source-end-param" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 								结束时间参数
 								<Input
 									id="data-source-end-param"
@@ -816,7 +836,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 							</Label>
 							<Label
 								htmlFor="data-source-http-time-format"
-								className="grid gap-1 text-xs font-normal text-muted-foreground"
+								className="grid gap-0.5 text-xs font-normal text-muted-foreground"
 							>
 								时间格式
 								<Select
@@ -840,7 +860,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 							</Label>
 							<Label
 								htmlFor="data-source-http-window-column"
-								className="grid gap-1 text-xs font-normal text-muted-foreground"
+								className="grid gap-0.5 text-xs font-normal text-muted-foreground"
 							>
 								时间字段
 								<Input
@@ -854,7 +874,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 							</Label>
 							<Label
 								htmlFor="data-source-http-key-column"
-								className="grid gap-1 text-xs font-normal text-muted-foreground"
+								className="grid gap-0.5 text-xs font-normal text-muted-foreground"
 							>
 								唯一字段
 								<Input
@@ -868,7 +888,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 							</Label>
 							<Label
 								htmlFor="data-source-http-window-minutes"
-								className="grid gap-1 text-xs font-normal text-muted-foreground"
+								className="grid gap-0.5 text-xs font-normal text-muted-foreground"
 							>
 								同步窗口（分钟）
 								<Input
@@ -886,13 +906,14 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 						</div>
 					</DetailRow>
 					<DetailRow
+						className="py-1.5"
 						label="首次同步"
 						hint="只在这个源还没有原始数据时生效：按这里的时间到当前时刻取一次全量，之后按上面的窗口增量。留空则首次不带时间参数。"
 					>
-						<div className="grid gap-2 sm:grid-cols-3">
+						<div className="grid gap-x-2 gap-y-1.5 sm:grid-cols-3">
 							<Label
 								htmlFor="data-source-http-full-start"
-								className="grid gap-1 text-xs font-normal text-muted-foreground"
+								className="grid gap-0.5 text-xs font-normal text-muted-foreground"
 							>
 								首次同步时间
 								<Input
@@ -911,10 +932,10 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 
 			{type === "database" ? (
 				<>
-					<DetailRow label="连接" hint="只读账号即可；连接信息与取数设置分开填。">
-						<div className="grid gap-2">
-							<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)]">
-								<Label htmlFor="data-source-db-host" className="grid gap-1 text-xs font-normal text-muted-foreground">
+					<DetailRow className="py-1.5" label="连接" hint="只读账号即可；连接信息与取数设置分开填。">
+						<div className="grid gap-x-2 gap-y-1.5">
+							<div className="grid gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_5rem_minmax(0,1fr)]">
+								<Label htmlFor="data-source-db-host" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 									主机
 									<Input
 										id="data-source-db-host"
@@ -924,7 +945,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 										}
 									/>
 								</Label>
-								<Label htmlFor="data-source-db-port" className="grid gap-1 text-xs font-normal text-muted-foreground">
+								<Label htmlFor="data-source-db-port" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 									端口
 									<Input
 										id="data-source-db-port"
@@ -937,7 +958,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 										}
 									/>
 								</Label>
-								<Label htmlFor="data-source-db-name" className="grid gap-1 text-xs font-normal text-muted-foreground">
+								<Label htmlFor="data-source-db-name" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 									库名
 									<Input
 										id="data-source-db-name"
@@ -948,8 +969,8 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 									/>
 								</Label>
 							</div>
-							<div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
-								<Label htmlFor="data-source-db-user" className="grid gap-1 text-xs font-normal text-muted-foreground">
+							<div className="grid gap-x-2 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
+								<Label htmlFor="data-source-db-user" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 									用户
 									<Input
 										id="data-source-db-user"
@@ -962,7 +983,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 								</Label>
 								<Label
 									htmlFor="data-source-db-password"
-									className="grid gap-1 text-xs font-normal text-muted-foreground"
+									className="grid gap-0.5 text-xs font-normal text-muted-foreground"
 								>
 									密码
 									<Input
@@ -1005,11 +1026,12 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 						</div>
 					</DetailRow>
 					<DetailRow
+						className="py-1.5"
 						label="取数"
 						hint="库表源不设行数上限，按唯一列分页把表读全；配了同步窗口则首轮全量、之后只取最近一段。"
 					>
-						<div className="grid gap-2 sm:grid-cols-3">
-							<Label htmlFor="data-source-db-table" className="grid gap-1 text-xs font-normal text-muted-foreground">
+						<div className="grid gap-x-2 gap-y-1.5 sm:grid-cols-3">
+							<Label htmlFor="data-source-db-table" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 								表名
 								<Input
 									id="data-source-db-table"
@@ -1019,7 +1041,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 									}
 								/>
 							</Label>
-							<Label htmlFor="data-source-db-order" className="grid gap-1 text-xs font-normal text-muted-foreground">
+							<Label htmlFor="data-source-db-order" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 								排序
 								<Input
 									id="data-source-db-order"
@@ -1032,7 +1054,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 							</Label>
 							<Label
 								htmlFor="data-source-db-window-column"
-								className="grid gap-1 text-xs font-normal text-muted-foreground"
+								className="grid gap-0.5 text-xs font-normal text-muted-foreground"
 							>
 								时间列
 								<Input
@@ -1046,7 +1068,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 							</Label>
 							<Label
 								htmlFor="data-source-db-key-column"
-								className="grid gap-1 text-xs font-normal text-muted-foreground"
+								className="grid gap-0.5 text-xs font-normal text-muted-foreground"
 							>
 								唯一列
 								<Input
@@ -1060,7 +1082,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 							</Label>
 							<Label
 								htmlFor="data-source-db-window-minutes"
-								className="grid gap-1 text-xs font-normal text-muted-foreground"
+								className="grid gap-0.5 text-xs font-normal text-muted-foreground"
 							>
 								同步窗口（分钟）
 								<Input
@@ -1093,12 +1115,12 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 				</>
 			) : null}
 
-			<section className="grid gap-2">
+			<section className="grid gap-x-2 gap-y-1.5">
 				<RuleGrid
 					label="有效列"
 					itemLabel="字段"
 					template="grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1fr)_1.5rem]"
-					header={type === "excel" ? [`${headerLabel}（业务键）`, "中文名"] : [headerLabel, "中文名"]}
+					header={type === "excel" ? [`${headerLabel}（业务键）`, "显示名"] : [headerLabel, "显示名"]}
 					showIndex
 					rows={fields}
 					create={emptyField}
@@ -1117,14 +1139,14 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 								<Input
 									key="k"
 									aria-label={`字段 ${n} ${headerLabel}`}
-									placeholder={type === "http" ? "属性名，如 name 或 meta.floor" : "列名，如 name"}
+									placeholder={type === "http" ? "业务键，如 name 或 meta.floor" : "业务键，如 name"}
 									className="h-8 font-mono"
 									value={field.key}
 									onChange={(event) => set({ ...field, key: event.target.value })}
 								/>,
 								<Input
 									key="l"
-									aria-label={`字段 ${n} 中文名`}
+									aria-label={`字段 ${n} 显示名`}
 									placeholder={field.key || "可选，如 姓名"}
 									className="h-8"
 									value={field.label}
@@ -1143,7 +1165,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 							/>,
 							<Input
 								key="l"
-								aria-label={`字段 ${n} 中文名`}
+								aria-label={`字段 ${n} 显示名`}
 								placeholder={field.key || "可选，默认同表头"}
 								className="h-8"
 								value={field.label}
@@ -1154,16 +1176,16 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 				/>
 				<p className="text-xs text-muted-foreground">
 					{type === "http"
-						? "JSON 字段要照接口返回的属性名写，嵌套用点号；中文名只用于界面展示，留空就显示字段名。"
+						? "业务键要照接口返回的属性名写，嵌套用点号；显示名只用于界面展示，留空就显示业务键。"
 						: type === "database"
-							? "列名要照数据库里的列写；中文名只用于界面展示，留空就显示列名。"
-							: "第一列填 Excel 表头，表头本身就是业务键；中文名只用于界面展示。"}
+							? "业务键要照数据库里的列写；显示名只用于界面展示，留空就显示业务键。"
+							: "第一列填 Excel 表头，表头本身就是业务键；显示名只用于界面展示。"}
 				</p>
 			</section>
 
-			<section className="grid gap-2">
+			<section className="grid gap-x-2 gap-y-1.5">
 				<h3 className="text-sm font-medium">同步</h3>
-				<div className="grid gap-2 sm:grid-cols-[10rem_minmax(0,1fr)]">
+				<div className="grid gap-x-2 gap-y-1.5 sm:grid-cols-[10rem_minmax(0,1fr)]">
 					<Label htmlFor="data-source-sync-mode" className="grid gap-1.5 text-xs font-normal text-muted-foreground">
 						调度
 						<Select
@@ -1183,7 +1205,10 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 						</Select>
 					</Label>
 					{config.schedule.mode === "interval" ? (
-						<Label htmlFor="data-source-sync-interval" className="grid gap-1 text-xs font-normal text-muted-foreground">
+						<Label
+							htmlFor="data-source-sync-interval"
+							className="grid gap-0.5 text-xs font-normal text-muted-foreground"
+						>
 							间隔（秒）
 							<Input
 								id="data-source-sync-interval"
@@ -1201,7 +1226,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 						</Label>
 					) : null}
 					{config.schedule.mode === "cron" ? (
-						<Label htmlFor="data-source-sync-cron" className="grid gap-1 text-xs font-normal text-muted-foreground">
+						<Label htmlFor="data-source-sync-cron" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 							Cron 表达式
 							<Input
 								id="data-source-sync-cron"

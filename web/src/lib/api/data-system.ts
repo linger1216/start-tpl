@@ -172,6 +172,10 @@ export type DataSource = DataSourceInput &
 		lastSyncedAt?: string;
 		lastSyncStatus?: string;
 		lastSyncError?: string;
+		/** 定时健康检查结果;接口与数据库源才有,空表示尚未检查。 */
+		healthStatus?: "healthy" | "unhealthy" | "";
+		healthError?: string;
+		healthCheckedAt?: string;
 	};
 
 export type SyncRunStatus = "pending" | "running" | "success" | "failed";
@@ -310,13 +314,13 @@ export type SubjectOrigin = {
 	mappingName?: string;
 	fileName?: string;
 	sheet?: string;
-	/** 写进来的字段,优先显示中文名。 */
+	/** 写进来的字段,优先显示显示名。 */
 	fields: string[];
 	rows: number;
 	lastUpdatedAt?: string;
 };
 
-/** 两份档案为什么连在一起:同一个字段(业务键或中文名相同)取了同一个值。 */
+/** 两份档案为什么连在一起:同一个字段(业务键或显示名相同)取了同一个值。 */
 export type SubjectLink = {
 	fieldKey: string;
 	fieldLabel?: string;

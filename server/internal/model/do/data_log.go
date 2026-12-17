@@ -9,9 +9,9 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 )
 
-// DataSourceSyncRun is the golang structure of table data_source_sync_run for DAO operations like Where/Data.
-type DataSourceSyncRun struct {
-	g.Meta          `orm:"table:data_source_sync_run, do:true"`
+// DataLog is the golang structure of table data_log for DAO operations like Where/Data.
+type DataLog struct {
+	g.Meta          `orm:"table:data_log, do:true"`
 	Id              any         //
 	SourceId        any         //
 	MappingId       any         //

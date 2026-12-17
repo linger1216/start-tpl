@@ -56,8 +56,8 @@ func requestSync(ctx context.Context, actor Actor, sourceID, trigger string) (Sy
 	}
 	dataWrites.Lock()
 	defer dataWrites.Unlock()
-	var existing []entity.DataSourceSyncRun
-	if err = dao.DataSourceSyncRun.Ctx(ctx).
+	var existing []entity.DataLog
+	if err = dao.DataLog.Ctx(ctx).
 		Where("source_id", sourceID).
 		WhereIn("run_status", []string{SyncStatusPending, SyncStatusRunning}).
 		OrderAsc("created_at").Limit(1).Scan(&existing); err != nil {
@@ -75,7 +75,7 @@ func requestSync(ctx context.Context, actor Actor, sourceID, trigger string) (Sy
 		ID: ids.New(), SourceID: sourceID, TriggerKind: trigger, RunStatus: SyncStatusPending,
 		StartedAt: gtime.Now(),
 	}
-	_, err = dao.DataSourceSyncRun.Ctx(ctx).Data(do.DataSourceSyncRun{
+	_, err = dao.DataLog.Ctx(ctx).Data(do.DataLog{
 		Id: run.ID, SourceId: sourceID, TriggerKind: trigger, RunStatus: SyncStatusPending,
 		Status: 1, CreatedBy: actor.ID, UpdatedBy: actor.ID, DataChanged: 0,
 	}).Insert()
@@ -145,7 +145,7 @@ func ListSyncRuns(ctx context.Context, actor Actor, sourceID string, filter List
 			return nil, 0, err
 		}
 	}
-	model := dao.DataSourceSyncRun.Ctx(ctx)
+	model := dao.DataLog.Ctx(ctx)
 	if sourceID != "" {
 		model = model.Where("source_id", sourceID)
 	} else {
@@ -156,18 +156,18 @@ func ListSyncRuns(ctx context.Context, actor Actor, sourceID string, filter List
 		return nil, 0, err
 	}
 	page, size := pageBounds(filter.Page, filter.PageSize)
-	var rows []entity.DataSourceSyncRun
+	var rows []entity.DataLog
 	if total > 0 {
 		err = model.OrderDesc("created_at").OrderDesc("id").Page(page, size).Scan(&rows)
 	}
 	if err != nil {
 		return nil, 0, err
 	}
-	results, err := dataResources(rows, func(row entity.DataSourceSyncRun) (SyncRun, error) { return decodeSyncRun(row), nil })
+	results, err := dataResources(rows, func(row entity.DataLog) (SyncRun, error) { return decodeSyncRun(row), nil })
 	return results, total, err
 }
 
-func decodeSyncRun(row entity.DataSourceSyncRun) SyncRun {
+func decodeSyncRun(row entity.DataLog) SyncRun {
 	return SyncRun{
 		Metadata:        configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
 		ID:              row.Id,
@@ -221,10 +221,10 @@ func lockSource(id string) func() {
 const staleSyncAfter = 6 * time.Hour
 
 func failStaleSyncs(ctx context.Context) {
-	_, _ = dao.DataSourceSyncRun.Ctx(ctx).
+	_, _ = dao.DataLog.Ctx(ctx).
 		Where("run_status", SyncStatusRunning).
 		WhereLT("started_at", gtime.Now().Add(-staleSyncAfter)).
-		Data(do.DataSourceSyncRun{
+		Data(do.DataLog{
 			RunStatus:  SyncStatusFailed,
 			Error:      "同步进程中断,本次未正常结束",
 			FinishedAt: gtime.Now(),
@@ -233,17 +233,17 @@ func failStaleSyncs(ctx context.Context) {
 
 func drainSyncQueue(ctx context.Context) error {
 	failStaleSyncs(ctx)
-	var pending []entity.DataSourceSyncRun
-	if err := dao.DataSourceSyncRun.Ctx(ctx).
+	var pending []entity.DataLog
+	if err := dao.DataLog.Ctx(ctx).
 		Where("run_status", SyncStatusPending).
 		OrderAsc("created_at").Limit(syncBatch).Scan(&pending); err != nil {
 		return err
 	}
 	for _, row := range pending {
 		// 抢占:只有把 pending 改成 running 成功的那个 worker 才执行。
-		affected, err := dao.DataSourceSyncRun.Ctx(ctx).
+		affected, err := dao.DataLog.Ctx(ctx).
 			Where("id", row.Id).Where("run_status", SyncStatusPending).
-			Data(do.DataSourceSyncRun{RunStatus: SyncStatusRunning, StartedAt: gtime.Now()}).UpdateAndGetAffected()
+			Data(do.DataLog{RunStatus: SyncStatusRunning, StartedAt: gtime.Now()}).UpdateAndGetAffected()
 		if err != nil || affected == 0 {
 			continue
 		}
@@ -409,7 +409,7 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 func replaceRawRows(ctx context.Context, tx gdb.TX, source Source, actor Actor, rows []windowRow, win *timeWindow, fullInit bool) error {
 	query := dao.DataRaw.Ctx(ctx).TX(tx).Where("source_id", source.ID)
 	if win == nil {
-		if err := deleteSourceRecordLinks(ctx, tx, source.ID); err != nil {
+		if err := deleteSourceSubjectLinks(ctx, tx, source.ID); err != nil {
 			return err
 		}
 		_, err := query.Unscoped().Delete()
@@ -614,7 +614,7 @@ func commitGoverned(ctx context.Context, actor Actor, config importConfig, rawRo
 		for _, change := range changes {
 			written[change.Source.Row]++
 		}
-		if err = replaceSubjectRecordLinks(ctx, tx, actor, linkMappingIDs(config.mappings), rawIDsOf(rawRows), links); err != nil {
+		if err = replaceSubjectLinks(ctx, tx, actor, linkMappingIDs(config.mappings), rawIDsOf(rawRows), links); err != nil {
 			return err
 		}
 		if len(changes) == 0 {
@@ -792,7 +792,7 @@ func advanceNextSyncFromSource(ctx context.Context, source Source) error {
 
 // updateSyncProgress 分批回写进度,让运行中的记录能看到已处理多少行。
 func updateSyncProgress(ctx context.Context, runID string, done, total, subjects, created, fields, skipped int) {
-	_, _ = dao.DataSourceSyncRun.Ctx(context.WithoutCancel(ctx)).Where("id", runID).Data(do.DataSourceSyncRun{
+	_, _ = dao.DataLog.Ctx(context.WithoutCancel(ctx)).Where("id", runID).Data(do.DataLog{
 		FetchedRows: total, ProcessedRows: done,
 		UpdatedSubjects: subjects, CreatedSubjects: created,
 		UpdatedFields: fields, SkippedFields: skipped,
@@ -813,7 +813,7 @@ func finishSync(ctx context.Context, runID string, started time.Time, fetched, s
 	}
 	// 即使调用方 context 已取消,也要把结果落库,别让任务卡在 running。
 	// 成功时全部行都已处理;失败时保留最后一次分批进度,不要倒回 0。
-	result := do.DataSourceSyncRun{
+	result := do.DataLog{
 		RunStatus: status, FetchedRows: fetched,
 		UpdatedSubjects: subjects, CreatedSubjects: created, UpdatedFields: fields, SkippedFields: skipped, Error: message,
 		DataChanged: dataChanged,
@@ -822,7 +822,7 @@ func finishSync(ctx context.Context, runID string, started time.Time, fetched, s
 	if runErr == nil {
 		result.ProcessedRows = fetched
 	}
-	_, updateErr := dao.DataSourceSyncRun.Ctx(context.WithoutCancel(ctx)).Where("id", runID).Data(result).Update()
+	_, updateErr := dao.DataLog.Ctx(context.WithoutCancel(ctx)).Where("id", runID).Data(result).Update()
 	if updateErr != nil {
 		return updateErr
 	}
@@ -874,4 +874,3 @@ func rowsFingerprint(rows []windowRow) string {
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\x1d")))
 	return hex.EncodeToString(sum[:])
 }
-

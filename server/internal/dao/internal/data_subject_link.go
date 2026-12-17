@@ -11,16 +11,16 @@ import (
 	"github.com/gogf/gf/v2/frame/g"
 )
 
-// DataSubjectRecordLinkDao is the data access object for the table data_subject_record_link.
-type DataSubjectRecordLinkDao struct {
-	table    string                       // table is the underlying table name of the DAO.
-	group    string                       // group is the database configuration group name of the current DAO.
-	columns  DataSubjectRecordLinkColumns // columns contains all the column names of Table for convenient usage.
-	handlers []gdb.ModelHandler           // handlers for customized model modification.
+// DataSubjectLinkDao is the data access object for the table data_subject_link.
+type DataSubjectLinkDao struct {
+	table    string                 // table is the underlying table name of the DAO.
+	group    string                 // group is the database configuration group name of the current DAO.
+	columns  DataSubjectLinkColumns // columns contains all the column names of Table for convenient usage.
+	handlers []gdb.ModelHandler     // handlers for customized model modification.
 }
 
-// DataSubjectRecordLinkColumns defines and stores column names for the table data_subject_record_link.
-type DataSubjectRecordLinkColumns struct {
+// DataSubjectLinkColumns defines and stores column names for the table data_subject_link.
+type DataSubjectLinkColumns struct {
 	Id          string //
 	SubjectId   string //
 	RawRecordId string //
@@ -34,8 +34,8 @@ type DataSubjectRecordLinkColumns struct {
 	UpdatedBy   string //
 }
 
-// dataSubjectRecordLinkColumns holds the columns for the table data_subject_record_link.
-var dataSubjectRecordLinkColumns = DataSubjectRecordLinkColumns{
+// dataSubjectLinkColumns holds the columns for the table data_subject_link.
+var dataSubjectLinkColumns = DataSubjectLinkColumns{
 	Id:          "id",
 	SubjectId:   "subject_id",
 	RawRecordId: "raw_record_id",
@@ -49,38 +49,38 @@ var dataSubjectRecordLinkColumns = DataSubjectRecordLinkColumns{
 	UpdatedBy:   "updated_by",
 }
 
-// NewDataSubjectRecordLinkDao creates and returns a new DAO object for table data access.
-func NewDataSubjectRecordLinkDao(handlers ...gdb.ModelHandler) *DataSubjectRecordLinkDao {
-	return &DataSubjectRecordLinkDao{
+// NewDataSubjectLinkDao creates and returns a new DAO object for table data access.
+func NewDataSubjectLinkDao(handlers ...gdb.ModelHandler) *DataSubjectLinkDao {
+	return &DataSubjectLinkDao{
 		group:    "default",
-		table:    "data_subject_record_link",
-		columns:  dataSubjectRecordLinkColumns,
+		table:    "data_subject_link",
+		columns:  dataSubjectLinkColumns,
 		handlers: handlers,
 	}
 }
 
 // DB retrieves and returns the underlying raw database management object of the current DAO.
-func (dao *DataSubjectRecordLinkDao) DB() gdb.DB {
+func (dao *DataSubjectLinkDao) DB() gdb.DB {
 	return g.DB(dao.group)
 }
 
 // Table returns the table name of the current DAO.
-func (dao *DataSubjectRecordLinkDao) Table() string {
+func (dao *DataSubjectLinkDao) Table() string {
 	return dao.table
 }
 
 // Columns returns all column names of the current DAO.
-func (dao *DataSubjectRecordLinkDao) Columns() DataSubjectRecordLinkColumns {
+func (dao *DataSubjectLinkDao) Columns() DataSubjectLinkColumns {
 	return dao.columns
 }
 
 // Group returns the database configuration group name of the current DAO.
-func (dao *DataSubjectRecordLinkDao) Group() string {
+func (dao *DataSubjectLinkDao) Group() string {
 	return dao.group
 }
 
 // Ctx creates and returns a Model for the current DAO. It automatically sets the context for the current operation.
-func (dao *DataSubjectRecordLinkDao) Ctx(ctx context.Context) *gdb.Model {
+func (dao *DataSubjectLinkDao) Ctx(ctx context.Context) *gdb.Model {
 	model := dao.DB().Model(dao.table)
 	for _, handler := range dao.handlers {
 		model = handler(model)
@@ -94,6 +94,6 @@ func (dao *DataSubjectRecordLinkDao) Ctx(ctx context.Context) *gdb.Model {
 //
 // Note: Do not commit or roll back the transaction in function f,
 // as it is automatically handled by this function.
-func (dao *DataSubjectRecordLinkDao) Transaction(ctx context.Context, f func(ctx context.Context, tx gdb.TX) error) (err error) {
+func (dao *DataSubjectLinkDao) Transaction(ctx context.Context, f func(ctx context.Context, tx gdb.TX) error) (err error) {
 	return dao.Ctx(ctx).Transaction(ctx, f)
 }

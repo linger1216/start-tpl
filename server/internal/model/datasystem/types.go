@@ -213,7 +213,16 @@ type Source struct {
 	LastSyncedAt   *gtime.Time `json:"lastSyncedAt,omitempty"`   // 最近一次跑完的时间
 	LastSyncStatus string      `json:"lastSyncStatus,omitempty"` // success | failed
 	LastSyncError  string      `json:"lastSyncError,omitempty"`
+	// 健康状态由定时检查维护,只有接口与数据库源会检测。
+	HealthStatus    string      `json:"healthStatus,omitempty"` // healthy | unhealthy,空为未检测
+	HealthError     string      `json:"healthError,omitempty"`
+	HealthCheckedAt *gtime.Time `json:"healthCheckedAt,omitempty"`
 }
+
+const (
+	SourceHealthHealthy   = "healthy"
+	SourceHealthUnhealthy = "unhealthy"
+)
 
 // SyncRun 是一次同步执行的记录:谁触发、取到多少、写了多少、成功还是失败。
 // 它同时充当队列:入队时 RunStatus=pending,worker 抢占后改 running,结束写 success/failed。

@@ -71,6 +71,9 @@ func (c *mainCmd) Run(ctx context.Context) {
 	if err = schedulersvc.Register("data.source.syncs", datasystemsvc.ProcessDueSyncs); err != nil {
 		g.Log().Fatal(ctx, err)
 	}
+	if err = schedulersvc.Register("data.source.health", datasystemsvc.ProcessSourceHealth); err != nil {
+		g.Log().Fatal(ctx, err)
+	}
 	if err = schedulersvc.Seed(ctx, []schedulersvc.Definition{
 		{
 			Name: "通知投递", Handler: "notice.delivery", IntervalSeconds: 10,
@@ -87,6 +90,10 @@ func (c *mainCmd) Run(ctx context.Context) {
 		{
 			Name: "数据源同步", Handler: "data.source.syncs", IntervalSeconds: 30,
 			TimeoutSeconds: 300, MaxAttempts: 3, RetryDelaySeconds: 60, Timezone: "Asia/Shanghai",
+		},
+		{
+			Name: "数据源健康检查", Handler: "data.source.health", IntervalSeconds: 60,
+			TimeoutSeconds: 120, MaxAttempts: 1, RetryDelaySeconds: 30, Timezone: "Asia/Shanghai",
 		},
 	}); err != nil {
 		g.Log().Fatal(ctx, err)

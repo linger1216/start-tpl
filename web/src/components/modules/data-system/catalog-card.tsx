@@ -96,7 +96,7 @@ const CARD_SKELETON_KEYS = ["sk-1", "sk-2", "sk-3", "sk-4", "sk-5", "sk-6", "sk-
 /** 卡片栅格的首屏骨架，与 CatalogCard 同高同布局。 */
 export function CatalogCardSkeletons() {
 	return (
-		<div aria-hidden="true" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+		<div aria-hidden="true" className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 			{CARD_SKELETON_KEYS.map((key) => (
 				<Card key={key} className="flex min-h-64 flex-col gap-3 p-4">
 					<div className="flex items-start justify-between gap-3">

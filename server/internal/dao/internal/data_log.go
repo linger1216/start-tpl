@@ -11,16 +11,16 @@ import (
 	"github.com/gogf/gf/v2/frame/g"
 )
 
-// DataSourceSyncRunDao is the data access object for the table data_source_sync_run.
-type DataSourceSyncRunDao struct {
-	table    string                   // table is the underlying table name of the DAO.
-	group    string                   // group is the database configuration group name of the current DAO.
-	columns  DataSourceSyncRunColumns // columns contains all the column names of Table for convenient usage.
-	handlers []gdb.ModelHandler       // handlers for customized model modification.
+// DataLogDao is the data access object for the table data_log.
+type DataLogDao struct {
+	table    string             // table is the underlying table name of the DAO.
+	group    string             // group is the database configuration group name of the current DAO.
+	columns  DataLogColumns     // columns contains all the column names of Table for convenient usage.
+	handlers []gdb.ModelHandler // handlers for customized model modification.
 }
 
-// DataSourceSyncRunColumns defines and stores column names for the table data_source_sync_run.
-type DataSourceSyncRunColumns struct {
+// DataLogColumns defines and stores column names for the table data_log.
+type DataLogColumns struct {
 	Id              string //
 	SourceId        string //
 	MappingId       string //
@@ -45,8 +45,8 @@ type DataSourceSyncRunColumns struct {
 	DataChanged     string //
 }
 
-// dataSourceSyncRunColumns holds the columns for the table data_source_sync_run.
-var dataSourceSyncRunColumns = DataSourceSyncRunColumns{
+// dataLogColumns holds the columns for the table data_log.
+var dataLogColumns = DataLogColumns{
 	Id:              "id",
 	SourceId:        "source_id",
 	MappingId:       "mapping_id",
@@ -71,38 +71,38 @@ var dataSourceSyncRunColumns = DataSourceSyncRunColumns{
 	DataChanged:     "data_changed",
 }
 
-// NewDataSourceSyncRunDao creates and returns a new DAO object for table data access.
-func NewDataSourceSyncRunDao(handlers ...gdb.ModelHandler) *DataSourceSyncRunDao {
-	return &DataSourceSyncRunDao{
+// NewDataLogDao creates and returns a new DAO object for table data access.
+func NewDataLogDao(handlers ...gdb.ModelHandler) *DataLogDao {
+	return &DataLogDao{
 		group:    "default",
-		table:    "data_source_sync_run",
-		columns:  dataSourceSyncRunColumns,
+		table:    "data_log",
+		columns:  dataLogColumns,
 		handlers: handlers,
 	}
 }
 
 // DB retrieves and returns the underlying raw database management object of the current DAO.
-func (dao *DataSourceSyncRunDao) DB() gdb.DB {
+func (dao *DataLogDao) DB() gdb.DB {
 	return g.DB(dao.group)
 }
 
 // Table returns the table name of the current DAO.
-func (dao *DataSourceSyncRunDao) Table() string {
+func (dao *DataLogDao) Table() string {
 	return dao.table
 }
 
 // Columns returns all column names of the current DAO.
-func (dao *DataSourceSyncRunDao) Columns() DataSourceSyncRunColumns {
+func (dao *DataLogDao) Columns() DataLogColumns {
 	return dao.columns
 }
 
 // Group returns the database configuration group name of the current DAO.
-func (dao *DataSourceSyncRunDao) Group() string {
+func (dao *DataLogDao) Group() string {
 	return dao.group
 }
 
 // Ctx creates and returns a Model for the current DAO. It automatically sets the context for the current operation.
-func (dao *DataSourceSyncRunDao) Ctx(ctx context.Context) *gdb.Model {
+func (dao *DataLogDao) Ctx(ctx context.Context) *gdb.Model {
 	model := dao.DB().Model(dao.table)
 	for _, handler := range dao.handlers {
 		model = handler(model)
@@ -116,6 +116,6 @@ func (dao *DataSourceSyncRunDao) Ctx(ctx context.Context) *gdb.Model {
 //
 // Note: Do not commit or roll back the transaction in function f,
 // as it is automatically handled by this function.
-func (dao *DataSourceSyncRunDao) Transaction(ctx context.Context, f func(ctx context.Context, tx gdb.TX) error) (err error) {
+func (dao *DataLogDao) Transaction(ctx context.Context, f func(ctx context.Context, tx gdb.TX) error) (err error) {
 	return dao.Ctx(ctx).Transaction(ctx, f)
 }
