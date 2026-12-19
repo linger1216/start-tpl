@@ -96,7 +96,7 @@ export function PolicyContextBlock({
 								{dept.mine ? (
 									<Tag className="bg-hue-amber-soft text-hue-amber-fg border-hue-amber-line text-xs font-medium">
 										{dept.name}
-										<span className="ml-1 text-xs font-normal opacity-80">我所属</span>
+										<span className="ml-1 text-xs font-normal text-muted-foreground">我所属</span>
 									</Tag>
 								) : (
 									<span className="text-foreground/80">{dept.name}</span>
@@ -123,7 +123,7 @@ export function PolicyContextBlock({
 								)}
 							>
 								{dept.name}
-								{dept.mine ? <span className="ml-1 text-xs font-normal opacity-80">我所属</span> : null}
+								{dept.mine ? <span className="ml-1 text-xs font-normal text-muted-foreground">我所属</span> : null}
 							</Tag>
 						))}
 					</div>

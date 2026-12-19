@@ -11,8 +11,8 @@
  *  4. **不带记忆/搜索历史**:模板不需要;派生新项目再加(常见做法是 localStorage 缓存最近 10 条)。
  */
 import { useNavigate } from "@tanstack/react-router";
-import { Layers } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Layers, Search, SearchX } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
 import { DocDot, MetaRow } from "#/components/ui/typography";
@@ -67,9 +67,10 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 	const [query, setQuery] = useState("");
 	const [highlight, setHighlight] = useState(0);
 	const inputRef = useRef<HTMLInputElement | null>(null);
-	const listRef = useRef<HTMLUListElement | null>(null);
+	const listRef = useRef<HTMLDivElement | null>(null);
 	// 各行 DOM 引用表 —— 「跳到第 N 条」/「选中滚到可见」都用它。
 	const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
+	const [plate, setPlate] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
 
 	const nodes = useNavNodes();
 	const items = useMemo(() => flattenNav(nodes), [nodes]);
@@ -125,6 +126,34 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 		node?.scrollIntoView({ block: "nearest" });
 	}, [highlight]);
 
+	// 选中底板跟随当前项滑动(与侧栏 / 分段控件同一套位移语言)。
+	useLayoutEffect(() => {
+		if (!open) {
+			setPlate(null);
+			return;
+		}
+		const measure = () => {
+			const list = listRef.current;
+			const current = grouped.rows[highlight];
+			const row = current ? itemRefs.current[highlight]?.querySelector<HTMLElement>("button") : null;
+			if (!list || !row) {
+				setPlate(null);
+				return;
+			}
+			const listRect = list.getBoundingClientRect();
+			const rowRect = row.getBoundingClientRect();
+			setPlate({
+				top: rowRect.top - listRect.top + list.scrollTop,
+				left: rowRect.left - listRect.left + list.scrollLeft,
+				width: rowRect.width,
+				height: rowRect.height,
+			});
+		};
+		measure();
+		const raf = window.requestAnimationFrame(measure);
+		return () => window.cancelAnimationFrame(raf);
+	}, [open, highlight, grouped]);
+
 	const choose = (idx: number) => {
 		const target = grouped.rows[idx]?.item;
 		if (!target) return;
@@ -156,16 +185,16 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 	return (
 		<Dialog open={open} onOpenChange={onOpenChange}>
 			<DialogContent
-				className="grid max-h-[85vh] grid-rows-[auto_minmax(0,1fr)_auto] gap-3 overflow-hidden rounded-xl bg-popover p-0 shadow-raise-3 sm:max-w-3xl"
+				className="grid max-h-[80vh] grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden rounded-card border border-border bg-popover p-0 shadow-raise-3 sm:max-w-2xl"
 				aria-describedby={undefined}
 			>
 				<DialogTitle className="sr-only">快捷键面板</DialogTitle>
-				<div className="flex items-center gap-2.5 border-b border-border px-3 py-2">
+				<div className="flex items-center gap-3 border-b border-border px-4 py-3">
 					<span
 						aria-hidden
-						className="inline-grid size-7 shrink-0 place-items-center rounded-md bg-foreground text-background"
+						className="inline-grid size-8 shrink-0 place-items-center rounded-md bg-secondary text-muted-foreground"
 					>
-						<span className="font-heading text-xs leading-none font-semibold">⌘</span>
+						<Search className="size-4" />
 					</span>
 					<Input
 						ref={inputRef}
@@ -177,17 +206,36 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 						}}
 						onKeyDown={handleKey}
 						placeholder="搜页面或菜单(空格分多关键词;⌘1-9 跳第 N 条)..."
-						className="h-8 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
+						className="h-9 flex-1 border-0 bg-transparent px-0 text-[15px] shadow-none focus-visible:ring-0"
 					/>
+					<kbd className="hidden shrink-0 rounded-md border border-border bg-secondary/60 px-1.5 py-0.5 text-[11px] text-muted-foreground sm:inline-flex">
+						ESC
+					</kbd>
 				</div>
-				<ul ref={listRef} className="max-h-120 min-h-0 overflow-auto py-1" aria-label="可跳转菜单项">
+				<div
+					ref={listRef}
+					className="relative max-h-120 min-h-0 overflow-auto py-1.5"
+					role="listbox"
+					aria-label="可跳转菜单项"
+				>
+					{plate ? (
+						<span
+							aria-hidden
+							className="pointer-events-none absolute left-0 top-0 z-0 rounded-md border border-primary/25 bg-primary/8 transition-[transform,width,height] duration-200 ease-brand"
+							style={{
+								transform: `translate(${plate.left}px, ${plate.top}px)`,
+								width: plate.width,
+								height: plate.height,
+							}}
+						/>
+					) : null}
 					{grouped.rows.length === 0 ? (
-						<li className="flex flex-col items-center gap-2 px-4 py-10">
+						<li className="flex flex-col items-center gap-2.5 px-4 py-14">
 							<span
 								aria-hidden
-								className="inline-grid size-8 place-items-center rounded-md bg-muted text-muted-foreground"
+								className="inline-grid size-9 place-items-center rounded-md bg-secondary text-muted-foreground"
 							>
-								<span className="font-heading text-xs leading-none font-semibold">空</span>
+								<SearchX className="size-4" />
 							</span>
 							<span className="text-xs tracking-wider text-muted-foreground">没搜到相关页面 —— 换个关键词试试</span>
 						</li>
@@ -195,10 +243,10 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 						grouped.order.map((groupName) => {
 							const list = grouped.map.get(groupName) ?? [];
 							return (
-								<li key={groupName}>
+								<div key={groupName}>
 									{/* 分组头 = 版记行:细线上界 + 加宽字距,钉在滚动区顶 */}
-									<div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border/20 px-4 py-1.5 backdrop-blur-sm">
-										<span className="text-xs tracking-[0.08em] text-muted-foreground">{groupName}</span>
+									<div className="sticky top-0 z-10 flex items-center gap-2 border-b border-border/20 bg-popover/95 px-4 py-1.5 backdrop-blur-sm">
+										<span className="text-xs font-medium tracking-[0.08em] text-muted-foreground">{groupName}</span>
 									</div>
 									<ul>
 										{list.map((item) => {
@@ -215,20 +263,33 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 												>
 													<button
 														type="button"
+														role="option"
+														aria-selected={isHighlight}
 														onMouseEnter={() => setHighlight(flatIndex)}
 														onClick={() => choose(flatIndex)}
-														className={`relative flex w-full items-center gap-3 rounded-md border px-3 py-2 text-left transition-colors outline-none focus-visible:ring-1 focus-visible:ring-primary/15 ${
-															isHighlight
-																? // 选中行 = 树选中行同款:淡蓝面板 + 主色描边,不另加装饰线
-																	"border-primary/40 bg-primary/8 "
-																: "border-transparent hover:border-hue-blue-line hover:bg-hover"
-														}`}
+														className="relative z-10 flex w-full items-center gap-3 rounded-md px-3 py-2 text-left transition-colors duration-150 ease-brand outline-none focus-visible:ring-1 focus-visible:ring-primary/20"
 													>
-														<Icon className={cn("size-3.5 shrink-0 transition-colors duration-150", "text-primary")} />
-														<span className="flex-1 text-sm">{item.name}</span>
-														<span className="font-mono text-xs text-muted-foreground">{item.path}</span>
+														<span
+															className={cn(
+																"grid size-7 shrink-0 place-items-center rounded-md transition-colors duration-150 ease-brand",
+																isHighlight ? "bg-primary/10 text-primary" : "bg-secondary text-muted-foreground",
+															)}
+														>
+															<Icon className="size-3.5" aria-hidden />
+														</span>
+														<span className="min-w-0 flex-1">
+															<span className="block truncate text-sm font-medium text-foreground">{item.name}</span>
+															{item.description ? (
+																<span className="mt-0.5 block truncate text-xs text-muted-foreground">
+																	{item.description}
+																</span>
+															) : null}
+														</span>
+														<span className="hidden shrink-0 font-mono text-xs text-muted-foreground sm:block">
+															{item.path}
+														</span>
 														{flatIndex < 9 ? (
-															<kbd className="hidden rounded-[2px] border border-border bg-secondary/60 px-1 text-[11px] text-muted-foreground sm:inline-flex">
+															<kbd className="hidden shrink-0 rounded-md border border-border bg-secondary/60 px-1.5 py-0.5 text-[11px] text-muted-foreground sm:inline-flex">
 																⌘{flatIndex + 1}
 															</kbd>
 														) : null}
@@ -237,11 +298,11 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 											);
 										})}
 									</ul>
-								</li>
+								</div>
 							);
 						})
 					)}
-				</ul>
+				</div>
 				<div className="border-t border-border px-4 py-2">
 					<MetaRow className="justify-between">
 						<span className="flex items-center gap-3">

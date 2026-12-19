@@ -23,7 +23,7 @@
  * 凭据是服务端那份**签过名的原身份 cookie**。这不是提权:原身份被撤权后就只剩「切回原身」这一条例外。
  */
 import { useQuery } from "@tanstack/react-query";
-import { UserCog } from "lucide-react";
+import { Search, UserCog } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
@@ -148,15 +148,21 @@ export function UserSwitcher({ currentUser }: { currentUser: { id: string; name:
 					<UserCog className="size-4" />
 				</PopoverTrigger>
 				<PopoverContent align="end" className="w-80 p-0">
-					<div className="space-y-2 p-2">
+					<div className="p-2">
 						{canSwitch || from ? (
-							<Input
-								value={keyword}
-								onChange={(event) => setKeyword(event.target.value)}
-								placeholder="搜索姓名或邮箱…"
-								aria-label="搜索用户"
-								className="h-8 text-sm"
-							/>
+							<div className="relative">
+								<Search
+									aria-hidden
+									className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+								/>
+								<Input
+									value={keyword}
+									onChange={(event) => setKeyword(event.target.value)}
+									placeholder="搜索姓名或邮箱…"
+									aria-label="搜索用户"
+									className="h-8 border-transparent bg-secondary/70 pl-8 text-sm hover:border-border hover:bg-secondary focus:bg-card focus-visible:bg-card"
+								/>
+							</div>
 						) : null}
 					</div>
 
@@ -167,8 +173,10 @@ export function UserSwitcher({ currentUser }: { currentUser: { id: string; name:
 							<p className="px-2 py-3 text-xs text-muted-foreground">没有匹配的用户</p>
 						) : (
 							groups.map(([department, rows]) => (
-								<div key={department} className="mb-1">
-									<div className="px-2 py-1 text-xs font-medium text-muted-foreground">{department}</div>
+								<div key={department} className="mb-1 last:mb-0">
+									<div className="sticky top-0 z-10 bg-popover px-2 py-1 text-xs font-medium text-muted-foreground">
+										{department}
+									</div>
 									{rows.map((user) => {
 										const isSelf = user.id === currentUser.id;
 										return (
@@ -177,7 +185,7 @@ export function UserSwitcher({ currentUser }: { currentUser: { id: string; name:
 												key={user.id}
 												disabled={pending || isSelf}
 												onClick={() => void switchTo(user.id)}
-												className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left transition-colors duration-150 hover:bg-hover disabled:cursor-default disabled:opacity-60"
+												className="flex w-full items-center gap-2 rounded-md px-2 py-2 text-left transition-colors duration-150 ease-brand hover:bg-hover disabled:cursor-default disabled:opacity-60"
 											>
 												<span className="min-w-0 flex-1 truncate text-sm">{user.name || user.email}</span>
 												{isSelf ? <Tag variant="outline">当前</Tag> : null}

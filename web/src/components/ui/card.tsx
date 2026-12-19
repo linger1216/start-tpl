@@ -22,7 +22,7 @@ function Card({
 			className={cn(
 				"relative flex flex-col gap-5 overflow-hidden rounded-card border border-border bg-card text-card-foreground",
 				interactive &&
-					"transition-[border-color,box-shadow] duration-200 ease-brand hover:border-border-strong hover:shadow-raise-1",
+					"transition-[border-color,box-shadow] duration-150 ease-brand hover:border-border-strong hover:shadow-raise-1 active:shadow-raise-2",
 				className,
 			)}
 			{...props}

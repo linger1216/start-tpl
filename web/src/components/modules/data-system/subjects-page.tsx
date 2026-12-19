@@ -965,7 +965,7 @@ function SubjectTypesDialog({
 								<li key={field.key} className="truncate">
 									{field.label || field.key}
 									{field.type !== "text" ? (
-										<span className="ml-1 opacity-60">
+										<span className="ml-1 text-muted-foreground">
 											{valueTypeOptions.find((option) => option.value === field.type)?.label || field.type}
 										</span>
 									) : null}

@@ -118,7 +118,7 @@ export function FilterChipBar({
 			type="button"
 			aria-expanded={expanded}
 			onClick={toggleExpanded}
-			className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors outline-none hover:bg-muted hover:text-foreground focus-visible:ring-1 focus-visible:ring-primary/20"
+			className="flex shrink-0 cursor-pointer items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-muted-foreground transition-colors duration-150 ease-brand hover:bg-muted hover:text-foreground"
 		>
 			{expanded ? "收起" : "展开"}
 			<ChevronDown className={cn("size-3.5 transition-transform", expanded && "rotate-180")} />
@@ -146,7 +146,7 @@ export function FilterChipBar({
 										aria-pressed={on}
 										onClick={() => onChange(group.key, nextOf(group, selected, option.value))}
 										className={cn(
-											"inline-flex h-6 cursor-pointer items-center rounded-full border px-2.5 text-xs transition-[color,background-color,border-color] duration-150 outline-none focus-visible:border-primary/60 focus-visible:ring-1 focus-visible:ring-primary/20",
+											"inline-flex h-6 cursor-pointer items-center rounded-full border px-2.5 text-xs transition-[color,background-color,border-color] duration-150 ease-brand",
 											on
 												? cn("border-transparent font-medium", option.activeClassName ?? DEFAULT_ACTIVE)
 												: "border-border bg-card text-muted-foreground hover:border-border-strong hover:text-foreground",

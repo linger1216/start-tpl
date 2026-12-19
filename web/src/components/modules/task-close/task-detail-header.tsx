@@ -140,12 +140,12 @@ export function TaskDetailHeader({
 							icon={<Info className="size-3.5" />}
 							label="为什么有这些按钮"
 							side="bottom"
-							triggerClassName="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none transition-colors hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40"
+							triggerClassName="inline-flex size-6 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors duration-150 ease-brand hover:bg-hover hover:text-foreground"
 							contentClassName="max-w-72"
 						>
 							<div className="text-xs font-medium">当前身份:{roleLabel}</div>
-							<p className="mt-1 text-xs leading-relaxed opacity-90">{roleWhy}</p>
-							<ul className="mt-1.5 grid gap-0.5 text-xs leading-relaxed opacity-90">
+							<p className="mt-1 text-xs leading-relaxed text-muted-foreground">{roleWhy}</p>
+							<ul className="mt-1.5 grid gap-0.5 text-xs leading-relaxed text-muted-foreground">
 								{tipLines.map((line) => (
 									<li key={line}>{line}</li>
 								))}

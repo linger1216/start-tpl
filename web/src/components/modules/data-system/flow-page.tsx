@@ -204,7 +204,7 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 }
 
 const nodeClass =
-	"flex min-w-0 flex-col gap-0.5 rounded-md border border-border bg-background px-2.5 py-2 text-left outline-none transition-colors duration-150 ease-brand hover:border-primary focus-visible:ring-[2px] focus-visible:ring-ring/40";
+	"flex min-w-0 flex-col gap-0.5 rounded-md border border-border bg-background px-2.5 py-2 text-left transition-colors duration-150 ease-brand hover:border-primary";
 
 /**
  * 一个数据源 + 一条治理 = 一张卡。

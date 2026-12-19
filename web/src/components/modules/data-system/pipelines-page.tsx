@@ -561,8 +561,7 @@ function TypePills({
 					aria-pressed={value === option.value}
 					onClick={() => onChange(option.value)}
 					className={cn(
-						"h-6 rounded-full border px-2 text-xs transition-colors duration-150 ease-brand outline-none",
-						"focus-visible:ring-[2px] focus-visible:ring-ring/40",
+						"h-6 rounded-full border px-2 text-xs transition-colors duration-150 ease-brand",
 						value === option.value
 							? "border-primary bg-primary font-medium text-primary-foreground"
 							: "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
@@ -882,8 +881,7 @@ function StepCard({
 							set(normalizeDraft({ ...draft, inPlace: true }, operatorMap));
 						}}
 						className={cn(
-							"inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors duration-150 ease-brand outline-none",
-							"focus-visible:ring-[2px] focus-visible:ring-ring/40 disabled:pointer-events-none disabled:opacity-40",
+							"inline-flex h-7 items-center gap-1 rounded-full border px-2.5 text-xs transition-colors duration-150 ease-brand disabled:pointer-events-none disabled:opacity-40",
 							inPlace
 								? "border-primary bg-primary font-medium text-primary-foreground"
 								: "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",

@@ -71,7 +71,7 @@ export function Banner({
 			data-slot="banner"
 			className={cn(
 				"flex items-center justify-between gap-3 rounded-card border px-4 py-3 transition-[opacity,transform] duration-150 ease-brand",
-				"animate-in fade-in-0 slide-in-from-top-1",
+				"animate-in fade-in-0 slide-in-from-bottom-1",
 				tone.box,
 				leaving && "pointer-events-none -translate-y-1 opacity-0",
 				className,

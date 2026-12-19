@@ -752,7 +752,7 @@ a {
 }
 
 /* 全局聚焦环:未分层,才能压过组件里的 `outline-none`;只用 outline,不占布局 */
-:where(button, a, input, select, textarea, [role='button'], [role='switch']):focus-visible {
+:where(button, a, input, select, textarea, [role='button'], [role='switch'], [role='treeitem']):focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
@@ -1174,8 +1174,10 @@ button[data-slot="action-icon-button"]:not(:disabled):active {
     color: var(--foreground);
     opacity: 0;
     visibility: hidden;
+    transform: translateY(-4px);
     transition:
       opacity var(--t-base) var(--ease-brand),
+      transform var(--t-base) var(--ease-brand),
       visibility var(--t-base) var(--ease-brand);
     z-index: 30;
     pointer-events: none;
@@ -1186,6 +1188,7 @@ button[data-slot="action-icon-button"]:not(:disabled):active {
   .info-popover.is-open {
     opacity: 1;
     visibility: visible;
+    transform: none;
     pointer-events: auto;
   }
   .info-popover.is-inline {

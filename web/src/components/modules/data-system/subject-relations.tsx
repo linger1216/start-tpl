@@ -15,7 +15,7 @@ import { toApiError } from "#/lib/api/error";
 import { cn } from "#/lib/utils";
 
 const nodeClass =
-	"flex min-w-0 flex-col gap-0.5 rounded-md border border-border bg-background px-2 py-1.5 text-left outline-none transition-colors duration-150 ease-brand hover:border-primary focus-visible:ring-[2px] focus-visible:ring-ring/40";
+	"flex min-w-0 flex-col gap-0.5 rounded-md border border-border bg-background px-2 py-1.5 text-left transition-colors duration-150 ease-brand hover:border-primary";
 
 /**
  * 档案关系视图:谁构建了它(来源),它和谁相关(关系树)。

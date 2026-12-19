@@ -37,7 +37,7 @@ export function Toaster() {
 			// 与设计系统一致:圆角 12px、字体沿用全局、宽度上限贴近弹窗
 			toastOptions={{
 				classNames: {
-					toast: "rounded-xl font-sans text-sm",
+					toast: "rounded-card border border-border font-sans text-sm shadow-raise-3",
 					title: "text-sm font-medium",
 					description: "text-xs",
 				},

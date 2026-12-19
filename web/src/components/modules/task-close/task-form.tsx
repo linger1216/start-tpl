@@ -150,7 +150,7 @@ function FoldSection({
 					type="button"
 					aria-expanded={open}
 					onClick={onToggle}
-					className="flex min-w-0 flex-1 items-baseline gap-2 text-left text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/25"
+					className="flex min-w-0 flex-1 items-baseline gap-2 text-left text-muted-foreground transition-colors hover:text-foreground"
 				>
 					<span className="shrink-0 text-xs font-medium tracking-wider">{title}</span>
 					<span className="min-w-0 flex-1 truncate text-xs">{meta}</span>

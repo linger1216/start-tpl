@@ -157,7 +157,7 @@ export function AttachmentChip({
 				<button
 					type="button"
 					title={`预览 ${file.name}`}
-					className="inline-flex min-w-0 items-center gap-1.5 outline-none hover:text-foreground hover:underline focus-visible:ring-2 focus-visible:ring-ring/40"
+					className="inline-flex min-w-0 items-center gap-1.5 transition-colors duration-150 ease-brand hover:text-foreground hover:underline"
 					onClick={() => onPreview?.(file as TaskAttachment)}
 				>
 					{body}

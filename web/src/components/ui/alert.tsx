@@ -41,7 +41,7 @@ export function Alert({
 	return (
 		<div
 			className={cn(
-				"rounded-md border px-3 py-2 animate-in fade-in-0 slide-in-from-top-1 duration-200 ease-brand",
+				"rounded-md border px-3 py-2 animate-in fade-in-0 slide-in-from-bottom-1 duration-200 ease-brand",
 				tone.box,
 				className,
 			)}

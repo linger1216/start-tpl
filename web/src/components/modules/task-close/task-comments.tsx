@@ -131,7 +131,7 @@ export function TaskComments({
 			<div className="grid grid-cols-[36px_minmax(0,1fr)] items-start gap-3">
 				<Avatar name="我" size="lg" aria-hidden />
 				{/* 输入框:静态描边 + 一条**焦点环**(不换边框色,只加环 —— 键盘用户要看得见落点) */}
-				<div className="rounded-xl border border-border bg-background">
+				<div className="rounded-xl border border-border bg-background transition-colors duration-150 ease-brand focus-within:border-primary/45">
 					<MentionTextarea
 						value={content}
 						onChange={setContent}

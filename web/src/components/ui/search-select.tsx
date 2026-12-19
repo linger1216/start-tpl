@@ -153,7 +153,7 @@ export function SearchSelect<T extends string = string>({
 					// `w-full`:表单里它和 `Select` / `Input` 并排,三者都得占满字段列,否则宽度不一(实测踩过)
 					"flex h-8 items-center justify-between gap-2 rounded-md border border-input bg-card text-sm hover:border-border-strong whitespace-nowrap transition-colors outline-none focus-visible:border-primary/45",
 					triggerIcon ? "w-8 shrink-0 justify-center" : "w-full px-3",
-					disabled ? "cursor-not-allowed opacity-50" : "hover:border-ring/60 hover:text-foreground",
+					disabled ? "cursor-not-allowed opacity-50" : "hover:bg-card",
 				)}
 			>
 				{triggerIcon ? (

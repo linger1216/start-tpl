@@ -16,6 +16,7 @@ import { useTRPC } from "#/lib/api/trpc-compat";
 import { noticeLevelOf } from "#/lib/notice-levels";
 import { formatLocalMinute } from "#/lib/time";
 import { useNoticeSse } from "#/lib/use-notice-sse";
+import { cn } from "#/lib/utils";
 
 /**
  * 顶栏通知铃铛 —— 未读数 + 点开看最近 10 条 + **点一条就标记已读并跳到它指的页面**。
@@ -77,7 +78,7 @@ export function NotificationBell() {
 			</DropdownMenuTrigger>
 
 			<DropdownMenuContent align="end" className="w-80 p-0">
-				<div className="flex items-center justify-between border-b border-border px-3 py-2">
+				<div className="flex items-center justify-between border-b border-border px-3 py-2.5">
 					<span className="text-sm font-medium text-foreground">通知</span>
 					{/* ⚠️ **常驻**:以前只在有未读时渲染,结果"全部已读"会突然消失 —— 用户以为没这个功能(实测反馈) */}
 					<ActionButton disabled={pending || unread === 0} onClick={() => readAllMutation.mutate()}>
@@ -90,28 +91,40 @@ export function NotificationBell() {
 				) : items.length === 0 ? (
 					<div className="px-3 py-8 text-center text-xs text-muted-foreground">暂无通知</div>
 				) : (
-					<div className="max-h-[60vh] overflow-auto py-1">
+					<div className="max-h-[60vh] overflow-auto p-1">
 						{items.map((item) => {
 							const { Icon, tone } = noticeLevelOf(item.level);
 							return (
 								<DropdownMenuItem
 									key={item.id}
 									onClick={() => void handleClick(item)}
-									className="flex cursor-pointer items-start gap-2.5 px-3 py-2"
+									className="flex cursor-pointer items-start gap-2.5 px-2.5 py-2"
 								>
-									<Icon className={`mt-0.5 size-3.5 shrink-0 ${tone}`} />
+									<span
+										className={cn(
+											"mt-0.5 grid size-6 shrink-0 place-items-center rounded-md transition-colors duration-150 ease-brand",
+											item.read ? "bg-secondary/70" : "bg-primary/10",
+										)}
+									>
+										<Icon className={`size-3.5 ${tone}`} />
+									</span>
 									<span className="min-w-0 flex-1">
-										<span
-											className={
-												item.read
-													? "block truncate text-xs text-muted-foreground"
-													: "block truncate text-xs font-medium text-foreground"
-											}
-										>
-											{item.title}
+										<span className="flex items-center gap-1.5">
+											<span
+												className={
+													item.read
+														? "min-w-0 flex-1 truncate text-xs text-muted-foreground"
+														: "min-w-0 flex-1 truncate text-sm font-medium text-foreground"
+												}
+											>
+												{item.title}
+											</span>
+											{!item.read ? <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-primary" /> : null}
 										</span>
 										{item.body ? (
-											<span className="mt-0.5 block truncate text-xs text-muted-foreground">{item.body}</span>
+											<span className="mt-0.5 line-clamp-2 block text-xs leading-relaxed text-muted-foreground">
+												{item.body}
+											</span>
 										) : null}
 										<span className="mt-0.5 block text-xs text-muted-foreground tabular-nums">
 											{formatLocalMinute(item.createTime)}
@@ -125,7 +138,7 @@ export function NotificationBell() {
 				)}
 
 				<DropdownMenuSeparator className="my-0" />
-				<div className="px-3 py-1.5 text-xs text-muted-foreground">只显示最近 10 条</div>
+				<div className="px-3 py-2 text-center text-xs text-muted-foreground">只显示最近 10 条</div>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

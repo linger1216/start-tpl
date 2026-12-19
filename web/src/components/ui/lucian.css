@@ -63,7 +63,7 @@
 	max-width: 100%;
 	padding: 4px;
 	gap: 2px;
-	border-radius: 14px;
+	border-radius: var(--radius-xl);
 	background: var(--ux-surface-2);
 	box-shadow: inset 0 0 0 1px var(--ux-line);
 }
@@ -75,7 +75,7 @@
 	left: var(--l, 4px);
 	right: var(--r, 4px);
 	z-index: 0;
-	border-radius: 10px;
+	border-radius: var(--radius-md);
 	background: var(--ux-surface);
 	box-shadow:
 		0 1px 2px var(--ux-shadow),
@@ -92,7 +92,7 @@
 	position: relative;
 	z-index: 1;
 	height: 32px;
-	border-radius: 10px;
+	border-radius: var(--radius-md);
 	font-size: 13px;
 	font-weight: 650;
 	transition:
@@ -104,10 +104,6 @@
 	background: transparent;
 	box-shadow: none;
 	color: var(--ux-ink);
-}
-
-.u416-trigger:active {
-	transform: scale(0.96);
 }
 
 .u416-panel {
@@ -130,10 +126,6 @@
 		border-color 0.15s var(--ease-brand),
 		box-shadow 0.15s var(--ease-brand),
 		transform 0.12s var(--ux-ease);
-}
-
-.u438:active:not(:disabled) {
-	transform: scale(0.985);
 }
 
 .u438-spin {
@@ -322,11 +314,6 @@
 	background: var(--danger-fg);
 	color: var(--paper);
 }
-.u003-btn.is-holding {
-	transform: scale(0.985);
-	animation: u003-shake 0.12s linear infinite;
-	animation-play-state: var(--shake, paused);
-}
 @keyframes u003-shake {
 	0%,
 	100% {
@@ -345,6 +332,11 @@
 		animation: none;
 		transition: none;
 	}
+}
+
+.u003-btn.is-holding {
+	animation: u003-shake 0.12s linear infinite;
+	animation-play-state: var(--shake, paused);
 }
 
 /* ── #029 彩色标签输入 ─────────────────────────────────────────── */
@@ -489,15 +481,13 @@
 	width: 100%;
 	min-height: 42px;
 	padding: 6px 10px;
-	border-radius: 12px;
+	border-radius: var(--radius-md);
 	background: var(--ux-surface);
 	box-shadow: inset 0 0 0 1.5px var(--ux-line-2);
 	transition: box-shadow 0.2s var(--ux-ease);
 }
 .u029.u029-compact:focus-within {
-	box-shadow:
-		0 0 0 2px var(--ux-accent),
-		0 0 0 5px var(--ux-accent-soft);
+	box-shadow: inset 0 0 0 1.5px color-mix(in oklab, var(--primary) 45%, transparent);
 }
 .u029-compact .u029-tag {
 	height: 28px;
@@ -551,9 +541,6 @@
 .u029-sg:hover:not(:disabled) {
 	box-shadow: inset 0 0 0 1px var(--ux-ink-3);
 	color: var(--ux-ink);
-}
-.u029-sg:active:not(:disabled) {
-	transform: scale(0.92);
 }
 .u029-sg:disabled {
 	opacity: 0.35;
@@ -697,7 +684,7 @@
 	position: relative;
 	z-index: 1;
 	animation: u429-row 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) both;
-	animation-delay: calc(var(--i, 0) * 35ms);
+	animation-delay: calc(min(var(--i, 0), 8) * 35ms);
 }
 
 .u429-check {
@@ -744,12 +731,6 @@
 .u449-page[data-active="true"] {
 	color: var(--ux-accent);
 	background: transparent;
-}
-
-.u449-page:active,
-.u449-arrow:active:not(:disabled),
-.u449-size-button:active {
-	transform: scale(0.9);
 }
 
 .u449-size-pill {
@@ -811,9 +792,6 @@
 .u431-nav:hover {
 	background: var(--muted);
 	color: var(--foreground);
-}
-.u431-nav:active {
-	transform: scale(0.92);
 }
 .u431-nav svg {
 	width: 15px;
@@ -1080,9 +1058,6 @@
 	background: var(--muted);
 	color: var(--foreground);
 }
-.u030-nav button:active {
-	transform: scale(0.92);
-}
 .u030-nav button:focus-visible {
 	outline: 2px solid var(--primary);
 	outline-offset: 1px;
@@ -1298,9 +1273,6 @@
 	opacity: 0.4;
 	pointer-events: none;
 }
-.u030-ok:active {
-	transform: scale(0.985);
-}
 .u030-ok:focus-visible,
 .u030-clear:focus-visible {
 	outline: 2px solid var(--primary);
@@ -1336,11 +1308,6 @@
 	background: color-mix(in oklab, var(--ux-danger) 12%, transparent);
 	color: var(--ux-danger);
 	animation: u436-pop 0.55s cubic-bezier(0.3, 1.45, 0.5, 1) both;
-}
-
-.u436-confirm:active:not(:disabled),
-.u436-cancel:active:not(:disabled) {
-	transform: scale(0.94);
 }
 
 @keyframes u436-pop {
@@ -1548,7 +1515,7 @@
 }
 
 .u075-pan {
-	border-radius: 22px;
+	border-radius: var(--radius-card);
 	background: var(--ux-surface);
 	box-shadow:
 		0 0 0 1px var(--ux-line),

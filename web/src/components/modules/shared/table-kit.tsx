@@ -83,7 +83,7 @@ export function DataTable<TRow extends TableRowData>({
 										<button
 											type="button"
 											onClick={header.column.getToggleSortingHandler()}
-											className="inline-flex cursor-pointer items-center gap-1 hover:text-foreground"
+											className="inline-flex cursor-pointer items-center gap-1 transition-colors duration-150 ease-brand hover:text-foreground"
 										>
 											<table.FlexRender header={header} />
 											<SortIcon dir={dir} />
@@ -110,7 +110,7 @@ export function DataTable<TRow extends TableRowData>({
 			 * `.stagger` 的逐行浮入动画就会重新播一遍(否则 React 复用 tr、动画只播一次)。
 			 * 只在**行集合真的变了**时换 key,同一页内点排序不会整块重放。
 			 */}
-			<TableBody key={rows.map((row) => row.id).join("|")} className="stagger">
+			<TableBody key={`${table.state.pagination.pageIndex}-${table.state.pagination.pageSize}`} className="stagger">
 				{rows.length === 0 ? (
 					<TableRow>
 						<TableCell colSpan={colSpan} className="h-24 text-center text-muted-foreground">

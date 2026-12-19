@@ -361,7 +361,7 @@ function HistoryValuePair({ before, after }: { before: string; after: string }) 
 	return (
 		<span className="flex min-w-0 flex-col gap-0.5">
 			<span className="whitespace-pre-line break-words">{before}</span>
-			<span className="whitespace-pre-line break-words opacity-90">→ {after}</span>
+			<span className="whitespace-pre-line break-words">→ {after}</span>
 		</span>
 	);
 }
@@ -421,7 +421,7 @@ function HistoryValue({
 				)}
 			</TooltipTrigger>
 			<TooltipContent side="top" align="start" className="max-w-sm flex-col items-stretch gap-1.5">
-				<span className="text-xs font-medium opacity-70">最近变更</span>
+				<span className="text-xs font-medium text-muted-foreground">最近变更</span>
 				{history.isPending ? <SkeletonText lines={2} className="w-44" /> : null}
 				{history.isSuccess && !rows.length ? <span>暂无历史值。</span> : null}
 				{rows.map((entry) => (
@@ -430,13 +430,13 @@ function HistoryValue({
 							before={historyText(entry.beforePresent ? entry.before : undefined, masked, field.type)}
 							after={historyText(entry.value, masked, field.type)}
 						/>
-						<span className="text-xs opacity-70">
+						<span className="text-xs text-muted-foreground">
 							{formatLocalDateTime(entry.updatedAt) || entry.updatedAt} · {entry.actorName || entry.actorId} ·{" "}
 							{entry.source.sourceName || (entry.source.kind === "import" ? "导入" : "手工维护")}
 						</span>
 					</span>
 				))}
-				<span className="text-xs opacity-70">点右侧「历史」查看全部。</span>
+				<span className="text-xs text-muted-foreground">点右侧「历史」查看全部。</span>
 			</TooltipContent>
 		</Tooltip>
 	);

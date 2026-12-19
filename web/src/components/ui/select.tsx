@@ -68,7 +68,7 @@ function SelectContent({
 					data-slot="select-content"
 					data-align-trigger={alignItemWithTrigger}
 					className={cn(
-						"relative isolate z-50 max-h-(--available-height) w-(--anchor-width) min-w-44 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-(--shadow-card) duration-100 ease-brand data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
+						"relative isolate z-50 max-h-(--available-height) w-(--anchor-width) min-w-44 origin-(--transform-origin) overflow-x-hidden overflow-y-auto rounded-xl border border-border bg-popover p-1 text-popover-foreground shadow-(--shadow-card) duration-100 ease-brand data-[align-trigger=true]:animate-none data-[side=bottom]:slide-in-from-top-2 data-[side=inline-end]:slide-in-from-left-2 data-[side=inline-start]:slide-in-from-right-2 data-[side=left]:slide-in-from-right-2 data-[side=right]:slide-in-from-left-2 data-[side=top]:slide-in-from-bottom-2 data-open:animate-in data-open:fade-in-0 data-open:zoom-in-95 data-closed:animate-out data-closed:fade-out-0 data-closed:zoom-out-95",
 						className,
 					)}
 					{...props}
@@ -101,7 +101,7 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
 			data-slot="select-item"
 			className={cn(
 				// 候选 hover:用整档 muted(不打折),比默认浅底明显一档 —— 鼠标扫过时清晰可辨
-				"relative flex w-full cursor-pointer items-center gap-2.5 rounded-md py-2 pr-10 pl-2.5 text-sm outline-hidden select-none transition-colors focus:not-data-[selected=true]:bg-muted focus:not-data-[selected=true]:text-foreground data-highlighted:not-data-[selected=true]:bg-muted data-highlighted:not-data-[selected=true]:text-foreground data-selected:bg-muted/70 data-selected:font-medium data-selected:text-foreground not-data-[variant=destructive]:data-selected:**:text-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
+				"relative flex w-full cursor-pointer items-center gap-2.5 rounded-md py-2 pr-10 pl-2.5 text-sm outline-hidden select-none transition-colors duration-100 ease-brand focus:not-data-[selected=true]:bg-muted focus:not-data-[selected=true]:text-foreground data-highlighted:not-data-[selected=true]:bg-muted data-highlighted:not-data-[selected=true]:text-foreground data-selected:bg-muted/70 data-selected:font-medium data-selected:text-foreground not-data-[variant=destructive]:data-selected:**:text-foreground data-disabled:pointer-events-none data-disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4 *:[span]:last:flex *:[span]:last:items-center *:[span]:last:gap-2",
 				className,
 			)}
 			{...props}

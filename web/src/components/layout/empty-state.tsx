@@ -48,17 +48,15 @@ export function EmptyState({
 			{icon ? (
 				<div
 					className={cn(
-						"mb-4 grid size-12 place-items-center rounded-full ring-1",
-						tone === "brand"
-							? "bg-brand-soft text-primary ring-primary/15"
-							: "bg-secondary text-muted-foreground ring-border",
+						"mb-4 grid size-11 place-items-center rounded-xl transition-colors duration-150 ease-brand",
+						tone === "brand" ? "bg-brand-soft text-primary" : "bg-secondary text-muted-foreground",
 					)}
 				>
 					{icon}
 				</div>
 			) : null}
-			<h2 className="font-heading text-base font-semibold text-foreground">{title}</h2>
-			<p className="mt-1.5 max-w-sm text-sm leading-relaxed text-muted-foreground">{description}</p>
+			<h2 className="font-heading text-[15px] font-semibold text-foreground text-balance">{title}</h2>
+			<p className="mt-1.5 max-w-sm text-sm leading-relaxed text-muted-foreground text-pretty">{description}</p>
 			{actions ? <div className="mt-5 flex flex-wrap items-center justify-center gap-2">{actions}</div> : null}
 			{children}
 		</div>

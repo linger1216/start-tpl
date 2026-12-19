@@ -186,7 +186,7 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 				<DropdownMenu>
 					<DropdownMenuTrigger
 						aria-label="用户菜单"
-						className="flex cursor-pointer items-center gap-2 rounded-[11px] px-1.5 py-1 outline-none transition-colors duration-150 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/40"
+						className="flex cursor-pointer items-center gap-2 rounded-[11px] px-1.5 py-1 transition-colors duration-150 hover:bg-hover"
 					>
 						<Avatar name={user.name || user.email} size="md" aria-hidden />
 						<span className="hidden max-w-32 truncate text-sm sm:block">{user.name || user.email}</span>

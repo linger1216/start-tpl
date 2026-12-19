@@ -46,10 +46,10 @@ const LIST_STYLE: Record<TabVariant, string> = {
 /** 每种形态的未选中态(几何 + hover 提示)。⚠️ `group/tabs-trigger` 必须在:下划线高亮线与计数选中态都靠组名取 data-active */
 const TRIGGER_BASE: Record<TabVariant, string> = {
 	underline:
-		"group/tabs-trigger relative inline-flex h-9 cursor-pointer items-center gap-1.5 border-0 bg-transparent px-3.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors duration-200 ease-out hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/25 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50",
+		"group/tabs-trigger relative inline-flex h-9 cursor-pointer items-center gap-1.5 border-0 bg-transparent px-3.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors duration-150 ease-brand hover:text-foreground disabled:pointer-events-none disabled:opacity-50",
 	segmented:
-		"group/tabs-trigger relative inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-sm border-0 bg-transparent px-3 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors duration-200 ease-out hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/25 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50",
-	card: "group/tabs-trigger relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-t-md border border-b-0 border-border bg-muted/40 px-3.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors duration-200 ease-out hover:bg-muted/70 hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/25 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50",
+		"group/tabs-trigger relative inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-sm border-0 bg-transparent px-3 text-xs font-medium whitespace-nowrap text-muted-foreground transition-colors duration-150 ease-brand hover:text-foreground disabled:pointer-events-none disabled:opacity-50",
+	card: "group/tabs-trigger relative inline-flex h-9 cursor-pointer items-center gap-1.5 rounded-t-md border border-b-0 border-border bg-muted/40 px-3.5 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors duration-150 ease-brand hover:bg-muted/70 hover:text-foreground disabled:pointer-events-none disabled:opacity-50",
 };
 
 /** 每种形态的选中态 —— 全部写成带 `data-active:` 前缀的字面量(见文件头) */
@@ -172,7 +172,7 @@ export function TabsTrigger({
 				<Tag
 					variant="secondary"
 					className={cn(
-						"h-4.5 min-w-5 rounded-full bg-muted px-1.5 text-xs font-semibold text-muted-foreground tabular-nums transition-colors duration-200",
+						"h-4.5 min-w-5 rounded-full bg-muted px-1.5 text-xs font-semibold text-muted-foreground tabular-nums transition-colors duration-150 ease-brand",
 						COUNT_ACTIVE[variant],
 					)}
 				>
@@ -185,11 +185,11 @@ export function TabsTrigger({
 				<>
 					<span
 						aria-hidden
-						className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-border opacity-100 transition-[background-color,opacity,transform] duration-200 ease-out group-data-active/tabs-trigger:opacity-0"
+						className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-border opacity-100 transition-[background-color,opacity,transform] duration-150 ease-brand group-data-active/tabs-trigger:opacity-0"
 					/>
 					<span
 						aria-hidden
-						className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-transparent opacity-0 transition-[background-color,opacity] duration-200 ease-out group-data-active/tabs-trigger:bg-hue-blue group-data-active/tabs-trigger:opacity-100"
+						className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 rounded-full bg-transparent opacity-0 transition-[background-color,opacity] duration-150 ease-brand group-data-active/tabs-trigger:bg-hue-blue group-data-active/tabs-trigger:opacity-100"
 					/>
 				</>
 			) : null}
@@ -214,7 +214,7 @@ export function TabsContent({ className, ...props }: React.ComponentProps<typeof
 			className={cn(
 				"flex-1 outline-none",
 				variant === "card" && "pt-3",
-				variant === "segmented" ? "u416-panel" : "animate-in fade-in-0 slide-in-from-top-1 duration-200 ease-brand",
+				variant === "segmented" ? "u416-panel" : "animate-in fade-in-0 slide-in-from-bottom-1 duration-200 ease-brand",
 				className,
 			)}
 			{...props}
