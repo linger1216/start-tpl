@@ -12,6 +12,7 @@ import { ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { Avatar } from "#/components/ui/avatar";
 import { Button } from "#/components/ui/button";
+import { SkeletonList } from "#/components/ui/skeleton";
 
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { toastApiError } from "#/lib/api/error";
@@ -199,8 +200,8 @@ export function TaskComments({
 					onRetry={() => listQuery.refetch()}
 				/>
 			) : listQuery.isPending ? (
-				<div className="rounded-xl border border-border bg-secondary/30 p-4 text-sm text-muted-foreground">
-					正在读取评论…
+				<div className="rounded-xl border border-border bg-secondary/30 p-4">
+					<SkeletonList rows={3} />
 				</div>
 			) : items.length === 0 ? (
 				<div className="rounded-xl border border-border bg-secondary/30 p-4 text-sm text-muted-foreground">

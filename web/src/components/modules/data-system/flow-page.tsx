@@ -12,7 +12,7 @@ import { Alert } from "#/components/ui/alert";
 import { Card } from "#/components/ui/card";
 import { RefreshButton } from "#/components/ui/refresh-button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
-import { Spinner } from "#/components/ui/spinner";
+import { SkeletonCardGrid, SkeletonCards } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
 import { dataApi } from "#/lib/api/data-system";
@@ -131,46 +131,50 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 				}
 			/>
 			{errors.length > 0 ? <Alert variant="danger">{errors.join("；")}</Alert> : null}
-			<StatCards
-				items={[
-					{
-						key: "sources",
-						label: "数据源",
-						value: stats.sources,
-						Icon: Database,
-						tone: "bg-hue-blue-soft text-hue-blue-fg",
-					},
-					{
-						key: "raw",
-						label: "原始数据",
-						value: stats.raw,
-						Icon: Table2,
-						tone: "bg-hue-violet-soft text-hue-violet-fg",
-					},
-					{
-						key: "pipelines",
-						label: "数据治理",
-						value: stats.pipelines,
-						Icon: Workflow,
-						tone: "bg-hue-teal-soft text-hue-teal-fg",
-					},
-					{
-						key: "mappings",
-						label: "数据映射",
-						value: stats.mappings,
-						Icon: GitMerge,
-						tone: "bg-hue-amber-soft text-hue-amber-fg",
-					},
-					{
-						key: "subjects",
-						label: "主体档案",
-						value: stats.subjects,
-						Icon: FolderOpen,
-						tone: "bg-hue-emerald-soft text-hue-emerald-fg",
-					},
-				]}
-			/>
-			{pending ? <Spinner className="size-4" /> : null}
+			{pending ? (
+				<SkeletonCards count={5} />
+			) : (
+				<StatCards
+					items={[
+						{
+							key: "sources",
+							label: "数据源",
+							value: stats.sources,
+							Icon: Database,
+							tone: "bg-hue-blue-soft text-hue-blue-fg",
+						},
+						{
+							key: "raw",
+							label: "原始数据",
+							value: stats.raw,
+							Icon: Table2,
+							tone: "bg-hue-violet-soft text-hue-violet-fg",
+						},
+						{
+							key: "pipelines",
+							label: "数据治理",
+							value: stats.pipelines,
+							Icon: Workflow,
+							tone: "bg-hue-teal-soft text-hue-teal-fg",
+						},
+						{
+							key: "mappings",
+							label: "数据映射",
+							value: stats.mappings,
+							Icon: GitMerge,
+							tone: "bg-hue-amber-soft text-hue-amber-fg",
+						},
+						{
+							key: "subjects",
+							label: "主体档案",
+							value: stats.subjects,
+							Icon: FolderOpen,
+							tone: "bg-hue-emerald-soft text-hue-emerald-fg",
+						},
+					]}
+				/>
+			)}
+			{pending ? <SkeletonCardGrid count={3} /> : null}
 			{subjectType ? (
 				<p className="text-xs text-muted-foreground">
 					只看「{labelOf(subjectType)}」：{chains.length} 条链路、{stats.subjects} 条档案。
@@ -575,7 +579,7 @@ function Connector({ solid }: { solid: boolean }) {
 	return (
 		<span className="mt-10 flex w-5 shrink-0 items-center justify-center" aria-hidden="true">
 			{solid ? (
-				<span className="flex w-full items-center text-muted-foreground/70">
+				<span className="flex w-full items-center text-muted-foreground">
 					<span className="h-px flex-1 bg-border-strong" />
 					<ChevronRight className="-ml-1 size-3.5 shrink-0" />
 				</span>

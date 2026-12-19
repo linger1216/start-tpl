@@ -5,6 +5,7 @@ import { Checkbox } from "#/components/ui/checkbox";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
+import { SkeletonText } from "#/components/ui/skeleton";
 import { toApiError } from "#/lib/api/error";
 import { taskClose } from "#/lib/api/task-close";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
@@ -106,7 +107,7 @@ function ReminderPreview({ rule, dueAt }: { rule: ExecutorReminderRule; dueAt: s
 				<span>{reason}</span>
 			) : (
 				<div className="grid gap-0.5 text-left">
-					{query.isPending ? <span>正在算…</span> : null}
+					{query.isPending ? <SkeletonText lines={1} className="w-28" /> : null}
 					{query.isError ? <span className="text-destructive">读取失败：{toApiError(query.error).message}</span> : null}
 					{preview && preview.total === 0 ? <span>这个窗口里没有可提醒的工作日。</span> : null}
 					{preview?.times.map((time) => (

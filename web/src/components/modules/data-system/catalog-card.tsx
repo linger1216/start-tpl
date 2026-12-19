@@ -53,7 +53,9 @@ export function CatalogCard({
 				/>
 			) : null}
 			<div className="flex min-w-0 items-start justify-between gap-3">
-				<h2 className="min-w-0 flex-1 line-clamp-2 text-lg leading-snug font-semibold text-foreground">{title}</h2>
+				<h2 className="min-w-0 flex-1 line-clamp-2 font-heading text-[15px] leading-snug font-semibold text-foreground">
+					{title}
+				</h2>
 				<span className="grid size-6 shrink-0 place-items-center rounded-md bg-brand-soft text-primary">
 					<Icon className="size-3.5" aria-hidden />
 				</span>

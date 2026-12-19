@@ -1,8 +1,9 @@
-import { Download, FileText, Loader2 } from "lucide-react";
+import { Download, FileText } from "lucide-react";
 import { lazy, Suspense, useEffect, useState } from "react";
 
 import type { FileRow } from "#/components/modules/settings/files/table";
 import { buttonVariants } from "#/components/ui/button";
+import { Skeleton } from "#/components/ui/skeleton";
 import {
 	type FilePreviewKind,
 	filePreviewKind,
@@ -99,7 +100,7 @@ function renderBody({
 	state: PreviewState;
 }) {
 	if (row.status === 2) return <Fallback url={null} message="已删除,对象已清掉" />;
-	if (!url) return <Fallback url={null} message="正在取地址…" />;
+	if (!url) return <Skeleton className="h-48 w-full rounded-md" />;
 
 	if (kind === "image") {
 		return (
@@ -168,9 +169,9 @@ function Fallback({ url, message }: { url: string | null; message: string }) {
 
 function Loading({ label }: { label: string }) {
 	return (
-		<div className={SHELL_CLASS}>
-			<Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />
-			<span className="text-xs text-muted-foreground">{label}</span>
-		</div>
+		<output className="grid gap-2" aria-label={label}>
+			<Skeleton className="h-48 w-full rounded-md" />
+			<Skeleton className="h-3 w-24" />
+		</output>
 	);
 }

@@ -38,6 +38,6 @@ export function BlockHeader({
  */
 export function InspectorSection({ children, className }: { children: ReactNode; className?: string }) {
 	return (
-		<section className={cn("grid gap-2 rounded-card border border-border bg-card p-4", className)}>{children}</section>
+		<section className={cn("grid gap-2 rounded-card border border-border bg-card p-5", className)}>{children}</section>
 	);
 }

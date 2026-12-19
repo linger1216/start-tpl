@@ -47,7 +47,7 @@ export function noticeColumns({
 			size: 240,
 			cell: (ctx) => (
 				<span
-					className={ctx.row.original.read ? "text-xs text-muted-foreground" : "text-xs font-medium text-foreground"}
+					className={ctx.row.original.read ? "text-sm text-muted-foreground" : "text-sm font-medium text-foreground"}
 				>
 					{ctx.getValue()}
 				</span>

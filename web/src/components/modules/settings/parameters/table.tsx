@@ -142,7 +142,7 @@ export function parameterColumns({
 			header: "ID",
 			size: 200,
 			cell: (ctx) => (
-				<span className="font-mono text-xs text-muted-foreground/70">
+				<span className="font-mono text-xs text-muted-foreground">
 					<TextCell value={ctx.getValue()} />
 				</span>
 			),

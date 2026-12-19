@@ -28,6 +28,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
+import { SkeletonList } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
 import { useTRPC } from "#/integrations/trpc/react";
@@ -161,7 +162,7 @@ export function UserSwitcher({ currentUser }: { currentUser: { id: string; name:
 
 					<div className="max-h-[60vh] overflow-y-auto border-t border-border p-1">
 						{usersQuery.isLoading ? (
-							<p className="px-2 py-3 text-xs text-muted-foreground">加载中…</p>
+							<SkeletonList rows={4} avatar={false} className="px-2" />
 						) : groups.length === 0 ? (
 							<p className="px-2 py-3 text-xs text-muted-foreground">没有匹配的用户</p>
 						) : (

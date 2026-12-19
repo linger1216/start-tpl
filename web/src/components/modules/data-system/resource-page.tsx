@@ -19,7 +19,7 @@ import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { RefreshButton } from "#/components/ui/refresh-button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
-import { Spinner } from "#/components/ui/spinner";
+import { SkeletonDetail } from "#/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
@@ -467,12 +467,13 @@ export function DataResourcePage<T extends Row, TInput>({
 					) : detailError ? (
 						<Alert variant="danger">{detailError}</Alert>
 					) : (
-						<Spinner className="size-4" />
+						<SkeletonDetail rows={5} />
 					)}
 				</DetailDialog>
 			) : null}
 			{impactTarget ? (
 				<DeleteImpactDialog
+					longPress
 					open={Boolean(deleting)}
 					onOpenChange={(open) => {
 						if (!open && !remove.isPending) setDeleting(null);
@@ -489,6 +490,7 @@ export function DataResourcePage<T extends Row, TInput>({
 				/>
 			) : (
 				<ConfirmDialog
+					longPress
 					open={Boolean(deleting)}
 					onOpenChange={(open) => {
 						if (!open && !remove.isPending) setDeleting(null);

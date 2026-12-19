@@ -133,7 +133,7 @@ export function fileColumns({
 			header: "类型",
 			size: 160,
 			cell: (ctx) => (
-				<span className="font-mono text-xs text-muted-foreground/70">
+				<span className="font-mono text-xs text-muted-foreground">
 					<TextCell value={ctx.getValue()} />
 				</span>
 			),
@@ -164,7 +164,7 @@ export function fileColumns({
 			header: "对象键",
 			size: 260,
 			cell: (ctx) => (
-				<span className="font-mono text-xs text-muted-foreground/70">
+				<span className="font-mono text-xs text-muted-foreground">
 					<TextCell value={ctx.getValue()} truncate />
 				</span>
 			),
@@ -173,7 +173,7 @@ export function fileColumns({
 			header: "sha256",
 			size: 160,
 			cell: (ctx) => (
-				<span className="font-mono text-xs text-muted-foreground/70">
+				<span className="font-mono text-xs text-muted-foreground">
 					<TextCell value={ctx.getValue()} truncate />
 				</span>
 			),
@@ -183,7 +183,7 @@ export function fileColumns({
 		columnHelper.accessor("id", {
 			header: "ID",
 			size: 200,
-			cell: (ctx) => <span className="font-mono text-xs text-muted-foreground/70">{ctx.getValue()}</span>,
+			cell: (ctx) => <span className="font-mono text-xs text-muted-foreground">{ctx.getValue()}</span>,
 		}),
 		// 4 个文字按钮(下载 / 详情 / 编辑 / 删除),宽度给足免得换行把行高撑开
 		actionsColumn<FileRow>({

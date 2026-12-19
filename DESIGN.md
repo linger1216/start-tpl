@@ -45,7 +45,11 @@
 | warn | `#8a6100` | 实体色 10% 混纸白 |
 | danger | `oklch(0.47 0.13 20)` | 实体色 8% 混纸白 |
 
-告警只用这三组,不用点缀色替代。暗色下 `-fg` 往夜墨方向压、`-soft` 提到 22% 混夜墨。
+告警与状态只用这三组,不用点缀色替代:
+- 临期 / 提醒 / 未读 → `warn`;超期 / 失败 / 阻止 → `danger`;
+- 成功 / 已读 / 健康 / 在线 / 已完成 → `success`;
+- 不用 `teal` / `emerald` / `rose` 冒充成功或告警。
+暗色下 `-fg` 往夜墨方向压、`-soft` 提到 22% 混夜墨。
 
 ### 1.3 点缀色
 
@@ -82,21 +86,22 @@
 
 - `--font-heading` 与 `--font-sans` 都是无衬线 Haas 栈,回退到系统字体;不假设商用字体已安装。
 - 正文 14px/1.6;数字统一 `tabular-nums`。
-- 页标题 22px/600,字距 `-0.01em`;区块/卡片标题 15px/600。
+- 标题与短说明用 `text-wrap: balance`,正文/描述用 `text-wrap: pretty`;页标题允许折行,不强制 `nowrap`。
+- 页标题 22px/600,字距 `-0.01em`;区块/卡片标题统一 15px/600 `--font-heading`(含主体/目录卡片)。
 - 指标数字 26px/600,字距 `-0.01em`;单位为 12px muted。
-- 表头 12px/500,字距 `0.03em`,不用全大写。
-- 辅助文字最小 12px;正文不使用 10/11px,外壳副标题与计数徽标可到 10–11px。
+- 表头 12px/500,字距 `0.03em`,不用全大写;按钮与标签不再加全局字距。
+- 辅助文字最小 12px;不用 `opacity-70` / `/70` 压灰来表达层级 —— 一律用 `muted-foreground` 色阶或字重。正文不使用 10/11px,外壳副标题与计数徽标可到 10–11px。
 - 外壳品牌标题 15px/800、字距 `-0.03em`;副标题 11px/500;菜单项 13px/600。
 
 ## 3. 圆角、边框与阴影
 
-- 圆角按容器分层:
-  - **20px**:外壳浮空面板(侧栏卡 + 右侧内容卡);
-  - **12px**:业务卡片、统计卡、弹窗(`rounded-xl`);
-  - **10px**:小面板、页头图标块、信息浮层、KPI 卡;
+- 圆角分三档 + 外壳专属,不把所有矩形统一成同一值:
+  - **20px**:外壳浮空面板(侧栏卡 + 右侧内容卡,仅外壳);
+  - **12px**:业务卡片、统计卡、弹窗(`rounded-card` = `--radius-card: 0.75rem`);
+  - **10px**:小面板、内嵌面板、表格外框与表头、页头图标块、信息浮层、KPI 卡(`rounded-xl`);
   - **11px**:侧栏菜单项、顶栏图标按钮与搜索入口(外壳专属,不推广到业务卡片);
   - **9px**:侧栏品牌牌;
-  - **6px**:主按钮、输入框、选择器、菜单/下拉浮层等控件;`2px` 小方角;圆点与头像 50%。
+  - **6px**:主按钮、输入框、选择器、菜单/下拉浮层等控件(`rounded-md`);`2px` 小方角;圆点、胶囊与头像 `rounded-full`。
 - 不引入 16/24px 大圆角;`rounded-2xl`、`rounded-3xl` 不映射。
 - 边框统一 1px `--line`;强调描边用 `--line-strong`(墨 16% 混线),不用品牌色描边。
 - 阴影分两族:
@@ -123,10 +128,13 @@
 - 弹窗:12px 圆角、`shadow-raise-3`、`DIALOG_FIT` 控制最大高度;弹窗本身不滚,只让内部区域滚。
 - 弹窗必须有可访问标题;关闭按钮保留 `sr-only` 文案。
 
-### 4.3 输入
+### 4.3 输入与搜索
 
-- 高度 36px,6px 圆角,纸白底,1px `--line`。
+- 高度 36px,6px 圆角,纸白底,1px `--line`;工具条紧凑搜索框可用 `h-8`。
 - focus 只把 1px 边框改成 `primary/45`,不加外环;错误态用 `aria-invalid` + `border-danger`。
+- 下拉触发器(Select / SearchSelect)同样只换 1px `border-primary/45`;打开态也不加 `ring-1`,避免叠成粗蓝边。SearchSelect 浮层内的搜索框同样 1px 边框聚焦。
+- 注意 `.ux :focus-visible` 的 2px 外环只给非文本控件;`lucian.css` 里已对文本输入、textarea、select 与下拉触发器排除,避免与全局输入焦点口径双重叠加。
+- 列表工具条搜索框(`LedgerToolbar`)用 `bg-secondary/70` 无边框软面与画布融合;hover 出 `--border` 并加深底色,聚焦切纸白底 + 1px 主色边。
 - 标签在上方,12px/500;提示文字 12px muted。
 
 ### 4.4 批注
@@ -136,11 +144,16 @@
 
 ### 4.5 表格与列表
 
-- 表头:`bg-muted` + 12px/500 muted + 下边框;`sticky top-0`,背景不透明。
+- **统一表格控件**:外层列表与弹窗内表格共用 `ui/table.tsx` 的 `Table` / `TableHead` / `TableRow` / `TableCell`。
+  - `Table` 自带 10px 圆角 + 1px `--border` 外框;`TableHead` 首尾 `rounded-xl` 与外框对齐。
+  - 弹窗内对照表(`DetailTable`)也渲染同一 `Table` 控件,不再手写网格表或在外层另包 `rounded-md border`。
+  - 导入预览、数据范围预览、报表模板预览等弹窗表格直接使用 `Table`,不重复加容器圆角。
+- 表头:`bg-table-head` + 12px/500 muted,`sticky top-0` 不透明;首尾 10px 圆角。
 - 行高由 `11px 12px` 内距决定;行 hover 用 `--af-hover`,选中用 `--af-selected` 软蓝底。
 - 行内不画左侧色条;选中与 hover 只换底色。
 - 排序表头必须带 `aria-sort`,表头单元格 `scope="col"`。
 - 空态区分「暂无数据」与「没有匹配的数据」,不只写「无数据」。
+- 统一列宽用 `colgroup`/`<col>` 表达(如 `DetailTable` 解析 `grid-cols-[...]` 模板),不另造第二套表格 DOM。
 
 ### 4.6 交互组件(Lucian UX/UI 移植)
 
@@ -167,6 +180,17 @@
 - 上述组件**不引入**参考源码里的装饰性无限脉冲/光晕;加载态的扫光、旋转圈与不定进度段除外(它们是加载信号)。
 - 新增 token 均映射:`--ux-surface: var(--card)`、`--ux-surface-2: var(--secondary)`、`--ux-surface-3` 混色、`--ux-ink*` 取文字层级、`--ux-accent: var(--primary)`、`--ux-accent-2: var(--hue-sky)`、`--ux-accent-soft` 主色 12%、`--ux-line*` 取 `--border / --line-strong`、`--ux-mint: var(--success)`、`--ux-warn: var(--warn)`、`--ux-danger: var(--danger)`、`--ux-ease: cubic-bezier(.2,.8,.2,1)`、`--ux-spring: cubic-bezier(.34,1.45,.64,1)`。
 - 组件尺寸服从项目密度(控件 28–40px),保留参考的圆角比例、位移幅度与曲线,不照搬 340×300 展示画布。
+- 流程步骤胶囊(#444)与同步记录项只靠软底/状态色区分,不套外层矩形描边;状态胶囊自身圆角不变。
+
+### 4.7 横幅提示 Banner
+
+`ui/banner.tsx` 用于页面级的一行提示(工作台未读通知、公告、功能引导):
+
+- 形态:整行卡片宽,`rounded-card` + 1px 语义色柔边 + 软底,`px-4 py-3`;左侧图标 + 粗体标题 + 说明,右侧可选动作按钮与关闭 `X`。
+- 语义:`info`(中性)/ `success` / `warn` / `danger`,与 Alert 同一套色板,不画左侧竖条、不画标题与正文之间的分隔线。
+- 字号:标题与正文 14px;动作按钮用 `Button size="xs"`;关闭仅隐藏,不改业务状态。
+- 关闭状态默认本次页面会话内保留(刷新页面会重新出现);需要跨页面记住时由调用方传 `onDismiss` 自行持久化。
+- 与 `Alert` 的分工:Banner 是页面级横条、可带动作可关闭;Alert 是块级批注/表单反馈,不关闭。
 
 ## 5. 布局
 
@@ -198,7 +222,14 @@
 - **内容区配套**:面板内 `.page-enter` 用 `--ux-spring` 0.32s(opacity 0→1 + 6px 上浮 + `scale(.995)`),
   `.stagger` 子项用 `--ux-spring` 0.36s(4px 上浮),每档延迟仍为 18ms;业务层 KPI 每张 24ms。
 - **组件微交互(Lucian 参考)**:标签滑块 0.5s `cubic-bezier(.3,1.25,.45,1)`;高亮/分页底板 0.45–0.55s 弹簧;勾号 0.32s、回弹 0.5s `cubic-bezier(.3,1.6,.5,1)`;单选点 0.55s `cubic-bezier(.3,1.9,.5,1)`;开关滑块 0.55s `cubic-bezier(.3,1.5,.5,1)`;数字列 1.3s `cubic-bezier(.25,1.12,.4,1)`、每位 70ms;对话框/日历端点弹入 0.4–0.55s 弹簧;骨架扫光 1.25s;不定进度段 1.6s 循环、确定进度 `scaleX` 0.5s `var(--ux-ease)`、上传圆环/勾号 0.3–0.45s 弹簧、上传失败重试钮 0.4s 弹簧。
-- 按压反馈:业务按钮 `scale(0.985)`、分段/分页 `scale(0.94)`、菜单图标 `scale(0.85)`,不位移。
+- 按压反馈:业务按钮 `scale(0.985)`(全局按钮过渡含 `scale 100ms`)、动作按钮 `.97`、图标动作按钮 `.9`、分段/分页 `scale(0.94)`、菜单图标 `scale(0.85)`、滑块 `active:scale-110`,不位移。
+- 统一微交互(所有业务 UI 组件至少有一处有意义的动效):
+  - 浮层(Dialog / Popover / DropdownMenu / Select / Tooltip)统一 100–150ms `ease-brand`,只做淡入 + 轻微缩放/方向位移;
+  - Select 选中勾号用 `u429-check` 弹入;DropdownMenu 菜单项与快捷键 100ms 颜色过渡;Sheet 只过渡 `opacity/transform`;
+  - Collapsible 展开/收起用实测高度 + 200ms `opacity` 过渡,不再瞬现瞬失;
+  - Banner / Alert 入场淡入 4px 上浮,关闭 150ms 淡出上移;Avatar 图片 200ms 淡入;
+  - Tabs 的 underline / card 面板淡入 + 4px 上浮;segmented 仍用 `u416-panel`;
+  - TagList / TagInput 删除按钮 150ms 颜色与透明度过渡;静默展示原语(Label / Separator / DetailRow / JsonBlock / Typography / ScoreText)只做 150–200ms 淡入或颜色过渡,不加位移或无限循环。
 - 允许:淡入、轻微位移/缩放、`collapse-grid`、`icon-swap`、骨架屏扫光、加载旋转圈、路由顶部 2px 主色进度条。
 - 禁止:旋转盖章、无限脉冲、彩色渐变进度、hover 位移、`transition-all`;**骨架扫光与加载旋转圈是仅有的无限动画**。
 - `prefers-reduced-motion`:业务层压缩时长与迭代次数,保留焦点环与状态变化;
@@ -226,7 +257,7 @@
 
 ## 8. 可访问性底线
 
-- 所有交互元素必须有可见焦点:按钮/链接用 2px primary outline;文本输入与下拉触发器用 1px `primary/45` 边框。
+- 所有交互元素必须有可见焦点:按钮/链接用 2px primary outline;文本输入、textarea 与下拉触发器用 1px `primary/45` 边框,不加 2px 外环;`.ux` 作用域内的文本输入同样排除 `.ux :focus-visible` 外环。组件不自绘 `ring-1` 与全局 outline 叠加。
 - 外壳焦点:侧栏菜单项 `outline-offset: -2px`,其余 `.u417` 元素 `outline-offset: 3px`,折叠圆钮 `outline-offset: 2px`;收起态仅激活项/分组按钮可聚焦,折叠面板加 `inert` 挡住键盘。
 - 侧栏支持 ArrowUp / ArrowDown 在可见项间移动焦点;侧栏与内容面板用 `aside` / `main` 语义地标。
 - 首屏提供「跳到主要内容」,指向 `<main id="main-content" tabIndex={-1}>`。

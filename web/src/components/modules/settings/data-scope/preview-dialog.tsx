@@ -11,6 +11,7 @@ import {
 } from "#/components/ui/dialog";
 import { SearchSelect } from "#/components/ui/search-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
+import { SkeletonDetail } from "#/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
 import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
@@ -223,7 +224,9 @@ export function SettingsDataScopePreviewDialog({
 						算不出来:{error instanceof Error ? error.message : toApiError(error).message}
 					</div>
 				) : !data ? (
-					<div className="rounded-md border border-border bg-muted/30 p-4 text-sm text-muted-foreground">正在算…</div>
+					<div className="rounded-md border border-border bg-muted/30 p-4">
+						<SkeletonDetail rows={5} />
+					</div>
 				) : (
 					<div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
 						{canPreviewOthers ? (
@@ -253,7 +256,7 @@ export function SettingsDataScopePreviewDialog({
 								</span>{" "}
 								行
 								{delta !== undefined && delta !== 0 ? (
-									<span className={delta > 0 ? "text-hue-teal-fg" : "text-hue-amber-fg"}>
+									<span className={delta > 0 ? "text-success-fg" : "text-warn-fg"}>
 										(这条规则{delta > 0 ? "多放行" : "少放行"} {Math.abs(delta)} 行)
 									</span>
 								) : null}
@@ -337,7 +340,7 @@ export function SettingsDataScopePreviewDialog({
 								</span>
 							</div>
 							{rows.length > 0 ? (
-								<div className="max-h-[42vh] overflow-auto rounded-md border border-border">
+								<div className="max-h-[42vh] overflow-auto">
 									<Table className="text-xs">
 										<TableHeader>
 											<TableRow>

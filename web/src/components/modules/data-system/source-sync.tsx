@@ -13,7 +13,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/components/ui/dialog";
-import { Spinner } from "#/components/ui/spinner";
+import { SkeletonList } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
 import { dataApi } from "#/lib/api/data-system";
@@ -83,7 +83,7 @@ export function SourceSyncPanel({
 					) : null}
 				</div>
 			</div>
-			{runs.isPending ? <Spinner className="size-4" /> : null}
+			{runs.isPending ? <SkeletonList rows={3} avatar={false} /> : null}
 			{runs.isError ? <p className="text-xs text-destructive">{toApiError(runs.error).message}</p> : null}
 			{!runs.isPending && rows.length === 0 ? (
 				<p className="text-xs text-muted-foreground">

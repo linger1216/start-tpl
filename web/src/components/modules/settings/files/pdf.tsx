@@ -2,6 +2,8 @@ import workerUrl from "pdfjs-worker?url";
 import { useState } from "react";
 import { Document, Page, pdfjs } from "react-pdf";
 
+import { Skeleton } from "#/components/ui/skeleton";
+
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 
@@ -40,7 +42,12 @@ export function SettingsFilePdf({ data }: { data: Uint8Array }) {
 				<Document
 					file={{ data }}
 					onLoadSuccess={({ numPages: total }) => setNumPages(total)}
-					loading={<div className="p-3 text-xs text-muted-foreground">正在解析 PDF…</div>}
+					loading={
+						<div className="grid gap-2 p-3">
+							<Skeleton className="h-[45vh] w-full rounded-md" />
+							<Skeleton className="h-3 w-24" />
+						</div>
+					}
 					error={<div className="p-3 text-xs text-destructive">PDF 解析失败(文件可能损坏或加密)</div>}
 				>
 					{Array.from({ length: Math.min(numPages, PAGE_MAX) }, (_, index) => (
@@ -59,7 +66,7 @@ export function SettingsFilePdf({ data }: { data: Uint8Array }) {
 					? `共 ${numPages} 页,这里只渲染了前 ${PAGE_MAX} 页 —— 完整内容点「打开」`
 					: numPages > 0
 						? `共 ${numPages} 页`
-						: "正在读取…"}
+						: null}
 			</div>
 		</div>
 	);

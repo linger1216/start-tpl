@@ -18,6 +18,7 @@ import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
 import { Button } from "#/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { SkeletonTree } from "#/components/ui/skeleton";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { toastApiError } from "#/lib/api/error";
 import { useTRPC } from "#/lib/api/trpc-compat";
@@ -156,30 +157,34 @@ export function SettingsDepartmentsPage() {
 						</CardTitle>
 					</CardHeader>
 					<CardContent className="flex min-h-0 flex-1 flex-col gap-2">
-						<SettingsDepartmentsTree
-							nodes={tree}
-							selectedId={selectedId}
-							onSelect={selectNode}
-							onReorder={(draggedId, targetId, position) => {
-								// 与菜单页同款:把"这一级的完整名单"交给服务端(防跨级拖)
-								const dragged = byId.get(draggedId);
-								if (!dragged) return;
-								const siblings = rows
-									.filter((row) => (row.parentId ?? null) === (dragged.parentId ?? null))
-									.sort((left, right) => left.sort - right.sort)
-									.map((row) => row.id)
-									.filter((id) => id !== draggedId);
-								const at = siblings.indexOf(targetId);
-								if (at < 0) return;
-								siblings.splice(position === "before" ? at : at + 1, 0, draggedId);
-								reorderMutation.mutate({ parentId: dragged.parentId ?? null, orderedIds: siblings });
-							}}
-							onAddChild={(node) => createMutation.mutate({ parentId: node.id, name: "新部门" })}
-							onDelete={(node) => {
-								selectNode(node);
-								setDeleteOpen(true);
-							}}
-						/>
+						{treeQuery.isPending ? (
+							<SkeletonTree rows={9} />
+						) : (
+							<SettingsDepartmentsTree
+								nodes={tree}
+								selectedId={selectedId}
+								onSelect={selectNode}
+								onReorder={(draggedId, targetId, position) => {
+									// 与菜单页同款:把"这一级的完整名单"交给服务端(防跨级拖)
+									const dragged = byId.get(draggedId);
+									if (!dragged) return;
+									const siblings = rows
+										.filter((row) => (row.parentId ?? null) === (dragged.parentId ?? null))
+										.sort((left, right) => left.sort - right.sort)
+										.map((row) => row.id)
+										.filter((id) => id !== draggedId);
+									const at = siblings.indexOf(targetId);
+									if (at < 0) return;
+									siblings.splice(position === "before" ? at : at + 1, 0, draggedId);
+									reorderMutation.mutate({ parentId: dragged.parentId ?? null, orderedIds: siblings });
+								}}
+								onAddChild={(node) => createMutation.mutate({ parentId: node.id, name: "新部门" })}
+								onDelete={(node) => {
+									selectNode(node);
+									setDeleteOpen(true);
+								}}
+							/>
+						)}
 					</CardContent>
 				</Card>
 

@@ -19,6 +19,7 @@ import {
 import { Input } from "#/components/ui/input";
 import type { MultiSelectOption } from "#/components/ui/multi-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
+import { SkeletonList, SkeletonText } from "#/components/ui/skeleton";
 import { toApiError, toastApiError, trpcErrorCode } from "#/lib/api/error";
 import { taskClose } from "#/lib/api/task-close";
 
@@ -206,7 +207,7 @@ export function TaskDispatchDialog({
 						}}
 					/>
 					{dispatchReportQuery.isPending ? (
-						<p className="text-xs text-muted-foreground">正在读取填报数据…</p>
+						<SkeletonList rows={2} avatar={false} />
 					) : dispatchReportQuery.isError ? (
 						<Alert variant="danger">
 							读取填报数据失败：{toApiError(dispatchReportQuery.error).message}
@@ -308,7 +309,7 @@ export function TaskDispatchDialog({
 														已选 {dispatchManualRows[userId]?.length ?? 0} 行 · 共 {allocationRows.length} 行
 													</p>
 													{dispatchReportQuery.isPending ? (
-														<p className="py-2 text-xs text-muted-foreground">正在加载数据行…</p>
+														<SkeletonText lines={3} />
 													) : allocationRows.length === 0 ? (
 														<p className="py-2 text-xs text-muted-foreground">父任务还没有可分配的数据行。</p>
 													) : (

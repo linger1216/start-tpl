@@ -21,5 +21,9 @@ export function ScoreText({ value, className }: { value: unknown; className?: st
 	if (Number.isNaN(n)) {
 		return <span className={cn("font-mono text-xs text-muted-foreground", className)}>{PLACEHOLDER_EMPTY}</span>;
 	}
-	return <Tag className={cn(scoreClassName(n), className)}>{n.toFixed(1)}</Tag>;
+	return (
+		<Tag className={cn("animate-in fade-in-0 duration-150 ease-brand", scoreClassName(n), className)}>
+			{n.toFixed(1)}
+		</Tag>
+	);
 }

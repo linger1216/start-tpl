@@ -214,7 +214,7 @@ function WorkflowCard({
 			badge={
 				item.builtin ? (
 					<Tag variant="secondary" className="h-7 gap-1 px-2 text-xs">
-						<span aria-hidden className="size-1.5 rounded-full bg-hue-emerald" />
+						<span aria-hidden className="size-1.5 rounded-full bg-success" />
 						内置
 					</Tag>
 				) : (

@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ChevronDown, ExternalLink } from "lucide-react";
 import { useState } from "react";
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
-import { Spinner } from "#/components/ui/spinner";
+import { SkeletonList } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
 import { dataApi, type SubjectRecord } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
@@ -26,14 +26,14 @@ export function LinkedRecords({ subjectId }: { subjectId: string }) {
 	const total = records.data?.total ?? 0;
 
 	return (
-		<section className="rounded-card border border-border bg-card p-4">
+		<section className="rounded-card border border-border bg-card p-5">
 			<div className="mb-2 flex items-center justify-between gap-2">
 				<div className="text-xs font-medium text-muted-foreground">关联记录</div>
 				<Tag variant="secondary" className="tabular-nums text-xs">
 					{total} 条
 				</Tag>
 			</div>
-			{records.isPending ? <Spinner className="size-4" /> : null}
+			{records.isPending ? <SkeletonList rows={3} /> : null}
 			{records.isError ? <p className="text-sm text-destructive">{toApiError(records.error).message}</p> : null}
 			{!records.isPending && !records.isError && rows.length === 0 ? (
 				<p className="rounded-md border border-dashed border-border-strong px-3 py-2 text-xs text-muted-foreground">

@@ -25,6 +25,7 @@ import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
 import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
 import { Button } from "#/components/ui/button";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { SkeletonCards } from "#/components/ui/skeleton";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { toApiError, toastApiError } from "#/lib/api/error";
 import { useTRPC } from "#/lib/api/trpc-compat";
@@ -225,7 +226,7 @@ export function SettingsDictionaryPage() {
 				}
 			/>
 
-			<StatCards items={stats} />
+			{listQuery.isPending ? <SkeletonCards count={4} /> : <StatCards items={stats} />}
 
 			<LedgerToolbar
 				search={keyword}
@@ -254,6 +255,7 @@ export function SettingsDictionaryPage() {
 				Icon={Library}
 				count={total}
 				busy={listQuery.isFetching}
+				showSkeleton={listQuery.isPending}
 				emptyText={listQuery.isError ? "读取失败,请重试" : "没有符合条件的字典"}
 				table={table}
 				onColumnSizingChange={persistColumnSizing}

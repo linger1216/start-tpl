@@ -30,6 +30,7 @@ import { Input } from "#/components/ui/input";
 import type { MultiSelectOption } from "#/components/ui/multi-select";
 import { RefreshButton } from "#/components/ui/refresh-button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
+import { SkeletonCards } from "#/components/ui/skeleton";
 import { Switch } from "#/components/ui/switch";
 import { useLedgerDialogs } from "#/hooks/use-ledger-dialogs";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
@@ -265,7 +266,7 @@ export function SettingsUsersPage() {
 				}
 			/>
 
-			<StatCards items={stats} />
+			{usersQuery.isPending ? <SkeletonCards count={4} /> : <StatCards items={stats} />}
 
 			<LedgerToolbar
 				search={keyword}
@@ -326,6 +327,7 @@ export function SettingsUsersPage() {
 				count={usersQuery.data?.total ?? 0}
 				total={usersQuery.data?.total ?? 0}
 				busy={usersQuery.isFetching}
+				showSkeleton={usersQuery.isPending}
 				emptyText={usersQuery.isError ? "读取失败,请重试" : "没有符合条件的用户"}
 				table={table}
 				onColumnSizingChange={persistColumnSizing}
@@ -477,6 +479,7 @@ export function SettingsUsersPage() {
 				title="删除账号"
 				description={`确认删除「${dialogs.pendingDelete?.email ?? ""}」?会同时清掉它的登录会话、密码记录、部门成员关系与角色分配(账号行保留为「已删除」,审计留痕)。`}
 				isPending={deleteMutation.isPending}
+				longPress
 				onConfirm={() => {
 					if (dialogs.pendingDelete) deleteMutation.mutate({ ids: [dialogs.pendingDelete.id] });
 				}}

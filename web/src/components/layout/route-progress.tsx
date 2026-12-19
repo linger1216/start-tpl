@@ -1,5 +1,7 @@
 import { useRouterState } from "@tanstack/react-router";
 
+import { Progress } from "#/components/ui/progress";
+
 /**
  * 路由进度条 —— **只在路由真的在加载**时出现。
  *
@@ -17,8 +19,8 @@ export function RouteProgress() {
 	if (!isLoading) return null;
 
 	return (
-		<div className="pointer-events-none fixed inset-x-0 top-0 z-50 px-1">
-			<div className="route-progress-bar" />
+		<div className="pointer-events-none fixed inset-x-0 top-0 z-50">
+			<Progress ariaLabel="页面加载中" className="h-0.5 rounded-none bg-transparent" />
 		</div>
 	);
 }

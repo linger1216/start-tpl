@@ -14,6 +14,7 @@ import { useConfirm } from "#/components/modules/task-close/use-confirm";
 import { ActionButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
+import { SkeletonForm } from "#/components/ui/skeleton";
 import { Switch } from "#/components/ui/switch";
 import { TableResizeHandle } from "#/components/ui/table-resize-handle";
 import { toastApiError, trpcErrorCode } from "#/lib/api/error";
@@ -52,7 +53,7 @@ export function TaskReport({ taskId }: { taskId: string }) {
 	if (report.isPending)
 		return (
 			<ReportSection>
-				<p className="text-sm text-muted-foreground">正在加载填报…</p>
+				<SkeletonForm rows={3} />
 			</ReportSection>
 		);
 	if (report.isError && !report.data)

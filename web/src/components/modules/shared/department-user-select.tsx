@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { Checkbox } from "#/components/ui/checkbox";
 import { Input } from "#/components/ui/input";
 import type { MultiSelectOption } from "#/components/ui/multi-select";
+import { SkeletonList } from "#/components/ui/skeleton";
 import { TagList } from "#/components/ui/tag-list";
 import { useTRPC } from "#/lib/api/trpc-compat";
 import { cn } from "#/lib/utils";
@@ -200,7 +201,7 @@ export function DepartmentUserSelect({
 				)}
 			>
 				{departments.isPending || users.isPending ? (
-					<p className="p-2 text-sm text-muted-foreground">正在加载人员…</p>
+					<SkeletonList rows={4} avatar={false} />
 				) : departments.isError || users.isError ? (
 					<p className="p-2 text-sm text-destructive">人员或部门加载失败，请重试。</p>
 				) : search && searchResult.visible.size === 0 && unassignedMatches.length === 0 ? (

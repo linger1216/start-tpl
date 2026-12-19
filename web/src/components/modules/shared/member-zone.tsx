@@ -25,6 +25,7 @@ import { ActionButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { MultiSelect } from "#/components/ui/multi-select";
+import { SkeletonList } from "#/components/ui/skeleton";
 import { TagList } from "#/components/ui/tag-list";
 
 /** 一行"人"至少要有这些（各域自己的业务字段由 `badgeValues` 提供） */
@@ -121,7 +122,7 @@ export function MemberZone<T extends MemberZoneRow>({
 				/>
 			</div>
 			{loading ? (
-				<p className="text-xs text-muted-foreground">加载中…</p>
+				<SkeletonList rows={3} />
 			) : members.length === 0 ? (
 				<p className="text-xs text-muted-foreground">{emptyText}</p>
 			) : (

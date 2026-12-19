@@ -165,7 +165,7 @@ export function TagList({
 					onClick={() => onRemove(i)}
 					aria-label={`删除 ${value}`}
 					title="删除"
-					className="text-muted-foreground hover:text-danger"
+					className="text-muted-foreground transition-colors duration-150 ease-brand hover:text-danger"
 				>
 					<X className="size-3" />
 				</button>

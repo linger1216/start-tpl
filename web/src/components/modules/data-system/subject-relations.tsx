@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import { ChevronRight, Database, FolderOpen, GitMerge, Table2, Workflow } from "lucide-react";
-import { Spinner } from "#/components/ui/spinner";
+import { SkeletonList } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
 import {
 	dataApi,
@@ -24,7 +24,7 @@ const nodeClass =
  */
 export function SubjectRelationsView({ id, name, type }: { id: string; name: string; type: string }) {
 	const relations = useQuery(dataApi.subjectRelations.queryOptions(id));
-	if (relations.isPending) return <Spinner className="size-4" />;
+	if (relations.isPending) return <SkeletonList rows={3} />;
 	if (relations.isError) return <p className="text-sm text-destructive">{toApiError(relations.error).message}</p>;
 	const data = relations.data as SubjectRelations;
 	return (
@@ -164,7 +164,7 @@ function GraphNode({
 
 function Arrow() {
 	return (
-		<span className="flex items-center justify-center text-muted-foreground/70" aria-hidden="true">
+		<span className="flex items-center justify-center text-muted-foreground" aria-hidden="true">
 			<span className="flex w-full items-center">
 				<span className="h-px flex-1 bg-border-strong" />
 				<ChevronRight className="-ml-1 size-3 shrink-0" />

@@ -137,6 +137,7 @@ export function ReportFieldRow({
 						</p>
 					)}
 					<TagInput
+						title="选项"
 						value={field.options.map((value) => ({ value }))}
 						onChange={(next) => onPatch({ options: next.map((entry) => entry.value) })}
 						max={100}

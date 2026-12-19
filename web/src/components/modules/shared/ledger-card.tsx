@@ -1,6 +1,7 @@
+import { useLocation } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
-
+import { navToneOf } from "#/components/layout/nav-config";
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
 import { DataTable, TableLoadingShell } from "#/components/modules/shared/table-kit";
 import { Card, CardContent, CardHeader } from "#/components/ui/card";
@@ -55,12 +56,14 @@ export function LedgerCard<TRow extends TableRowData>({
 	children?: ReactNode;
 }) {
 	const { pageIndex, pageSize } = table.state.pagination;
+	const { pathname } = useLocation();
+	const tone = navToneOf(pathname);
 
 	return (
 		<Card className="flex min-h-104 flex-1 flex-col gap-4">
 			<CardHeader className="flex-row items-center justify-between gap-3">
 				<h2 className="flex items-center gap-2 font-heading text-[15px] leading-snug font-semibold text-foreground">
-					<Icon className="size-4 text-muted-foreground" aria-hidden />
+					<Icon className={`size-4 ${tone.fg}`} aria-hidden />
 					{title}
 				</h2>
 				<Tag variant="outline" className="tabular-nums">
@@ -78,7 +81,7 @@ export function LedgerCard<TRow extends TableRowData>({
 						onColumnSizingChange={onColumnSizingChange}
 					/>
 				</TableLoadingShell>
-				<div className="shrink-0 border-t border-border pt-1">
+				<div className="shrink-0 border-t border-border">
 					<PaginationControl
 						page={pageIndex + 1}
 						pageSize={pageSize}

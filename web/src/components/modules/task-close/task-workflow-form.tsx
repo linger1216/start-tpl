@@ -316,7 +316,7 @@ export function TaskWorkflowForm({
 					</p>
 				)}
 				{edges.length === 0 ? (
-					<p className="rounded-card border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
+					<p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
 						还没有转移边。点「新增转移边」加一条。
 					</p>
 				) : (
@@ -325,7 +325,7 @@ export function TaskWorkflowForm({
 							<div
 								key={edge.key}
 								className={cn(
-									"space-y-1.5 rounded-card border p-2",
+									"space-y-1.5 rounded-xl border p-2",
 									duplicateKeys.has(edge.key) ? "border-destructive/50 bg-destructive/5" : "border-border",
 								)}
 							>

@@ -1,15 +1,20 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { BellRing, CalendarClock, CalendarX, ChevronRight, ClipboardList, Inbox, LayoutGrid } from "lucide-react";
 import { NAV_ICON_MAP, navToneOf } from "#/components/layout/nav-config";
 import { useNavNodes } from "#/components/layout/nav-data";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
+import { useNoticeOpen } from "#/components/modules/notice/use-notice-open";
 import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
 import { AsyncState } from "#/components/modules/task-close/async-state";
+import { Banner } from "#/components/ui/banner";
+import { Button } from "#/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
+import { SkeletonCards } from "#/components/ui/skeleton";
 import { taskClose } from "#/lib/api/task-close";
 import { useTRPC } from "#/lib/api/trpc-compat";
+import { noticeLevelOf } from "#/lib/notice-levels";
 import { formatLocalMinute } from "#/lib/time";
 import { cn } from "#/lib/utils";
 
@@ -21,9 +26,15 @@ import { cn } from "#/lib/utils";
  */
 export function WorkbenchPage() {
 	const trpc = useTRPC();
+	const queryClient = useQueryClient();
 	const nodes = useNavNodes();
 	const taskQuery = useQuery(taskClose.taskList.queryOptions({ mine: true, page: 1, pageSize: 6 }));
 	const noticeQuery = useQuery(trpc.notice.list.queryOptions({ limit: 5 }));
+	const openNotice = useNoticeOpen(() => {
+		void queryClient.invalidateQueries(trpc.notice.pathFilter());
+	});
+
+	const unreadNotice = noticeQuery.data?.items.find((item) => !item.read);
 
 	const stats = taskQuery.data?.stats;
 	const statsItems: StatItem[] = [
@@ -42,7 +53,7 @@ export function WorkbenchPage() {
 			value: stats?.dueSoon ?? "—",
 			description: "设了截止时间且未结束",
 			Icon: CalendarClock,
-			tone: "bg-hue-teal-soft text-hue-teal-fg",
+			tone: "bg-warn-soft text-warn-fg",
 			unit: "个",
 		},
 		{
@@ -51,7 +62,7 @@ export function WorkbenchPage() {
 			value: stats?.overdue ?? "—",
 			description: "截止时间已过且未结束",
 			Icon: CalendarX,
-			tone: "bg-hue-rose-soft text-hue-rose-fg",
+			tone: "bg-danger-soft text-danger-fg",
 			unit: "个",
 		},
 	];
@@ -62,7 +73,22 @@ export function WorkbenchPage() {
 		<PageFrame>
 			<PageHeader title="工作台" description="待办、最近任务与最新通知。更多功能在左侧菜单。" />
 
-			<StatCards items={statsItems} />
+			{unreadNotice ? (
+				<Banner
+					key={unreadNotice.id}
+					variant={noticeLevelOf(unreadNotice.level).value}
+					title={unreadNotice.title}
+					action={
+						<Button size="xs" variant="outline" onClick={() => void openNotice(unreadNotice)}>
+							{unreadNotice.path ? "查看" : "标为已读"}
+						</Button>
+					}
+				>
+					{unreadNotice.body || `你有 ${noticeQuery.data?.unread ?? 0} 条未读通知。`}
+				</Banner>
+			) : null}
+
+			{taskQuery.isPending ? <SkeletonCards count={3} /> : <StatCards items={statsItems} />}
 
 			<div className="grid items-start gap-4 lg:grid-cols-2">
 				<Card className="min-w-0 overflow-visible">

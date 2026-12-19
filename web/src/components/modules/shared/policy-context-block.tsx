@@ -94,7 +94,7 @@ export function PolicyContextBlock({
 							<span key={`anc-${dept.name}`} className="inline-flex items-center gap-1">
 								{index > 0 ? <ChevronRight className="size-3 text-muted-foreground/60" /> : null}
 								{dept.mine ? (
-									<Tag className="bg-hue-amber-soft text-hue-amber-fg border-hue-amber-border text-xs font-medium">
+									<Tag className="bg-hue-amber-soft text-hue-amber-fg border-hue-amber-line text-xs font-medium">
 										{dept.name}
 										<span className="ml-1 text-xs font-normal opacity-80">我所属</span>
 									</Tag>
@@ -118,8 +118,8 @@ export function PolicyContextBlock({
 								className={cn(
 									"text-xs font-medium",
 									dept.mine
-										? "bg-hue-amber-soft text-hue-amber-fg border-hue-amber-border"
-										: "bg-hue-violet-soft text-hue-violet-fg border-hue-violet-border",
+										? "bg-hue-amber-soft text-hue-amber-fg border-hue-amber-line"
+										: "bg-hue-violet-soft text-hue-violet-fg border-hue-violet-line",
 								)}
 							>
 								{dept.name}

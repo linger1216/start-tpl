@@ -35,6 +35,7 @@ import { Button, buttonVariants } from "#/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/components/ui/collapsible";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
+import { Skeleton, SkeletonCardGrid } from "#/components/ui/skeleton";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { useHasPerm } from "#/hooks/use-perms";
 import { toApiError, toastApiError, trpcErrorCode } from "#/lib/api/error";
@@ -298,7 +299,20 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 	if (detailQuery.isPending) {
 		return (
 			<PageFrame>
-				<div className="py-12 text-center text-sm text-muted-foreground">加载中…</div>
+				<div className="flex items-center justify-between gap-3">
+					<Skeleton className="h-8 w-56" />
+					<Skeleton className="h-8 w-28 rounded-md" />
+				</div>
+				<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_22rem]">
+					<div className="grid gap-4">
+						<Skeleton className="h-44 w-full rounded-card" />
+						<Skeleton className="h-64 w-full rounded-card" />
+					</div>
+					<div className="grid gap-4">
+						<Skeleton className="h-48 w-full rounded-card" />
+						<Skeleton className="h-48 w-full rounded-card" />
+					</div>
+				</div>
 			</PageFrame>
 		);
 	}
@@ -524,7 +538,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 					}}
 				/>
 
-				<section aria-label="任务信息" className="min-w-0 rounded-card border border-border bg-card p-4">
+				<section aria-label="任务信息" className="min-w-0 rounded-card border border-border bg-card p-5">
 					<DetailRow label="任务说明" className="py-1.5">
 						{task.description ? (
 							<p className="whitespace-pre-wrap leading-relaxed">{task.description}</p>
@@ -560,7 +574,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 				</section>
 
 				{/* ─── 流程脊 —— 只画状态(走到哪了);动作在右上角动作组 ─────────────── */}
-				<section className="grid gap-3 rounded-card border border-border bg-card p-4">
+				<section className="grid gap-3 rounded-card border border-border bg-card p-5">
 					<h2 className="font-heading text-[15px] leading-snug font-semibold text-foreground">事项流程</h2>
 					<TaskFlowSpine
 						statuses={statuses}
@@ -608,7 +622,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 							</div>
 						) : null}
 						{childrenCount > 0 && (
-							<Collapsible className="min-w-0 rounded-card border border-border bg-card p-4" defaultOpen={false}>
+							<Collapsible className="min-w-0 rounded-card border border-border bg-card p-5" defaultOpen={false}>
 								<BlockHeader
 									title={
 										<CollapsibleTrigger className="group inline-flex items-center gap-1.5 rounded-sm text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
@@ -652,7 +666,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 											onRetry={() => childrenQuery.refetch()}
 										/>
 									) : childrenActive && childrenQuery.isPending ? (
-										<p className="py-6 text-center text-sm text-muted-foreground">正在读取子任务…</p>
+										<SkeletonCardGrid count={2} />
 									) : (
 										<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
 											{visibleChildren.map((child) => (
@@ -679,12 +693,12 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 							</Collapsible>
 						)}
 
-						<section className="grid gap-4 rounded-card border border-border bg-card p-4">
+						<section className="grid gap-4 rounded-card border border-border bg-card p-5">
 							<TaskReport taskId={task.id} />
 						</section>
 
 						{/* 评论与回复 block —— TaskComments 自带输入 + 嵌套 thread */}
-						<section className="grid gap-3 rounded-card border border-border bg-card p-4">
+						<section className="grid gap-3 rounded-card border border-border bg-card p-5">
 							<BlockHeader title="评论与回复" id="tc-comments-title" />
 							{/* 删评论:只有作者本人;`canRemoveAny` 只给管理员(创建者也不能删别人的) */}
 							<TaskComments

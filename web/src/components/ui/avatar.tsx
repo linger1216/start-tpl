@@ -78,7 +78,11 @@ export function Avatar({
 	return (
 		<AvatarPrimitive.Root data-size={size} className={cn(avatarVariants({ size }), className)} {...props}>
 			{src ? (
-				<AvatarPrimitive.Image src={src} alt={alt ?? name} className="size-full rounded-full object-cover" />
+				<AvatarPrimitive.Image
+					src={src}
+					alt={alt ?? name}
+					className="size-full rounded-full object-cover animate-in fade-in-0 duration-200 ease-brand"
+				/>
 			) : null}
 			<AvatarPrimitive.Fallback className={cn(avatarTextVariants({ size }), toneOf(name))}>
 				{Array.from(name.trim())[0]?.toUpperCase() || "?"}

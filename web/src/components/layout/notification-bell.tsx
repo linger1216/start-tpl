@@ -11,6 +11,7 @@ import {
 	DropdownMenuSeparator,
 	DropdownMenuTrigger,
 } from "#/components/ui/dropdown-menu";
+import { SkeletonList } from "#/components/ui/skeleton";
 import { useTRPC } from "#/lib/api/trpc-compat";
 import { noticeLevelOf } from "#/lib/notice-levels";
 import { formatLocalMinute } from "#/lib/time";
@@ -84,7 +85,9 @@ export function NotificationBell() {
 					</ActionButton>
 				</div>
 
-				{items.length === 0 ? (
+				{listQuery.isPending ? (
+					<SkeletonList rows={4} avatar={false} className="px-3" />
+				) : items.length === 0 ? (
 					<div className="px-3 py-8 text-center text-xs text-muted-foreground">暂无通知</div>
 				) : (
 					<div className="max-h-[60vh] overflow-auto py-1">
@@ -110,7 +113,7 @@ export function NotificationBell() {
 										{item.body ? (
 											<span className="mt-0.5 block truncate text-xs text-muted-foreground">{item.body}</span>
 										) : null}
-										<span className="mt-0.5 block text-xs text-muted-foreground/70 tabular-nums">
+										<span className="mt-0.5 block text-xs text-muted-foreground tabular-nums">
 											{formatLocalMinute(item.createTime)}
 											{item.path ? " · 点击跳转" : ""}
 										</span>
@@ -122,7 +125,7 @@ export function NotificationBell() {
 				)}
 
 				<DropdownMenuSeparator className="my-0" />
-				<div className="px-3 py-1.5 text-xs text-muted-foreground/70">只显示最近 10 条</div>
+				<div className="px-3 py-1.5 text-xs text-muted-foreground">只显示最近 10 条</div>
 			</DropdownMenuContent>
 		</DropdownMenu>
 	);

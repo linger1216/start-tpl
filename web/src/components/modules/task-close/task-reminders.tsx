@@ -6,6 +6,7 @@ import { BlockHeader, InspectorSection } from "#/components/modules/task-close/b
 import { InfoTooltip } from "#/components/modules/task-close/info-tooltip";
 import { TaskActionDialog } from "#/components/modules/task-close/task-action-dialog";
 import { ChannelPicker } from "#/components/modules/task-close/task-reminder-config";
+import { SkeletonList, SkeletonText } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
 import { toApiError, toastApiError } from "#/lib/api/error";
 import { taskClose } from "#/lib/api/task-close";
@@ -34,7 +35,7 @@ function ReminderPlanPreview({ taskId }: { taskId: string }) {
 			contentClassName="max-w-[21rem]"
 		>
 			{query.isPending ? (
-				<span>正在算…</span>
+				<SkeletonText lines={2} className="w-40" />
 			) : query.isError ? (
 				<span className="text-destructive">读取失败：{toApiError(query.error).message}</span>
 			) : !plan || plan.items.length === 0 ? (
@@ -81,7 +82,7 @@ export function TaskReminders({
 			<InspectorSection>
 				<BlockHeader title="任务提醒" actions={<ReminderPlanPreview taskId={taskId} />} />
 				{history.isPending ? (
-					<p className="text-sm text-muted-foreground">正在读取提醒记录…</p>
+					<SkeletonList rows={3} avatar={false} />
 				) : history.isError ? (
 					<p className="text-sm text-destructive">无法读取提醒记录。</p>
 				) : empty ? (

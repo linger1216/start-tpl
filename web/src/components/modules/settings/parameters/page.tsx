@@ -15,6 +15,7 @@ import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
 import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
 import { Button } from "#/components/ui/button";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { SkeletonCards } from "#/components/ui/skeleton";
 import { useLedgerDialogs } from "#/hooks/use-ledger-dialogs";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { writeSuccess } from "#/hooks/use-ledger-write";
@@ -185,7 +186,7 @@ export function SettingsParametersPage() {
 				}
 			/>
 
-			<StatCards items={stats} />
+			{listQuery.isPending ? <SkeletonCards count={4} /> : <StatCards items={stats} />}
 
 			<LedgerToolbar
 				search={keyword}
@@ -214,6 +215,7 @@ export function SettingsParametersPage() {
 				Icon={SlidersHorizontal}
 				count={filtered.length}
 				busy={listQuery.isFetching}
+				showSkeleton={listQuery.isPending}
 				emptyText={listQuery.isError ? "读取失败,请重试" : "没有符合条件的参数"}
 				table={table}
 				onColumnSizingChange={persistColumnSizing}

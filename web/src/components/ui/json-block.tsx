@@ -6,7 +6,7 @@ export function JsonBlock({ value, className }: { value: unknown; className?: st
 	return (
 		<pre
 			className={cn(
-				"max-h-32 overflow-auto rounded-md bg-secondary/60 p-2 font-mono text-xs leading-relaxed",
+				"max-h-32 overflow-auto rounded-md bg-secondary/60 p-2 font-mono text-xs leading-relaxed animate-in fade-in-0 duration-200 ease-brand",
 				className,
 			)}
 		>

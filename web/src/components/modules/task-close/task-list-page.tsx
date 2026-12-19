@@ -18,6 +18,7 @@ import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { DateRangePicker, type DateRangeValue } from "#/components/ui/date-range-picker";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { SkeletonCardGrid, SkeletonCards } from "#/components/ui/skeleton";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { PAGE_SIZE_KEY, parsePageSize, useFilterPrefs, useParaRaw } from "#/hooks/use-para-prefs";
 import { useHasPerm } from "#/hooks/use-perms";
@@ -258,7 +259,7 @@ export function TaskListPage() {
 			value: statOf(listQuery.data?.stats.dueSoon),
 			description: "设了截止时间,且在未来 7 天内到期",
 			Icon: CalendarClock,
-			tone: "bg-hue-teal-soft text-hue-teal-fg",
+			tone: "bg-warn-soft text-warn-fg",
 			unit: "个",
 		},
 		{
@@ -267,7 +268,7 @@ export function TaskListPage() {
 			value: statOf(listQuery.data?.stats.overdue),
 			description: "截止时间已过且任务未结束",
 			Icon: CalendarX,
-			tone: "bg-hue-rose-soft text-hue-rose-fg",
+			tone: "bg-danger-soft text-danger-fg",
 			unit: "个",
 		},
 	];
@@ -290,7 +291,7 @@ export function TaskListPage() {
 				}
 			/>
 
-			<StatCards items={stats} />
+			{listQuery.isPending ? <SkeletonCards count={5} /> : <StatCards items={stats} />}
 
 			<LedgerToolbar
 				search={keyword}
@@ -331,6 +332,7 @@ export function TaskListPage() {
 			{listQuery.isPending || listQuery.isError || items.length === 0 ? (
 				<Card>
 					<AsyncState
+						skeleton={<SkeletonCardGrid count={3} />}
 						pending={listQuery.isPending}
 						error={listQuery.isError ? listQuery.error : undefined}
 						isFetching={listQuery.isFetching}

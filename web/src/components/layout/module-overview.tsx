@@ -3,6 +3,7 @@ import { ChevronRight } from "lucide-react";
 import { useMemo } from "react";
 import { findNavNodeIn, NAV_ICON_MAP, type NavNode, navToneOf } from "#/components/layout/nav-config";
 import { useNavNodes } from "#/components/layout/nav-data";
+import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { cn } from "#/lib/utils";
 
@@ -22,44 +23,42 @@ export function ModuleOverview({ path }: { path: string }) {
 	const directPages = children.filter((child) => !child.children?.length && child.path);
 
 	return (
-		<div className="page-enter">
+		<PageFrame className="page-enter">
 			<PageHeader title={node.name} description={node.description} />
 
-			<div className="mt-5 space-y-6">
-				{/* ── 分组卡片网格:去 card 阴影与 hover-glow,用 hairline + 简洁结构 ───── */}
-				<div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
-					{subgroups.map((group) => (
-						<section key={group.name} className="space-y-3">
-							<header className="flex items-baseline justify-between gap-2 border-b border-border pb-2">
-								<h2 className="text-sm font-medium text-foreground">{group.name}</h2>
-								<span className="text-xs tabular-nums text-muted-foreground">
-									{group.children?.filter((page) => page.path).length ?? 0} 个页面
-								</span>
-							</header>
-							<nav className="flex flex-col">
-								{group.children?.map((page) => (
-									<NavLink key={page.path ?? page.name} node={page} />
-								))}
-							</nav>
-						</section>
-					))}
+			{/* ── 分组卡片网格:去 card 阴影与 hover-glow,用 hairline + 简洁结构 ───── */}
+			<div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+				{subgroups.map((group) => (
+					<section key={group.name} className="space-y-3">
+						<header className="flex items-baseline justify-between gap-2 border-b border-border pb-2">
+							<h2 className="text-sm font-medium text-foreground">{group.name}</h2>
+							<span className="text-xs tabular-nums text-muted-foreground">
+								{group.children?.filter((page) => page.path).length ?? 0} 个页面
+							</span>
+						</header>
+						<nav className="flex flex-col">
+							{group.children?.map((page) => (
+								<NavLink key={page.path ?? page.name} node={page} />
+							))}
+						</nav>
+					</section>
+				))}
 
-					{directPages.length > 0 && (
-						<section className="space-y-3 sm:col-span-2 lg:col-span-3">
-							<header className="flex items-baseline justify-between gap-2 border-b border-border pb-2">
-								<h2 className="text-sm font-medium text-foreground">直达</h2>
-								<span className="text-xs tabular-nums text-muted-foreground">{directPages.length} 个页面</span>
-							</header>
-							<nav className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
-								{directPages.map((page) => (
-									<NavLink key={page.path ?? page.name} node={page} />
-								))}
-							</nav>
-						</section>
-					)}
-				</div>
+				{directPages.length > 0 && (
+					<section className="space-y-3 sm:col-span-2 lg:col-span-3">
+						<header className="flex items-baseline justify-between gap-2 border-b border-border pb-2">
+							<h2 className="text-sm font-medium text-foreground">直达</h2>
+							<span className="text-xs tabular-nums text-muted-foreground">{directPages.length} 个页面</span>
+						</header>
+						<nav className="grid gap-x-8 sm:grid-cols-2 lg:grid-cols-3">
+							{directPages.map((page) => (
+								<NavLink key={page.path ?? page.name} node={page} />
+							))}
+						</nav>
+					</section>
+				)}
 			</div>
-		</div>
+		</PageFrame>
 	);
 }
 

@@ -1,71 +1,70 @@
-import { startOfMonth, startOfYear, subDays } from "date-fns";
+// Lucian UX/UI Prompt #030 · MIT License (c) 2026 Seokwooo · https://lucianlabs.dev/uxui-prompt/#030
 import { CalendarIcon } from "lucide-react";
-import { useState } from "react";
-import { Button } from "#/components/ui/button";
-import { Calendar } from "#/components/ui/calendar";
+import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+
 import { DATE_TRIGGER_CLASS } from "#/components/ui/date-trigger";
 import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
 import { formatLocalDate } from "#/lib/time";
 import { cn } from "#/lib/utils";
+
+const WEEKDAYS = ["日", "月", "二", "三", "四", "五", "六"];
 
 export interface DateRangeValue {
 	from?: string; // yyyy-MM-dd
 	to?: string; // yyyy-MM-dd
 }
 
-function parse(s?: string): Date | undefined {
-	if (!s) return undefined;
-	const d = new Date(`${s}T00:00:00`);
-	return Number.isNaN(d.getTime()) ? undefined : d;
+type View = { year: number; month: number };
+
+function startOfDay(date: Date) {
+	return new Date(date.getFullYear(), date.getMonth(), date.getDate());
 }
 
-/** 快捷范围:社区常见预设(今天 / 近7天 / 近30天 / 本月 / 本年) */
-const PRESETS: { label: string; get: () => { from: Date; to: Date } }[] = [
-	{
-		label: "今天",
-		get: () => {
-			const t = new Date();
-			return { from: t, to: t };
-		},
-	},
-	{
-		label: "近 7 天",
-		get: () => {
-			const t = new Date();
-			return { from: subDays(t, 6), to: t };
-		},
-	},
-	{
-		label: "近 30 天",
-		get: () => {
-			const t = new Date();
-			return { from: subDays(t, 29), to: t };
-		},
-	},
-	{
-		label: "本月",
-		get: () => {
-			const t = new Date();
-			return { from: startOfMonth(t), to: t };
-		},
-	},
-	{
-		label: "本年",
-		get: () => {
-			const t = new Date();
-			return { from: startOfYear(t), to: t };
-		},
-	},
-];
+function parseDate(value?: string): Date | undefined {
+	if (!value) return undefined;
+	const date = new Date(`${value}T00:00:00`);
+	return Number.isNaN(date.getTime()) ? undefined : startOfDay(date);
+}
+
+function keyOfDate(date: Date) {
+	return date.getFullYear() * 10000 + date.getMonth() * 100 + date.getDate();
+}
+
+function parseKey(value?: string) {
+	const date = parseDate(value);
+	return date ? keyOfDate(date) : null;
+}
+
+function dateOfKey(key: number) {
+	return new Date(Math.floor(key / 10000), Math.floor(key / 100) % 100, key % 100);
+}
+
+function labelOfKey(key: number) {
+	const date = dateOfKey(key);
+	return `${date.getMonth() + 1} 月 ${date.getDate()} 日 (${WEEKDAYS[date.getDay()]})`;
+}
+
+function cellsOfView(view: View) {
+	const firstDay = new Date(view.year, view.month, 1).getDay();
+	const daysInMonth = new Date(view.year, view.month + 1, 0).getDate();
+	const cells: Array<{ key: string; date?: Date; day?: number }> = [];
+	for (let i = 0; i < 42; i++) {
+		const day = i - firstDay + 1;
+		if (day >= 1 && day <= daysInMonth) {
+			const date = new Date(view.year, view.month, day);
+			cells.push({ key: `d-${view.year}-${view.month}-${day}`, date, day });
+		} else {
+			cells.push({ key: `e-${view.year}-${view.month}-${i}` });
+		}
+	}
+	return cells;
+}
 
 /**
- * 日期范围选择器(开始 + 结束 在一个控件内,日历「日期视角」)。
- *
- * - 年份切换:交给 `Calendar` 的默认导航条(上一年 / 上一月 / 下一月 / 下一年)+「年 + 月」下拉,
- *   本组件不自己实现 —— 单月日历与区间选择器共用同一份,风格才一致。
- * - 快捷范围:左侧预设列(今天 / 近7天 / 近30天 / 本月 / 本年),点击即回填。
- *
- * 浮层与单日期选择器共用 Popover,处理定位、焦点和关闭。
+ * 日期范围选择器 —— 照 Lucian #030 复刻:
+ * 上方「开始 / 结束」两个摘要块,中间单月日历(切换月份横向滑动),下方摘要 + 应用;
+ * 悬停日期时区间色带跟着光标拉长,选定后两端圆点带弹簧弹入。去掉入住/退房/晚等业务文案,
+ * 不限制过去日期。浮层仍走 Popover;确认后通过 `onChange` 回传本地 `YYYY-MM-DD`。
  */
 export function DateRangePicker({
 	value,
@@ -79,19 +78,138 @@ export function DateRangePicker({
 	className?: string;
 }) {
 	const [open, setOpen] = useState(false);
-	const selected = value.from || value.to ? { from: parse(value.from), to: parse(value.to) } : undefined;
+	const today = startOfDay(new Date());
+	const todayKey = keyOfDate(today);
+	const initialStart = parseKey(value.from);
+	const initialEnd = parseKey(value.to);
+	const initialBase = initialStart ? dateOfKey(initialStart) : initialEnd ? dateOfKey(initialEnd) : today;
 
-	// 只用于「默认展示哪个月」;下拉可选年份范围由 Calendar 的默认值给(见 calendar.tsx)
-	const now = new Date();
+	const [start, setStart] = useState<number | null>(initialStart);
+	const [end, setEnd] = useState<number | null>(initialEnd);
+	const [hover, setHover] = useState<number | null>(null);
+	const [focusKey, setFocusKey] = useState<number | null>(null);
+	const [pendingFocus, setPendingFocus] = useState<number | null>(null);
+	const [view, setView] = useState<View>({ year: initialBase.getFullYear(), month: initialBase.getMonth() });
+	const [prevView, setPrevView] = useState<View | null>(null);
+	const [slideDir, setSlideDir] = useState<-1 | 0 | 1>(0);
+	const gridRef = useRef<HTMLDivElement>(null);
 
-	function applyPreset(get: () => { from: Date; to: Date }) {
-		const { from, to } = get();
-		onChange({ from: formatLocalDate(from), to: formatLocalDate(to) });
+	function resetFromValue() {
+		const nextStart = parseKey(value.from);
+		const nextEnd = parseKey(value.to);
+		const base = nextStart ? dateOfKey(nextStart) : nextEnd ? dateOfKey(nextEnd) : today;
+		setStart(nextStart);
+		setEnd(nextEnd);
+		setHover(null);
+		setFocusKey(null);
+		setPendingFocus(null);
+		setPrevView(null);
+		setSlideDir(0);
+		setView({ year: base.getFullYear(), month: base.getMonth() });
 	}
 
+	function handleOpenChange(next: boolean) {
+		if (next) resetFromValue();
+		setOpen(next);
+	}
+
+	useEffect(() => {
+		if (!prevView) return;
+		const timer = window.setTimeout(() => {
+			setPrevView(null);
+			setSlideDir(0);
+		}, 460);
+		return () => window.clearTimeout(timer);
+	}, [prevView]);
+
+	useEffect(() => {
+		if (!open || pendingFocus === null) return;
+		const target = pendingFocus;
+		setPendingFocus(null);
+		const button = gridRef.current?.querySelector<HTMLButtonElement>(`[data-k="${target}"]`);
+		button?.focus({ preventScroll: true });
+	}, [open, pendingFocus, view.year, view.month]);
+
+	function changeView(next: View, dir: -1 | 1) {
+		setPrevView(view);
+		setSlideDir(dir);
+		setView(next);
+	}
+
+	function shiftMonth(dir: -1 | 1) {
+		const next = new Date(view.year, view.month + dir, 1);
+		changeView({ year: next.getFullYear(), month: next.getMonth() }, dir);
+	}
+
+	function pick(key: number) {
+		if (start === null || end !== null) {
+			setStart(key);
+			setEnd(null);
+		} else if (key === start) {
+			setEnd(null);
+		} else {
+			setStart(Math.min(key, start));
+			setEnd(Math.max(key, start));
+		}
+		setHover(null);
+		setFocusKey(key);
+		setPendingFocus(key);
+	}
+
+	function handleDayKeyDown(event: KeyboardEvent<HTMLButtonElement>, key: number) {
+		const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[event.key];
+		if (!step) return;
+		event.preventDefault();
+		const date = dateOfKey(key);
+		date.setDate(date.getDate() + step);
+		const nextKey = keyOfDate(date);
+		setFocusKey(nextKey);
+		setPendingFocus(nextKey);
+		if (start !== null && end === null) setHover(nextKey);
+		if (date.getMonth() !== view.month || date.getFullYear() !== view.year) {
+			const dir = date > dateOfKey(key) ? 1 : -1;
+			changeView({ year: date.getFullYear(), month: date.getMonth() }, dir);
+		}
+	}
+
+	function applyRange() {
+		if (start === null || end === null) return;
+		onChange({ from: formatLocalDate(dateOfKey(start)), to: formatLocalDate(dateOfKey(end)) });
+		setOpen(false);
+	}
+
+	function clearRange() {
+		onChange({});
+		setOpen(false);
+	}
+
+	// 预览带:start 已选、end 未选时把 hover 当作另一端;两端顺序可反。
+	let lo = start;
+	let hi = end !== null ? end : start !== null && hover !== null ? hover : null;
+	if (lo !== null && hi !== null && hi < lo) {
+		[lo, hi] = [hi, lo];
+	}
+
+	const cells = cellsOfView(view);
+	const prevCells = prevView ? cellsOfView(prevView) : [];
+	const focusableKey = (() => {
+		const valid = (k: number | null) => {
+			if (k === null) return false;
+			const d = dateOfKey(k);
+			return d.getFullYear() === view.year && d.getMonth() === view.month;
+		};
+		if (valid(focusKey)) return focusKey as number;
+		if (valid(start)) return start as number;
+		return keyOfDate(new Date(view.year, view.month, 1));
+	})();
+	const bothPicked = start !== null && end !== null;
+	const days = bothPicked ? Math.round((dateOfKey(end).getTime() - dateOfKey(start).getTime()) / 86400000) : 0;
+	const viewTitle = `${view.year} 年 ${view.month + 1}月`;
+	const prevTitle = prevView ? `${prevView.year} 年 ${prevView.month + 1}月` : "";
+
 	return (
-		<Popover open={open} onOpenChange={setOpen}>
-			<PopoverTrigger data-slot="date-trigger" className={cn(DATE_TRIGGER_CLASS, "w-64", className)}>
+		<Popover open={open} onOpenChange={handleOpenChange}>
+			<PopoverTrigger data-slot="date-trigger" className={cn(DATE_TRIGGER_CLASS, "w-full min-w-0", className)}>
 				<span className={cn("truncate", !value.from && "text-muted-foreground")}>
 					{value.from ? (
 						<>
@@ -108,66 +226,140 @@ export function DateRangePicker({
 
 			<PopoverContent
 				align="start"
-				className="ux u030 flex w-max max-w-screen gap-2 overflow-x-auto border bg-card p-2"
+				sideOffset={6}
+				className="ux u030 w-auto max-w-none border-0 bg-transparent p-0 shadow-none ring-0"
 			>
-				{/* 左侧快捷范围 */}
-				<div className="flex w-24 shrink-0 flex-col gap-1 border-r pr-2">
-					{PRESETS.map((p) => (
-						<Button
-							key={p.label}
-							type="button"
-							variant="ghost"
-							size="sm"
-							className="justify-start"
-							onClick={() => applyPreset(p.get)}
-						>
-							{p.label}
-						</Button>
+				<div className="u030-pills">
+					<div className={cn("u030-pill", (!start || end) && "on")}>
+						<small>开始</small>
+						<b className={cn(!start && "ph")}>{start ? labelOfKey(start) : "选择日期"}</b>
+					</div>
+					<div className={cn("u030-pill", Boolean(start && !end) && "on")}>
+						<small>结束</small>
+						<b className={cn(!end && "ph")}>{end ? labelOfKey(end) : "选择日期"}</b>
+					</div>
+				</div>
+
+				<div className="u030-top">
+					<div className="u030-m" aria-live="polite">
+						{prevView ? (
+							<span key={`prev-${prevTitle}`} className={slideDir > 0 ? "is-l" : "is-r"}>
+								{prevTitle}
+							</span>
+						) : null}
+						<span key={viewTitle} className={slideDir === 0 ? undefined : slideDir > 0 ? "is-l" : "is-r"}>
+							{viewTitle}
+						</span>
+					</div>
+					<div className="u030-nav">
+						<button type="button" aria-label="上个月" onClick={() => shiftMonth(-1)}>
+							<svg viewBox="0 0 16 16" aria-hidden="true">
+								<path d="M10 3.5L5.5 8l4.5 4.5" />
+							</svg>
+						</button>
+						<button type="button" aria-label="下个月" onClick={() => shiftMonth(1)}>
+							<svg viewBox="0 0 16 16" aria-hidden="true">
+								<path d="M6 3.5L10.5 8 6 12.5" />
+							</svg>
+						</button>
+					</div>
+				</div>
+
+				<div className="u030-wk" aria-hidden="true">
+					{WEEKDAYS.map((weekday) => (
+						<span key={weekday}>{weekday}</span>
 					))}
 				</div>
 
-				{/* 右侧日历 + 操作 */}
-				<div className="flex flex-col">
-					{/*
-					 * 这里**不再重复传** locale / captionLayout / startMonth / endMonth /
-					 * Nav / classNames —— 全部是 `Calendar` 的默认值(四箭头年月导航、中文、
-					 * 年+月下拉)。风格统一靠"只留一份默认值"实现:哪天要调日历长相,
-					 * 改 calendar.tsx 一处,单月日历与区间选择器一起变。
-					 */}
-					<Calendar
-						mode="range"
-						numberOfMonths={2}
-						selected={selected}
-						defaultMonth={selected?.from ?? startOfMonth(now)}
-						onSelect={(range) => {
-							onChange({
-								from: range?.from ? formatLocalDate(range.from) : undefined,
-								to: range?.to ? formatLocalDate(range.to) : undefined,
-							});
-							// 选完结束日期(完整区间)后自动收起浮层。
-							// 注意:react-day-picker 在 range 模式下单击即生成 {from,to}
-							// 同日的单日区间(min 默认 0),若仅判断 from&&to 会在「点一次」时
-							// 就关闭。必须起止为不同日(即第二次点击)才关闭,保证选 2 次才收起。
-							if (range?.from && range?.to && range.from.getTime() !== range.to.getTime()) {
-								setOpen(false);
-							}
-						}}
-					/>
-					<div className="mt-2 flex justify-end gap-2">
-						<Button
-							type="button"
-							variant="ghost"
-							size="sm"
-							onClick={() => {
-								onChange({});
-								setOpen(false);
-							}}
+				<div className="u030-view">
+					{prevView ? (
+						<div
+							key={`prev-grid-${prevView.year}-${prevView.month}`}
+							className={cn("u030-grid", slideDir > 0 ? "out-l" : "out-r")}
+							aria-hidden="true"
 						>
-							清除
-						</Button>
-						<Button type="button" size="sm" onClick={() => setOpen(false)}>
-							确定
-						</Button>
+							{prevCells.map((cell) => {
+								if (!cell.date || !cell.day) return <span key={cell.key} className="u030-cell" />;
+								const k = keyOfDate(cell.date);
+								const isS = lo !== null && k === (hi === null ? start : lo);
+								const isE = hi !== null && k === hi;
+								const isIn = hi !== null && lo !== null && k >= lo && k <= hi;
+								return (
+									<span key={cell.key} className={cn("u030-cell", isS && "s", isE && "e", isIn && "in")}>
+										<span className={cn("u030-d", k === todayKey && "today")}>{cell.day}</span>
+									</span>
+								);
+							})}
+						</div>
+					) : null}
+
+					<div
+						key={`grid-${view.year}-${view.month}`}
+						ref={gridRef}
+						className={cn("u030-grid", slideDir > 0 ? "in-l" : slideDir < 0 ? "in-r" : undefined)}
+						role="grid"
+						aria-label="日期"
+						onPointerLeave={() => {
+							if (hover !== null) setHover(null);
+						}}
+					>
+						{cells.map((cell) => {
+							if (!cell.date || !cell.day) return <span key={cell.key} role="gridcell" />;
+							const k = keyOfDate(cell.date);
+							const isS = lo !== null && k === (hi === null ? start : lo);
+							const isE = hi !== null && k === hi;
+							const isIn = hi !== null && lo !== null && k >= lo && k <= hi;
+							const isToday = k === todayKey;
+							return (
+								<div
+									key={cell.key}
+									className={cn("u030-cell", isS && "s", isE && "e", isIn && "in")}
+									role="gridcell"
+									aria-selected={k === start || k === end}
+								>
+									<button
+										type="button"
+										className={cn("u030-d", isToday && "today")}
+										data-k={k}
+										tabIndex={k === focusableKey ? 0 : -1}
+										aria-label={labelOfKey(k)}
+										aria-current={isToday ? "date" : undefined}
+										onClick={() => pick(k)}
+										onPointerEnter={() => {
+											if (start !== null && end === null) setHover(k);
+										}}
+										onKeyDown={(event) => handleDayKeyDown(event, k)}
+									>
+										{cell.day}
+									</button>
+								</div>
+							);
+						})}
+					</div>
+				</div>
+
+				<div className="u030-foot">
+					<span className="u030-sum" aria-live="polite">
+						{bothPicked ? (
+							<>
+								<b>{days} 天</b> · {dateOfKey(start).getMonth() + 1}.{dateOfKey(start).getDate()} –{" "}
+								{dateOfKey(end).getMonth() + 1}.{dateOfKey(end).getDate()}
+							</>
+						) : start ? (
+							"请选择结束日期"
+						) : (
+							"请选择开始日期"
+						)}
+					</span>
+					<div className="u030-actions">
+						{value.from || value.to ? (
+							<button type="button" className="u030-clear" onClick={clearRange}>
+								清除
+							</button>
+						) : null}
+						<button type="button" className="u030-ok" aria-disabled={!bothPicked} onClick={applyRange}>
+							应用
+						</button>
 					</div>
 				</div>
 			</PopoverContent>

@@ -31,7 +31,7 @@ function Slider({ className, defaultValue, value, min = 0, max = 100, ...props }
 						data-slot="slider-thumb"
 						key={`thumb-${idx}-${value}`}
 						className="relative block size-4 shrink-0 rounded-full border-2 border-primary bg-background shadow-sm
-            ring-primary/40 transition-[color,box-shadow] select-none after:absolute after:-inset-2
+            ring-primary/40 transition-[color,box-shadow,scale] duration-150 ease-brand select-none active:scale-110 after:absolute after:-inset-2
             hover:ring-2 focus-visible:ring-2 focus-visible:outline-hidden active:ring-2 disabled:pointer-events-none
             disabled:opacity-50"
 					/>

@@ -22,6 +22,7 @@ import { Input } from "#/components/ui/input";
 import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
 import { SearchSelect } from "#/components/ui/search-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
+import { SkeletonList } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
 import { accessQueryOptions } from "#/lib/api/auth";
@@ -150,7 +151,7 @@ function FieldValueList({ sourceId, fieldKey, label }: { sourceId: string; field
 				{label}
 			</div>
 			{query.isPending ? (
-				<p className="text-xs text-muted-foreground">读取中…</p>
+				<SkeletonList rows={3} avatar={false} />
 			) : query.isError ? (
 				<p className="text-xs text-destructive">{toApiError(query.error).message}</p>
 			) : values.length === 0 ? (
@@ -250,10 +251,10 @@ function StepPreviewPanel({
 					<p className="text-xs text-muted-foreground">先选择数据源，预览会用它的原始数据计算。</p>
 				) : preview.isError ? (
 					<p className="text-xs text-destructive">{toApiError(preview.error).message}</p>
+				) : rows.length === 0 && preview.isPending ? (
+					<SkeletonList rows={3} avatar={false} />
 				) : rows.length === 0 ? (
-					<p className="text-xs text-muted-foreground">
-						{preview.isPending ? "读取原始数据…" : "该数据源还没有导入原始数据，请先到「原始数据」页导入 Excel。"}
-					</p>
+					<p className="text-xs text-muted-foreground">该数据源还没有导入原始数据，请先到「原始数据」页导入 Excel。</p>
 				) : (
 					<div className="grid gap-1">
 						<div
@@ -503,9 +504,7 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 					<h3 className="text-sm font-medium">治理步骤</h3>
 					<ActionButton onClick={() => setSteps([...steps, ruleRow(newStepDraft())])}>新增步骤</ActionButton>
 				</div>
-				{operatorQuery.isPending && initial && steps.length === 0 ? (
-					<p className="text-xs text-muted-foreground">读取算子目录…</p>
-				) : null}
+				{operatorQuery.isPending && initial && steps.length === 0 ? <SkeletonList rows={3} avatar={false} /> : null}
 				<div className="space-y-2">
 					{steps.map((row, index) => (
 						<StepCard
@@ -667,7 +666,7 @@ function StepCard({
 	}
 
 	return (
-		<div className="rounded-card border border-border bg-card p-2.5">
+		<div className="rounded-xl border border-border bg-card p-2.5">
 			<div className="flex items-center gap-1.5">
 				<span className="w-3.5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{index + 1}</span>
 				<div className="flex w-44 min-w-0 items-center gap-0.5">

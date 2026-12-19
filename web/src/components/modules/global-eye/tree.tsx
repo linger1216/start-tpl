@@ -70,7 +70,7 @@ export function GlobalEyeTree({
 						<span className="min-w-0 flex-1 truncate text-sm">{node.name}</span>
 						{node.kind === "channel" && showStatus ? (
 							node.online ? (
-								<Tag className="border-transparent bg-hue-teal-soft px-1.5 text-xs text-hue-teal-fg">在线</Tag>
+								<Tag className="border-transparent bg-success-soft px-1.5 text-xs text-success-fg">在线</Tag>
 							) : (
 								<Tag variant="outline" className="px-1.5 text-xs text-muted-foreground">
 									离线

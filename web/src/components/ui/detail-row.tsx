@@ -35,7 +35,13 @@ export function DetailRow({
 	className?: string;
 }) {
 	return (
-		<div className={cn("flex gap-3 py-2", align === "center" ? "items-center" : "items-start", className)}>
+		<div
+			className={cn(
+				"flex gap-3 py-2 animate-in fade-in-0 duration-200 ease-brand",
+				align === "center" ? "items-center" : "items-start",
+				className,
+			)}
+		>
 			<Label htmlFor={htmlFor} className="w-25 shrink-0 text-xs font-normal leading-5 text-muted-foreground">
 				{label}
 			</Label>

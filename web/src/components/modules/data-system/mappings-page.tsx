@@ -19,6 +19,7 @@ import { Input } from "#/components/ui/input";
 import { MultiSelect } from "#/components/ui/multi-select";
 import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
 import { SearchSelect } from "#/components/ui/search-select";
+import { SkeletonDetail, SkeletonText } from "#/components/ui/skeleton";
 import { Switch } from "#/components/ui/switch";
 import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
@@ -628,6 +629,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 							{preview.isPending ? "计算中…" : "预览效果"}
 						</Button>
 					</div>
+					{preview.isPending ? <SkeletonText lines={2} className="pt-1" /> : null}
 					{previewError ? <Alert variant="danger">{previewError}</Alert> : null}
 					{preview.isError ? <Alert variant="danger">{toApiError(preview.error).message}</Alert> : null}
 					{preview.data && !preview.isPending ? (
@@ -987,6 +989,9 @@ function MappingDetails({ record }: { record: DataMapping }) {
 	const labels = outputLabelMap(pipeline.data, source.data?.config.fields ?? [], operatorMap);
 	const label = (key: string) => labels.get(key) ?? key;
 	const strategies = record.mapping.matchStrategies;
+	if (subjectTypes.isPending || pipeline.isPending || operatorQuery.isPending) {
+		return <SkeletonDetail rows={4} />;
+	}
 	// 多个策略的条件摊平成一张表 —— 一行一个匹配条件,策略名带上,比「策略一栏、条件下再一栏」更好对。
 	const matches = strategies.flatMap((strategy) =>
 		Object.entries(strategy.match).map(([target, from]) => ({ strategy, target, from })),

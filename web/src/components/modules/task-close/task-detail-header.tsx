@@ -80,7 +80,7 @@ export function TaskDetailHeader({
 	onRefresh: () => void;
 }) {
 	return (
-		<header className="rounded-card border border-border bg-card p-4 sm:p-5">
+		<header className="rounded-card border border-border bg-card p-5">
 			<div>
 				{/* 顶部左上:返回按钮(用户要求「顶部左上角」)。真锚点 + 按钮样式 ——
 				    `<a>` 里不能放 `<button>`,那样键盘焦点会重复 */}

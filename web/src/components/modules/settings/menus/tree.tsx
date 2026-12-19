@@ -71,7 +71,7 @@ export function SettingsMenusTree({
 							</Tag>
 						) : null}
 						{Number(node.type) === MENU_TYPE.BUTTON && node.perm ? (
-							<span className="max-w-40 truncate font-mono text-xs text-muted-foreground/70">{node.perm}</span>
+							<span className="max-w-40 truncate font-mono text-xs text-muted-foreground">{node.perm}</span>
 						) : null}
 						{node.visible === 0 ? (
 							<Tag variant="outline" className="gap-1 px-1.5 text-xs text-muted-foreground">
@@ -86,7 +86,7 @@ export function SettingsMenusTree({
 						  所以:按钮只给「权限码」,不再重复一份 `#perm/…`。
 						*/}
 						{Number(node.type) === MENU_TYPE.BUTTON ? null : node.path ? (
-							<span className="max-w-40 truncate font-mono text-xs text-muted-foreground/70">{node.path}</span>
+							<span className="max-w-40 truncate font-mono text-xs text-muted-foreground">{node.path}</span>
 						) : (
 							<span className="text-xs text-muted-foreground">分组</span>
 						)}

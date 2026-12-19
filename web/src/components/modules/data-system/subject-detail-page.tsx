@@ -11,7 +11,7 @@ import { ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
-import { Spinner } from "#/components/ui/spinner";
+import { Skeleton, SkeletonList, SkeletonText } from "#/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
@@ -158,11 +158,19 @@ export function SubjectDetailPage({ id }: { id: string }) {
 
 				{data ? <DataReferenceCard target="data_subject" id={id} /> : null}
 				{profile.isError ? <Alert variant="danger">{toApiError(profile.error).message}</Alert> : null}
-				{profile.isPending ? <Spinner className="size-4" /> : null}
+				{profile.isPending ? (
+					<div className="grid gap-4">
+						<Skeleton className="h-28 w-full rounded-card" />
+						<div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
+							<Skeleton className="h-72 w-full rounded-card" />
+							<Skeleton className="h-72 w-full rounded-card" />
+						</div>
+					</div>
+				) : null}
 				{data ? (
 					<>
 						<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
-							<section className="min-w-0 rounded-card border border-border bg-card p-4">
+							<section className="min-w-0 rounded-card border border-border bg-card p-5">
 								{groups.length ? (
 									<Tabs variant="card" defaultValue={groups[0].key}>
 										<TabsList className="flex-wrap">
@@ -193,7 +201,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 								)}
 							</section>
 							<aside className="space-y-4">
-								<section className="rounded-card border border-border bg-card p-4">
+								<section className="rounded-card border border-border bg-card p-5">
 									<div className="mb-2 text-xs font-medium text-muted-foreground">档案信息</div>
 									<dl className="space-y-2 text-sm">
 										<InfoRow label="主体类型" value={typeText || "—"} />
@@ -400,7 +408,7 @@ function HistoryValue({
 						<ol className="space-y-1">
 							{shownItems.map((item, index) => (
 								<li key={item.key} className="flex items-start gap-2">
-									<span className="w-4 shrink-0 text-right text-[11px] leading-5 text-muted-foreground/70 tabular-nums">
+									<span className="w-4 shrink-0 text-right text-xs leading-5 text-muted-foreground tabular-nums">
 										{index + 1}
 									</span>
 									<span className="min-w-0 break-words">{show(item.text)}</span>
@@ -414,7 +422,7 @@ function HistoryValue({
 			</TooltipTrigger>
 			<TooltipContent side="top" align="start" className="max-w-sm flex-col items-stretch gap-1.5">
 				<span className="text-xs font-medium opacity-70">最近变更</span>
-				{history.isPending ? <span>读取中…</span> : null}
+				{history.isPending ? <SkeletonText lines={2} className="w-44" /> : null}
 				{history.isSuccess && !rows.length ? <span>暂无历史值。</span> : null}
 				{rows.map((entry) => (
 					<span key={entry.version} className="flex flex-col">
@@ -465,7 +473,7 @@ function FieldHistoryDialog({
 				if (!open) onClose();
 			}}
 		>
-			{history.isPending ? <Spinner className="size-4" /> : null}
+			{history.isPending ? <SkeletonList rows={4} /> : null}
 			{history.isError ? <Alert variant="danger">{toApiError(history.error).message}</Alert> : null}
 			{history.isSuccess && !rows.length ? <p className="text-sm text-muted-foreground">暂无历史值。</p> : null}
 			{rows.length ? (

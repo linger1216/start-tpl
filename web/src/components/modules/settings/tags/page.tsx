@@ -12,6 +12,7 @@ import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards
 import { Button } from "#/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { SkeletonCards, SkeletonTree } from "#/components/ui/skeleton";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { toastApiError } from "#/lib/api/error";
 import { useTRPC } from "#/lib/api/trpc-compat";
@@ -186,7 +187,7 @@ export function SettingsTagsPage() {
 				}
 			/>
 
-			<StatCards items={stats} />
+			{listQuery.isPending ? <SkeletonCards count={4} /> : <StatCards items={stats} />}
 
 			<div className="grid min-h-96 flex-1 gap-4 lg:grid-cols-[30rem_minmax(0,1fr)]">
 				{/* 左:标签树 */}
@@ -198,7 +199,9 @@ export function SettingsTagsPage() {
 						</CardTitle>
 					</CardHeader>
 					<CardContent className="flex min-h-0 flex-1 flex-col gap-2">
-						{rows.length === 0 ? (
+						{listQuery.isPending ? (
+							<SkeletonTree rows={8} />
+						) : rows.length === 0 ? (
 							<div className="flex h-48 flex-col items-center justify-center gap-2 text-center text-muted-foreground">
 								<FolderTree className="size-8 opacity-40" />
 								<p className="text-sm">还没有标签,点右上角新增一个维度。</p>
@@ -221,7 +224,7 @@ export function SettingsTagsPage() {
 				<Card className="flex min-h-0 flex-col gap-3">
 					<CardHeader className="pb-0">
 						<CardTitle className="flex items-center gap-2 text-sm">
-							<TagsIcon className="size-4 text-muted-foreground" />
+							<TagsIcon className="size-4 text-hue-emerald-fg" />
 							节点详情
 						</CardTitle>
 					</CardHeader>

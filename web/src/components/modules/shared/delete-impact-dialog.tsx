@@ -14,8 +14,9 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/components/ui/dialog";
+import { LongPressDeleteButton } from "#/components/ui/long-press-delete-button";
 import { Radio, RadioGroup } from "#/components/ui/radio-group";
-import { Spinner } from "#/components/ui/spinner";
+import { SkeletonList } from "#/components/ui/skeleton";
 import { DELETE_IMPACT_ACTION_LABELS, DELETE_IMPACT_KIND_PATHS, type DeleteImpact } from "#/lib/api/data-system";
 
 export type DeleteImpactDialogProps = {
@@ -29,6 +30,8 @@ export type DeleteImpactDialogProps = {
 	onRetry?: () => void;
 	pending?: boolean;
 	pendingText?: string;
+	/** 危险删除改用「长按 1.2 秒」按钮,防误触 */
+	longPress?: boolean;
 	onConfirm: (options: { force: boolean; choice: string }) => void;
 };
 
@@ -47,6 +50,7 @@ export function DeleteImpactDialog({
 	onRetry,
 	pending = false,
 	pendingText = "删除中…",
+	longPress = false,
 	onConfirm,
 }: DeleteImpactDialogProps) {
 	const [choice, setChoice] = useState("keep");
@@ -86,10 +90,7 @@ export function DeleteImpactDialog({
 				</DialogHeader>
 				<DialogBody className="space-y-4">
 					{loading ? (
-						<div className="flex items-center justify-center gap-2 py-6 text-sm text-muted-foreground">
-							<Spinner className="size-4" />
-							正在检查引用关系…
-						</div>
+						<SkeletonList rows={3} avatar={false} />
 					) : error ? (
 						<div className="space-y-3">
 							<Alert variant="danger" title="无法检查引用关系">
@@ -206,7 +207,7 @@ export function DeleteImpactDialog({
 						</>
 					) : null}
 				</DialogBody>
-				<DialogFooter>
+				<DialogFooter className={longPress ? "items-center" : undefined}>
 					<Button
 						variant="ghost"
 						disabled={pending}
@@ -216,16 +217,29 @@ export function DeleteImpactDialog({
 					>
 						取消
 					</Button>
-					<Button
-						variant="destructive"
-						disabled={!canConfirm || pending}
-						onClick={() => {
-							if (!impact) return;
-							onConfirm({ force: forced, choice: forced ? choice : "" });
-						}}
-					>
-						{pending ? pendingLabel : forced ? "强制删除" : "确认删除"}
-					</Button>
+					{longPress ? (
+						<LongPressDeleteButton
+							label={forced ? "长按强制删除" : "长按删除"}
+							pendingLabel={pendingLabel}
+							pending={pending}
+							disabled={!canConfirm || pending}
+							onConfirm={() => {
+								if (!impact) return;
+								onConfirm({ force: forced, choice: forced ? choice : "" });
+							}}
+						/>
+					) : (
+						<Button
+							variant="destructive"
+							disabled={!canConfirm || pending}
+							onClick={() => {
+								if (!impact) return;
+								onConfirm({ force: forced, choice: forced ? choice : "" });
+							}}
+						>
+							{pending ? pendingLabel : forced ? "强制删除" : "确认删除"}
+						</Button>
+					)}
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>

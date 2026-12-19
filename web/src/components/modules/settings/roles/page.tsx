@@ -17,6 +17,7 @@ import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
 import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
 import { Button } from "#/components/ui/button";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { SkeletonCards } from "#/components/ui/skeleton";
 import { useLedgerDialogs } from "#/hooks/use-ledger-dialogs";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { writeSuccess } from "#/hooks/use-ledger-write";
@@ -231,7 +232,7 @@ export function SettingsRolesPage() {
 				}
 			/>
 
-			<StatCards items={stats} />
+			{rolesQuery.isPending ? <SkeletonCards count={4} /> : <StatCards items={stats} />}
 
 			<LedgerToolbar
 				search={keyword}
@@ -260,6 +261,7 @@ export function SettingsRolesPage() {
 				Icon={KeyRound}
 				count={filtered.length}
 				busy={rolesQuery.isFetching}
+				showSkeleton={rolesQuery.isPending}
 				emptyText={rolesQuery.isError ? "读取失败,请重试" : "没有符合条件的角色"}
 				table={table}
 				onColumnSizingChange={persistColumnSizing}

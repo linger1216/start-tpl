@@ -39,7 +39,13 @@ export function Alert({
 }) {
 	const tone = VARIANT[variant];
 	return (
-		<div className={cn("rounded-md border px-3 py-2", tone.box, className)}>
+		<div
+			className={cn(
+				"rounded-md border px-3 py-2 animate-in fade-in-0 slide-in-from-top-1 duration-200 ease-brand",
+				tone.box,
+				className,
+			)}
+		>
 			{title ? <span className={cn("block text-xs font-medium tracking-wide", tone.title)}>{title}</span> : null}
 			<div className={cn("text-sm leading-relaxed text-foreground", title && "mt-1")}>{children}</div>
 		</div>

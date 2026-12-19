@@ -301,26 +301,24 @@ function TaskReportPreview({ schema }: { schema: TaskReportSchema }) {
 					</p>
 				</div>
 			) : schema.kind === "TABLE" ? (
-				<div className="overflow-x-auto rounded-md border">
-					<Table>
-						<TableHeader>
-							<TableRow>
-								{schema.fields.map((field) => (
-									<TableHead key={field.id}>{previewLabel(field)}</TableHead>
-								))}
-							</TableRow>
-						</TableHeader>
-						<TableBody>
-							<TableRow>
-								{schema.fields.map((field) => (
-									<TableCell key={field.id} className="text-muted-foreground">
-										—
-									</TableCell>
-								))}
-							</TableRow>
-						</TableBody>
-					</Table>
-				</div>
+				<Table>
+					<TableHeader>
+						<TableRow>
+							{schema.fields.map((field) => (
+								<TableHead key={field.id}>{previewLabel(field)}</TableHead>
+							))}
+						</TableRow>
+					</TableHeader>
+					<TableBody>
+						<TableRow>
+							{schema.fields.map((field) => (
+								<TableCell key={field.id} className="text-muted-foreground">
+									—
+								</TableCell>
+							))}
+						</TableRow>
+					</TableBody>
+				</Table>
 			) : (
 				<div className="space-y-0">
 					{schema.fields.map((field) => (

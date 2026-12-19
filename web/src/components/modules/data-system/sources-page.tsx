@@ -18,6 +18,7 @@ import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import { ActionIconButton } from "#/components/ui/action-button";
 import { DetailRow } from "#/components/ui/detail-row";
+import { Skeleton, SkeletonList } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
 import { type DataSource, dataApi, type SourceType, type SyncSchedule } from "#/lib/api/data-system";
@@ -41,7 +42,7 @@ function SourceHealthTag({ status }: { status?: string }) {
 	const label = status === "healthy" ? "健康" : status === "unhealthy" ? "不健康" : "未检测";
 	const toneClass =
 		status === "healthy"
-			? "border-transparent bg-hue-teal-soft text-hue-teal-fg"
+			? "border-transparent bg-success-soft text-success-fg"
 			: status === "unhealthy"
 				? "border-transparent bg-destructive/10 text-destructive"
 				: "text-muted-foreground";
@@ -161,41 +162,45 @@ function SourceDetails({ record }: { record: DataSource }) {
 				</DetailRow>
 				{record.lastSyncError ? <DetailRow label="同步失败">{record.lastSyncError}</DetailRow> : null}
 				<DetailRow label="同步记录">
-					<div className="grid gap-1">
-						<div className="flex items-center justify-between gap-2">
-							<span className="text-xs text-muted-foreground">最近 {recent.length} 条</span>
-							<div className="flex items-center gap-2">
-								{type === "excel" ? <SourceImportButton source={record} /> : null}
-								<ActionIconButton label="更多同步记录" onClick={() => setSyncOpen(true)}>
-									<MoreHorizontal className="size-3.5" />
-								</ActionIconButton>
+					{recentRuns.isPending ? (
+						<SkeletonList rows={3} avatar={false} />
+					) : (
+						<div className="grid gap-1">
+							<div className="flex items-center justify-between gap-2">
+								<span className="text-xs text-muted-foreground">最近 {recent.length} 条</span>
+								<div className="flex items-center gap-2">
+									{type === "excel" ? <SourceImportButton source={record} /> : null}
+									<ActionIconButton label="更多同步记录" onClick={() => setSyncOpen(true)}>
+										<MoreHorizontal className="size-3.5" />
+									</ActionIconButton>
+								</div>
 							</div>
-						</div>
-						{recent.length ? (
-							<div className="flex flex-wrap items-center gap-1.5 text-xs">
-								{recent.map((run) => (
-									<span
-										key={run.id}
-										className="inline-flex max-w-full items-center gap-1 whitespace-nowrap rounded border border-border/60 px-1.5 py-0.5"
-										title={`${TRIGGER_LABELS[run.triggerKind] ?? run.triggerKind} · ${syncRunSummary(run)}`}
-									>
-										<SyncStatusTag status={run.runStatus} />
-										<span className="text-muted-foreground tabular-nums">
-											{run.runStatus === "running"
-												? `${run.processedRows.toLocaleString()} / ${run.fetchedRows.toLocaleString()}`
-												: run.runStatus === "pending"
-													? "排队中"
-													: run.startedAt
-														? formatLocalMinute(run.startedAt)
-														: "—"}
+							{recent.length ? (
+								<div className="flex flex-wrap items-center gap-1.5 text-xs">
+									{recent.map((run) => (
+										<span
+											key={run.id}
+											className="inline-flex max-w-full items-center gap-1.5 whitespace-nowrap rounded px-1.5 py-0.5"
+											title={`${TRIGGER_LABELS[run.triggerKind] ?? run.triggerKind} · ${syncRunSummary(run)}`}
+										>
+											<SyncStatusTag status={run.runStatus} />
+											<span className="text-muted-foreground tabular-nums">
+												{run.runStatus === "running"
+													? `${run.processedRows.toLocaleString()} / ${run.fetchedRows.toLocaleString()}`
+													: run.runStatus === "pending"
+														? "排队中"
+														: run.startedAt
+															? formatLocalMinute(run.startedAt)
+															: "—"}
+											</span>
 										</span>
-									</span>
-								))}
-							</div>
-						) : (
-							<span className="text-xs text-muted-foreground">还没有同步记录</span>
-						)}
-					</div>
+									))}
+								</div>
+							) : (
+								<span className="text-xs text-muted-foreground">还没有同步记录</span>
+							)}
+						</div>
+					)}
 				</DetailRow>
 			</div>
 			<SourceSyncDialog
@@ -288,7 +293,7 @@ function SyncCountdown({ at }: { at?: string }) {
 	const target = new Date(at).getTime();
 	if (!Number.isFinite(target)) return <span className="text-xs text-muted-foreground">—</span>;
 	const left = target - now;
-	if (left <= 0) return <span className="text-xs text-hue-teal-fg">即将同步</span>;
+	if (left <= 0) return <span className="text-xs text-warn-fg">即将同步</span>;
 	return (
 		<span className="font-mono text-xs tabular-nums" title={`下次 ${formatLocalMinute(at)}`}>
 			{formatCountdown(left)}
@@ -332,6 +337,13 @@ function SourceSetupSteps({ source }: { source: DataSource }) {
 		},
 	];
 	const currentIndex = steps.findIndex((step) => !step.done);
+	if (raw.isPending || pipelines.isPending || mappings.isPending || subjectCounts.isPending) {
+		return (
+			<DetailRow label="流程">
+				<Skeleton className="h-9 w-full max-w-xl rounded-[10px]" />
+			</DetailRow>
+		);
+	}
 	return (
 		<DetailRow label="流程">
 			<ol className="ux flex flex-wrap items-start gap-x-2 gap-y-3">
@@ -342,12 +354,12 @@ function SourceSetupSteps({ source }: { source: DataSource }) {
 							<span
 								data-state={state}
 								className={cn(
-									"u444-step relative inline-flex items-center gap-1.5 rounded-[10px] border px-2.5 py-1 text-sm",
+									"u444-step relative inline-flex items-center gap-1.5 rounded-[10px] px-2.5 py-1 text-sm",
 									state === "current"
-										? "border-primary/40 bg-primary/5 font-semibold text-primary"
+										? "bg-primary/5 font-semibold text-primary"
 										: state === "done"
-											? "border-success/30 bg-success-soft text-success-fg"
-											: "border-dashed border-border text-muted-foreground",
+											? "bg-success-soft text-success-fg"
+											: "bg-muted/60 text-muted-foreground",
 								)}
 								aria-current={state === "current" ? "step" : undefined}
 							>
@@ -406,7 +418,7 @@ function SyncStateIcon({ status, at }: { status?: string; at?: string }) {
 	} else if (status === "running") {
 		icon = <Loader2 className="size-4 animate-spin text-primary" aria-hidden />;
 	} else if (status === "pending") {
-		icon = <Clock3 className="size-4 text-hue-amber-fg" aria-hidden />;
+		icon = <Clock3 className="size-4 text-warn-fg" aria-hidden />;
 	}
 	return (
 		<span className="inline-flex items-center align-middle" title={title}>

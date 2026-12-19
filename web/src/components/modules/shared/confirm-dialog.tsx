@@ -8,6 +8,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/components/ui/dialog";
+import { LongPressDeleteButton } from "#/components/ui/long-press-delete-button";
 
 /**
  * 通用确认 Dialog —— 单条/批量删除等"危险操作确认"场景复用。
@@ -25,6 +26,7 @@ export function ConfirmDialog({
 	isPending = false,
 	pendingText = "删除中…",
 	confirmVariant = "destructive",
+	longPress = false,
 	onConfirm,
 }: {
 	open: boolean;
@@ -37,6 +39,8 @@ export function ConfirmDialog({
 	pendingText?: string;
 	/** 确认按钮样式:危险操作默认 destructive;正向操作传 default */
 	confirmVariant?: "destructive" | "default" | "outline";
+	/** 危险删除改用「长按 1.2 秒」按钮,防误触 */
+	longPress?: boolean;
 	onConfirm: () => void;
 }) {
 	return (
@@ -60,19 +64,28 @@ export function ConfirmDialog({
 						</div>
 					</div>
 				</DialogHeader>
-				<DialogFooter>
+				<DialogFooter className={longPress && confirmVariant === "destructive" ? "items-center" : undefined}>
 					<Button variant="ghost" className="u436-cancel" onClick={() => onOpenChange(false)} disabled={isPending}>
 						取消
 					</Button>
-					<Button
-						variant={confirmVariant}
-						className="u436-confirm"
-						loading={isPending}
-						onClick={onConfirm}
-						disabled={isPending}
-					>
-						{isPending ? pendingText : confirmText}
-					</Button>
+					{longPress && confirmVariant === "destructive" ? (
+						<LongPressDeleteButton
+							label={confirmText === "删除" ? "长按删除" : confirmText}
+							pendingLabel={pendingText}
+							pending={isPending}
+							onConfirm={onConfirm}
+						/>
+					) : (
+						<Button
+							variant={confirmVariant}
+							className="u436-confirm"
+							loading={isPending}
+							onClick={onConfirm}
+							disabled={isPending}
+						>
+							{isPending ? pendingText : confirmText}
+						</Button>
+					)}
 				</DialogFooter>
 			</DialogContent>
 		</Dialog>

@@ -41,20 +41,18 @@ function PreviewTable<T>({
 			<h3 className="text-sm font-medium">
 				{title}（{rows.length.toLocaleString()}）
 			</h3>
-			<div className="rounded-md border border-border">
-				<Table>
-					<TableHeader>
-						<TableRow>
-							{headings.map((heading) => (
-								<TableHead key={heading}>{heading}</TableHead>
-							))}
-						</TableRow>
-					</TableHeader>
-					<TableBody>
-						{rows.slice(start, start + previewPageSize).map((row, index) => renderRow(row, start + index))}
-					</TableBody>
-				</Table>
-			</div>
+			<Table>
+				<TableHeader>
+					<TableRow>
+						{headings.map((heading) => (
+							<TableHead key={heading}>{heading}</TableHead>
+						))}
+					</TableRow>
+				</TableHeader>
+				<TableBody>
+					{rows.slice(start, start + previewPageSize).map((row, index) => renderRow(row, start + index))}
+				</TableBody>
+			</Table>
 			{rows.length > previewPageSize ? (
 				<PaginationControl page={page} pageSize={previewPageSize} total={rows.length} onPageChange={setPage} />
 			) : null}

@@ -6,4 +6,4 @@
  * `h-8`、键盘聚焦有落点(`focus-visible` 环 —— 触发器不能吃掉默认焦点环)。
  */
 export const DATE_TRIGGER_CLASS =
-	"flex h-8 items-center justify-between gap-2 rounded-md border border-input bg-card px-3 text-sm whitespace-nowrap transition-colors outline-none hover:border-border-strong focus-visible:border-primary/60 focus-visible:ring-1 focus-visible:ring-primary/20";
+	"flex h-8 items-center justify-between gap-2 rounded-md border border-input bg-card px-3 text-sm whitespace-nowrap transition-colors outline-none hover:border-border-strong focus-visible:border-primary/45";

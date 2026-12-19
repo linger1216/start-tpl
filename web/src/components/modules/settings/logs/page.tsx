@@ -12,6 +12,7 @@ import { LedgerCard } from "#/components/modules/shared/ledger-card";
 import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
 import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { SkeletonCards } from "#/components/ui/skeleton";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { useTRPC } from "#/lib/api/trpc-compat";
 import { matchKeyword } from "#/lib/table";
@@ -97,7 +98,7 @@ export function SettingsLogsPage() {
 				}
 			/>
 
-			<StatCards items={stats} />
+			{listQuery.isPending ? <SkeletonCards count={4} /> : <StatCards items={stats} />}
 
 			<LedgerToolbar
 				search={keyword}
@@ -120,6 +121,7 @@ export function SettingsLogsPage() {
 				Icon={ScrollText}
 				count={filtered.length}
 				busy={listQuery.isFetching}
+				showSkeleton={listQuery.isPending}
 				emptyText={listQuery.isError ? "读取失败,请重试" : "这段时间还没有写操作"}
 				table={table}
 				onColumnSizingChange={persistColumnSizing}

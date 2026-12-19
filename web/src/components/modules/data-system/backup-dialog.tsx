@@ -15,6 +15,7 @@ import {
 	DialogTitle,
 } from "#/components/ui/dialog";
 import { Radio, RadioGroup } from "#/components/ui/radio-group";
+import { SkeletonList } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
 import type { RestoreOutcome } from "#/lib/api/data-backup";
 import { restoreBackup } from "#/lib/api/data-backup";
@@ -230,9 +231,7 @@ export function BackupImportDialog({ open, onClose }: { open: boolean; onClose: 
 							</Button>
 						</div>
 					) : null}
-					{existingLoading && !existingError ? (
-						<p className="text-xs text-muted-foreground">正在读取现有配置…</p>
-					) : null}
+					{existingLoading && !existingError ? <SkeletonList rows={3} avatar={false} /> : null}
 					{parsed?.backup && existing && !restore.data ? (
 						<div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-border bg-secondary/40 px-3 py-2 text-sm">
 							<CountLine label="新建" value={counts.create} />

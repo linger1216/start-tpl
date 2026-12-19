@@ -111,7 +111,7 @@ export function dictionaryColumns({ callbacks, busyId }: { callbacks: SettingsDi
 		columnHelper.accessor("id", {
 			header: "ID",
 			size: 200,
-			cell: (ctx) => <span className="font-mono text-xs text-muted-foreground/70">{ctx.getValue()}</span>,
+			cell: (ctx) => <span className="font-mono text-xs text-muted-foreground">{ctx.getValue()}</span>,
 		}),
 		actionsColumn<SettingsDictRow>({
 			size: 190,

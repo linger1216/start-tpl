@@ -1,4 +1,5 @@
 import { lazy, Suspense } from "react";
+import { Skeleton } from "#/components/ui/skeleton";
 
 /** 预览器体积较大，按需加载并指定 Worker / WASM 的固定路径。 */
 const FileViewer = lazy(async () => {
@@ -17,7 +18,7 @@ export function TaskFileViewer({ fileId, url, name }: { fileId: string; url: str
 			? DARK_OPTIONS
 			: LIGHT_OPTIONS;
 	return (
-		<Suspense fallback={<p className="text-sm text-muted-foreground">正在加载预览器…</p>}>
+		<Suspense fallback={<Skeleton className="h-full min-h-64 w-full rounded-card" />}>
 			<FileViewer key={fileId} url={url} name={name} style={{ height: "100%" }} options={options} />
 		</Suspense>
 	);

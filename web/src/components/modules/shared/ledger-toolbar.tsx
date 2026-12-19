@@ -40,7 +40,7 @@ export function LedgerToolbar({
 					value={search}
 					onChange={(event) => onSearchChange(event.target.value)}
 					placeholder={searchPlaceholder}
-					className="h-8 pr-8 pl-8"
+					className="h-8 border-transparent bg-secondary/70 pr-8 pl-8 hover:border-border hover:bg-secondary focus:bg-card focus-visible:bg-card"
 				/>
 				{/* 清除搜索:常驻显示(输入为空时置灰禁用),避免图标一会儿有一会儿没有 */}
 				<span className="absolute top-1/2 right-2 -translate-y-1/2">

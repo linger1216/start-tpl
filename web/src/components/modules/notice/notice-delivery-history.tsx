@@ -11,6 +11,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/components/ui/dialog";
+import { SkeletonList, SkeletonText } from "#/components/ui/skeleton";
 import { useTRPC } from "#/lib/api/trpc-compat";
 import { channelLabel, deliveryStatusLabel, UNKNOWN_USER_LABEL } from "#/lib/notification-status";
 import { formatLocalMinute } from "#/lib/time";
@@ -45,7 +46,7 @@ export function NoticeDeliveryHistory({
 				</DialogHeader>
 				<DialogBody className="grid gap-3">
 					{history.isPending ? (
-						<p>正在读取…</p>
+						<SkeletonList rows={4} avatar={false} />
 					) : history.isError ? (
 						<p className="text-destructive">读取失败，请重试。</p>
 					) : !history.data?.length ? (
@@ -67,7 +68,7 @@ export function NoticeDeliveryHistory({
 								{row.error ? <p className="break-words text-destructive">{row.error}</p> : null}
 								{selected === row.id ? (
 									attempts.isPending ? (
-										<p>正在读取…</p>
+										<SkeletonText lines={2} />
 									) : attempts.isError ? (
 										<p className="text-destructive">读取失败。</p>
 									) : !attempts.data?.length ? (

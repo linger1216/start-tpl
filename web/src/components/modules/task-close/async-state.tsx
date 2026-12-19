@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { Button } from "#/components/ui/button";
+import { SkeletonList, SkeletonText } from "#/components/ui/skeleton";
 import { toApiError } from "#/lib/api/error";
 import { cn } from "#/lib/utils";
 
@@ -18,6 +19,7 @@ export function AsyncState({
 	onRetry,
 	empty,
 	inline,
+	skeleton,
 	className,
 	children,
 }: {
@@ -29,6 +31,8 @@ export function AsyncState({
 	empty?: ReactNode;
 	/** 行内小号(嵌在卡片里的列表用) */
 	inline?: boolean;
+	/** 自定义骨架;不传时按 inline / 块级自动选列表或文本骨架 */
+	skeleton?: ReactNode;
 	className?: string;
 	children?: ReactNode;
 }) {
@@ -39,7 +43,7 @@ export function AsyncState({
 				<p
 					role="alert"
 					className={cn(
-						"flex flex-wrap items-center gap-2 rounded-card border border-border bg-card py-3 pl-12 text-xs text-muted-foreground",
+						"flex flex-wrap items-center gap-2 rounded-xl border border-border bg-card py-3 pl-12 text-xs text-muted-foreground",
 						className,
 					)}
 				>
@@ -62,12 +66,15 @@ export function AsyncState({
 			</div>
 		);
 	}
-	if (pending)
+	if (pending) {
+		if (skeleton) return <>{skeleton}</>;
+		if (inline) return <SkeletonList rows={3} className={cn("py-1", className)} />;
 		return (
-			<p className={cn("py-12 text-center text-sm text-muted-foreground", inline && "py-3 text-xs", className)}>
-				加载中…
-			</p>
+			<div className={cn("py-2", className)}>
+				<SkeletonText lines={5} />
+			</div>
 		);
+	}
 	// `empty` 未传 / 传 null 都表示「不判空态」
 	if (empty != null) return <>{empty}</>;
 	return <>{children}</>;

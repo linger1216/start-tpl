@@ -9,6 +9,7 @@ import { PasswordInput } from "#/components/modules/shared/password-input";
 import { Button } from "#/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
+import { Skeleton } from "#/components/ui/skeleton";
 import { clearAccessToken } from "#/lib/access-token";
 import {
 	captchaQueryOptions,
@@ -195,7 +196,7 @@ function LoginPage() {
 								}}
 							/>
 						) : (
-							<span className="py-8 text-sm text-muted-foreground">验证码加载中…</span>
+							<Skeleton className="h-24 w-full rounded-md" />
 						)}
 					</div>
 				</DialogContent>

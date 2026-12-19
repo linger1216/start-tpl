@@ -170,7 +170,7 @@ export function ExcelImportDialog({
 					</div>
 
 					{parsed && (
-						<div className="rounded-card border border-border bg-secondary/40 p-3 text-xs">
+						<div className="rounded-xl border border-border bg-secondary/40 p-3 text-xs">
 							{parsed.warnings.length > 0 && (
 								<ul className="mb-1.5 space-y-0.5 text-danger">
 									{parsed.warnings.map((w) => (
@@ -189,7 +189,7 @@ export function ExcelImportDialog({
 					)}
 
 					{result && (
-						<div className="max-h-56 space-y-2 overflow-y-auto rounded-card border border-border bg-secondary/40 p-3 text-xs">
+						<div className="max-h-56 space-y-2 overflow-y-auto rounded-xl border border-border bg-secondary/40 p-3 text-xs">
 							<div className="font-medium text-foreground">
 								共 {result.total ?? parsed?.rows.length ?? 0} 条 · 已导入{" "}
 								<span className="text-success-fg">{result.created}</span> 条

@@ -12,6 +12,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/components/ui/dialog";
+import { SkeletonPreview } from "#/components/ui/skeleton";
 
 /**
  * 任务文件在线预览弹窗(壳组件)。
@@ -63,8 +64,12 @@ export function TaskFilePreviewDialog({
 				<DialogBody className="min-h-40">
 					{url ? (
 						<TaskFileViewer fileId={fileId} url={url} name={name} />
+					) : error ? (
+						<p className="text-sm text-muted-foreground">{error}</p>
 					) : (
-						<p className="text-sm text-muted-foreground">{error ?? loading}</p>
+						<output className="block h-full" aria-label={loading}>
+							<SkeletonPreview className="h-full" />
+						</output>
 					)}
 				</DialogBody>
 				<DialogFooter className="gap-2">

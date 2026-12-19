@@ -15,6 +15,7 @@ import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { SkeletonCards } from "#/components/ui/skeleton";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { useHasPerm } from "#/hooks/use-perms";
@@ -109,7 +110,7 @@ export function NoticePage() {
 				value: unread,
 				description: "点开或「全部已读」都会清掉",
 				Icon: MailOpen,
-				tone: "bg-hue-orange-soft text-hue-orange-fg",
+				tone: "bg-warn-soft text-warn-fg",
 				unit: "条",
 			},
 			{
@@ -118,7 +119,7 @@ export function NoticePage() {
 				value: rows.filter((row) => row.read).length,
 				description: "",
 				Icon: CheckCheck,
-				tone: "bg-hue-emerald-soft text-hue-emerald-fg",
+				tone: "bg-success-soft text-success-fg",
 				unit: "条",
 			},
 		],
@@ -157,7 +158,7 @@ export function NoticePage() {
 				}
 			/>
 
-			<StatCards items={stats} />
+			{listQuery.isPending ? <SkeletonCards count={3} /> : <StatCards items={stats} />}
 
 			<LedgerToolbar
 				search={keyword}
@@ -174,6 +175,7 @@ export function NoticePage() {
 				Icon={Bell}
 				count={filtered.length}
 				busy={listQuery.isFetching}
+				showSkeleton={listQuery.isPending}
 				emptyText={listQuery.isError ? "读取失败,请重试" : "还没有通知"}
 				table={table}
 				onColumnSizingChange={persistColumnSizing}

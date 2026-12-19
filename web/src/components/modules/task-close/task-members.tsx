@@ -41,7 +41,7 @@ export function TaskMembers({
 	const showExecutor = !!executorId && executorId !== creatorId;
 	const total = new Set([creatorId, ...(executorId ? [executorId] : []), ...members.map((m) => m.userId)]).size;
 	return (
-		<section className="grid gap-2 rounded-card border border-border bg-card p-4">
+		<section className="grid gap-2 rounded-card border border-border bg-card p-5">
 			<BlockHeader
 				title="参与人"
 				count={total}

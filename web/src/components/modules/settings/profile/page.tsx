@@ -20,6 +20,7 @@ import {
 	DialogTitle,
 } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
+import { SkeletonForm, SkeletonList } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
 import {
 	changeEmailMutationOptions,
@@ -210,7 +211,7 @@ export function SettingsProfilePage({ verifyToken }: { verifyToken?: string }) {
 				</CardHeader>
 				<CardContent className="pt-0">
 					{profileQuery.isPending ? (
-						<div className="py-6 text-center text-sm text-muted-foreground">加载中…</div>
+						<SkeletonForm rows={4} />
 					) : !profile ? (
 						<div className="py-6 text-center text-sm text-muted-foreground">读不到账号信息</div>
 					) : (
@@ -298,7 +299,9 @@ export function SettingsProfilePage({ verifyToken }: { verifyToken?: string }) {
 					<CardDescription>当前账号的有效会话;退出后该设备需要重新登录。</CardDescription>
 				</CardHeader>
 				<CardContent className="flex flex-col gap-3 pt-0">
-					{sessions.length === 0 ? (
+					{sessionsQuery.isPending ? (
+						<SkeletonList rows={3} avatar={false} />
+					) : sessions.length === 0 ? (
 						<p className="text-sm text-muted-foreground">暂无有效会话</p>
 					) : (
 						sessions.map((device) => (

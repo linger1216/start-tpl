@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { Link2 } from "lucide-react";
+import { SkeletonText } from "#/components/ui/skeleton";
 
-import { Spinner } from "#/components/ui/spinner";
 import {
 	type DataDeleteImpactTarget,
 	DELETE_IMPACT_ACTION_LABELS,
@@ -14,9 +14,8 @@ export function DataReferenceCard({ target, id }: { target: DataDeleteImpactTarg
 	const query = useQuery(dataApi.deleteImpact.queryOptions(target, [id]));
 	if (query.isPending) {
 		return (
-			<section className="flex items-center gap-2 rounded-md border border-border px-3 py-2 text-xs text-muted-foreground">
-				<Spinner className="size-3.5" />
-				正在检查引用关系…
+			<section className="rounded-md border border-border px-3 py-3">
+				<SkeletonText lines={1} className="w-2/3" />
 			</section>
 		);
 	}

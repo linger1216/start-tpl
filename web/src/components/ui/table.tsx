@@ -2,8 +2,12 @@ import type * as React from "react";
 import { cn } from "#/lib/utils";
 
 function Table({ className, ...props }: React.ComponentProps<"table">) {
+	// 统一表格控件外壳:细边框 + 10px 圆角,与表头 first/last:rounded-xl 齐平。
 	return (
-		<div data-slot="table-container" className="relative w-full overflow-x-auto">
+		<div
+			data-slot="table-container"
+			className="relative w-full overflow-x-auto rounded-xl border border-border bg-card"
+		>
 			<table data-slot="table" className={cn("w-full caption-bottom text-sm", className)} {...props} />
 		</div>
 	);

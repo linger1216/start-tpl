@@ -9,6 +9,7 @@ import { ActionIconButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { SkeletonCardGrid, SkeletonCards } from "#/components/ui/skeleton";
 
 /** 两类模板页共用加载、空态和页面操作。 */
 export function TemplateCardPageShell({
@@ -60,10 +61,11 @@ export function TemplateCardPageShell({
 					</>
 				}
 			/>
-			<StatCards items={stats} />
+			{isPending ? <SkeletonCards count={4} /> : <StatCards items={stats} />}
 			{isPending || isError || isEmpty ? (
 				<Card>
 					<AsyncState
+						skeleton={<SkeletonCardGrid count={3} />}
 						pending={isPending}
 						error={isError ? new Error(`${title}加载失败。`) : undefined}
 						isFetching={isFetching}

@@ -19,7 +19,7 @@ export function PageTitle({ children, className }: { children: React.ReactNode; 
 	return (
 		<h1
 			className={cn(
-				"font-heading text-[22px] font-semibold leading-snug tracking-[-0.01em] text-foreground whitespace-nowrap",
+				"font-heading text-[22px] font-semibold leading-snug tracking-[-0.01em] text-foreground text-balance animate-in fade-in-0 duration-200 ease-brand",
 				className,
 			)}
 		>
@@ -38,7 +38,7 @@ export function MetaRow({ children, className }: { children: React.ReactNode; cl
 	return (
 		<div
 			className={cn(
-				"flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs tracking-wider text-muted-foreground",
+				"flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs tracking-wider text-muted-foreground animate-in fade-in-0 duration-200 ease-brand",
 				className,
 			)}
 		>
@@ -52,7 +52,7 @@ export function KpiValue({ children, className }: { children: React.ReactNode; c
 	return (
 		<span
 			className={cn(
-				"font-heading text-[26px] font-semibold leading-none tracking-[-0.01em] text-foreground tabular-nums",
+				"font-heading text-[26px] font-semibold leading-none tracking-[-0.01em] text-foreground tabular-nums animate-in fade-in-0 duration-200 ease-brand",
 				className,
 			)}
 		>

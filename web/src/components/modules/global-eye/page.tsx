@@ -11,7 +11,7 @@ import { Button } from "#/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
 import { DetailRow } from "#/components/ui/detail-row";
 import { RefreshButton } from "#/components/ui/refresh-button";
-import { Spinner } from "#/components/ui/spinner";
+import { Skeleton, SkeletonTree } from "#/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import { toApiError, toastApiError } from "#/lib/api/error";
@@ -93,7 +93,7 @@ function FieldValue({ name, value }: { name: string; value: unknown }) {
 	if (name === "isOnline") {
 		const online = value === true || value === 1 || value === "1" || String(value).toLowerCase() === "true";
 		return online ? (
-			<Tag className="border-transparent bg-hue-teal-soft text-hue-teal-fg">在线</Tag>
+			<Tag className="border-transparent bg-success-soft text-success-fg">在线</Tag>
 		) : (
 			<Tag variant="outline" className="text-muted-foreground">
 				离线
@@ -209,9 +209,15 @@ export function GlobalEyeVideoPage() {
 			/>
 
 			{accountsQuery.isPending ? (
-				<div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-					<Spinner size="lg" />
-					<p className="text-xs text-muted-foreground">正在加载账户…</p>
+				<div className="grid gap-4">
+					<div className="flex gap-2">
+						<Skeleton className="h-8 w-28 rounded-md" />
+						<Skeleton className="h-8 w-28 rounded-md" />
+					</div>
+					<div className="grid gap-4 lg:grid-cols-[30rem_minmax(0,1fr)]">
+						<Skeleton className="h-96 w-full rounded-card" />
+						<Skeleton className="h-96 w-full rounded-card" />
+					</div>
 				</div>
 			) : (
 				<>
@@ -243,12 +249,7 @@ export function GlobalEyeVideoPage() {
 									</CardHeader>
 									<CardContent className="flex min-h-0 flex-1 flex-col gap-2">
 										{activeTreeIsPending ? (
-											<div className="flex flex-1 flex-col items-center justify-center gap-3 text-center">
-												<Spinner size="lg" />
-												<p className="text-xs text-muted-foreground">
-													{isDataBureau ? "正在加载数据局点位…" : "正在加载通道树…(首次较慢,请稍候)"}
-												</p>
-											</div>
+											<SkeletonTree rows={9} />
 										) : activeTreeIsError ? (
 											<div className="flex flex-col items-start gap-3 rounded-md border border-destructive/40 bg-destructive/5 px-3 py-4">
 												<p className="text-sm text-destructive">{toApiError(activeTreeError).message}</p>
@@ -295,7 +296,7 @@ export function GlobalEyeVideoPage() {
 											<div className="flex shrink-0 items-center gap-2">
 												{!isDataBureau ? (
 													selected?.online ? (
-														<Tag className="border-transparent bg-hue-teal-soft text-hue-teal-fg">在线</Tag>
+														<Tag className="border-transparent bg-success-soft text-success-fg">在线</Tag>
 													) : (
 														<Tag variant="outline" className="text-muted-foreground">
 															离线
@@ -320,7 +321,7 @@ export function GlobalEyeVideoPage() {
 										{playing && isChannel ? (
 											<div className="aspect-video shrink-0 overflow-hidden rounded-md border border-border bg-black">
 												{streamQuery.isPending ? (
-													<div className="grid h-full place-items-center text-sm text-muted-foreground">正在取流…</div>
+													<Skeleton className="h-full w-full rounded-none" />
 												) : streamQuery.isError ? (
 													<div className="flex h-full flex-col items-center justify-center gap-3 px-4 text-center">
 														<p className="text-sm text-destructive">{toApiError(streamQuery.error).message}</p>

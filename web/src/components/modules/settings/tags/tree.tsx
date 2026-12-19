@@ -70,7 +70,7 @@ export function SettingsTagsTree({
 					)}
 					<span className="min-w-0 flex-1 truncate text-sm">{node.label}</span>
 					{node.value ? (
-						<span className="max-w-32 truncate font-mono text-xs text-muted-foreground/70">{node.value}</span>
+						<span className="max-w-32 truncate font-mono text-xs text-muted-foreground">{node.value}</span>
 					) : null}
 				</>
 			)}

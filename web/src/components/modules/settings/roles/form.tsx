@@ -17,6 +17,7 @@ import {
 	DialogTitle,
 } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
+import { SkeletonList } from "#/components/ui/skeleton";
 import { Switch } from "#/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { TagList } from "#/components/ui/tag-list";
@@ -260,7 +261,7 @@ export function SettingsRolesForm({
 								</p>
 								<RoleUserAdder options={addableOptions} pending={membersPending} onAdd={onAddMembers} />
 								{membersLoading ? (
-									<p className="text-xs text-muted-foreground">加载中…</p>
+									<SkeletonList rows={3} />
 								) : members.length === 0 ? (
 									<p className="text-xs text-muted-foreground">还没有人拿到这个角色</p>
 								) : (

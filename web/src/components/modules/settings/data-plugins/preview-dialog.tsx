@@ -13,6 +13,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/components/ui/dialog";
+import { SkeletonText } from "#/components/ui/skeleton";
 import { toApiError } from "#/lib/api/error";
 import { useTRPC } from "#/lib/api/trpc-compat";
 import { cn } from "#/lib/utils.ts";
@@ -71,8 +72,8 @@ export function SettingsDataPluginsPreviewDialog({
 								density="compact"
 							/>
 						) : (
-							<div className="rounded-md border border-border/60 bg-muted/30 p-2.5 text-xs text-muted-foreground">
-								正在算…
+							<div className="rounded-md border border-border/60 bg-muted/30 p-2.5">
+								<SkeletonText lines={2} />
 							</div>
 						)}
 					</div>
@@ -82,7 +83,7 @@ export function SettingsDataPluginsPreviewDialog({
 						<p className="text-xs text-muted-foreground">输出值(原始对象)</p>
 						<div className="rounded-md border border-border/60 bg-muted/30 p-3 text-xs">
 							{testQuery.isFetching ? (
-								<p className="text-muted-foreground">算着呢…</p>
+								<SkeletonText lines={3} />
 							) : testQuery.error ? (
 								<p className="text-destructive">{toApiError(testQuery.error).message}</p>
 							) : testQuery.data ? (
@@ -100,7 +101,7 @@ export function SettingsDataPluginsPreviewDialog({
 									) : null}
 								</div>
 							) : (
-								<p className="text-muted-foreground">正在算…</p>
+								<SkeletonText lines={2} />
 							)}
 						</div>
 					</div>

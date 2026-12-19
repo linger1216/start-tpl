@@ -15,6 +15,7 @@ import {
 	UserPlus,
 } from "lucide-react";
 import { AsyncState } from "#/components/modules/task-close/async-state";
+import { SkeletonList } from "#/components/ui/skeleton";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import {
 	describeLog,
@@ -101,11 +102,8 @@ export function TaskLogList({
 		return <AsyncState inline pending={false} error={error} onRetry={onRetry} />;
 	}
 	if (items.length === 0) {
-		return (
-			<p className="py-2 text-sm text-muted-foreground">
-				{loading ? "加载中…" : "还没有事件。状态、动作、评论、成员的变动都会记在这里。"}
-			</p>
-		);
+		if (loading) return <SkeletonList rows={4} avatar={false} />;
+		return <p className="py-2 text-sm text-muted-foreground">还没有事件。状态、动作、评论、成员的变动都会记在这里。</p>;
 	}
 	return (
 		<ul className="relative ms-2.5 space-y-1">

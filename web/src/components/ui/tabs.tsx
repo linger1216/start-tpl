@@ -214,7 +214,7 @@ export function TabsContent({ className, ...props }: React.ComponentProps<typeof
 			className={cn(
 				"flex-1 outline-none",
 				variant === "card" && "pt-3",
-				variant === "segmented" && "u416-panel",
+				variant === "segmented" ? "u416-panel" : "animate-in fade-in-0 slide-in-from-top-1 duration-200 ease-brand",
 				className,
 			)}
 			{...props}

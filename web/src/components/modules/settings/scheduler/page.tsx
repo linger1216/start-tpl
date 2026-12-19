@@ -24,6 +24,7 @@ import {
 } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { SkeletonList } from "#/components/ui/skeleton";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { useHasPerm } from "#/hooks/use-perms";
 import { toastApiError } from "#/lib/api/error";
@@ -224,7 +225,7 @@ export function SettingsSchedulerPage() {
 					</DialogHeader>
 					<DialogBody className="grid gap-3">
 						{executions.isPending ? (
-							<p>正在读取…</p>
+							<SkeletonList rows={5} avatar={false} />
 						) : executions.isError ? (
 							<p className="text-destructive">读取失败，请重试。</p>
 						) : !executions.data?.length ? (

@@ -113,7 +113,7 @@ function StatCell({
 				</div>
 				<span className="line-clamp-3 text-xs leading-snug text-muted-foreground">
 					{label}
-					{description ? <span className="opacity-70"> · {description}</span> : null}
+					{description ? ` · ${description}` : null}
 				</span>
 			</div>
 		</div>

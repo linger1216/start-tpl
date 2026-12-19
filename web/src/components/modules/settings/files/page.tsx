@@ -16,6 +16,7 @@ import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards
 import { ActionButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { SkeletonCards } from "#/components/ui/skeleton";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { usePageSize } from "#/hooks/use-para-prefs";
@@ -211,7 +212,7 @@ export function SettingsFilesPage() {
 				}
 			/>
 
-			<StatCards items={stats} />
+			{listQuery.isPending ? <SkeletonCards count={4} /> : <StatCards items={stats} />}
 
 			<LedgerToolbar
 				search={keyword}
@@ -229,6 +230,7 @@ export function SettingsFilesPage() {
 				count={listQuery.data?.total ?? 0}
 				total={listQuery.data?.total ?? 0}
 				busy={listQuery.isFetching}
+				showSkeleton={listQuery.isPending}
 				emptyText={listQuery.isError ? "读取失败,请重试" : "还没有文件,点右上角上传一个"}
 				table={table}
 				onColumnSizingChange={persistColumnSizing}

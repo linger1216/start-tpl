@@ -25,6 +25,7 @@ import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
+import { SkeletonCards, SkeletonList } from "#/components/ui/skeleton";
 import { Switch } from "#/components/ui/switch";
 import { Tag } from "#/components/ui/tag";
 import { Textarea } from "#/components/ui/textarea";
@@ -43,7 +44,7 @@ import { toApiError } from "#/lib/api/error";
 import { maskValue } from "#/lib/mask";
 import { pinyinKey } from "#/lib/pinyin-key";
 import { arrayItemText, parseArrayCell } from "./array-cell";
-import { CatalogCard } from "./catalog-card";
+import { CatalogCard, CatalogCardSkeletons } from "./catalog-card";
 import {
 	DataEditorDialog,
 	RuleGrid,
@@ -387,9 +388,10 @@ export function DataSubjectsPage({
 }) {
 	const navigate = useNavigate();
 	const queryClient = useQueryClient();
-	const { types, labelOf } = useSubjectTypes();
+	const { query: typesQuery, types, labelOf } = useSubjectTypes();
 	const canAdd = useHasPerm("sys:data_subject:add");
 	const [typesOpen, setTypesOpen] = useState(false);
+	const [editingType, setEditingType] = useState<SubjectTypeSchema | "new" | null>(null);
 	const [filterState, setFilterState] = useState<{ subjectType?: string; json: string }>({
 		subjectType,
 		json: "",
@@ -408,6 +410,11 @@ export function DataSubjectsPage({
 			<Button variant="outline" size="sm" onClick={() => setTypesOpen(true)}>
 				<Info className="size-3.5" /> 基本信息
 			</Button>
+			{canAdd ? (
+				<Button size="sm" onClick={() => setEditingType("new")}>
+					<Plus className="size-3.5" /> 新建类型
+				</Button>
+			) : null}
 		</div>
 	);
 	const dialogs = <SubjectTypesDialog open={typesOpen} types={types} onClose={() => setTypesOpen(false)} />;
@@ -424,10 +431,14 @@ export function DataSubjectsPage({
 					/>
 					<SubjectTypeCards
 						types={types}
-						canCreate={canAdd}
+						loading={typesQuery.isPending}
+						editingType={editingType}
+						onEditingTypeChange={setEditingType}
 						onOpen={(type) => void navigate({ to: "/data-system/subjects", search: { subjectType: type } })}
 					/>
-					{types.length === 0 ? <p className="text-sm text-muted-foreground">还没有主体类型。</p> : null}
+					{!typesQuery.isPending && types.length === 0 ? (
+						<p className="text-sm text-muted-foreground">还没有主体类型。</p>
+					) : null}
 				</PageFrame>
 				{dialogs}
 			</>
@@ -570,17 +581,21 @@ const TYPE_ICONS: Record<string, typeof Users> = {
 /** 主体类型的卡片栅格:版式与「我的任务」的卡片一致 —— 卡片本身可点,按钮浮在上层。 */
 function SubjectTypeCards({
 	types,
-	canCreate,
+	loading,
+	editingType,
+	onEditingTypeChange,
 	onOpen,
 }: {
 	types: SubjectTypeSchema[];
-	canCreate: boolean;
+	loading: boolean;
+	editingType: SubjectTypeSchema | "new" | null;
+	onEditingTypeChange: (next: SubjectTypeSchema | "new" | null) => void;
 	onOpen: (type: string) => void;
 }) {
 	const queryClient = useQueryClient();
 	const canEditType = useHasPerm("sys:data_subject:edit");
 	const canRemoveType = useHasPerm("sys:data_subject:remove");
-	const [editingType, setEditingType] = useState<SubjectTypeSchema | "new" | null>(null);
+	const setEditingType = onEditingTypeChange;
 	const [removing, setRemoving] = useState<{ type: SubjectTypeSchema; count: number } | null>(null);
 	const impactQuery = useQuery({
 		...dataApi.deleteImpact.queryOptions("data_subject_type", removing?.type.id ? [removing.type.id] : []),
@@ -634,17 +649,18 @@ function SubjectTypeCards({
 			unit: "个",
 		},
 	];
+	if (loading || counts.some((query) => query.isPending)) {
+		return (
+			<>
+				<SkeletonCards count={3} />
+				<CatalogCardSkeletons />
+			</>
+		);
+	}
 	return (
 		<>
-			<div className="flex items-center justify-between gap-2">
-				<StatCards items={stats} />
-				{canCreate ? (
-					<Button size="sm" className="shrink-0" onClick={() => setEditingType("new")}>
-						<Plus className="size-3.5" /> 新建类型
-					</Button>
-				) : null}
-			</div>
-			<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+			<StatCards items={stats} />
+			<div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
 				{types.map((type, index) => (
 					<SubjectTypeCard
 						key={type.type}
@@ -906,7 +922,7 @@ function ExtensionFields({
 			<p className="text-xs text-muted-foreground">
 				导入时自动出现、没有设为固定的字段。升为固定后会进入清单列,值和历史都不变。
 			</p>
-			{query.isPending ? <p className="text-xs text-muted-foreground">读取中…</p> : null}
+			{query.isPending ? <SkeletonList rows={2} avatar={false} /> : null}
 			{!query.isPending && rows.length === 0 ? <p className="text-xs text-muted-foreground">还没有扩展字段。</p> : null}
 			<div className="max-h-48 space-y-1 overflow-auto">
 				{rows.map((field) => (

@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Download, FileSpreadsheet } from "lucide-react";
-import { type CSSProperties, useState } from "react";
+import { useState } from "react";
 import { toast } from "sonner";
 import { FileDropzone } from "#/components/modules/shared/file-dropzone";
 import { Button } from "#/components/ui/button";
@@ -14,6 +14,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from "#/components/ui/dialog";
+import { Progress } from "#/components/ui/progress";
 import { type DataSource, dataApi } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { writeTemplate } from "#/lib/excel";
@@ -73,7 +74,6 @@ export function RawImportDialog({
 	const uploadFailed = !upload.isPending && Boolean(error);
 	const uploadDone = upload.isPending && uploadPercent >= 100;
 	const showProgress = upload.isPending || uploadFailed;
-	const progressStyle = { "--p": uploadPercent / 100 } as CSSProperties;
 	const uploadTitle = uploadFailed
 		? "导入失败"
 		: uploadPercent === 0
@@ -141,17 +141,6 @@ export function RawImportDialog({
 						>
 							<div className="u075-pan">
 								<div className="u075-hd">
-									<span className="u075-ring" style={progressStyle} aria-hidden="true">
-										<svg viewBox="0 0 38 38" aria-hidden="true">
-											<circle className="t" cx="19" cy="19" r="16" />
-											<circle className="p" cx="19" cy="19" r="16" pathLength="100" />
-										</svg>
-										<i>
-											<svg viewBox="0 0 18 18" aria-hidden="true">
-												<path d="M4 9.4l3.2 3.2L14 5.6" />
-											</svg>
-										</i>
-									</span>
 									<span className="u075-ht" aria-live="polite">
 										<b>{uploadTitle}</b>
 										<small>{file?.name ? `${file.name} · ${uploadPercent}%` : `${uploadPercent}%`}</small>
@@ -170,17 +159,7 @@ export function RawImportDialog({
 														{uploadFailed ? `失败 · ${uploadPercent}%` : uploadDone ? "已上传" : `${uploadPercent}%`}
 													</small>
 												</b>
-												<span
-													className="u075-bar"
-													role="progressbar"
-													aria-label="导入进度"
-													aria-valuemin={0}
-													aria-valuemax={100}
-													aria-valuenow={uploadPercent}
-													style={progressStyle}
-												>
-													<i />
-												</span>
+												<Progress value={uploadPercent} ariaLabel="导入进度" className="mt-1.5" />
 											</span>
 											<span className="u075-st">
 												{uploadFailed ? (

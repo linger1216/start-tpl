@@ -17,7 +17,7 @@ import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
-import { Spinner } from "#/components/ui/spinner";
+import { Skeleton } from "#/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
@@ -81,7 +81,16 @@ export function DataRawPage({ initialSourceId }: { initialSourceId?: string }) {
 		<PageFrame>
 			<PageHeader title="原始数据" description="按数据源查看、编辑和导入原始行；每个页签对应一个数据源。" />
 			{sources.isError ? <Alert variant="danger">{toApiError(sources.error).message}</Alert> : null}
-			{sources.isPending ? <Spinner className="size-4" /> : null}
+			{sources.isPending ? (
+				<div className="grid gap-4">
+					<div className="flex gap-2">
+						<Skeleton className="h-8 w-24 rounded-md" />
+						<Skeleton className="h-8 w-28 rounded-md" />
+						<Skeleton className="h-8 w-20 rounded-md" />
+					</div>
+					<Skeleton className="h-72 w-full rounded-card" />
+				</div>
+			) : null}
 			{!sources.isPending && rows.length === 0 ? (
 				<p className="text-sm text-muted-foreground">还没有数据源 —— 先到「数据源」里配置一个 Excel 数据源。</p>
 			) : null}
@@ -476,7 +485,7 @@ function RawArrayField({
 	}
 
 	return (
-		<div className="ux u029 min-w-0">
+		<div className="ux u029 u029-compact min-w-0">
 			{items.map((item, index) => {
 				const text = arrayItemText(item.value);
 				return (

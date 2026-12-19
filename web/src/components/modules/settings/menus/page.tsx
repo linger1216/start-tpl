@@ -11,6 +11,7 @@ import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
 import { Button } from "#/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { SkeletonTree } from "#/components/ui/skeleton";
 import { toastApiError } from "#/lib/api/error";
 import { useTRPC } from "#/lib/api/trpc-compat";
 import { newId } from "#/lib/ids";
@@ -192,18 +193,22 @@ export function SettingsMenusPage() {
 							键在同级内移动。
 						</p>
 						{/* 限高与内部滚动由 `shared/sortable-tree.tsx` 统一提供 */}
-						<SettingsMenusTree
-							tree={tree}
-							selectedId={selectedId}
-							dragDisabled={dirty || reorderMutation.isPending}
-							onSelect={selectNode}
-							onReorder={handleReorder}
-							onAddChild={(node) => createMenu(node.id)}
-							onDelete={(node) => {
-								selectNode(node);
-								setDeleteOpen(true);
-							}}
-						/>
+						{listQuery.isPending ? (
+							<SkeletonTree rows={8} />
+						) : (
+							<SettingsMenusTree
+								tree={tree}
+								selectedId={selectedId}
+								dragDisabled={dirty || reorderMutation.isPending}
+								onSelect={selectNode}
+								onReorder={handleReorder}
+								onAddChild={(node) => createMenu(node.id)}
+								onDelete={(node) => {
+									selectNode(node);
+									setDeleteOpen(true);
+								}}
+							/>
+						)}
 					</CardContent>
 				</Card>
 
