@@ -272,7 +272,9 @@ function TaskReportTemplateDetail({
 			meta={row ? { id: row.id, createdAt: row.createdAt, updatedAt: row.updatedAt } : null}
 			onEdit={row && onEdit ? () => onEdit(row) : undefined}
 		>
-			{row && parsed?.success ? (
+			{!row ? (
+				<p className="text-sm text-muted-foreground">模板不存在或已被删除。</p>
+			) : parsed?.success ? (
 				<TaskReportPreview schema={parsed.data} />
 			) : (
 				<p className="text-sm text-destructive">模板结构无效,无法展示;请联系管理员重建。</p>

@@ -42,8 +42,18 @@ export function fieldColMinWidth(field: ReportFieldLike): number {
 export function textControlAttrs(field: ReportFieldLike) {
 	const numeric = field.type === "integer" || field.type === "decimal";
 	return {
-		type: field.type === "phone" ? "tel" : field.type === "email" ? "email" : numeric ? "number" : "text",
-		inputMode: field.type === "phone" ? "tel" : field.type === "email" ? "email" : numeric ? "decimal" : undefined,
+		// 数字字段用 text + inputMode：type=number 会在输入 "-" / "1." 中间态时吞掉字符。
+		type: field.type === "phone" ? "tel" : field.type === "email" ? "email" : "text",
+		inputMode:
+			field.type === "phone"
+				? "tel"
+				: field.type === "email"
+					? "email"
+					: field.type === "integer"
+						? "numeric"
+						: field.type === "decimal"
+							? "decimal"
+							: undefined,
 		step: field.type === "decimal" ? "any" : undefined,
 		placeholder:
 			field.type === "phone"

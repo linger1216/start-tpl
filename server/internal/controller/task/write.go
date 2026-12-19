@@ -12,7 +12,7 @@ import (
 
 // Create 处理新建任务请求。
 func (c *Controller) Create(ctx context.Context, req *v1.CreateTaskReq) (*v1.CreateTaskRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:add")
 	if err != nil {
 		return nil, err
 	}
@@ -34,7 +34,7 @@ func (c *Controller) Create(ctx context.Context, req *v1.CreateTaskReq) (*v1.Cre
 
 // Update 处理修改任务请求。
 func (c *Controller) Update(ctx context.Context, req *v1.UpdateTaskReq) (*v1.UpdateTaskRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}
@@ -67,7 +67,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateTaskReq) (*v1.Upd
 
 // Remove 处理删除任务请求。
 func (c *Controller) Remove(ctx context.Context, req *v1.RemoveTaskReq) (*v1.RemoveTaskRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:remove")
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +80,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveTaskReq) (*v1.Rem
 
 // Attach 处理维护任务附件请求。
 func (c *Controller) Attach(ctx context.Context, req *v1.AttachTaskReq) (*v1.AttachTaskRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}
@@ -98,7 +98,7 @@ func (c *Controller) Attach(ctx context.Context, req *v1.AttachTaskReq) (*v1.Att
 
 // Dispatch 处理任务下发请求;权限(当前执行人或管理员)由 service 判定。
 func (c *Controller) Dispatch(ctx context.Context, req *v1.DispatchTaskReq) (*v1.DispatchTaskRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}

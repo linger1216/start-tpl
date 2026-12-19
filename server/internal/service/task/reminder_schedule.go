@@ -157,11 +157,10 @@ func (item scheduledReminder) doRow(key string, now *gtime.Time) do.TcTaskRemind
 
 // insertScheduled 按 event_key 幂等写入计划。
 //
-// 同一批内先按 key 去重（保留首次出现）。查询 existing 必须用 Unscoped
-// 语义？这里没有软删过滤：event_key 唯一键包含已软删行，故只按 key 查询
-// 全部状态。已取消的行复活为 pending，已发送的行保持 sent 不重复创建；
-// 其余已存在行保持原状。tx 必须非 nil，调用方处于事务中。
-// 每批 200 个 key，避免 IN 列表过长；插入与复活都在同一事务内。
+// 同一批内先按 key 去重（保留首次出现）。event_key 唯一键包含已软删行，
+// 所以查询必须 Unscoped 覆盖全部行。已取消或已软删的行复活为 pending，
+// 已发送的行保持 sent 不重复创建，其余已存在行保持原状。
+// tx 必须非 nil，调用方处于事务中；每批 200 个 key。
 func insertScheduled(
 	ctx context.Context, tx gdb.TX, values []scheduledReminder, now *gtime.Time,
 ) error {
@@ -184,9 +183,9 @@ func insertScheduled(
 			keys = append(keys, key)
 			rows = append(rows, value.doRow(key, now))
 		}
-		records, err := dao.TcTaskReminder.Ctx(ctx).TX(tx).
+		records, err := dao.TcTaskReminder.Ctx(ctx).TX(tx).Unscoped().
 			WhereIn(cols.EventKey, keys).
-			Fields(cols.Id, cols.EventKey, cols.ReminderStatus).
+			Fields(cols.Id, cols.EventKey, cols.ReminderStatus, cols.DeletedAt).
 			All()
 		if err != nil {
 			return err
@@ -195,16 +194,24 @@ func insertScheduled(
 		restore := make([]string, 0)
 		for _, record := range records {
 			existing[record[cols.EventKey].String()] = true
-			if record[cols.ReminderStatus].String() == reminderStatusCancelled {
+			status := record[cols.ReminderStatus].String()
+			if status == reminderStatusSent {
+				// 已发送的历史事件即使被软删也不再复活为 pending。
+				continue
+			}
+			deleted := !record[cols.DeletedAt].IsNil()
+			if deleted || status == reminderStatusCancelled {
 				restore = append(restore, record[cols.Id].String())
 			}
 		}
 		if len(restore) > 0 {
-			if _, err = dao.TcTaskReminder.Ctx(ctx).TX(tx).
+			if _, err = dao.TcTaskReminder.Ctx(ctx).TX(tx).Unscoped().
 				WhereIn(cols.Id, restore).
-				Where(cols.ReminderStatus, reminderStatusCancelled).
-				Data(do.TcTaskReminder{ReminderStatus: reminderStatusPending, UpdatedAt: now}).
-				Update(); err != nil {
+				Data(map[string]any{
+					cols.ReminderStatus: reminderStatusPending,
+					cols.UpdatedAt:      now,
+					cols.DeletedAt:      gdb.Raw("NULL"),
+				}).Update(); err != nil {
 				return err
 			}
 		}
@@ -282,7 +289,6 @@ func cancelTaskReminders(
 	return noticesvc.CancelPendingBySource(ctx, tx, reminderSourceScheduled, idsValue)
 }
 
-// cancelActionReminders 取消动作对应的待发节点提醒与未投递通知。
 // cancelActionReminders 取消动作对应的待发节点提醒与未投递通知。
 // actionIDs 分批查询，空集合直接返回。只处理 pending，不改变已发送历史；
 // 动作结算/撤回/取消时调用，保证处理人不会在动作结束后再收到节点提醒。

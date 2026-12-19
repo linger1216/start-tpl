@@ -7,5 +7,5 @@ export const Route = createFileRoute("/(main)/task-close/$taskId/")({
 
 function TaskCloseDetailRoute() {
 	const { taskId } = Route.useParams();
-	return <TaskDetailPage taskId={taskId} />;
+	return <TaskDetailPage key={taskId} taskId={taskId} />;
 }

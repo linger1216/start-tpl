@@ -92,6 +92,7 @@ export function TaskWorkflowForm({
 	const [initial, setInitial] = useState("");
 	const [edges, setEdges] = useState<DraftEdge[]>([]);
 	const statusKeys = useStableKeys(statuses.length, "tc-status");
+	const locked = editing?.id === "wf-default";
 
 	useEffect(() => {
 		if (!open) return;
@@ -234,12 +235,14 @@ export function TaskWorkflowForm({
 				<div className="space-y-1.5">
 					<div className="flex items-center justify-between">
 						<span className="text-sm font-medium">状态</span>
-						<ActionButton disabled={statuses.length >= MAX_WORKFLOW_STATUSES} onClick={addStatus}>
+						<ActionButton disabled={locked || statuses.length >= MAX_WORKFLOW_STATUSES} onClick={addStatus}>
 							新增状态
 						</ActionButton>
 					</div>
 					<p className="text-xs text-muted-foreground">
-						每行:标识(英文,落库与边引用用)+ 展示名(界面只显示它)。改标识会把边与初始态一起改名。
+						{locked
+							? "内置默认模板不能修改状态标识或初始态；可改展示名、结束状态与转移边。"
+							: "每行:标识(英文,落库与边引用用)+ 展示名(界面只显示它)。改标识会把边与初始态一起改名。"}
 					</p>
 					{statuses.map((status, index) => (
 						<div key={statusKeys[index]} className="flex flex-wrap items-center gap-2">
@@ -247,6 +250,7 @@ export function TaskWorkflowForm({
 								value={status.value}
 								aria-label={`第 ${index + 1} 个状态标识`}
 								placeholder="标识,如 open"
+								disabled={locked}
 								className="h-8 w-32 font-mono text-xs"
 								onChange={(event) => patchStatus(index, { value: event.target.value })}
 							/>
@@ -265,7 +269,7 @@ export function TaskWorkflowForm({
 								/>
 								结束状态
 							</span>
-							<ActionButton tone="danger" disabled={statuses.length <= 1} onClick={() => removeStatus(index)}>
+							<ActionButton tone="danger" disabled={locked || statuses.length <= 1} onClick={() => removeStatus(index)}>
 								删除
 							</ActionButton>
 						</div>
@@ -275,9 +279,10 @@ export function TaskWorkflowForm({
 					<Select
 						items={statusOptions}
 						value={initial || null}
+						disabled={locked}
 						onValueChange={(next) => setInitial(next ? String(next) : "")}
 					>
-						<SelectTrigger size="sm" className="w-full">
+						<SelectTrigger size="sm" className="w-full" aria-label="初始态">
 							<SelectValue placeholder="先从上面加状态" />
 						</SelectTrigger>
 						<SelectContent>
@@ -330,7 +335,7 @@ export function TaskWorkflowForm({
 										value={edge.from || null}
 										onValueChange={(next) => patchEdge(edge.key, { from: next ? String(next) : "" })}
 									>
-										<SelectTrigger size="sm" className="w-full">
+										<SelectTrigger size="sm" className="w-full" aria-label="转移起点">
 											<SelectValue placeholder="从" />
 										</SelectTrigger>
 										<SelectContent>
@@ -347,7 +352,7 @@ export function TaskWorkflowForm({
 										value={edge.to || null}
 										onValueChange={(next) => patchEdge(edge.key, { to: next ? String(next) : "" })}
 									>
-										<SelectTrigger size="sm" className="w-full">
+										<SelectTrigger size="sm" className="w-full" aria-label="转移终点">
 											<SelectValue placeholder="到" />
 										</SelectTrigger>
 										<SelectContent>
@@ -373,7 +378,7 @@ export function TaskWorkflowForm({
 										value={edge.via}
 										onValueChange={(next) => patchEdge(edge.key, { via: next === "action" ? "action" : "direct" })}
 									>
-										<SelectTrigger size="sm" className="w-28">
+										<SelectTrigger size="sm" className="w-28" aria-label="转移方式">
 											<SelectValue />
 										</SelectTrigger>
 										<SelectContent>

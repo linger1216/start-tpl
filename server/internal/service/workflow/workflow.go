@@ -121,11 +121,27 @@ func Update(ctx context.Context, id string, input Input, actorID string) error {
 	if err != nil {
 		return err
 	}
+	cols := dao.TcWorkflow.Columns()
+	if id == DefaultID {
+		value, queryErr := dao.TcWorkflow.Ctx(ctx).Where(cols.Id, id).WhereNull(cols.DeletedAt).Value(cols.Payload)
+		if queryErr != nil {
+			return queryErr
+		}
+		if value.IsNil() {
+			return gerror.NewCode(consts.CodeNotFound, "流程模板不存在")
+		}
+		previous, decodeErr := decodePayload(value.String())
+		if decodeErr != nil {
+			return decodeErr
+		}
+		if previous.Initial != payload.Initial || !sameStatusValues(previous.Statuses, payload.Statuses) {
+			return gerror.NewCode(consts.CodeBadRequest, "内置默认模板不能修改状态标识或初始态")
+		}
+	}
 	body, err := json.Marshal(payload)
 	if err != nil {
 		return err
 	}
-	cols := dao.TcWorkflow.Columns()
 	result, err := dao.TcWorkflow.Ctx(ctx).
 		Where(cols.Id, id).WhereNull(cols.DeletedAt).
 		Data(do.TcWorkflow{Payload: string(body), UpdatedBy: actorID, UpdatedAt: gtime.Now()}).
@@ -143,6 +159,18 @@ func Update(ctx context.Context, id string, input Input, actorID string) error {
 		}
 	}
 	return nil
+}
+
+func sameStatusValues(left, right []Status) bool {
+	if len(left) != len(right) {
+		return false
+	}
+	for index := range left {
+		if left[index].Value != right[index].Value {
+			return false
+		}
+	}
+	return true
 }
 
 // Remove 软删模板;内置模板禁止删除。

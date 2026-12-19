@@ -592,7 +592,7 @@ func WithdrawAction(ctx context.Context, actorID, actorName, taskID, actionID st
 		}
 		cancelledIDs := make([]string, 0, len(cancelled))
 		for _, item := range chain {
-			if cancelled[item.Id] {
+			if cancelled[item.Id] && isLiveActionStatus(item.ActionStatus) {
 				cancelledIDs = append(cancelledIDs, item.Id)
 			}
 		}
@@ -691,19 +691,6 @@ func activateNextAction(
 		return nil, err
 	}
 	return &next, nil
-}
-
-// cancelActionsOfTasks 取消给定任务下所有未完成动作,并取消未投递通知。
-//
-// 输入：taskIDs 是任务子树 ID（通常来自 walkTaskDescendants）；tx 必须非 nil，
-// 调用方已处于事务并持有对应任务锁。返回实际置为 cancelled 的动作 ID，
-// 调用方据此继续取消节点提醒或写日志。
-// 只更新 active/queued：done/rejected/cancelled 不回退，保证历史结算不可篡改。
-// 错误会原样返回；通知取消与动作更新在同一事务内，失败整体回滚。
-func cancelActionsOfTasks(
-	ctx context.Context, tx gdb.TX, actorID string, taskIDs []string, now *gtime.Time,
-) ([]string, error) {
-	return cancelActionsOfTasksByRoot(ctx, tx, actorID, taskIDs, "", now)
 }
 
 // cancelActionsOfTasksByRoot 查询并存活动作置为 cancelled;rootActionID 非空时只取同一链。

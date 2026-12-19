@@ -1,11 +1,13 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BellRing, CalendarClock, CalendarX, ClipboardList, Flag, Plus, RotateCcw, SearchX, Users } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
 
 import { EmptyState } from "#/components/layout/empty-state";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { FilterChipBar, type FilterChipGroup } from "#/components/modules/shared/filter-chips";
+import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
 import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
 import { AsyncState } from "#/components/modules/task-close/async-state";
@@ -15,10 +17,10 @@ import { useConfirm } from "#/components/modules/task-close/use-confirm";
 import { Button } from "#/components/ui/button";
 import { Card } from "#/components/ui/card";
 import { DateRangePicker, type DateRangeValue } from "#/components/ui/date-range-picker";
-import { Input } from "#/components/ui/input";
 import { RefreshButton } from "#/components/ui/refresh-button";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { PAGE_SIZE_KEY, parsePageSize, useFilterPrefs, useParaRaw } from "#/hooks/use-para-prefs";
+import { useHasPerm } from "#/hooks/use-perms";
 import { toastApiError } from "#/lib/api/error";
 import { taskClose } from "#/lib/api/task-close";
 import { useTRPC } from "#/lib/api/trpc-compat";
@@ -76,6 +78,8 @@ const QUICK_GROUPS: readonly FilterChipGroup[] = [
 export function TaskListPage() {
 	const trpc = useTRPC();
 	const queryClient = useQueryClient();
+	const canAddTask = useHasPerm("sys:tc_task:add");
+	const canRemoveTask = useHasPerm("sys:tc_task:remove");
 
 	const [keyword, setKeyword] = useState("");
 	/** 创建时间筛选:区间(本地日期,空 = 不限);形态全站统一走 `ui/date-range-picker` */
@@ -134,11 +138,13 @@ export function TaskListPage() {
 	);
 	const removeMutation = useMutation(
 		taskClose.taskRemove.mutationOptions({
-			onSuccess: writeSuccess(invalidate, {
-				close: removeTask.dismiss,
-				message: ({ deletedCount }) =>
-					deletedCount > 1 ? `任务及其 ${deletedCount - 1} 条下级任务已删除` : "任务已删除",
-			}),
+			onSuccess: async ({ deletedCount }) => {
+				removeTask.dismiss();
+				const remaining = Math.max(0, total - deletedCount);
+				setPage((current) => Math.max(1, Math.min(current, Math.ceil(remaining / pageSize))));
+				await invalidate();
+				toast.success(deletedCount > 1 ? `任务及其 ${deletedCount - 1} 条下级任务已删除` : "任务已删除");
+			},
 			onError: toastApiError,
 		}),
 	);
@@ -171,6 +177,11 @@ export function TaskListPage() {
 
 	const items = listQuery.data?.items ?? [];
 	const total = listQuery.data?.total ?? 0;
+	useEffect(() => {
+		if (!listQuery.isSuccess) return;
+		const maxPage = Math.max(1, Math.ceil(total / pageSize));
+		if (page > maxPage) setPage(maxPage);
+	}, [listQuery.isSuccess, total, pageSize, page]);
 
 	/**
 	 * 空态 —**两种情况必须分开说**,否则用户不知道该干哪件事:
@@ -210,12 +221,12 @@ export function TaskListPage() {
 				tone: "brand" as const,
 				title: "还没有任务",
 				description: "这里会列出你发起、你参与的任务。起一个任务,把要做的事派给自己或执行人。",
-				actions: (
+				actions: canAddTask ? (
 					<Button onClick={() => setCreateOpen(true)}>
 						<Plus className="size-4" />
 						新增任务
 					</Button>
-				),
+				) : null,
 			};
 
 	/** 取不到数就写「—」而不是 0 —— 0 会说「无事可做」,把故障伪装成清空 */
@@ -235,7 +246,7 @@ export function TaskListPage() {
 		{
 			key: "total",
 			label: "任务总数",
-			value: statOf(total),
+			value: statOf(listQuery.data?.total),
 			description: "当前筛选命中多少条(与分页的总数一致)",
 			Icon: ClipboardList,
 			tone: "bg-hue-blue-soft text-hue-blue-fg",
@@ -269,36 +280,38 @@ export function TaskListPage() {
 				actions={
 					<>
 						<RefreshButton busy={listQuery.isFetching} onClick={() => listQuery.refetch()} />
-						<Button onClick={() => setCreateOpen(true)}>
-							<Plus className="size-4" />
-							新增任务
-						</Button>
+						{canAddTask ? (
+							<Button onClick={() => setCreateOpen(true)}>
+								<Plus className="size-4" />
+								新增任务
+							</Button>
+						) : null}
 					</>
 				}
 			/>
 
 			<StatCards items={stats} />
 
-			<div className="flex flex-wrap items-center gap-2">
-				<Input
-					className="h-8 w-64 text-sm"
-					placeholder="搜索任务名称"
-					value={keyword}
-					onChange={(e) => {
-						setKeyword(e.target.value);
-						setPage(1);
-					}}
-				/>
-				{/* 创建时间区间:全站唯一形态 —— `ui/date-range-picker`(快捷范围在浮层里,不再另做一套) */}
-				<DateRangePicker
-					value={timeRange}
-					onChange={(next) => {
-						setTimeRange(next);
-						setPage(1);
-					}}
-					placeholder="时间区间"
-				/>
-			</div>
+			<LedgerToolbar
+				search={keyword}
+				searchPlaceholder="搜索任务名称"
+				onSearchChange={(next) => {
+					setKeyword(next);
+					setPage(1);
+				}}
+				actions={
+					<div className="w-56">
+						<DateRangePicker
+							value={timeRange}
+							onChange={(next) => {
+								setTimeRange(next);
+								setPage(1);
+							}}
+							placeholder="时间区间"
+						/>
+					</div>
+				}
+			/>
 
 			<FilterChipBar
 				title="快速筛选"
@@ -326,12 +339,12 @@ export function TaskListPage() {
 					/>
 				</Card>
 			) : (
-				<div className="grid grid-cols-[repeat(auto-fill,minmax(min(24rem,100%),1fr))] gap-3">
+				<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
 					{items.map((item) => (
 						<TaskCardTile
 							key={item.id}
 							task={item}
-							onRemove={item.canRemove ? () => removeTask.ask(item) : undefined}
+							onRemove={item.canRemove && canRemoveTask ? () => removeTask.ask(item) : undefined}
 						/>
 					))}
 				</div>
@@ -363,7 +376,7 @@ export function TaskListPage() {
 				title="删除任务"
 				description={(task) =>
 					task.childCount > 0
-						? `「${task.name}」及其 ${task.childCount} 条下级任务会被删除,相关动作与评论一并不可见。`
+						? `「${task.name}」及其所有下级任务会被删除,相关动作与评论一并不可见。`
 						: `「${task.name}」会被软删,相关动作与评论一并不可见。`
 				}
 				isPending={removeMutation.isPending}

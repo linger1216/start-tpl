@@ -26,15 +26,26 @@ const selectable = (type: string) => type === "select" || type === "multiselect"
  *
  * 元素行在界面上只能改 id / label / type / required,所以先展开 `original` 保住
  * `requiredWhen`、`readOnly` 等隐藏属性,再覆盖可编辑项;id / label 统一 trim。
+ * 必填条件若引用了已不存在的兄弟字段，保存前自动剔除，避免模板被隐藏引用卡死。
  */
-const itemPayloadOf = (item: FieldDraft) => ({
-	...item.original,
-	id: item.id.trim(),
-	label: item.label.trim(),
-	type: item.type,
-	required: item.required,
-	options: selectable(item.type) ? item.options : undefined,
-});
+const itemPayloadOf = (item: FieldDraft, siblingIds: Set<string>) => {
+	const payload: Record<string, unknown> = {
+		...item.original,
+		id: item.id.trim(),
+		label: item.label.trim(),
+		type: item.type,
+		required: item.required,
+		options: selectable(item.type) ? item.options : undefined,
+	};
+	const requiredWhen = payload.requiredWhen as { field?: string } | undefined;
+	if (
+		requiredWhen &&
+		(!requiredWhen.field || !siblingIds.has(requiredWhen.field) || requiredWhen.field === payload.id)
+	) {
+		delete payload.requiredWhen;
+	}
+	return payload;
+};
 
 /**
  * 编辑态草稿 → 模板 `payload`(发布 / 保存共用)。
@@ -53,23 +64,39 @@ export function reportTemplatePayloadOf(input: {
 	excel?: TaskReportSchema["excel"];
 }): unknown {
 	const excel = input.kind === "EXCEL";
-	return {
-		id: "report",
-		kind: input.kind,
-		// Excel 模板没有结构化字段;强制清空可避免从其它类型切换过来时残留旧字段
-		fields: excel
-			? []
-			: input.fields.map((field) => ({
+	const fields = excel
+		? []
+		: input.fields.map((field) => {
+				const id = field.id.trim();
+				const itemIds = new Set((field.itemFields ?? []).map((item) => item.id.trim()).filter(Boolean));
+				const payload: Record<string, unknown> = {
 					...field.original,
-					id: field.id.trim(),
+					id,
 					label: field.label.trim(),
 					type: field.type,
 					required: field.required,
 					allowEmpty: field.type === "select" && field.allowEmpty,
 					options: selectable(field.type) ? field.options : undefined,
-					itemFields: field.type === "array" ? (field.itemFields ?? []).map(itemPayloadOf) : undefined,
-				})),
+					itemFields:
+						field.type === "array" ? (field.itemFields ?? []).map((item) => itemPayloadOf(item, itemIds)) : undefined,
+				};
+				if (field.type === "attachment") delete payload.defaultValue;
+				return payload;
+			});
+	const ids = new Set(fields.map((field) => String(field.id)));
+	for (const field of fields) {
+		const requiredWhen = field.requiredWhen as { field?: string } | undefined;
+		if (requiredWhen && (!requiredWhen.field || requiredWhen.field === field.id || !ids.has(requiredWhen.field))) {
+			delete field.requiredWhen;
+		}
+	}
+	const rules = excel ? [] : input.rules.filter((rule) => ids.has(rule.left) && ids.has(rule.right));
+	return {
+		id: "report",
+		kind: input.kind,
+		// Excel 模板没有结构化字段;强制清空可避免从其它类型切换过来时残留旧字段
+		fields,
 		excel: excel ? input.excel : undefined,
-		rules: excel ? [] : input.rules,
+		rules,
 	};
 }

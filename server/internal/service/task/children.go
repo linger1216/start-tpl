@@ -30,9 +30,9 @@ func ListTaskChildren(ctx context.Context, userID, taskID string, filter Childre
 	cols := dao.TcTask.Columns()
 	base := dao.TcTask.Ctx(ctx).Where(cols.ParentId, taskID).WhereNull(cols.DeletedAt)
 	if keyword := strings.TrimSpace(filter.Keyword); keyword != "" {
-		pattern := "%" + keyword + "%"
+		pattern := likeContains(keyword)
 		base = base.Where(
-			"(name LIKE ? OR executor_id IN (SELECT id FROM sys_user WHERE name LIKE ? AND deleted_at IS NULL))",
+			"(name LIKE ? ESCAPE '!' OR executor_id IN (SELECT id FROM sys_user WHERE name LIKE ? ESCAPE '!' AND deleted_at IS NULL))",
 			pattern, pattern,
 		)
 	}

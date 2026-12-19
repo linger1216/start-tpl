@@ -33,7 +33,8 @@ export function TaskDetailHeader({
 	statusOptions,
 	hasMoreActions,
 	canTransfer,
-	canManage,
+	canEdit,
+	canRemove,
 	canDispatch,
 	showRefresh,
 	refreshing,
@@ -64,8 +65,9 @@ export function TaskDetailHeader({
 	hasMoreActions: boolean;
 	canTransfer: boolean;
 	canDispatch: boolean;
-	/** 创建者或管理员:编辑 + 删除(判据与服务端 `assertCanManage` 同一口径) */
-	canManage: boolean;
+	/** 可编辑 / 可删除：创建者或管理员且具备对应按钮权限码。 */
+	canEdit: boolean;
+	canRemove: boolean;
 	showRefresh: boolean;
 	refreshing: boolean;
 	onApprove: () => void;
@@ -78,8 +80,8 @@ export function TaskDetailHeader({
 	onRefresh: () => void;
 }) {
 	return (
-		<header className="border-b border-dashed border-border bg-card">
-			<div className="px-8 pt-4 pb-5">
+		<header className="rounded-card border border-border bg-card p-4 sm:p-5">
+			<div>
 				{/* 顶部左上:返回按钮(用户要求「顶部左上角」)。真锚点 + 按钮样式 ——
 				    `<a>` 里不能放 `<button>`,那样键盘焦点会重复 */}
 				<div className="mb-1.5">
@@ -88,7 +90,7 @@ export function TaskDetailHeader({
 						className={buttonVariants({
 							variant: "ghost",
 							size: "sm",
-							className: "-ml-[29px] px-2 text-muted-foreground",
+							className: "-ml-2 px-2 text-muted-foreground",
 						})}
 					>
 						<ArrowLeft className="size-3.5" />
@@ -99,9 +101,7 @@ export function TaskDetailHeader({
 				<div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
 					{/* 主信息:记录头 —— 宋体标题 + 一行中性元信息(章 + 日期) */}
 					<div className="min-w-0 flex-1">
-						<div className="flex justify-between gap-3">
-							<PageTitle>{task.name}</PageTitle>
-						</div>
+						<PageTitle>{task.name}</PageTitle>
 						<MetaRow className="mt-2">
 							<span>
 								截止于
@@ -189,9 +189,11 @@ export function TaskDetailHeader({
 											更改状态
 										</DropdownMenuItem>
 									) : null}
-									{(canTransfer || (canSetStatus && canApprove)) && canManage ? <DropdownMenuSeparator /> : null}
-									{canManage ? <DropdownMenuItem onClick={onEdit}>编辑</DropdownMenuItem> : null}
-									{canManage ? (
+									{(canTransfer || (canSetStatus && canApprove)) && (canEdit || canRemove) ? (
+										<DropdownMenuSeparator />
+									) : null}
+									{canEdit ? <DropdownMenuItem onClick={onEdit}>编辑</DropdownMenuItem> : null}
+									{canRemove ? (
 										<DropdownMenuItem variant="destructive" onClick={onRemove}>
 											删除
 										</DropdownMenuItem>

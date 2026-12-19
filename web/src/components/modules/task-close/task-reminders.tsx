@@ -7,7 +7,7 @@ import { InfoTooltip } from "#/components/modules/task-close/info-tooltip";
 import { TaskActionDialog } from "#/components/modules/task-close/task-action-dialog";
 import { ChannelPicker } from "#/components/modules/task-close/task-reminder-config";
 import { Tag } from "#/components/ui/tag";
-import { toastApiError } from "#/lib/api/error";
+import { toApiError, toastApiError } from "#/lib/api/error";
 import { taskClose } from "#/lib/api/task-close";
 import { newId } from "#/lib/ids";
 import { channelLabel, deliveryStatusLabel } from "#/lib/notification-status";
@@ -35,6 +35,8 @@ function ReminderPlanPreview({ taskId }: { taskId: string }) {
 		>
 			{query.isPending ? (
 				<span>正在算…</span>
+			) : query.isError ? (
+				<span className="text-destructive">读取失败：{toApiError(query.error).message}</span>
 			) : !plan || plan.items.length === 0 ? (
 				<span>没有待发的提醒。</span>
 			) : (

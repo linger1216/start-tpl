@@ -65,50 +65,25 @@ type reminderDelivery struct {
 }
 
 func processOneReminder(ctx context.Context, reminderID string, now time.Time) error {
-	delivery, shouldSend, err := prepareReminderDelivery(ctx, reminderID, now)
+	inApp, shouldSend, err := prepareReminderDelivery(ctx, reminderID, now)
 	if err != nil || !shouldSend {
 		return err
 	}
-	recipients := make([]noticesvc.Recipient, 0, len(delivery.Channels))
-	for _, channel := range delivery.Channels {
-		target := ""
-		if channel != "in_app" {
-			target = reminderTargetOf(channel, delivery.Recipient.Email, delivery.Recipient.Phone)
-		}
-		recipients = append(recipients, noticesvc.Recipient{
-			UserID: delivery.Recipient.Id, Channel: channel, Target: target,
-		})
+	if len(inApp) > 0 {
+		noticesvc.PublishInApp(inApp)
 	}
-	if _, _, err = noticesvc.Send(ctx, noticesvc.SendInput{
-		Type:       reminderNotificationType(delivery.Kind),
-		SourceType: reminderSourceScheduled,
-		SourceID:   delivery.ReminderID,
-		Title:      reminderNotificationTitle(delivery.Kind, delivery.TaskName),
-		Content:    reminderNotificationContent(delivery.Kind),
-		Path:       reminderPathPrefix + delivery.TaskID,
-		Level:      noticesvc.LevelWarn,
-		DedupeKey:  reminderNotificationID + delivery.EventKey,
-		Recipients: recipients,
-	}); err != nil {
-		return err
-	}
-	cols := dao.TcTaskReminder.Columns()
-	_, err = dao.TcTaskReminder.Ctx(ctx).
-		Where(cols.Id, reminderID).
-		Where(cols.ReminderStatus, reminderStatusPending).
-		Data(do.TcTaskReminder{
-			ReminderStatus: reminderStatusSent, UpdatedAt: gtime.NewFromTime(now),
-		}).Update()
-	return err
+	return nil
 }
 
-// prepareReminderDelivery 在事务内锁任务与提醒,决定是否投递或取消 / 顺延。
+// prepareReminderDelivery 在事务内锁任务与提醒,决定是否投递或取消 / 顺延；
+// 以 SendTx 与状态翻转同事务提交，消除「提交后、发送前」任务被删/结束的窗口。
 func prepareReminderDelivery(
 	ctx context.Context, reminderID string, now time.Time,
-) (reminderDelivery, bool, error) {
-	result := reminderDelivery{}
+) ([]string, bool, error) {
+	inApp := make([]string, 0)
 	shouldSend := false
 	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+		inApp = inApp[:0]
 		shouldSend = false
 		reminderCols := dao.TcTaskReminder.Columns()
 		probe, err := dao.TcTaskReminder.Ctx(ctx).TX(tx).
@@ -174,14 +149,66 @@ func prepareReminderDelivery(
 				Update()
 			return err
 		}
-		result = reminderDelivery{
+		delivery := reminderDelivery{
 			ReminderID: reminder.Id, EventKey: reminder.EventKey, TaskID: task.Id,
 			TaskName: task.Name, Kind: reminder.Kind, Channels: channels, Recipient: *user,
+		}
+		// 旧版先发通知后改状态可能遗留「pending + 已发通知」；按 DedupeKey 幂等收口，
+		// 直接标记 sent，不重复投递。
+		noticeCols := dao.SysNotification.Columns()
+		existingNotice, noticeErr := dao.SysNotification.Ctx(ctx).TX(tx).
+			Where(noticeCols.DedupeKey, reminderNotificationID+delivery.EventKey).
+			Fields(noticeCols.Id).One()
+		if noticeErr != nil {
+			return noticeErr
+		}
+		if !existingNotice.IsEmpty() {
+			_, err = dao.TcTaskReminder.Ctx(ctx).TX(tx).
+				Where(reminderCols.Id, reminderID).
+				Where(reminderCols.ReminderStatus, reminderStatusPending).
+				Data(do.TcTaskReminder{
+					ReminderStatus: reminderStatusSent, UpdatedAt: gtime.NewFromTime(now),
+				}).Update()
+			return err
+		}
+		recipients := make([]noticesvc.Recipient, 0, len(delivery.Channels))
+		for _, channel := range delivery.Channels {
+			target := ""
+			if channel != "in_app" {
+				target = reminderTargetOf(channel, delivery.Recipient.Email, delivery.Recipient.Phone)
+			}
+			recipients = append(recipients, noticesvc.Recipient{
+				UserID: delivery.Recipient.Id, Channel: channel, Target: target,
+			})
+			if channel == "in_app" {
+				inApp = append(inApp, delivery.Recipient.Id)
+			}
+		}
+		if _, _, err = noticesvc.SendTx(ctx, tx, noticesvc.SendInput{
+			Type:       reminderNotificationType(delivery.Kind),
+			SourceType: reminderSourceScheduled,
+			SourceID:   delivery.ReminderID,
+			Title:      reminderNotificationTitle(delivery.Kind, delivery.TaskName),
+			Content:    reminderNotificationContent(delivery.Kind),
+			Path:       reminderPathPrefix + delivery.TaskID,
+			Level:      noticesvc.LevelWarn,
+			DedupeKey:  reminderNotificationID + delivery.EventKey,
+			Recipients: recipients,
+		}); err != nil {
+			return err
+		}
+		if _, err = dao.TcTaskReminder.Ctx(ctx).TX(tx).
+			Where(reminderCols.Id, reminderID).
+			Where(reminderCols.ReminderStatus, reminderStatusPending).
+			Data(do.TcTaskReminder{
+				ReminderStatus: reminderStatusSent, UpdatedAt: gtime.NewFromTime(now),
+			}).Update(); err != nil {
+			return err
 		}
 		shouldSend = true
 		return nil
 	})
-	return result, shouldSend, err
+	return inApp, shouldSend, err
 }
 
 func reminderEligible(

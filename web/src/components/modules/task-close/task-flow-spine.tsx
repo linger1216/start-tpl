@@ -5,7 +5,7 @@ import { MentionTextarea, type Participant, useMentionPicker } from "#/component
 import { useAttachmentUpload } from "#/components/modules/task-close/use-attachment-upload";
 import { ActionButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
-import type { WorkflowStatus } from "#/lib/task/close-spec";
+import type { WorkflowPayload, WorkflowStatus } from "#/lib/task/close-spec";
 import { formatLocalMinute } from "#/lib/time";
 import { cn } from "#/lib/utils";
 
@@ -20,6 +20,7 @@ import { cn } from "#/lib/utils";
  */
 export function TaskFlowSpine({
 	statuses,
+	edges,
 	current,
 	visited,
 	reachedAt,
@@ -27,6 +28,7 @@ export function TaskFlowSpine({
 	locked,
 }: {
 	statuses: WorkflowStatus[];
+	edges?: WorkflowPayload["edges"];
 	current: string;
 	/** 走过的状态(含当前态,渲染时单独标出) */
 	visited: Set<string>;
@@ -37,66 +39,121 @@ export function TaskFlowSpine({
 	/** 任务被未完成的审批动作锁住 —— 当前节点额外显示锁图标 */
 	locked: boolean;
 }) {
+	const labelOf = (value: string) => statuses.find((status) => status.value === value)?.label ?? value;
+	const adjacentKeys = new Set<string>();
+	const shownRejected = new Set<string>();
+	for (let index = 0; index < statuses.length - 1; index += 1) {
+		const from = statuses[index].value;
+		const to = statuses[index + 1].value;
+		const key = `${from}->${to}`;
+		const hasEdge = !edges || edges.some((edge) => edge.from === from && edge.to === to);
+		if (hasEdge) {
+			adjacentKeys.add(key);
+			if (rejectedEdges.has(key)) shownRejected.add(key);
+		}
+	}
+	const otherEdges = (edges ?? [])
+		.map((edge) => ({
+			key: `${edge.from}->${edge.to}`,
+			from: edge.from,
+			to: edge.to,
+			rejected: rejectedEdges.has(`${edge.from}->${edge.to}`),
+		}))
+		.filter((edge) => !adjacentKeys.has(edge.key));
+	const otherEdgeKeys = new Set(otherEdges.map((edge) => edge.key));
+	const otherRejected = [...rejectedEdges].filter((key) => !shownRejected.has(key) && !otherEdgeKeys.has(key));
 	return (
-		<ol className="ux flex flex-wrap items-start gap-x-2 gap-y-3">
-			{statuses.map((status, index) => {
-				const isCurrent = status.value === current;
-				const isVisited = !isCurrent && visited.has(status.value);
-				const at = reachedAt.get(status.value);
-				const nextStatus = statuses[index + 1];
-				const edgeRejected = nextStatus ? rejectedEdges.has(`${status.value}->${nextStatus.value}`) : false;
-				return (
-					<li key={status.value} className="flex items-start gap-x-2">
-						<span
-							data-state={isCurrent ? "current" : isVisited ? "done" : "todo"}
-							className={cn(
-								"u444-step relative inline-flex items-center gap-1.5 rounded-[10px] border px-2.5 py-1 text-sm",
-								isCurrent
-									? "border-primary/40 bg-primary/5 font-semibold text-primary"
-									: isVisited
-										? "border-success/30 bg-success-soft text-success-fg"
-										: "border-dashed border-border text-muted-foreground",
-							)}
-							aria-current={isCurrent ? "step" : undefined}
-						>
-							<span className="u444-dot" aria-hidden="true">
-								{isCurrent ? (
-									locked ? (
-										<Lock className="size-3" />
-									) : (
-										<span className="size-1.5 rounded-full bg-current" />
-									)
-								) : isVisited ? (
-									<Check className="size-3" />
-								) : (
-									<span className="size-1.5 rounded-[2px] bg-border" />
+		<div className="grid gap-1.5">
+			<ol className="ux flex flex-wrap items-start gap-x-2 gap-y-3">
+				{statuses.map((status, index) => {
+					const isCurrent = status.value === current;
+					const isVisited = !isCurrent && visited.has(status.value);
+					const at = reachedAt.get(status.value);
+					const nextStatus = statuses[index + 1];
+					const edgeKey = nextStatus ? `${status.value}->${nextStatus.value}` : "";
+					const edgeRejected = edgeKey ? rejectedEdges.has(edgeKey) : false;
+					const showArrow = edgeKey !== "" && adjacentKeys.has(edgeKey);
+					return (
+						<li key={status.value} className="flex items-start gap-x-2">
+							<span
+								data-state={isCurrent ? "current" : isVisited ? "done" : "todo"}
+								className={cn(
+									"u444-step relative inline-flex items-center gap-1.5 rounded-[10px] border px-2.5 py-1 text-sm",
+									isCurrent
+										? "border-primary/40 bg-primary/5 font-semibold text-primary"
+										: isVisited
+											? "border-success/30 bg-success-soft text-success-fg"
+											: "border-dashed border-border text-muted-foreground",
 								)}
-							</span>
-							{status.label}
-							<span className="sr-only">
-								{isCurrent ? (locked ? "当前状态，已锁定" : "当前状态") : isVisited ? "已到达" : "未到达"}
-							</span>
-							{at ? <span className="text-xs tabular-nums text-muted-foreground">{formatLocalMinute(at)}</span> : null}
-							{edgeRejected ? <span className="sr-only">这一步的流转被驳回过</span> : null}
-						</span>
-						{index < statuses.length - 1 ? (
-							<span className="relative mt-2 inline-flex">
-								<ArrowRight className="size-3.5 shrink-0 text-border" aria-hidden />
-								{edgeRejected ? (
-									/* 被驳回过的边:小红章挂在箭头上方,一眼可见"这一步被批回过";
-										   视觉是 aria-hidden,读屏/触屏用户走 sr-only 文本(挂在 li 内,不靠 hover) */
-									<span
-										aria-hidden
-										title="这条流转被驳回过"
-										className="absolute -top-2.5 left-1/2 -translate-x-1/2 inline-flex size-2.5 rounded-[2px] border-[1.5px] border-seal/65 bg-seal/10"
-									/>
+								aria-current={isCurrent ? "step" : undefined}
+							>
+								<span className="u444-dot" aria-hidden="true">
+									{isCurrent ? (
+										locked ? (
+											<Lock className="size-3" />
+										) : (
+											<span className="size-1.5 rounded-full bg-current" />
+										)
+									) : isVisited ? (
+										<Check className="size-3" />
+									) : (
+										<span className="size-1.5 rounded-[2px] bg-border" />
+									)}
+								</span>
+								{status.label}
+								<span className="sr-only">
+									{isCurrent ? (locked ? "当前状态，已锁定" : "当前状态") : isVisited ? "已到达" : "未到达"}
+								</span>
+								{at ? (
+									<span className="text-xs tabular-nums text-muted-foreground">{formatLocalMinute(at)}</span>
 								) : null}
+								{edgeRejected ? <span className="sr-only">这一步的流转被驳回过</span> : null}
 							</span>
-						) : null}
-					</li>
-				);
-			})}
-		</ol>
+							{showArrow ? (
+								<span className="relative mt-2 inline-flex">
+									<ArrowRight className="size-3.5 shrink-0 text-border" aria-hidden />
+									{edgeRejected ? (
+										/* 被驳回过的边:小红章挂在箭头上方,一眼可见"这一步被批回过";
+										   视觉是 aria-hidden,读屏/触屏用户走 sr-only 文本(挂在 li 内,不靠 hover) */
+										<span
+											aria-hidden
+											title="这条流转被驳回过"
+											className="absolute -top-2.5 left-1/2 -translate-x-1/2 inline-flex size-2.5 rounded-[2px] border-[1.5px] border-seal/65 bg-seal/10"
+										/>
+									) : null}
+								</span>
+							) : null}
+						</li>
+					);
+				})}
+			</ol>
+			{otherEdges.length > 0 ? (
+				<ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="其他转移边">
+					{otherEdges.map((edge) => (
+						<li key={edge.key} className={cn("inline-flex items-center gap-1", edge.rejected && "text-destructive")}>
+							{labelOf(edge.from)} → {labelOf(edge.to)}
+							{edge.rejected ? " · 曾被驳回" : null}
+						</li>
+					))}
+				</ul>
+			) : null}
+			{otherRejected.length > 0 ? (
+				<ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted-foreground" aria-label="被驳回过的流转">
+					{otherRejected.map((key) => {
+						const [from, to] = key.split("->");
+						return (
+							<li key={key} className="inline-flex items-center gap-1">
+								<span
+									aria-hidden
+									className="inline-flex size-2.5 rounded-[2px] border-[1.5px] border-seal/65 bg-seal/10"
+								/>
+								{labelOf(from)} → {labelOf(to)} 曾被驳回
+							</li>
+						);
+					})}
+				</ul>
+			) : null}
+		</div>
 	);
 }
 
@@ -138,7 +195,7 @@ export function TaskTodoStrip({
 	participants: readonly Participant[] | undefined;
 	onApprove: (id: string) => void;
 	onReject: (id: string) => void;
-	onReply: (id: string, content: string, attachments: string[], mentionIds: string[]) => void;
+	onReply: (id: string, content: string, attachments: string[], mentionIds: string[], onDone: () => void) => void;
 	onView: (id: string) => Promise<void>;
 }) {
 	const fileRef = useRef<HTMLInputElement | null>(null);
@@ -164,25 +221,36 @@ export function TaskTodoStrip({
 
 	if (items.length === 0) return null;
 
-	function openReply(id: string) {
-		setReplyFor((prev) => (prev === id ? null : id));
+	function clearReply() {
+		setReplyFor(null);
 		setText("");
 		setFiles([]);
 		mention.reset();
 	}
 
+	function openReply(id: string) {
+		if (uploading) return;
+		if (replyFor === id) {
+			clearReply();
+			return;
+		}
+		setReplyFor(id);
+		setText("");
+		setFiles([]);
+		mention.reset();
+		requestAnimationFrame(() => textRef.current?.focus());
+	}
+
 	function submitReply(id: string) {
 		if (!text.trim() || uploading || replyBusy) return;
+		// 提交失败时保留输入与附件，只在成功后清空关闭。
 		onReply(
 			id,
 			text.trim(),
 			files.map((file) => file.id),
 			mention.mentionIds,
+			clearReply,
 		);
-		setReplyFor(null);
-		setText("");
-		setFiles([]);
-		mention.reset();
 	}
 
 	return (
@@ -232,7 +300,7 @@ export function TaskTodoStrip({
 								<Button
 									size="sm"
 									variant="outline"
-									disabled={replyBusy}
+									disabled={replyBusy || uploading}
 									onClick={() => {
 										markViewed(item.id);
 										openReply(item.id);
@@ -267,21 +335,21 @@ export function TaskTodoStrip({
 										))}
 									</div>
 								) : null}
-								<div className="flex items-center justify-between gap-2 px-3 py-2">
-									<span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-										<Paperclip className="size-3.5" aria-hidden />
+								<div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+									<span className="inline-flex min-w-0 flex-1 items-center gap-1.5 text-xs text-muted-foreground">
+										<Paperclip className="size-3.5 shrink-0" aria-hidden />
 										<input
 											ref={fileRef}
 											type="file"
 											multiple
-											className="w-44 text-xs text-muted-foreground file:mr-2 file:cursor-pointer file:rounded-md file:border-0 file:bg-muted file:px-2 file:py-0.5 file:text-xs hover:file:bg-muted/70"
+											className="min-w-0 flex-1 text-xs text-muted-foreground file:mr-2 file:cursor-pointer file:rounded-md file:border-0 file:bg-muted file:px-2 file:py-0.5 file:text-xs hover:file:bg-muted/70"
 											aria-label="选择回复附件"
 											onChange={(event) => void pickReplyFiles(event.target.files)}
 										/>
 										{uploading ? "上传中…" : null}
 									</span>
-									<span className="inline-flex items-center gap-2">
-										<Button size="sm" variant="ghost" disabled={replyBusy} onClick={() => openReply(item.id)}>
+									<span className="ml-auto inline-flex shrink-0 items-center gap-2">
+										<Button size="sm" variant="ghost" disabled={replyBusy || uploading} onClick={clearReply}>
 											取消
 										</Button>
 										<Button

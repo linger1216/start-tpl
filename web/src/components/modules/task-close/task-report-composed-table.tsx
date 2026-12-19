@@ -27,16 +27,16 @@ export function ComposedTable({
 					))}
 				</colgroup>
 				<thead>
-					<tr className="border-b border-border bg-muted/40 text-xs text-muted-foreground">
+					<tr className="border-b border-border bg-table-head text-xs text-muted-foreground">
 						<th
 							scope="col"
-							className="sticky top-0 left-0 z-30 w-32 whitespace-nowrap bg-muted/40 px-3 py-2.5 text-left font-medium"
+							className="sticky top-0 left-0 z-30 w-32 whitespace-nowrap rounded-l-xl bg-table-head px-3 py-2.5 text-left font-medium"
 						>
 							填报来源
 						</th>
 						<th
 							scope="col"
-							className="sticky top-0 z-20 whitespace-nowrap bg-muted/40 px-3 py-2.5 text-left font-medium"
+							className="sticky top-0 z-20 whitespace-nowrap bg-table-head px-3 py-2.5 text-left font-medium"
 						>
 							状态
 						</th>
@@ -44,7 +44,7 @@ export function ComposedTable({
 							<th
 								key={field.id}
 								scope="col"
-								className="sticky top-0 z-20 bg-muted/40 px-3 py-2.5 text-left font-medium"
+								className="sticky top-0 z-20 bg-table-head px-3 py-2.5 text-left font-medium last:rounded-r-xl"
 							>
 								{field.label}
 							</th>

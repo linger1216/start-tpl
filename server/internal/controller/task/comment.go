@@ -33,7 +33,7 @@ func (c *Controller) ListComments(
 func (c *Controller) CreateComment(
 	ctx context.Context, req *v1.CreateTaskCommentReq,
 ) (*v1.CreateTaskCommentRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}
@@ -52,7 +52,7 @@ func (c *Controller) CreateComment(
 func (c *Controller) RemoveComment(
 	ctx context.Context, req *v1.RemoveTaskCommentReq,
 ) (*v1.RemoveTaskCommentRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}

@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
+import { AsyncState } from "#/components/modules/task-close/async-state";
 import { BlockHeader, InspectorSection } from "#/components/modules/task-close/block-header";
 import { TaskActionList } from "#/components/modules/task-close/task-action-list";
 import { TaskCardTile } from "#/components/modules/task-close/task-card";
@@ -35,6 +36,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/component
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { writeSuccess } from "#/hooks/use-ledger-write";
+import { useHasPerm } from "#/hooks/use-perms";
 import { toApiError, toastApiError, trpcErrorCode } from "#/lib/api/error";
 import { taskClose } from "#/lib/api/task-close";
 import { useTRPC } from "#/lib/api/trpc-compat";
@@ -75,6 +77,8 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 	const trpc = useTRPC();
 	const queryClient = useQueryClient();
 	const navigate = useNavigate();
+	const canEditTaskPerm = useHasPerm("sys:tc_task:edit");
+	const canRemoveTaskPerm = useHasPerm("sys:tc_task:remove");
 
 	/** 当前打开的表单弹窗(编辑 / 删任务 / 加成员 / 附件)—— 一个开关,不再一个弹窗一个 boolean */
 	const [dialog, setDialog] = useState<"edit" | "remove" | "member" | "attach" | null>(null);
@@ -124,8 +128,9 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 	// 用户列表只在真正要选人的弹窗里查:详情本身不依赖它,避免首屏多打一次全量用户接口。
 	const usersQuery = useQuery({
 		...trpc.user.list.queryOptions(),
-		enabled: dispatchOpen || dialog === "edit" || dialog === "member",
+		enabled: dispatchOpen || dialog === "member",
 	});
+	const childrenActive = childrenPage > 1 || childrenKeyword.trim() !== "";
 	// 默认渲染详情内嵌的子任务;只有翻页或搜索时才走独立接口,省掉一次重复请求。
 	const childrenQuery = useQuery({
 		...taskClose.taskChildrenList.queryOptions({
@@ -134,8 +139,14 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 			pageSize: 20,
 			keyword: childrenKeyword || undefined,
 		}),
-		enabled: childrenPage > 1 || childrenKeyword.trim() !== "",
+		enabled: childrenActive,
 	});
+	useEffect(() => {
+		if (!childrenActive || !childrenQuery.isSuccess) return;
+		const total = childrenQuery.data?.total ?? 0;
+		const maxPage = Math.max(1, Math.ceil(total / 20));
+		if (childrenPage > maxPage) setChildrenPage(maxPage);
+	}, [childrenActive, childrenQuery.isSuccess, childrenQuery.data?.total, childrenPage]);
 	// 活动日志(tc_log):只画右栏「动态」的事件段落;page 变化换 query key,每页 20 条
 	const logQuery = useQuery(taskClose.logList.queryOptions({ taskId, page: logPage, pageSize: 20 }));
 
@@ -216,9 +227,9 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 
 	const removeMutation = useMutation(
 		taskClose.taskRemove.mutationOptions({
-			onSuccess: () => {
+			onSuccess: ({ deletedCount }) => {
 				setDialog(null);
-				toast.success("任务已删除");
+				toast.success(deletedCount > 1 ? `任务及其 ${deletedCount - 1} 条下级任务已删除` : "任务已删除");
 				void queryClient.invalidateQueries({ ...taskClose.pathFilter(), refetchType: "none" });
 				void navigate({ to: "/task-close", replace: true });
 			},
@@ -230,6 +241,10 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 		taskClose.taskRemove.mutationOptions({
 			onSuccess: async ({ deletedCount }) => {
 				removeChild.dismiss();
+				if (childrenActive && childrenQuery.data) {
+					const remaining = Math.max(0, childrenQuery.data.total - deletedCount);
+					setChildrenPage((current) => Math.max(1, Math.min(current, Math.ceil(remaining / 20))));
+				}
 				await invalidate();
 				toast.success(deletedCount > 1 ? `子任务及其 ${deletedCount - 1} 条下级任务已删除` : "子任务已删除");
 			},
@@ -315,7 +330,8 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 	}
 
 	const { task, links, attachments, own, children, childrenCount, members, permissions, meId } = detailQuery.data;
-	const visibleChildren = childrenQuery.data?.items ?? children;
+	const visibleChildren = childrenActive ? (childrenQuery.data?.items ?? []) : children;
+	const childrenTotal = childrenActive ? (childrenQuery.data?.total ?? 0) : childrenCount;
 	const myPendingActions = detailQuery.data.actions.filter((row) => row.status === "active" && row.assigneeId === meId);
 	const myRole = permissions.isAdmin
 		? "admin"
@@ -327,6 +343,21 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 					? "participant"
 					: null;
 	// 状态图快照:状态清单(value+label)从这里取(展示一律用 label)
+	// 评论 / 征询 @ 候选：创建人 + 执行人 + 成员（与后端 mentionReceivers 名册一致），排除自己并去重。
+	const mentionParticipants = (() => {
+		const seen = new Set<string>();
+		const roster: Array<{ id: string; name: string }> = [];
+		const add = (id: string | null | undefined, name: string | null | undefined) => {
+			const trimmed = name?.trim() ?? "";
+			if (!id || id === meId || trimmed === "" || seen.has(id)) return;
+			seen.add(id);
+			roster.push({ id, name: trimmed });
+		};
+		add(task.creatorId, task.creatorName);
+		add(task.executorId, task.executorName);
+		for (const member of members) add(member.userId, member.name);
+		return roster;
+	})();
 	const statuses = statusesOf(task.workflow);
 	/** 本页所有「状态 value → 展示名」都走它,不再各写一遍闭包 */
 	const statusLabel = (value: string) => statusLabelOf(statuses, value);
@@ -360,8 +391,10 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 	 */
 	const canApprove = !permissions.locked && actionTargetOptions.length > 0;
 	const canSetStatus = !permissions.locked && statusOptions.length > 0;
+	const canEditTask = permissions.canManage && canEditTaskPerm;
+	const canRemoveTask = permissions.canManage && canRemoveTaskPerm;
 	/** 更多▾ 里有没有内容(转交 / 发起审批在场时降级的改状态 / 编辑 / 删除) */
-	const hasMoreActions = permissions.canTransfer || (canSetStatus && canApprove) || permissions.canManage;
+	const hasMoreActions = permissions.canTransfer || (canSetStatus && canApprove) || canEditTask || canRemoveTask;
 
 	/**
 	 * 走过的状态 + 首次到达时刻 —— 读活动日志里 `toStatus` 非空的行(与流程条同源)。
@@ -401,8 +434,10 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 		meId,
 		isAdmin: permissions.isAdmin,
 	});
-	/** 转交目标只能是**成员**(创建者不在 `tc_member` 里,服务端会拒) */
-	const transferOptions = peopleOptions.filter((option) => option.value !== task.creatorId);
+	/** 转交目标只能是**成员**,且服务端拒绝创建者、当前执行人与自己 */
+	const transferOptions = peopleOptions.filter(
+		(option) => option.value !== task.creatorId && option.value !== task.executorId && option.value !== meId,
+	);
 
 	/**
 	 * 编辑态回填 —— **只取这条任务自己的内容**,不把父子并集克隆进表单(存回去会写坏别人的数据)。
@@ -423,228 +458,248 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 	 * 审批 / 征询的先后顺序说明 —— 审批挂在「目标状态」下面(先看清路径),征询挂在「交给谁」下面。
 	 * 文案走人话:谁先谁后、最后落在哪。
 	 */
-	const order = orderHintOf(actionMode, actionAssignees, peopleOptions, actionTargetOptions[0]?.label);
+	const order = orderHintOf(actionMode, actionAssignees, peopleOptions, actionTargetOptions[0]?.label, consultMode);
+	const parallelConsult = actionMode === "consult" && consultMode === "parallel" && order.names.length > 1;
 	const orderHint =
 		order.names.length === 0 ? (
 			<p className="text-xs text-muted-foreground">{order.text}</p>
 		) : (
 			<div className="grid gap-1">
-				<ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-					{order.names.map((name, index) => (
-						<li key={actionAssignees[index]} className="inline-flex items-center gap-1">
-							<span className="inline-flex size-4 items-center justify-center rounded-full bg-muted font-medium text-foreground tabular-nums">
-								{index + 1}
-							</span>
-							<span className="text-foreground">{name}</span>
-							{index < order.names.length - 1 ? <span aria-hidden>→</span> : null}
-						</li>
-					))}
-				</ol>
+				{parallelConsult ? (
+					<p className="text-xs text-foreground">同时发送：{order.names.join("、")}</p>
+				) : (
+					<ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+						{order.names.map((name, index) => (
+							<li key={actionAssignees[index]} className="inline-flex items-center gap-1">
+								<span className="inline-flex size-4 items-center justify-center rounded-full bg-muted font-medium text-foreground tabular-nums">
+									{index + 1}
+								</span>
+								<span className="text-foreground">{name}</span>
+								{index < order.names.length - 1 ? <span aria-hidden>→</span> : null}
+							</li>
+						))}
+					</ol>
+				)}
 				<p className="text-xs text-muted-foreground">{order.text}</p>
 			</div>
 		);
 
 	return (
-		<div className="mx-auto flex w-full flex-col bg-card">
-			<TaskDetailHeader
-				task={task}
-				roleLabel={roleLabel}
-				roleWhy={roleWhy}
-				tipLines={tipLines}
-				canApprove={canApprove}
-				canConsult={permissions.canInitiateConsult}
-				canSetStatus={canSetStatus}
-				statusOptions={statusOptions}
-				hasMoreActions={hasMoreActions}
-				canTransfer={permissions.canTransfer}
-				canDispatch={permissions.canDispatch}
-				canManage={permissions.canManage}
-				showRefresh={myRole !== null}
-				refreshing={detailQuery.isFetching}
-				onApprove={() => {
-					setActionAssignees([]);
-					setActionMode("approve");
-				}}
-				onConsult={() => {
-					setActionAssignees([]);
-					setActionMode("consult");
-				}}
-				onSetStatus={(value) => setStatusTo(value)}
-				onTransfer={() => setTransferTo("")}
-				onDispatch={() => setDispatchOpen(true)}
-				onEdit={() => {
-					editPayloadBaseline.current = { links: own.links, attachments: own.attachmentIds };
-					setDialog("edit");
-				}}
-				onRemove={() => setDialog("remove")}
-				onRefresh={() => {
-					void detailQuery.refetch();
-				}}
-			/>
-
-			<section aria-label="任务信息" className="min-w-0 px-8 pt-3">
-				<DetailRow label="任务说明" className="py-1.5">
-					{task.description ? (
-						<p className="whitespace-pre-wrap leading-relaxed">{task.description}</p>
-					) : (
-						<span className="text-muted-foreground">暂无说明</span>
-					)}
-				</DetailRow>
-				<DetailRow label="任务链接" className="py-1.5">
-					<div className="max-w-3xl">
-						<TaskLinkBlocks links={links} />
-					</div>
-				</DetailRow>
-				<DetailRow label="任务附件" className="py-1.5">
-					<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
-						<TaskAttachmentList attachments={attachments} onOpen={preview.preview} />
-						{permissions.canManage && (
-							<Button
-								variant="ghost"
-								size="xs"
-								className="-my-1"
-								onClick={() => {
-									attachmentBaseline.current = own.attachmentIds;
-									setDraftAttachments(own.attachments);
-									setDialog("attach");
-								}}
-							>
-								<Paperclip className="size-3.5" aria-hidden />
-								新增附件
-							</Button>
-						)}
-					</div>
-				</DetailRow>
-			</section>
-
-			{/* ─── 流程脊 —— 只画状态(走到哪了);动作在右上角动作组 ─────────────── */}
-			<section className="grid gap-3 px-8 pt-5">
-				<h2 className="text-xs font-semibold tracking-wide text-muted-foreground">事项流程</h2>
-				<TaskFlowSpine
-					statuses={statuses}
-					current={task.status}
-					visited={new Set(reachedAt.keys())}
-					reachedAt={reachedAt}
-					rejectedEdges={rejectedEdges}
-					locked={permissions.locked}
+		<PageFrame>
+			<div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-2">
+				<TaskDetailHeader
+					task={task}
+					roleLabel={roleLabel}
+					roleWhy={roleWhy}
+					tipLines={tipLines}
+					canApprove={canApprove}
+					canConsult={permissions.canInitiateConsult}
+					canSetStatus={canSetStatus}
+					statusOptions={statusOptions}
+					hasMoreActions={hasMoreActions}
+					canTransfer={permissions.canTransfer}
+					canDispatch={permissions.canDispatch}
+					canEdit={canEditTask}
+					canRemove={canRemoveTask}
+					showRefresh={myRole !== null}
+					refreshing={detailQuery.isFetching}
+					onApprove={() => {
+						setActionAssignees([]);
+						setActionMode("approve");
+					}}
+					onConsult={() => {
+						setActionAssignees([]);
+						setActionMode("consult");
+					}}
+					onSetStatus={(value) => setStatusTo(value)}
+					onTransfer={() => setTransferTo("")}
+					onDispatch={() => setDispatchOpen(true)}
+					onEdit={() => {
+						editPayloadBaseline.current = { links: own.links, attachments: own.attachmentIds };
+						setDialog("edit");
+					}}
+					onRemove={() => setDialog("remove")}
+					onRefresh={() => {
+						void invalidate();
+					}}
 				/>
-			</section>
 
-			{/* ─── 轮到你了 —— 动作条:审批就地「通过 / 驳回」;征询就地「回复」(意见落成评论) ─── */}
-			{myPendingActions.length > 0 ? (
-				<section className="px-8 pt-3">
-					<TaskTodoStrip
-						items={todoItems}
-						busy={respondMutation.isPending}
-						replyBusy={replyMutation.isPending}
-						// @选单候选 = 成员名册(创建者 + 成员,去掉自己);taskGet 同键缓存,零额外请求
-						participants={[
-							{ id: task.creatorId, name: task.creatorName ?? "" },
-							...members.map((member) => ({ id: member.userId, name: member.name ?? "" })),
-						].filter((person) => person.id !== meId && person.name)}
-						onView={async (id) => {
-							await viewMutation.mutateAsync({ taskId, id });
-							await invalidate();
-						}}
-						onApprove={(id) => setRespond({ approved: true, id, reason: "" })}
-						onReject={(id) => setRespond({ approved: false, id, reason: "" })}
-						onReply={(id, content, attachments, mentionIds) =>
-							replyMutation.mutate({ taskId, id, content, attachments, mentionIds })
-						}
+				<section aria-label="任务信息" className="min-w-0 rounded-card border border-border bg-card p-4">
+					<DetailRow label="任务说明" className="py-1.5">
+						{task.description ? (
+							<p className="whitespace-pre-wrap leading-relaxed">{task.description}</p>
+						) : (
+							<span className="text-muted-foreground">暂无说明</span>
+						)}
+					</DetailRow>
+					<DetailRow label="任务链接" className="py-1.5">
+						<div className="max-w-3xl">
+							<TaskLinkBlocks links={links} />
+						</div>
+					</DetailRow>
+					<DetailRow label="任务附件" className="py-1.5">
+						<div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+							<TaskAttachmentList attachments={attachments} onOpen={preview.preview} />
+							{canEditTask && (
+								<Button
+									variant="ghost"
+									size="xs"
+									className="-my-1"
+									onClick={() => {
+										attachmentBaseline.current = own.attachmentIds;
+										setDraftAttachments(own.attachments);
+										setDialog("attach");
+									}}
+								>
+									<Paperclip className="size-3.5" aria-hidden />
+									新增附件
+								</Button>
+							)}
+						</div>
+					</DetailRow>
+				</section>
+
+				{/* ─── 流程脊 —— 只画状态(走到哪了);动作在右上角动作组 ─────────────── */}
+				<section className="grid gap-3 rounded-card border border-border bg-card p-4">
+					<h2 className="font-heading text-[15px] leading-snug font-semibold text-foreground">事项流程</h2>
+					<TaskFlowSpine
+						statuses={statuses}
+						edges={task.workflow.edges}
+						current={task.status}
+						visited={new Set(reachedAt.keys())}
+						reachedAt={reachedAt}
+						rejectedEdges={rejectedEdges}
+						locked={permissions.locked}
 					/>
 				</section>
-			) : null}
 
-			{/* ─── main:左 画布(链接 / 附件 / 评论)+ 右 检查器(人员 / 动态) ───────── */}
-			<main className={cn("grid gap-6 px-8 py-6", !inspectorCollapsed && "lg:grid-cols-[minmax(0,1fr)_360px]")}>
-				{/* 左 main */}
-				<section className="grid gap-6 min-w-0">
-					{inspectorCollapsed ? (
-						<div className="-mb-4 flex justify-end">
-							<Button variant="ghost" size="xs" onClick={() => setInspectorCollapsed(false)}>
-								<PanelRightOpen className="size-3.5" />
-								展开侧栏
-							</Button>
-						</div>
-					) : null}
-					{childrenCount > 0 && (
-						<Collapsible className="min-w-0" defaultOpen={false}>
-							<BlockHeader
-								title={
-									<CollapsibleTrigger className="group inline-flex items-center gap-1.5 rounded-sm text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
-										子任务
-										<span className="text-xs font-medium tabular-nums text-muted-foreground">{childrenCount}</span>
-										<ChevronDown
-											className="size-4 text-muted-foreground transition-transform group-data-[panel-open]:rotate-180"
-											aria-hidden
-										/>
-									</CollapsibleTrigger>
-								}
-								actions={
-									permissions.canDispatch ? (
-										<Button variant="ghost" size="xs" onClick={() => setDispatchOpen(true)}>
-											<Plus className="size-3.5" aria-hidden />
-											新增子任务
-										</Button>
-									) : null
-								}
-							/>
-							<CollapsibleContent className="min-w-0 pt-3">
-								<div className="mb-3 flex items-center gap-2">
-									<Search className="size-3.5 text-muted-foreground" aria-hidden />
-									<Input
-										value={childrenKeyword}
-										onChange={(event) => {
-											setChildrenKeyword(event.target.value);
-											setChildrenPage(1);
-										}}
-										placeholder="搜索任务或执行人"
-										className="h-8 max-w-xs"
-									/>
-								</div>
-								<div className="grid grid-cols-[repeat(auto-fill,minmax(min(18rem,100%),24rem))] gap-3">
-									{visibleChildren.map((child) => (
-										<TaskCardTile
-											key={child.id}
-											task={child}
-											removeLabel="删除子任务"
-											onRemove={permissions.canRemoveChildren ? () => removeChild.ask(child) : undefined}
-										/>
-									))}
-								</div>
-								<PaginationControl
-									page={childrenPage}
-									pageSize={20}
-									total={childrenQuery.data?.total ?? childrenCount}
-									onPageChange={setChildrenPage}
-								/>
-							</CollapsibleContent>
-						</Collapsible>
-					)}
-
-					<TaskReport taskId={task.id} />
-
-					{/* 评论与回复 block —— TaskComments 自带输入 + 嵌套 thread */}
-					<section className="grid gap-3 pt-6">
-						<BlockHeader title="评论与回复" id="tc-comments-title" />
-						{/* 删评论:只有作者本人;`canRemoveAny` 只给管理员(创建者也不能删别人的) */}
-						<TaskComments
-							taskId={task.id}
-							meId={meId}
-							participants={[
-								{ id: task.creatorId, name: task.creatorName ?? "" },
-								...members.map((member) => ({ id: member.userId, name: member.name ?? "" })),
-							].filter((person) => person.id !== meId && person.name)}
-							canRemoveAny={myRole === "admin"}
-							labelledBy="tc-comments-title"
+				{/* ─── 轮到你了 —— 动作条:审批就地「通过 / 驳回」;征询就地「回复」(意见落成评论) ─── */}
+				{myPendingActions.length > 0 ? (
+					<section>
+						<TaskTodoStrip
+							items={todoItems}
+							busy={respondMutation.isPending}
+							replyBusy={replyMutation.isPending}
+							// @选单候选 = 成员名册(创建者 + 成员,去掉自己);taskGet 同键缓存,零额外请求
+							participants={mentionParticipants}
+							onView={async (id) => {
+								await viewMutation.mutateAsync({ taskId, id });
+								await invalidate();
+							}}
+							onApprove={(id) => setRespond({ approved: true, id, reason: "" })}
+							onReject={(id) => setRespond({ approved: false, id, reason: "" })}
+							onReply={(id, content, attachments, mentionIds, onDone) =>
+								replyMutation.mutate({ taskId, id, content, attachments, mentionIds }, { onSuccess: onDone })
+							}
 						/>
 					</section>
-				</section>
+				) : null}
 
-				{/* 右 检查器 —— 两块合成**一张面板**:内部用 inset 细线分组,不再每块各画一条虚线 */}
-				{!inspectorCollapsed ? (
-					<aside className="sticky top-18 self-start">
-						<div className="overflow-hidden rounded-card border border-border bg-card">
+				{/* ─── main:左 画布(链接 / 附件 / 评论)+ 右 检查器(人员 / 动态) ───────── */}
+				<main className={cn("grid items-start gap-4", !inspectorCollapsed && "lg:grid-cols-[minmax(0,1fr)_22rem]")}>
+					{/* 左 main */}
+					<section className="grid min-w-0 gap-4">
+						{inspectorCollapsed ? (
+							<div className="-mb-4 flex justify-end">
+								<Button variant="ghost" size="xs" onClick={() => setInspectorCollapsed(false)}>
+									<PanelRightOpen className="size-3.5" />
+									展开侧栏
+								</Button>
+							</div>
+						) : null}
+						{childrenCount > 0 && (
+							<Collapsible className="min-w-0 rounded-card border border-border bg-card p-4" defaultOpen={false}>
+								<BlockHeader
+									title={
+										<CollapsibleTrigger className="group inline-flex items-center gap-1.5 rounded-sm text-left focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring">
+											子任务
+											<span className="text-xs font-medium tabular-nums text-muted-foreground">{childrenCount}</span>
+											<ChevronDown
+												className="size-4 text-muted-foreground transition-transform group-data-[panel-open]:rotate-180"
+												aria-hidden
+											/>
+										</CollapsibleTrigger>
+									}
+									actions={
+										permissions.canDispatch ? (
+											<Button variant="ghost" size="xs" onClick={() => setDispatchOpen(true)}>
+												<Plus className="size-3.5" aria-hidden />
+												新增子任务
+											</Button>
+										) : null
+									}
+								/>
+								<CollapsibleContent className="min-w-0 pt-3">
+									<div className="mb-3 flex items-center gap-2">
+										<Search className="size-3.5 text-muted-foreground" aria-hidden />
+										<Input
+											aria-label="搜索子任务或执行人"
+											value={childrenKeyword}
+											onChange={(event) => {
+												setChildrenKeyword(event.target.value);
+												setChildrenPage(1);
+											}}
+											placeholder="搜索任务或执行人"
+											className="h-8 max-w-xs"
+										/>
+									</div>
+									{childrenActive && childrenQuery.isError ? (
+										<AsyncState
+											inline
+											pending={false}
+											error={childrenQuery.error}
+											isFetching={childrenQuery.isFetching}
+											onRetry={() => childrenQuery.refetch()}
+										/>
+									) : childrenActive && childrenQuery.isPending ? (
+										<p className="py-6 text-center text-sm text-muted-foreground">正在读取子任务…</p>
+									) : (
+										<div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+											{visibleChildren.map((child) => (
+												<TaskCardTile
+													key={child.id}
+													task={child}
+													removeLabel="删除子任务"
+													onRemove={
+														permissions.canRemoveChildren && canRemoveTaskPerm
+															? () => removeChild.ask(child)
+															: undefined
+													}
+												/>
+											))}
+										</div>
+									)}
+									<PaginationControl
+										page={childrenPage}
+										pageSize={20}
+										total={childrenTotal}
+										onPageChange={setChildrenPage}
+									/>
+								</CollapsibleContent>
+							</Collapsible>
+						)}
+
+						<section className="grid gap-4 rounded-card border border-border bg-card p-4">
+							<TaskReport taskId={task.id} />
+						</section>
+
+						{/* 评论与回复 block —— TaskComments 自带输入 + 嵌套 thread */}
+						<section className="grid gap-3 rounded-card border border-border bg-card p-4">
+							<BlockHeader title="评论与回复" id="tc-comments-title" />
+							{/* 删评论:只有作者本人;`canRemoveAny` 只给管理员(创建者也不能删别人的) */}
+							<TaskComments
+								taskId={task.id}
+								meId={meId}
+								participants={mentionParticipants}
+								canRemoveAny={myRole === "admin"}
+								labelledBy="tc-comments-title"
+							/>
+						</section>
+					</section>
+
+					{/* 右 检查器 —— 与数据系统详情页同形:每块独立卡片 */}
+					{!inspectorCollapsed ? (
+						<aside className="grid gap-4 lg:sticky lg:top-18 lg:self-start">
 							{/* 参与人 —— 创建人 + 成员,所以不叫「成员」 */}
 							<TaskMembers
 								creatorId={task.creatorId}
@@ -669,11 +724,13 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 								/>
 							)}
 
-							{/* 动作记录:只列还活着、且我能撤回的 —— 判据与服务端 `isActionCreatorOrAdmin` 同口径 */}
+							{/* 动作记录:列出未完成（active/queued）、且我能撤回的动作 —— 与服务端 live 判据同口径 */}
 							<TaskActionList
 								taskId={task.id}
 								actions={detailQuery.data.actions.filter(
-									(action) => action.status === "active" && (permissions.canManage || meId === action.creatorId),
+									(action) =>
+										(action.status === "active" || action.status === "queued") &&
+										(permissions.canManage || meId === action.creatorId),
 								)}
 							/>
 
@@ -694,184 +751,194 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 									onPageChange={setLogPage}
 								/>
 							</InspectorSection>
-						</div>
-					</aside>
+						</aside>
+					) : null}
+				</main>
+
+				{dispatchOpen ? (
+					<TaskDispatchDialog
+						open={dispatchOpen}
+						onOpenChange={setDispatchOpen}
+						taskId={task.id}
+						meId={meId}
+						userOptions={userOptions}
+					/>
 				) : null}
-			</main>
 
-			{dispatchOpen ? (
-				<TaskDispatchDialog
-					open={dispatchOpen}
-					onOpenChange={setDispatchOpen}
-					taskId={task.id}
-					meId={meId}
-					userOptions={userOptions}
-				/>
-			) : null}
+				{dialog === "edit" ? (
+					<TaskForm
+						open={dialog === "edit"}
+						onOpenChange={(next) => {
+							if (!next) setDialog(null);
+						}}
+						pending={updateMutation.isPending}
+						editing={editing}
+						userOptions={userOptions}
+						onEdit={(payload) =>
+							updateMutation.mutate({
+								id: task.id,
+								name: payload.name,
+								description: payload.description,
+								dueAt: payload.dueAt,
+								priority: payload.priority,
+								reminderConfig: payload.reminderConfig,
+								payload: { links: payload.links, attachments: payload.attachments },
+								expectedPayload: editPayloadBaseline.current,
+							})
+						}
+					/>
+				) : null}
 
-			{dialog === "edit" ? (
-				<TaskForm
-					open={dialog === "edit"}
+				<ConfirmDialog
+					open={dialog === "remove"}
 					onOpenChange={(next) => {
 						if (!next) setDialog(null);
 					}}
-					pending={updateMutation.isPending}
-					editing={editing}
-					userOptions={userOptions}
-					onEdit={(payload) =>
-						updateMutation.mutate({
+					title="删除任务"
+					description={
+						childrenCount > 0
+							? `「${task.name}」及其所有下级任务会被软删,相关动作与评论一并不可见。`
+							: `「${task.name}」会被软删,动作与评论一并不可见。`
+					}
+					isPending={removeMutation.isPending}
+					onConfirm={() => removeMutation.mutate({ id: task.id })}
+				/>
+
+				{/* 移出成员 —— 破坏性操作,先确认 */}
+				<removeMember.Dialog
+					title="移出成员"
+					description={(t) =>
+						`把「${t.name || PLACEHOLDER_EMPTY}」从这条任务移出?TA 将失去推进 / 答复的权限(已发的评论与历史保留)。`
+					}
+					isPending={memberRemoveMutation.isPending}
+					confirmText="移出"
+					pendingText="移出中…"
+					onConfirm={(t) =>
+						memberRemoveMutation.mutate({ taskId: task.id, userId: t.userId }, { onSuccess: removeMember.dismiss })
+					}
+				/>
+
+				<removeChild.Dialog
+					title="删除子任务"
+					description={(child) =>
+						child.childCount > 0
+							? `删除「${child.name}」会一并删除它下面的 ${child.childCount} 个子任务及未完成事项。`
+							: `确认删除子任务「${child.name}」？`
+					}
+					isPending={removeChildMutation.isPending}
+					confirmText="删除子任务"
+					pendingText="删除中…"
+					confirmVariant="destructive"
+					onConfirm={(child) => removeChildMutation.mutate({ id: child.id })}
+				/>
+
+				<TaskStatusDialog
+					open={statusTo !== null}
+					onOpenChange={(next) => {
+						if (!next) setStatusTo(null);
+					}}
+					pending={transitMutation.isPending}
+					value={statusTo ?? ""}
+					onValueChange={setStatusTo}
+					options={statusOptions}
+					onConfirm={() => {
+						if (statusTo) transitMutation.mutate({ id: task.id, to: statusTo });
+					}}
+				/>
+
+				{/* 转交执行人 —— 选一位成员,原执行人自动降为参与者 */}
+				<TaskTransferDialog
+					open={transferTo !== null}
+					onOpenChange={(next) => {
+						if (!next) setTransferTo(null);
+					}}
+					pending={transferMutation.isPending}
+					value={transferTo ?? ""}
+					onValueChange={setTransferTo}
+					options={transferOptions}
+					onConfirm={() => {
+						if (transferTo) transferMutation.mutate({ taskId: task.id, userId: transferTo });
+					}}
+				/>
+
+				<TaskInitiateDialog
+					mode={actionMode}
+					onClose={() => setActionMode(null)}
+					pending={actionMutation.isPending}
+					assignees={actionAssignees}
+					onAssigneesChange={setActionAssignees}
+					consultMode={consultMode}
+					onConsultModeChange={setConsultMode}
+					targetOptions={actionTargetOptions}
+					peopleOptions={peopleOptions}
+					orderHint={orderHint}
+					onConfirm={() => {
+						if (actionMode === "approve" && !actionTargetOptions[0]) return;
+						actionMutation.mutate({
+							taskId: task.id,
+							toStatus: actionMode === "approve" ? (actionTargetOptions[0]?.value ?? null) : null,
+							assigneeId: actionAssignees[0] ?? "",
+							nextAssigneeIds: actionAssignees.slice(1),
+							flowMode: actionMode === "consult" ? consultMode : "serial",
+						});
+					}}
+				/>
+
+				<TaskMemberDialog
+					open={dialog === "member"}
+					onOpenChange={(next) => {
+						setDialog(next ? "member" : null);
+						if (!next) setNewMemberIds([]);
+					}}
+					pending={memberAddMutation.isPending}
+					value={newMemberIds}
+					onChange={setNewMemberIds}
+					options={userOptions.filter(
+						(person) =>
+							person.value !== task.creatorId &&
+							person.value !== task.executorId &&
+							!members.some((member) => member.userId === person.value),
+					)}
+					onConfirm={() => void addMembers()}
+				/>
+
+				<TaskAttachDialog
+					open={dialog === "attach"}
+					onOpenChange={(next) => {
+						if (!next) setDialog(null);
+					}}
+					pending={attachMutation.isPending}
+					hasChildren={childrenCount > 0}
+					value={draftAttachments}
+					onChange={setDraftAttachments}
+					onConfirm={() =>
+						attachMutation.mutate({
 							id: task.id,
-							name: payload.name,
-							description: payload.description,
-							dueAt: payload.dueAt,
-							priority: payload.priority,
-							reminderConfig: payload.reminderConfig,
-							payload: { links: payload.links, attachments: payload.attachments },
-							expectedPayload: editPayloadBaseline.current,
+							attachments: draftAttachments.map((file) => file.id),
+							expectedAttachments: attachmentBaseline.current,
 						})
 					}
 				/>
-			) : null}
 
-			<ConfirmDialog
-				open={dialog === "remove"}
-				onOpenChange={(next) => {
-					if (!next) setDialog(null);
-				}}
-				title="删除任务"
-				description={`「${task.name}」会被软删,动作与评论一并不可见。`}
-				isPending={removeMutation.isPending}
-				onConfirm={() => removeMutation.mutate({ id: task.id })}
-			/>
-
-			{/* 移出成员 —— 破坏性操作,先确认 */}
-			<removeMember.Dialog
-				title="移出成员"
-				description={(t) =>
-					`把「${t.name || PLACEHOLDER_EMPTY}」从这条任务移出?TA 将失去推进 / 答复的权限(已发的评论与历史保留)。`
-				}
-				isPending={memberRemoveMutation.isPending}
-				confirmText="移出"
-				pendingText="移出中…"
-				onConfirm={(t) =>
-					memberRemoveMutation.mutate({ taskId: task.id, userId: t.userId }, { onSuccess: removeMember.dismiss })
-				}
-			/>
-
-			<removeChild.Dialog
-				title="删除子任务"
-				description={(child) =>
-					child.childCount > 0
-						? `删除「${child.name}」会一并删除它下面的 ${child.childCount} 个子任务及未完成事项。`
-						: `确认删除子任务「${child.name}」？`
-				}
-				isPending={removeChildMutation.isPending}
-				confirmText="删除子任务"
-				pendingText="删除中…"
-				confirmVariant="destructive"
-				onConfirm={(child) => removeChildMutation.mutate({ id: child.id })}
-			/>
-
-			<TaskStatusDialog
-				open={statusTo !== null}
-				onOpenChange={(next) => {
-					if (!next) setStatusTo(null);
-				}}
-				pending={transitMutation.isPending}
-				value={statusTo ?? ""}
-				onValueChange={setStatusTo}
-				options={statusOptions}
-				onConfirm={() => {
-					if (statusTo) transitMutation.mutate({ id: task.id, to: statusTo });
-				}}
-			/>
-
-			{/* 转交执行人 —— 选一位成员,原执行人自动降为参与者 */}
-			<TaskTransferDialog
-				open={transferTo !== null}
-				onOpenChange={(next) => {
-					if (!next) setTransferTo(null);
-				}}
-				pending={transferMutation.isPending}
-				value={transferTo ?? ""}
-				onValueChange={setTransferTo}
-				options={transferOptions}
-				onConfirm={() => {
-					if (transferTo) transferMutation.mutate({ taskId: task.id, userId: transferTo });
-				}}
-			/>
-
-			<TaskInitiateDialog
-				mode={actionMode}
-				onClose={() => setActionMode(null)}
-				pending={actionMutation.isPending}
-				assignees={actionAssignees}
-				onAssigneesChange={setActionAssignees}
-				consultMode={consultMode}
-				onConsultModeChange={setConsultMode}
-				targetOptions={actionTargetOptions}
-				peopleOptions={peopleOptions}
-				orderHint={orderHint}
-				onConfirm={() =>
-					actionMutation.mutate({
-						taskId: task.id,
-						toStatus: actionMode === "approve" ? (actionTargetOptions[0]?.value ?? null) : null,
-						assigneeId: actionAssignees[0] ?? "",
-						nextAssigneeIds: actionAssignees.slice(1),
-						flowMode: actionMode === "consult" ? consultMode : "serial",
-					})
-				}
-			/>
-
-			<TaskMemberDialog
-				open={dialog === "member"}
-				onOpenChange={(next) => {
-					setDialog(next ? "member" : null);
-					if (!next) setNewMemberIds([]);
-				}}
-				pending={memberAddMutation.isPending}
-				value={newMemberIds}
-				onChange={setNewMemberIds}
-				options={userOptions.filter(
-					(person) => person.value !== task.creatorId && !members.some((member) => member.userId === person.value),
-				)}
-				onConfirm={() => void addMembers()}
-			/>
-
-			<TaskAttachDialog
-				open={dialog === "attach"}
-				onOpenChange={(next) => {
-					if (!next) setDialog(null);
-				}}
-				pending={attachMutation.isPending}
-				hasChildren={childrenCount > 0}
-				value={draftAttachments}
-				onChange={setDraftAttachments}
-				onConfirm={() =>
-					attachMutation.mutate({
-						id: task.id,
-						attachments: draftAttachments.map((file) => file.id),
-						expectedAttachments: attachmentBaseline.current,
-					})
-				}
-			/>
-
-			<TaskRespondDialog
-				approved={respond?.approved ?? true}
-				open={respond !== null}
-				onClose={() => setRespond(null)}
-				pending={respondMutation.isPending}
-				reason={respond?.reason ?? ""}
-				onReasonChange={(reason) => setRespond((prev) => (prev ? { ...prev, reason } : prev))}
-				onConfirm={() => {
-					if (!respond) return;
-					respondMutation.mutate(
-						{ id: respond.id, taskId, approved: respond.approved, reason: respond.reason.trim() || null },
-						{ onSuccess: () => setRespond(null) },
-					);
-				}}
-			/>
-			{preview.dialog}
-		</div>
+				<TaskRespondDialog
+					approved={respond?.approved ?? true}
+					open={respond !== null}
+					onClose={() => setRespond(null)}
+					pending={respondMutation.isPending}
+					reason={respond?.reason ?? ""}
+					onReasonChange={(reason) => setRespond((prev) => (prev ? { ...prev, reason } : prev))}
+					onConfirm={() => {
+						if (!respond) return;
+						respondMutation.mutate({
+							id: respond.id,
+							taskId,
+							approved: respond.approved,
+							reason: respond.reason.trim() || null,
+						});
+					}}
+				/>
+				{preview.dialog}
+			</div>
+		</PageFrame>
 	);
 }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
 
 /**
@@ -18,43 +18,54 @@ import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
  * 关闭时机由调用方控制:`onConfirm` 成功后调 `del.dismiss()`(或用返回的 promise)。
  */
 export function useConfirm<T>() {
-	const [target, setTarget] = useState<T | null>(null);
+	const [target, setTargetState] = useState<T | null>(null);
+	const targetRef = useRef<T | null>(null);
+	const setTarget = useCallback((next: T | null) => {
+		targetRef.current = next;
+		setTargetState(next);
+	}, []);
 
-	function Dialog({
-		title,
-		description,
-		confirmText,
-		isPending,
-		pendingText,
-		confirmVariant,
-		onConfirm,
-	}: {
-		title: string;
-		description: (target: T) => string;
-		confirmText?: string;
-		isPending?: boolean;
-		pendingText?: string;
-		confirmVariant?: "destructive" | "default" | "outline";
-		onConfirm: (target: T) => void;
-	}) {
-		return (
-			<ConfirmDialog
-				open={target !== null}
-				onOpenChange={(next) => {
-					if (!next) setTarget(null);
-				}}
-				title={title}
-				description={target === null ? "" : description(target)}
-				confirmText={confirmText}
-				isPending={isPending}
-				pendingText={pendingText}
-				confirmVariant={confirmVariant}
-				onConfirm={() => {
-					if (target !== null) onConfirm(target);
-				}}
-			/>
-		);
-	}
+	/** 组件类型在 hook 生命周期内保持稳定:父组件重渲染不会让确认弹窗重挂载丢焦点。 */
+	const Dialog = useMemo(
+		() =>
+			function ConfirmHost({
+				title,
+				description,
+				confirmText,
+				isPending,
+				pendingText,
+				confirmVariant,
+				onConfirm,
+			}: {
+				title: string;
+				description: (target: T) => string;
+				confirmText?: string;
+				isPending?: boolean;
+				pendingText?: string;
+				confirmVariant?: "destructive" | "default" | "outline";
+				onConfirm: (target: T) => void;
+			}) {
+				const current = targetRef.current;
+				return (
+					<ConfirmDialog
+						open={current !== null}
+						onOpenChange={(next) => {
+							if (!next) setTarget(null);
+						}}
+						title={title}
+						description={current === null ? "" : description(current)}
+						confirmText={confirmText}
+						isPending={isPending}
+						pendingText={pendingText}
+						confirmVariant={confirmVariant}
+						onConfirm={() => {
+							if (current !== null) onConfirm(current);
+						}}
+					/>
+				);
+			},
+		[setTarget],
+	);
 
 	return {
 		/** 待确认的对象(`null` = 弹窗关闭) */

@@ -41,7 +41,7 @@ export function TaskMembers({
 	const showExecutor = !!executorId && executorId !== creatorId;
 	const total = new Set([creatorId, ...(executorId ? [executorId] : []), ...members.map((m) => m.userId)]).size;
 	return (
-		<section className="grid gap-2 p-3.5">
+		<section className="grid gap-2 rounded-card border border-border bg-card p-4">
 			<BlockHeader
 				title="参与人"
 				count={total}
@@ -140,7 +140,7 @@ function PeopleRow({
 				</ActionButton>
 			)}
 			{onRemove ? (
-				<Button variant="ghost" size="icon-sm" aria-label="移出成员" disabled={removing} onClick={onRemove}>
+				<Button variant="ghost" size="icon-sm" aria-label={`移出成员 ${name}`} disabled={removing} onClick={onRemove}>
 					<Trash2 className="size-3.5" />
 				</Button>
 			) : null}

@@ -42,7 +42,11 @@ export function TaskReport({ taskId }: { taskId: string }) {
 	 * 丢弃本地未保存内容、回到服务端最新版本。
 	 */
 	const reloadReport = async () => {
-		await report.refetch();
+		const result = await report.refetch();
+		if (result.isError) {
+			toastApiError(result.error);
+			return;
+		}
 		setReloadKey((key) => key + 1);
 	};
 	if (report.isPending)
@@ -51,10 +55,15 @@ export function TaskReport({ taskId }: { taskId: string }) {
 				<p className="text-sm text-muted-foreground">正在加载填报…</p>
 			</ReportSection>
 		);
-	if (report.isError)
+	if (report.isError && !report.data)
 		return (
 			<ReportSection>
-				<p className="text-sm text-muted-foreground">无法加载填报。</p>
+				<div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
+					无法加载填报。
+					<Button variant="outline" size="sm" disabled={report.isFetching} onClick={() => void report.refetch()}>
+						{report.isFetching ? "重试中…" : "重试"}
+					</Button>
+				</div>
 			</ReportSection>
 		);
 	if (!report.data)
@@ -207,7 +216,13 @@ function ParentReportControls({
 				toast.success("本级填报已清空");
 				await onReload();
 			},
-			onError: toastApiError,
+			onError: async (error) => {
+				toastApiError(error);
+				if (trpcErrorCode(error) === "CONFLICT") {
+					clear.dismiss();
+					await onReload();
+				}
+			},
 		}),
 	);
 	return (
@@ -248,11 +263,13 @@ function TaskReportEditor({
 }) {
 	const client = useQueryClient();
 	const [draft, setDraft] = useState<Row | Row[]>(() =>
-		schema.kind === "TABLE" ? reportRowsOf(schema, data.report.draft) : (data.report.draft as Row | Row[]),
+		schema.kind === "TABLE"
+			? reportRowsOf(schema, data.report.draft)
+			: (reportRowsOf(schema, data.report.draft)[0] ?? {}),
 	);
 	// 删除或异步上传需按行身份定位；按位置复用的 useStableKeys 无法保留删除后的身份。
 	const [rowKeys, setRowKeys] = useState<string[]>(() =>
-		Array.isArray(data.report.draft) ? data.report.draft.map(() => crypto.randomUUID()) : [],
+		schema.kind === "TABLE" ? reportRowsOf(schema, data.report.draft).map(() => crypto.randomUUID()) : [],
 	);
 	const rowKeysRef = useRef(rowKeys);
 	/** 行数据代次:导入 / 重建后自增;异步上传回调据此丢弃过期写入,避免覆盖新草稿 */
@@ -386,7 +403,7 @@ function TaskReportEditor({
 					<TaskReportExcel
 						taskId={taskId}
 						schema={schema}
-						canEdit={data.canEdit}
+						canEdit={data.canEdit && !data.hasChildren}
 						disabled={save.isPending || busy}
 						onImport={(value) => {
 							const next = value as Row | Row[];
@@ -423,6 +440,7 @@ function TaskReportEditor({
 						setDraft((prev) => (Array.isArray(prev) ? prev.filter((_, i) => i !== index) : prev));
 						replaceRowKeys(rowKeysRef.current.filter((_, i) => i !== index));
 						markDirty();
+						setIssues([]);
 					}
 					del.dismiss();
 				}}
@@ -446,7 +464,7 @@ function TaskReportEditor({
 										<th
 											key={field.id}
 											className={cn(
-												"relative sticky top-0 z-20 border border-border bg-muted/40 px-2 py-1.5 text-left",
+												"relative sticky top-0 z-20 border border-border bg-table-head px-2 py-1.5 text-left first:rounded-l-xl last:rounded-r-xl",
 												column === 0 && "left-0 z-30",
 											)}
 											style={columnSizing[field.id] ? { width: columnSizing[field.id] } : undefined}
@@ -461,7 +479,11 @@ function TaskReportEditor({
 											/>
 										</th>
 									))}
-									{data.canEdit && <th className="sticky top-0 z-20 border border-border bg-muted/40 px-2">操作</th>}
+									{data.canEdit && (
+										<th className="sticky top-0 z-20 border border-border bg-table-head px-2 last:rounded-r-xl">
+											操作
+										</th>
+									)}
 								</tr>
 							</thead>
 							<tbody>
@@ -549,7 +571,7 @@ function TaskReportEditor({
 									key={`${field.id}:${generationRef.current}`}
 									taskId={taskId}
 									field={field}
-									value={rows[0][field.id]}
+									value={rows[0]?.[field.id]}
 									invalid={invalidOf(0, field.id)}
 									disabled={!data.canEdit || busy || field.readOnly}
 									files={data.files}
@@ -613,6 +635,7 @@ function TaskReportEditor({
 										} as Row,
 									]);
 									markDirty();
+									setIssues([]);
 								}}
 							>
 								<Plus className="size-3.5" />

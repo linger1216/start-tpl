@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, Plus, TriangleAlert, X } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { DepartmentUserSelect } from "#/components/modules/shared/department-user-select";
 import { TaskActionDialog } from "#/components/modules/task-close/task-action-dialog";
 import { AttachmentChips, TaskAttachmentAddButton } from "#/components/modules/task-close/task-content-attachments";
@@ -20,7 +20,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#
 import { Textarea } from "#/components/ui/textarea";
 import { taskClose } from "#/lib/api/task-close";
 import { TASK_PRIORITIES, TASK_PRIORITY_LABEL, type TaskPriority } from "#/lib/task/close-spec";
-import { blankBlock, MAX_ATTACHMENTS, MAX_LINKS, type TaskAttachment, type TaskLinkBlock } from "#/lib/task/payload";
+import {
+	blankBlock,
+	MAX_ATTACHMENTS,
+	MAX_LINKS,
+	type TaskAttachment,
+	type TaskLinkBlock,
+	usableLinkUrl,
+} from "#/lib/task/payload";
 import { reminderSummaryOf, type TaskReminderConfig, taskReminderConfigSchema } from "#/lib/task/reminder-spec";
 import { taskReportSchema } from "#/lib/task/report-spec";
 import { formatLocalDate, localDateToIso } from "#/lib/time";
@@ -42,6 +49,13 @@ const PRIORITY_OPTIONS: { value: string; label: string }[] = [
 function parsePriority(value: string | null): TaskPriority | null {
 	const n = Number(value);
 	return (TASK_PRIORITIES as readonly number[]).includes(n) ? (n as TaskPriority) : null;
+}
+
+/** 规则的接口形态:一条等值条件。 */
+function ruleToFilter(rule?: { field: string; value: string }) {
+	return rule?.field && rule.value
+		? [{ field: rule.field, value: JSON.parse(rule.value) as string | number | boolean | null }]
+		: [];
 }
 
 /** 编辑态回填 —— 模板与成员是建任务时定的,之后各有自己的接口;链接 / 附件随任务本身走 */
@@ -198,6 +212,7 @@ export function TaskForm({
 	const [name, setName] = useState(() => editing?.name ?? "");
 	const [description, setDescription] = useState(() => editing?.description ?? "");
 	const [due, setDue] = useState(() => (editing ? formatLocalDate(editing.dueAt) : formatLocalDate(defaultDueAt)));
+	const dueTouched = useRef(editing !== null);
 	/** `null` = 未设置;`0|1|2` = P0/P1/P2。DB 列是 tinyint,运行时是 number */
 	const [reminderConfig, setReminderConfig] = useState<TaskReminderConfig>(
 		() => editing?.reminderConfig ?? taskReminderConfigSchema.parse(undefined),
@@ -208,6 +223,7 @@ export function TaskForm({
 	const [executorIds, setExecutorIds] = useState<string[]>([]);
 	const [links, setLinks] = useState<TaskLinkBlock[]>(() => editing?.links ?? []);
 	const [attachments, setAttachments] = useState<TaskAttachment[]>(() => editing?.attachments ?? []);
+	const [attachmentUploading, setAttachmentUploading] = useState(false);
 	/** 预览已保存任务的附件 */
 	const preview = useAttachmentPreview<TaskAttachment>(editing?.id);
 
@@ -215,9 +231,14 @@ export function TaskForm({
 	useEffect(() => {
 		if (open && !editing && !workflowId && workflowOptions[0]) setWorkflowId(workflowOptions[0].value);
 	}, [open, editing, workflowId, workflowOptions]);
+	// 默认截止日可能晚于弹窗挂载到达；用户没动过截止时间时补上。
+	useEffect(() => {
+		if (open && !editing && !dueTouched.current && !due && defaultDueAt) setDue(formatLocalDate(defaultDueAt));
+	}, [open, editing, due, defaultDueAt]);
 
 	const reminderValid = taskReminderConfigSchema.safeParse(reminderConfig).success;
-	const canSubmit = name.trim().length > 0 && (editing !== null || workflowId.length > 0) && reminderValid;
+	const baseCanSubmit =
+		name.trim().length > 0 && (editing !== null || workflowId.length > 0) && reminderValid && !attachmentUploading;
 	/** 页脚缺项提示:只列真必填(截止 / 描述 / 执行人都可空) */
 	const missingRequired = [name.trim() ? null : "任务名称", editing || workflowId ? null : "流程模板"].filter(
 		(item): item is string => item !== null,
@@ -246,15 +267,58 @@ export function TaskForm({
 	const filterFieldOptions = selectedFields.filter(
 		(field) => field.type !== "array" && field.type !== "multiselect" && field.type !== "attachment",
 	);
-	/** 规则的接口形态:一条等值条件 */
-	const ruleToFilter = (rule?: { field: string; value: string }) =>
-		rule?.field && rule.value
-			? [{ field: rule.field, value: JSON.parse(rule.value) as string | number | boolean | null }]
-			: [];
 	/** 规则挂在谁身上:选了执行人 = 每人一条;没选 = 任务本身 */
 	const ruleTargets = executorIds.length
 		? executorIds.map((id) => ({ key: id, label: userOptions.find((option) => option.value === id)?.label ?? id }))
 		: [{ key: "", label: "本任务" }];
+	/** 多人表格任务：按服务端同口径校验互斥范围，避免提交后才 400。 */
+	const scopeError = useMemo(() => {
+		if (
+			editing ||
+			!reportTemplateId ||
+			selectedKind !== "TABLE" ||
+			executorIds.length < 2 ||
+			importedRows.length === 0
+		) {
+			return null;
+		}
+		const filters = executorIds.map((id) => ruleToFilter(rules[id]));
+		if (filters.some((filter) => filter.length === 0)) {
+			return "同时下发多位执行人时，请先为每位执行人设置数据范围。";
+		}
+		const matches = (row: Record<string, unknown>, filter: ReturnType<typeof ruleToFilter>) =>
+			filter.every((condition) => {
+				const left = row[condition.field] ?? null;
+				const right = condition.value;
+				if (typeof left === "number" && typeof right === "number") return left === right;
+				return JSON.stringify(left) === JSON.stringify(right);
+			});
+		for (const [index, filter] of filters.entries()) {
+			if (!importedRows.some((row) => matches(row, filter))) {
+				const executorID = executorIds[index];
+				const label = userOptions.find((option) => option.value === executorID)?.label ?? executorID;
+				return `执行人「${label}」的数据范围未命中任何行，请调整范围。`;
+			}
+		}
+		for (const row of importedRows) {
+			let count = 0;
+			for (const filter of filters) if (matches(row, filter)) count += 1;
+			if (count > 1) return "数据范围有重叠：同一行数据只能分给一位执行人。";
+		}
+		return null;
+	}, [editing, reportTemplateId, selectedKind, executorIds, importedRows, rules, userOptions]);
+	const linkError = (() => {
+		const seen = new Set<string>();
+		for (const block of links) {
+			const url = block.url.trim();
+			if (!url) continue;
+			if (!usableLinkUrl(url)) return "链接须以 /、http:// 或 https:// 开头（不能以 // 开头）。";
+			if (seen.has(url)) return "存在重复链接，请删除重复项。";
+			seen.add(url);
+		}
+		return null;
+	})();
+	const canSubmit = baseCanSubmit && !scopeError && !linkError;
 
 	return (
 		<TaskActionDialog
@@ -273,7 +337,11 @@ export function TaskForm({
 			contentClassName="sm:max-w-2xl"
 			bodyClassName={editing ? "space-y-2 py-1" : "space-y-1 py-1"}
 			footerNote={
-				missingRequired.length ? (
+				linkError ? (
+					<span className="text-xs leading-5 text-destructive sm:mr-auto">{linkError}</span>
+				) : scopeError ? (
+					<span className="text-xs leading-5 text-destructive sm:mr-auto">{scopeError}</span>
+				) : missingRequired.length ? (
 					<span className="text-xs leading-5 tracking-wide text-muted-foreground sm:mr-auto">
 						还缺 {missingRequired.length} 项必填:{missingRequired.join("、")}
 					</span>
@@ -351,7 +419,7 @@ export function TaskForm({
 								value={workflowId || null}
 								onValueChange={(next) => setWorkflowId(next ? String(next) : "")}
 							>
-								<SelectTrigger size="sm" className="w-full">
+								<SelectTrigger size="sm" className="w-full" aria-label="流程模板">
 									<SelectValue placeholder="请选择流程模板" />
 								</SelectTrigger>
 								<SelectContent>
@@ -365,7 +433,22 @@ export function TaskForm({
 						</DetailRow>
 						<DetailRow label="执行人" className={cn("max-w-xl", !editing && "py-1")}>
 							<div className="min-w-0 space-y-1.5">
-								<DepartmentUserSelect options={userOptions} value={executorIds} onChange={setExecutorIds} compact />
+								<DepartmentUserSelect
+									options={userOptions}
+									value={executorIds}
+									onChange={(ids) => {
+										setExecutorIds(ids);
+										if (ids.length > 0) {
+											setRules((previous) => {
+												if (!("" in previous)) return previous;
+												const next = { ...previous };
+												delete next[""];
+												return next;
+											});
+										}
+									}}
+									compact
+								/>
 								{executorIds.length > 1 && (
 									/* 一行高的行内提醒(不用 Alert:左竖线 + 版记小标会把它撑成两行、且像引用块) */
 									<p className="flex items-center gap-1.5 text-xs text-warn-fg mt-3">
@@ -381,7 +464,15 @@ export function TaskForm({
 					</>
 				)}
 				<DetailRow label="截止时间" htmlFor="tc-due" className={cn("max-w-xl", !editing && "py-1")}>
-					<DatePicker id="tc-due" value={due} onChange={setDue} placeholder="选择日期" />
+					<DatePicker
+						id="tc-due"
+						value={due}
+						onChange={(value) => {
+							dueTouched.current = true;
+							setDue(value);
+						}}
+						placeholder="选择日期"
+					/>
 				</DetailRow>
 
 				<DetailRow label="优先级" className={cn("max-w-xl", !editing && "py-1")}>
@@ -390,7 +481,7 @@ export function TaskForm({
 						value={priority === null ? "null" : String(priority)}
 						onValueChange={(next) => setPriority(parsePriority(next))}
 					>
-						<SelectTrigger size="sm" className="w-full">
+						<SelectTrigger size="sm" className="w-full" aria-label="优先级">
 							<SelectValue placeholder="未设置" />
 						</SelectTrigger>
 						<SelectContent>
@@ -475,11 +566,13 @@ export function TaskForm({
 									{/* 下载模版 / 文件导入:排在「清除」右边,只出图标,不占一条 */}
 									{selectedKind === "TABLE" && selectedSchema?.success ? (
 										<TaskReportExcel
+											key={reportTemplateId}
 											reportId={reportTemplateId}
 											schema={selectedSchema.data}
 											canEdit
 											onImport={(value) => {
 												setImportedRows((Array.isArray(value) ? value : [value]) as typeof importedRows);
+												setRules({});
 											}}
 										/>
 									) : null}
@@ -545,7 +638,7 @@ export function TaskForm({
 				meta={
 					attachments.length
 						? [
-								`${attachments.length} / 20`,
+								`${attachments.length} / ${MAX_ATTACHMENTS}`,
 								attachments
 									.slice(0, 2)
 									.map((file) => file.name)
@@ -559,6 +652,7 @@ export function TaskForm({
 					<TaskAttachmentAddButton
 						value={attachments}
 						onChange={setAttachments}
+						onUploadingChange={setAttachmentUploading}
 						disabled={pending}
 						compact={!editing}
 					/>

@@ -92,8 +92,27 @@ func normalizeCreateMembers(members []MemberInput, executorField, creatorID stri
 func insertTaskMemberRows(
 	ctx context.Context, tx gdb.TX, taskID string, userIDs []string, actorID string, now *gtime.Time,
 ) error {
+	cols := dao.TcMember.Columns()
 	for _, userID := range uniqueStrings(userIDs) {
-		if _, err := dao.TcMember.Ctx(ctx).TX(tx).Data(do.TcMember{
+		existing, err := dao.TcMember.Ctx(ctx).TX(tx).Unscoped().
+			Where(cols.TaskId, taskID).Where(cols.UserId, userID).
+			Fields(cols.Id).One()
+		if err != nil {
+			return err
+		}
+		if !existing.IsEmpty() {
+			// 旧版本可能软删过成员行；唯一键仍在，恢复原行而不是重复插入。
+			if _, err = dao.TcMember.Ctx(ctx).TX(tx).Unscoped().
+				Where(cols.Id, existing[cols.Id].String()).
+				Data(gdb.Map{
+					cols.DeletedAt: gdb.Raw("NULL"), cols.UpdatedBy: actorID,
+					cols.UpdatedAt: now, cols.Status: 1,
+				}).Update(); err != nil {
+				return err
+			}
+			continue
+		}
+		if _, err = dao.TcMember.Ctx(ctx).TX(tx).Data(do.TcMember{
 			Id: ids.New(), TaskId: taskID, UserId: userID,
 			CreatedBy: actorID, UpdatedBy: actorID, Status: 1, CreatedAt: now, UpdatedAt: now,
 		}).Insert(); err != nil {
@@ -110,7 +129,30 @@ func isTaskReader(ctx context.Context, tx gdb.TX, task entity.TcTask, userID str
 	if err != nil || admin {
 		return admin, err
 	}
-	return isTaskParticipantTx(ctx, tx, task, userID)
+	if allowed, err := isTaskParticipantTx(ctx, tx, task, userID); err != nil || allowed {
+		return allowed, err
+	}
+	// 与 CanRead 一致：直接父任务的创建人/执行人/参与者可读子任务。
+	if task.ParentId == "" {
+		return false, nil
+	}
+	cols := dao.TcTask.Columns()
+	query := dao.TcTask.Ctx(ctx)
+	if tx != nil {
+		query = query.TX(tx)
+	}
+	parent, err := query.Where(cols.Id, task.ParentId).WhereNull(cols.DeletedAt).
+		Fields(cols.CreatorId, cols.ExecutorId).One()
+	if err != nil {
+		return false, err
+	}
+	if parent.IsEmpty() {
+		return false, nil
+	}
+	if parent[cols.CreatorId].String() == userID || parent[cols.ExecutorId].String() == userID {
+		return true, nil
+	}
+	return isTaskMemberTx(ctx, tx, task.ParentId, userID)
 }
 
 // AddMembers 添加参与者;任务相关方可以操作,执行人与创建人不进成员表。
@@ -200,6 +242,19 @@ func RemoveMember(ctx context.Context, actorID, actorName, taskID, userID string
 		if !admin && task.Entity.CreatorId != actorID {
 			return gerror.NewCode(consts.CodeForbidden, "只有任务创建者或管理员能做这个操作")
 		}
+		cols := dao.TcMember.Columns()
+		active, err := dao.TcMember.Ctx(ctx).TX(tx).
+			Where(cols.TaskId, taskID).
+			Where(cols.UserId, userID).
+			WhereNull(cols.DeletedAt).
+			Count()
+		if err != nil {
+			return err
+		}
+		if active == 0 {
+			// 不存在的关系/执行人/创建人不进成员表：幂等成功，不写日志。
+			return nil
+		}
 		actionCols := dao.TcAction.Columns()
 		pending, err := dao.TcAction.Ctx(ctx).TX(tx).
 			Where(actionCols.TaskId, taskID).
@@ -213,12 +268,19 @@ func RemoveMember(ctx context.Context, actorID, actorName, taskID, userID string
 		if pending > 0 {
 			return gerror.NewCode(consts.CodeBadRequest, "该成员还有未完成的动作，不能移除")
 		}
-		cols := dao.TcMember.Columns()
-		if _, err = dao.TcMember.Ctx(ctx).TX(tx).Unscoped().
+		result, err := dao.TcMember.Ctx(ctx).TX(tx).Unscoped().
 			Where(cols.TaskId, taskID).
 			Where(cols.UserId, userID).
-			Delete(); err != nil {
+			Delete()
+		if err != nil {
 			return err
+		}
+		removed, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if removed == 0 {
+			return nil
 		}
 		now := gtime.Now()
 		return writeTaskLog(ctx, tx, taskLogEntry{
@@ -271,6 +333,9 @@ func TransferExecutor(ctx context.Context, actorID, actorName, taskID, targetID 
 		}
 		if exists == 0 {
 			return gerror.NewCode(consts.CodeBadRequest, "只能转交给这条任务的参与者")
+		}
+		if err = assertTaskUsersExist(ctx, tx, []string{targetID}, true, "新执行人不存在或已停用"); err != nil {
+			return err
 		}
 
 		fromID := task.Entity.ExecutorId

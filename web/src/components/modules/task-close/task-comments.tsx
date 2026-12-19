@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Paperclip, Trash2 } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PaginationControl } from "#/components/modules/shared/pagination-control";
 import { AsyncState } from "#/components/modules/task-close/async-state";
 import { AttachmentChip, TaskAttachmentList } from "#/components/modules/task-close/task-content-attachments";
@@ -97,12 +97,21 @@ export function TaskComments({
 
 	const removeMutation = useMutation(
 		taskClose.commentRemove.mutationOptions({
-			onSuccess: writeSuccess(invalidate),
+			onSuccess: async () => {
+				const remaining = Math.max(0, total - 1);
+				setPage((current) => Math.max(1, Math.min(current, Math.ceil(remaining / pageSize))));
+				await invalidate();
+			},
 			onError: toastApiError,
 		}),
 	);
 
 	const items = listQuery.data?.items ?? [];
+	useEffect(() => {
+		if (!listQuery.isSuccess) return;
+		const maxPage = Math.max(1, Math.ceil(total / pageSize));
+		if (page > maxPage) setPage(maxPage);
+	}, [listQuery.isSuccess, total, pageSize, page]);
 	const canSubmit = content.trim().length > 0 && !uploading && !createMutation.isPending;
 
 	function submit() {
@@ -121,7 +130,7 @@ export function TaskComments({
 			<div className="grid grid-cols-[36px_minmax(0,1fr)] items-start gap-3">
 				<Avatar name="我" size="lg" aria-hidden />
 				{/* 输入框:静态描边 + 一条**焦点环**(不换边框色,只加环 —— 键盘用户要看得见落点) */}
-				<div className="rounded-card border border-border bg-card">
+				<div className="rounded-xl border border-border bg-background">
 					<MentionTextarea
 						value={content}
 						onChange={setContent}
@@ -189,8 +198,16 @@ export function TaskComments({
 					isFetching={listQuery.isFetching}
 					onRetry={() => listQuery.refetch()}
 				/>
+			) : listQuery.isPending ? (
+				<div className="rounded-xl border border-border bg-secondary/30 p-4 text-sm text-muted-foreground">
+					正在读取评论…
+				</div>
+			) : items.length === 0 ? (
+				<div className="rounded-xl border border-border bg-secondary/30 p-4 text-sm text-muted-foreground">
+					还没有评论。
+				</div>
 			) : (
-				<ul className="grid gap-4.5 rounded-card bg-card p-4">
+				<ul className="grid gap-4.5 rounded-xl border border-border bg-secondary/20 p-4">
 					{items.map((item) => (
 						<li key={item.id} className="grid grid-cols-[36px_minmax(0,1fr)] items-start gap-3 group">
 							<Avatar name={item.authorName ?? "?"} size="lg" aria-hidden />
@@ -206,7 +223,7 @@ export function TaskComments({
 										// 悬停**或键盘聚焦**才显形 —— 只挂 group-hover 会让 Tab 落在一个看不见的按钮上
 										<ActionIconButton
 											tone="danger"
-											label="删除评论"
+											label={item.authorName ? `删除 ${item.authorName} 的评论` : "删除评论"}
 											disabled={removeMutation.isPending}
 											onClick={() => del.ask({ id: item.id, authorName: item.authorName })}
 											className={cn(

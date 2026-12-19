@@ -883,8 +883,12 @@ func AttachWithSync(
 		}
 
 		current := taskContentOf(record.Entity.Payload)
-		if input.HasExpected && !slices.Equal(current.Attachments, input.Expected) {
-			return gerror.NewCode(consts.CodeConflict, "附件已被修改，请刷新后重试")
+		currentAttachments := normalizeTaskContent(ContentInput{Links: current.Links, Attachments: current.Attachments}).Attachments
+		if input.HasExpected {
+			expected := normalizeTaskContent(ContentInput{Links: current.Links, Attachments: input.Expected})
+			if !slices.Equal(currentAttachments, expected.Attachments) {
+				return gerror.NewCode(consts.CodeConflict, "附件已被修改，请刷新后重试")
+			}
 		}
 		next := normalizeTaskContent(ContentInput{Links: current.Links, Attachments: input.Attachments})
 		changed := !taskContentEqual(current, next)
@@ -1212,7 +1216,7 @@ func Remove(ctx context.Context, actorID, actorName, taskID string) (int, error)
 			idsValue = append(idsValue, row.Entity.Id)
 		}
 		now := gtime.Now()
-		if _, err = cancelActionsOfTasks(ctx, tx, actorID, idsValue, now); err != nil {
+		if _, err = cancelActionsOfTasksByRoot(ctx, tx, actorID, idsValue, "", now); err != nil {
 			return err
 		}
 		if err = noticesvc.CancelPendingBySource(ctx, tx, "task", idsValue); err != nil {

@@ -8,6 +8,9 @@ export function downloadReportWorkbook(fileBase64: string, name: string) {
 	const link = document.createElement("a");
 	link.href = url;
 	link.download = name;
+	document.body.appendChild(link);
 	link.click();
-	URL.revokeObjectURL(url);
+	link.remove();
+	// 延迟释放：Safari/Firefox 在 click 同步返回后才真正开始下载。
+	window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }

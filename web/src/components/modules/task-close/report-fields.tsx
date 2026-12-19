@@ -1,5 +1,5 @@
 import { Loader2, Plus, X } from "lucide-react";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrayReportTable } from "#/components/modules/task-close/array-report-table";
 import {
 	type ReportFieldLike,
@@ -63,6 +63,93 @@ function ClearableInput({
 	);
 }
 
+function numberTextOf(value: Value | undefined) {
+	return typeof value === "number" ? String(value) : typeof value === "string" ? value : "";
+}
+
+/** 数字字段输入：本地保留草稿文本，允许输入 "-" / "1." 中间态，合法值再写回 number。 */
+function NumberReportInput({
+	field,
+	value,
+	disabled,
+	invalid,
+	onChange,
+}: {
+	field: ReportFieldLike;
+	value: Value | undefined;
+	disabled: boolean;
+	invalid?: boolean;
+	onChange: (value: Value) => void;
+}) {
+	const [draft, setDraft] = useState(() => numberTextOf(value));
+	const focused = useRef(false);
+	const emitted = useRef<Value | undefined>(undefined);
+	useEffect(() => {
+		// 自己输入造成的回显不覆盖中间态；外部变化（例如整格粘贴）即使聚焦也要同步。
+		if (focused.current && value === emitted.current) return;
+		setDraft(numberTextOf(value));
+		emitted.current = value;
+	}, [value]);
+	const integer = field.type === "integer";
+	const accepts = (raw: string) => {
+		if (raw === "") return false;
+		if (integer) return /^-?\d+$/.test(raw) && Number.isSafeInteger(Number(raw));
+		return /^-?(?:\d+\.?\d*|\.\d+)$/.test(raw) && Number.isFinite(Number(raw));
+	};
+	const commit = (raw: string) => {
+		const text = raw.trim();
+		if (text === "") {
+			setDraft("");
+			emitted.current = null;
+			onChange(null);
+			return;
+		}
+		if (accepts(text)) {
+			const numberValue = Number(text);
+			emitted.current = numberValue;
+			onChange(numberValue);
+			setDraft(String(numberValue));
+		} else {
+			emitted.current = text;
+			onChange(text);
+		}
+	};
+	return (
+		<ClearableInput
+			aria-label={field.label}
+			aria-invalid={invalid || undefined}
+			{...textControlAttrs(field)}
+			value={draft}
+			disabled={disabled}
+			clearLabel={`清空${field.label}`}
+			onFocus={() => {
+				focused.current = true;
+			}}
+			onBlur={(event) => {
+				focused.current = false;
+				commit(event.target.value);
+			}}
+			onClear={() => {
+				setDraft("");
+				emitted.current = null;
+				onChange(null);
+			}}
+			onChange={(event) => {
+				const raw = event.target.value;
+				setDraft(raw);
+				if (raw === "") {
+					emitted.current = null;
+					onChange(null);
+				} else if (accepts(raw)) {
+					const numberValue = Number(raw);
+					emitted.current = numberValue;
+					onChange(numberValue);
+				}
+			}}
+		/>
+	);
+}
+
 export function ReportField({
 	taskId,
 	field,
@@ -112,15 +199,11 @@ export function ReportField({
 				onChange={onChange}
 			/>
 		);
-	/** 文本类(文本 / 手机 / 邮箱 / 整数 / 小数):一个输入框 + 内嵌「清空」 */
-	if (
-		field.type === "text" ||
-		field.type === "phone" ||
-		field.type === "email" ||
-		field.type === "integer" ||
-		field.type === "decimal"
-	) {
-		const kind = field.type === "integer" || field.type === "decimal" ? "number" : "text";
+	if (field.type === "integer" || field.type === "decimal") {
+		return <NumberReportInput field={field} value={value} disabled={disabled} invalid={invalid} onChange={onChange} />;
+	}
+	/** 文本类(文本 / 手机 / 邮箱):一个输入框 + 内嵌「清空」 */
+	if (field.type === "text" || field.type === "phone" || field.type === "email") {
 		const text = Array.isArray(value) ? String(value) : textValueOf(value);
 		return (
 			<ClearableInput
@@ -131,10 +214,7 @@ export function ReportField({
 				disabled={disabled}
 				clearLabel={`清空${field.label}`}
 				onClear={() => onChange(null)}
-				onChange={(event) => {
-					const raw = event.target.value;
-					onChange(raw === "" ? null : kind === "number" ? Number(raw) : raw);
-				}}
+				onChange={(event) => onChange(event.target.value === "" ? null : event.target.value)}
 			/>
 		);
 	}

@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileSpreadsheet, GripVertical } from "lucide-react";
+import { ChevronDown, ChevronUp, FileSpreadsheet, GripVertical } from "lucide-react";
 import { pinyin } from "pinyin-pro";
 import { lazy, Suspense, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { type DraftFieldLike, ReportFieldRow } from "#/components/modules/task-close/report-field-row";
 import { TaskActionDialog } from "#/components/modules/task-close/task-action-dialog";
 import { TaskReportExcelTemplatePreview } from "#/components/modules/task-close/task-report-excel-template-preview";
+import { ActionIconButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
@@ -172,6 +173,7 @@ export function TaskReportTemplateForm({
 			setRules([]);
 			setFields([]);
 			setExcelTemplateFileId("");
+			setExcelTemplateFileName("");
 			setExcelSheetNames([]);
 			setExcelSheetName("");
 			setError("模板结构无效，无法编辑");
@@ -223,6 +225,7 @@ export function TaskReportTemplateForm({
 			return;
 		}
 		let sheetNames: string[];
+		setUploadingExcelTemplate(true);
 		try {
 			const XLSX = await import("xlsx");
 			const book = XLSX.read(await file.arrayBuffer(), { type: "array", bookVBA: true });
@@ -230,9 +233,9 @@ export function TaskReportTemplateForm({
 			sheetNames = book.SheetNames;
 		} catch {
 			toast.error("无法读取工作簿，请检查文件是否有效");
+			setUploadingExcelTemplate(false);
 			return;
 		}
-		setUploadingExcelTemplate(true);
 		const result = await upload(file, "private");
 		setUploadingExcelTemplate(false);
 		if (!result.ok) {
@@ -397,8 +400,10 @@ export function TaskReportTemplateForm({
 					onValueChange={(value) => {
 						const next = value === "TABLE" || value === "EXCEL" ? value : "OBJECT";
 						setKind(next);
-						if (next === "EXCEL") setFields([]);
-						else if (fields.length === 0) setFields([newField()]);
+						if (next === "EXCEL") {
+							setFields([]);
+							setRules([]);
+						} else if (fields.length === 0) setFields([newField()]);
 					}}
 				>
 					<Radio value="OBJECT">表单</Radio>
@@ -532,7 +537,23 @@ export function TaskReportTemplateForm({
 							<ReportFieldRow
 								prefix="字段"
 								handle={
-									<GripVertical aria-hidden="true" className="size-3.5 shrink-0 cursor-grab text-muted-foreground/50" />
+									<span className="flex shrink-0 items-center gap-0.5">
+										<GripVertical aria-hidden="true" className="size-3.5 cursor-grab text-muted-foreground/50" />
+										<ActionIconButton
+											label={`上移字段 ${index + 1}`}
+											disabled={index === 0}
+											onClick={() => reorder(index, index - 1)}
+										>
+											<ChevronUp className="size-3" />
+										</ActionIconButton>
+										<ActionIconButton
+											label={`下移字段 ${index + 1}`}
+											disabled={index === fields.length - 1}
+											onClick={() => reorder(index, index + 1)}
+										>
+											<ChevronDown className="size-3" />
+										</ActionIconButton>
+									</span>
 								}
 								index={index}
 								field={field}

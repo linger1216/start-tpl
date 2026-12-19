@@ -161,6 +161,9 @@ func mentionReceivers(
 		return nil, err
 	}
 	roster := map[string]bool{task.Entity.CreatorId: true}
+	if task.Entity.ExecutorId != "" {
+		roster[task.Entity.ExecutorId] = true
+	}
 	for _, record := range records {
 		roster[record[cols.UserId].String()] = true
 	}
@@ -476,6 +479,7 @@ func ListTaskLogs(ctx context.Context, userID, taskID string, filter LogFilter) 
 		commentCols := dao.TcComment.Columns()
 		commentRecords, findErr := dao.TcComment.Ctx(ctx).
 			WhereIn(commentCols.Id, uniqueStrings(commentIDs)).
+			WhereNull(commentCols.DeletedAt).
 			Fields(commentCols.Id, commentCols.Content).
 			All()
 		if findErr != nil {

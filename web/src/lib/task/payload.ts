@@ -52,6 +52,13 @@ export function isInternalUrl(url: string): boolean {
 	}
 }
 
+/** 与后端 `usableLinkURL` 同口径：站内路径或 http/https 绝对地址，排除协议相对地址。 */
+export function usableLinkUrl(value: string): boolean {
+	const url = value.trim();
+	if (!url || url.startsWith("//")) return false;
+	return url.startsWith("/") || /^https?:\/\//i.test(url);
+}
+
 /** 新加一块的初始值 */
 export function blankBlock(): TaskLinkBlock {
 	return { kind: "link", url: "" };

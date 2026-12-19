@@ -10,7 +10,7 @@
  */
 
 import type { KeyboardEvent, RefObject } from "react";
-import { useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 
 import { cn } from "#/lib/utils";
 
@@ -146,7 +146,10 @@ export function useMentionPicker(
 		setText(next);
 		setState({ start: at, fragment: "" });
 		setHighlight(0);
-		requestAnimationFrame(() => el.focus());
+		requestAnimationFrame(() => {
+			el.focus();
+			el.setSelectionRange(at + 1, at + 1);
+		});
 	}
 
 	return {
@@ -190,9 +193,14 @@ export function MentionTextarea({
 	className: string;
 	onPrimaryAction?: () => void;
 }) {
+	const listId = useId();
+	const open = Boolean(mention.state && mention.options.length > 0);
+	const activeId = open ? `${listId}-opt-${mention.highlight}` : undefined;
 	return (
 		<>
 			<textarea
+				role="combobox"
+				aria-autocomplete="list"
 				ref={textRef}
 				rows={rows}
 				value={value}
@@ -203,6 +211,9 @@ export function MentionTextarea({
 				placeholder={placeholder}
 				aria-label={ariaLabel}
 				aria-labelledby={ariaLabelledBy}
+				aria-controls={open ? listId : undefined}
+				aria-expanded={open}
+				aria-activedescendant={activeId}
 				className={className}
 				onKeyDown={(event: KeyboardEvent<HTMLTextAreaElement>) => {
 					// @选单在场时,↑↓/Enter/Tab/Esc 归它管 —— 别把「回车发送」带出来
@@ -214,8 +225,9 @@ export function MentionTextarea({
 				}}
 				onBlur={() => mention.close()}
 			/>
-			{mention.state ? (
+			{open ? (
 				<MentionList
+					id={listId}
 					options={mention.options}
 					highlight={mention.highlight}
 					onPick={(person) => mention.insert(person, value)}
@@ -227,24 +239,31 @@ export function MentionTextarea({
 
 /** 候选单 —— 浮在输入框正下方(常规流);点击不偷焦点(`onMouseDown` 抢先拦掉) */
 function MentionList({
+	id,
 	options,
 	highlight,
 	onPick,
 }: {
+	id: string;
 	options: readonly Participant[];
 	highlight: number;
 	onPick: (person: Participant) => void;
 }) {
 	if (options.length === 0) return null;
 	return (
-		<ul
+		<div
+			id={id}
+			role="listbox"
 			aria-label="提及候选"
 			className="mx-3 mb-1 max-h-44 overflow-y-auto rounded-md border border-border bg-popover shadow-(--shadow-card)"
 		>
 			{options.map((person, index) => (
-				<li key={person.id}>
+				<div key={person.id}>
 					<button
 						type="button"
+						id={`${id}-opt-${index}`}
+						role="option"
+						aria-selected={index === highlight}
 						aria-label={`提及 ${person.name}`}
 						// 用 onMouseDown 而不是 onClick:点了候选**不能**让 textarea 失焦(blur 会把选单提前关掉)
 						onMouseDown={(event) => {
@@ -261,8 +280,8 @@ function MentionList({
 						</span>
 						<span className="truncate text-foreground">{person.name}</span>
 					</button>
-				</li>
+				</div>
 			))}
-		</ul>
+		</div>
 	);
 }

@@ -93,7 +93,10 @@ export function TaskWorkflowDetail({
 											<div className="flex items-center gap-2 text-xs text-muted-foreground">
 												<span className="font-medium text-foreground">{VIA_LABEL[edge.via] ?? edge.via}</span>
 												<span aria-hidden>·</span>
-												<span>{edge.who.map((who) => roleLabelOf(who)).join(" / ")} 可发起</span>
+												<span>
+													{edge.who.map((who) => roleLabelOf(who)).join(" / ")}{" "}
+													{edge.via === "action" ? "可发起审批" : "可直接改"}
+												</span>
 											</div>
 										</li>
 									))}

@@ -89,6 +89,7 @@ type ReportChild struct {
 	Name         string          `json:"name"`
 	ExecutorName *string         `json:"executorName"`
 	Payload      json.RawMessage `json:"payload"`
+	Draft        json.RawMessage `json:"-"`
 	Submitted    bool            `json:"submitted"`
 }
 
@@ -653,6 +654,12 @@ func SubmitTaskReportToParent(
 				}
 			}
 		}
+		if err = validateSubmittedReportValue(schema, effective); err != nil {
+			return err
+		}
+		if err = assertReadOnlyReportFields(schema, reportspec.RowsOf(schema, effective)); err != nil {
+			return err
+		}
 		body, err := json.Marshal(effective)
 		if err != nil {
 			return err
@@ -732,18 +739,22 @@ func submittedChildrenOf(
 	}
 	reportRecords, err := reportQuery.
 		WhereIn(reportCols.TaskId, childIDs).WhereNull(reportCols.DeletedAt).
-		Fields(reportCols.TaskId, reportCols.Synced).All()
+		Fields(reportCols.TaskId, reportCols.Synced, reportCols.Draft).All()
 	if err != nil {
 		return nil, err
 	}
 	syncedByTask := make(map[string]json.RawMessage, len(reportRecords))
+	draftByTask := make(map[string]json.RawMessage, len(reportRecords))
 	for _, record := range reportRecords {
-		syncedByTask[record[reportCols.TaskId].String()] = rawJSONMessage(record[reportCols.Synced].String())
+		taskID := record[reportCols.TaskId].String()
+		syncedByTask[taskID] = rawJSONMessage(record[reportCols.Synced].String())
+		draftByTask[taskID] = rawJSONMessage(record[reportCols.Draft].String())
 	}
 	for index := range children {
 		children[index].ExecutorName = names[executorIDs[index]]
 		payload := syncedByTask[children[index].TaskId]
 		children[index].Payload = payload
+		children[index].Draft = draftByTask[children[index].TaskId]
 		children[index].Submitted = payload != nil
 	}
 	return &submittedChildrenResult{HasChildren: true, Children: children}, nil
@@ -950,9 +961,17 @@ func reportExcelSourcesOf(
 		if child.ExecutorName != nil && *child.ExecutorName != "" {
 			ownerName = *child.ExecutorName
 		}
-		for _, fileID := range excelFileIDsOf(rawJSONValue(string(child.Payload))) {
+		if child.Submitted {
+			for _, fileID := range excelFileIDsOf(rawJSONValue(string(child.Payload))) {
+				sources = append(sources, ReportExcelSource{
+					TaskId: child.TaskId, OwnerName: ownerName, FileId: fileID, Submitted: true,
+				})
+			}
+			continue
+		}
+		if fileID := excelFileIDOf(rawJSONValue(string(child.Draft))); fileID != "" {
 			sources = append(sources, ReportExcelSource{
-				TaskId: child.TaskId, OwnerName: ownerName, FileId: fileID, Submitted: child.Submitted,
+				TaskId: child.TaskId, OwnerName: ownerName, FileId: fileID, Submitted: false,
 			})
 		}
 	}
@@ -960,15 +979,16 @@ func reportExcelSourcesOf(
 }
 
 // reportExcelSnapshotOf 生成提交给父任务的 Excel 快照。
-// 快照只保存 kind 与去重后的 fileIds，不合并工作簿内容；真正合并发生在
-// 读取/导出时，父任务因此能感知子任务后续重新提交的文件变化。
+// 只纳入已提交的来源;未提交草稿只供 GetTaskReport 展示提示,不能进入汇总。
 func reportExcelSnapshotOf(
 	taskID string, ownDraft any, children []ReportChild, parentParticipates, hasChildren bool,
 ) map[string]any {
 	sources := reportExcelSourcesOf(taskID, ownDraft, children, parentParticipates, hasChildren)
 	fileIDs := make([]string, 0, len(sources))
 	for _, source := range sources {
-		fileIDs = append(fileIDs, source.FileId)
+		if source.Submitted {
+			fileIDs = append(fileIDs, source.FileId)
+		}
 	}
 	return map[string]any{"kind": "EXCEL_SNAPSHOT", "fileIds": uniqueStrings(fileIDs)}
 }
@@ -1180,21 +1200,49 @@ func excelDraftOf(
 	return map[string]any{"fileId": fileID}, nil
 }
 
+// validateSubmittedReportValue 在固化 synced 前复核最终值，避免非法/必填缺失数据被提交。
+// 表格允许空数组（清空语义），仅在非空时逐行校验；Excel 不校验结构化行。
+func validateSubmittedReportValue(schema *reportspec.Schema, value any) error {
+	if schema == nil || schema.Kind == reportspec.KindExcel {
+		return nil
+	}
+	if schema.Kind == reportspec.KindObject {
+		issues := reportspec.ValidateValue(schema, value)
+		if len(issues) > 0 {
+			return gerror.NewCode(consts.CodeBadRequest, issues[0].Message)
+		}
+		return nil
+	}
+	rows := reportspec.RowsOf(schema, value)
+	if len(rows) == 0 {
+		return nil
+	}
+	values := make([]any, len(rows))
+	for index := range rows {
+		values[index] = rows[index]
+	}
+	issues := reportspec.ValidateValue(schema, values)
+	if len(issues) > 0 {
+		return gerror.NewCode(consts.CodeBadRequest, issues[0].Message)
+	}
+	return nil
+}
+
 // assertReadOnlyReportFields 保证只读字段始终等于模板默认值。
 // 客户端可以回传只读值，但不能修改；比较走 sameJSONValue，避免数值类型
 // 或键顺序差异造成误报。未配置默认值时只读字段必须是 null。
 func assertReadOnlyReportFields(schema *reportspec.Schema, rows []map[string]any) error {
-	readOnly := make([]reportspec.Field, 0)
-	for _, field := range schema.Fields {
-		if field.ReadOnly {
-			readOnly = append(readOnly, field)
+	for _, row := range rows {
+		if err := assertReadOnlyFieldSet(schema.Fields, row); err != nil {
+			return err
 		}
 	}
-	if len(readOnly) == 0 {
-		return nil
-	}
-	for _, row := range rows {
-		for _, field := range readOnly {
+	return nil
+}
+
+func assertReadOnlyFieldSet(fields []reportspec.Field, row map[string]any) error {
+	for _, field := range fields {
+		if field.ReadOnly {
 			expected := any(nil)
 			if len(field.DefaultValue) > 0 {
 				if err := json.Unmarshal(field.DefaultValue, &expected); err != nil {
@@ -1202,7 +1250,26 @@ func assertReadOnlyReportFields(schema *reportspec.Schema, rows []map[string]any
 				}
 			}
 			if !sameJSONValue(row[field.Id], expected) {
-				return gerror.NewCodef(consts.CodeBadRequest, "只读字段不可修改:%s", field.Label)
+				label := field.Label
+				if label == "" {
+					label = field.Id
+				}
+				return gerror.NewCodef(consts.CodeBadRequest, "只读字段不可修改:%s", label)
+			}
+		}
+		if field.Type == reportspec.TypeArray && len(field.ItemFields) > 0 {
+			items, ok := row[field.Id].([]any)
+			if !ok {
+				continue
+			}
+			for _, rawItem := range items {
+				item, ok := rawItem.(map[string]any)
+				if !ok {
+					continue
+				}
+				if err := assertReadOnlyFieldSet(field.ItemFields, item); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -1431,6 +1498,9 @@ func prepareTaskReportCreation(
 			if err = assertTaskAttachments(
 				ctx, tx, reportspec.AttachmentIDs(schema, rows), nil, actorID,
 			); err != nil {
+				return nil, err
+			}
+			if err = assertReadOnlyReportFields(schema, rows); err != nil {
 				return nil, err
 			}
 			plan.masterRows = rows

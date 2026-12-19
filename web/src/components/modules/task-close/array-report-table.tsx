@@ -22,10 +22,13 @@ export function ArrayReportTable({
 		<div className="min-w-0 overflow-x-auto">
 			<table className="w-full border-collapse text-left text-sm">
 				<thead>
-					<tr className="border-b border-border text-xs text-muted-foreground">
+					<tr className="border-b border-border bg-table-head text-xs text-muted-foreground">
 						<th
 							scope="col"
-							className={cn("w-10 whitespace-nowrap px-2 py-1 font-normal", editable && "border-r border-border/60")}
+							className={cn(
+								"w-10 whitespace-nowrap rounded-l-xl px-2 py-1 font-normal",
+								editable && "border-r border-border/60",
+							)}
 						>
 							序号
 						</th>
@@ -41,7 +44,7 @@ export function ArrayReportTable({
 							</th>
 						))}
 						{renderAction ? (
-							<th scope="col" className="w-16 whitespace-nowrap px-2 py-1 font-normal">
+							<th scope="col" className="w-16 whitespace-nowrap rounded-r-xl px-2 py-1 font-normal">
 								操作
 							</th>
 						) : null}

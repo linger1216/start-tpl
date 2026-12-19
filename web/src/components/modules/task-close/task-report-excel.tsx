@@ -8,6 +8,7 @@ import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { toastApiError } from "#/lib/api/error";
 import { taskClose } from "#/lib/api/task-close";
+import { isRecord } from "#/lib/task/json";
 import { downloadReportWorkbook } from "#/lib/task/report-download";
 import { MAX_REPORT_FILE_BYTES, type TaskReportSchema } from "#/lib/task/report-spec";
 
@@ -48,6 +49,7 @@ export function TaskReportExcel({
 }) {
 	const inputRef = useRef<HTMLInputElement>(null);
 	const [outcome, setOutcome] = useState<ImportOutcome | null>(null);
+	const [pendingImport, setPendingImport] = useState<{ value: unknown; rows: number } | null>(null);
 
 	/** 服务端只认一个:任务视角或模板视角(调用点保证传了其中之一) */
 	const source = taskId ? { taskId } : { reportId: reportId ?? "" };
@@ -71,10 +73,17 @@ export function TaskReportExcel({
 					const field = schema.fields.find((item) => item.id === issue.field)?.label ?? issue.field;
 					return `${issue.excelRow ? `第 ${issue.excelRow} 行 · ` : ""}${field}${field ? ":" : ""}${issue.message}`;
 				});
+				const emptyObject =
+					schema.kind === "OBJECT" && isRecord(result.value) && Object.keys(result.value).length === 0;
+				const emptyTable = schema.kind === "TABLE" && Array.isArray(result.value) && result.value.length === 0;
+				if ((failed === 0 || failed === 1) && (emptyObject || emptyTable)) {
+					setOutcome({ ok: 0, failed: 1, messages: ["文件里没有可导入的数据。"] });
+					setPendingImport(null);
+					return;
+				}
 				// 整批语义:有失败行时成功条数必须显示 0,否则用户会误以为部分数据已导入
 				setOutcome({ ok: failed > 0 ? 0 : rows, failed, messages });
-				// 全部通过才把值交给调用方落草稿;有失败就只展示原因,改好文件再选一次
-				if (failed === 0) onImport?.(result.value);
+				setPendingImport(failed === 0 ? { value: result.value, rows } : null);
 			},
 			onError: (error) => {
 				setOutcome(null);
@@ -95,6 +104,7 @@ export function TaskReportExcel({
 		for (let offset = 0; offset < bytes.length; offset += 32768)
 			raw += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
 		setOutcome(null);
+		setPendingImport(null);
 		preview.mutate({ ...source, fileBase64: btoa(raw) });
 	};
 
@@ -108,7 +118,7 @@ export function TaskReportExcel({
 					size="sm"
 					aria-label={"下载模版"}
 					title={"下载模版"}
-					disabled={download.isPending}
+					disabled={download.isPending || disabled}
 					onClick={() => download.mutate({ ...source, templateOnly: true })}
 				>
 					<Download className="size-3.5" />
@@ -181,6 +191,32 @@ export function TaskReportExcel({
 						</p>
 					))}
 					{outcome.failed > 0 ? <p className="text-muted-foreground">改好文件再选一次。</p> : null}
+					{pendingImport ? (
+						<div className="flex flex-wrap items-center gap-2 pt-1">
+							<span className="text-muted-foreground">确认用这份导入结果替换当前内容？</span>
+							<Button
+								size="sm"
+								disabled={disabled}
+								onClick={() => {
+									onImport?.(pendingImport.value);
+									setOutcome({ ok: pendingImport.rows, failed: 0, messages: [] });
+									setPendingImport(null);
+								}}
+							>
+								确认导入
+							</Button>
+							<Button
+								size="sm"
+								variant="ghost"
+								onClick={() => {
+									setPendingImport(null);
+									setOutcome(null);
+								}}
+							>
+								取消
+							</Button>
+						</div>
+					) : null}
 				</div>
 			) : null}
 		</div>

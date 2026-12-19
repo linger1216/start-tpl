@@ -83,6 +83,28 @@ export function toLocalMinuteInput(value: Date | string | number | null | undefi
  * 展示时再由 `formatLocalMinute()` 转回本地 —— 这样才和 `toLocalMinuteInput()`
  * 的 datetime-local 回填闭环,不会来回偏移。
  */
+/** 校验带时区的 ISO 日期时间：拒绝 24 点、60 分/秒与 02-31 这类被 Date.parse 进位的值。 */
+export function isValidIsoDateTime(value: string): boolean {
+	const matched = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+	if (!matched) return false;
+	const [, year, month, day, hour, minute, second, zone] = matched;
+	const y = Number(year);
+	const mo = Number(month);
+	const d = Number(day);
+	const h = Number(hour);
+	const mi = Number(minute);
+	const sec = Number(second ?? 0);
+	if (y < 1 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 59) return false;
+	const probe = new Date(Date.UTC(y, mo - 1, d));
+	if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== d) return false;
+	if (zone !== "Z") {
+		const zoneHour = Number(zone.slice(1, 3));
+		const zoneMinute = Number(zone.slice(4, 6));
+		if (zoneHour > 23 || zoneMinute > 59) return false;
+	}
+	return !Number.isNaN(Date.parse(value));
+}
+
 export function parseLocalDateTime(text: string | number | null | undefined): string | null {
 	if (text === null || text === undefined || text === "") return null;
 	if (typeof text === "number" && Number.isFinite(text)) {
@@ -97,22 +119,29 @@ export function parseLocalDateTime(text: string | number | null | undefined): st
 	}
 	const matched = /^\s*(\d{4})[-/](\d{1,2})[-/](\d{1,2})[T ](\d{1,2}):(\d{2})(?::(\d{2}))?\s*$/.exec(String(text));
 	if (!matched) {
-		// 已经是带时区的 ISO(接口 / 老数据),原样认下来
-		const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(String(text));
-		return iso && !Number.isNaN(Date.parse(String(text))) ? String(text) : null;
+		// 已经是带时区的 ISO(接口 / 老数据),原样认下来；仍需校验分量防 Date.parse 自动进位
+		return isValidIsoDateTime(String(text)) ? String(text) : null;
 	}
 	const [, year, month, day, hour, minute, second] = matched;
-	const date = new Date(
-		Number(year),
-		Number(month) - 1,
-		Number(day),
-		Number(hour),
-		Number(minute),
-		Number(second ?? 0),
-		0,
-	);
-	// 溢出(2026-02-31 这类)会被 Date 悄悄进位,回读一遍对不上就判无效
-	if (date.getMonth() !== Number(month) - 1 || date.getDate() !== Number(day)) return null;
+	const y = Number(year);
+	const mo = Number(month);
+	const d = Number(day);
+	const h = Number(hour);
+	const mi = Number(minute);
+	const sec = Number(second ?? 0);
+	if (y < 1 || mo < 1 || mo > 12 || d < 1 || d > 31 || h > 23 || mi > 59 || sec > 59) return null;
+	const date = new Date(y, mo - 1, d, h, mi, sec, 0);
+	// 溢出(2026-02-31 这类)会被 Date 悄悄进位,回读一遍对不上就判无效；同时拦截 0–99 年被映射到 1900+。
+	if (
+		date.getFullYear() !== y ||
+		date.getMonth() !== mo - 1 ||
+		date.getDate() !== d ||
+		date.getHours() !== h ||
+		date.getMinutes() !== mi ||
+		date.getSeconds() !== sec
+	) {
+		return null;
+	}
 	return date.toISOString();
 }
 
@@ -134,7 +163,11 @@ export function parseLocalDateText(value: string | number | null | undefined): s
 	const matched = /^\s*(\d{4})[-/](\d{1,2})[-/](\d{1,2})\s*$/.exec(String(value));
 	if (!matched) return null;
 	const [, year, month, day] = matched;
-	const date = new Date(Number(year), Number(month) - 1, Number(day));
-	if (date.getMonth() !== Number(month) - 1 || date.getDate() !== Number(day)) return null;
-	return `${year}-${pad(Number(month))}-${pad(Number(day))}`;
+	const y = Number(year);
+	const mo = Number(month);
+	const d = Number(day);
+	if (y < 1 || mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+	const date = new Date(y, mo - 1, d);
+	if (date.getFullYear() !== y || date.getMonth() !== mo - 1 || date.getDate() !== d) return null;
+	return `${year}-${pad(mo)}-${pad(d)}`;
 }

@@ -443,27 +443,22 @@ func pendingRemindersOf(ctx context.Context, taskID string, now *gtime.Time) ([]
 	return rows, nil
 }
 
-// taskOwnedIDs 返回指定任务下所有未删除记录的 ID，用于反查提醒相关事件。
-func taskOwnedIDs(ctx context.Context, model *gdb.Model, taskIDColumn, idColumn, taskID string) ([]string, error) {
-	records, err := model.Ctx(ctx).
-		Where(taskIDColumn, taskID).
-		WhereNull("deleted_at").
-		Fields(idColumn).
+// reminderIDsOfTask 返回任务下所有未删除提醒计划 ID，用于反查投递事件。
+func reminderIDsOfTask(ctx context.Context, taskID string) ([]string, error) {
+	cols := dao.TcTaskReminder.Columns()
+	records, err := dao.TcTaskReminder.Ctx(ctx).
+		Where(cols.TaskId, taskID).
+		WhereNull(cols.DeletedAt).
+		Fields(cols.Id).
 		All()
 	if err != nil {
 		return nil, err
 	}
 	idsValue := make([]string, 0, len(records))
 	for _, record := range records {
-		idsValue = append(idsValue, record[idColumn].String())
+		idsValue = append(idsValue, record[cols.Id].String())
 	}
 	return idsValue, nil
-}
-
-// reminderIDsOfTask 返回任务下所有未删除提醒计划 ID，用于反查投递事件。
-func reminderIDsOfTask(ctx context.Context, taskID string) ([]string, error) {
-	cols := dao.TcTaskReminder.Columns()
-	return taskOwnedIDs(ctx, dao.TcTaskReminder.Ctx(ctx), cols.TaskId, cols.Id, taskID)
 }
 
 // reminderHistoryNotifications 汇总两类提醒事件并按创建时间倒序、去重、截断。

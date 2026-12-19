@@ -93,6 +93,7 @@ export function orderHintOf(
 	ids: readonly string[],
 	people: readonly { value: string; label: string }[],
 	target?: string,
+	flowMode: "serial" | "parallel" = "serial",
 ) {
 	if (!ids.length)
 		return {
@@ -108,6 +109,10 @@ export function orderHintOf(
 				? ids.length > 1
 					? `这 ${ids.length} 位会依次审批,全部通过后进入「${destination}」;任一人驳回就退回当前状态。`
 					: `通过后进入「${destination}」;驳回则退回当前状态。`
-				: `${ids.length} 位会依次收到征询,先选的人先收到。`,
+				: flowMode === "parallel" && ids.length > 1
+					? `${ids.length} 位会同时收到征询，全部回复后结束。`
+					: ids.length > 1
+						? `${ids.length} 位会依次收到征询,先选的人先收到。`
+						: "这位会收到征询并回复。",
 	};
 }

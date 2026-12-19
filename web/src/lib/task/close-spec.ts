@@ -122,8 +122,8 @@ export const ROLE_WHY: Record<string, string> = {
 	participant: "参与者:发起征询按身份;状态类按钮按模板里 who 含 participant 的边。",
 	viewer: "你不在这条任务的流程里(既不是创建人、也不是成员):只能看,不能推进。",
 };
-/** 「临期」阈值(48 小时)—— 卡片的临期标与列表的「临期」筛选共用这一个,改阈值只改这里 */
-const DUE_SOON_MS = 48 * 60 * 60 * 1000;
+/** 「临期」阈值(7 天)—— 与服务端统计/筛选一致:卡片的临期标与「7 天内到期」同口径 */
+const DUE_SOON_MS = 7 * 24 * 60 * 60 * 1000;
 
 /** 单人提醒的逐人冷却(分钟)—— 实现与界面文案同源 */
 export const REMINDER_COOLDOWN_MINUTES = 30;

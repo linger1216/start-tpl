@@ -3,7 +3,7 @@ import { ExternalLink, Link2, X } from "lucide-react";
 import { ActionIconButton } from "#/components/ui/action-button";
 import { Input } from "#/components/ui/input";
 import { useStableKeys } from "#/hooks/use-stable-keys";
-import { blankBlock, linkTargetOf, MAX_LINKS, type TaskLinkBlock } from "#/lib/task/payload";
+import { blankBlock, linkTargetOf, MAX_LINKS, type TaskLinkBlock, usableLinkUrl } from "#/lib/task/payload";
 
 /**
  * 链接区编辑器 —— 清单式交互(像待办):
@@ -45,14 +45,22 @@ export function TaskLinkEditor({
 			remove(index);
 			return;
 		}
-		commit(index);
-		if (index === value.length - 1 && value.length < MAX_LINKS) onChange([...value, blankBlock()]);
+		const next = value.map((block, i) => (i === index ? { ...block, url } : block));
+		if (index === value.length - 1 && value.length < MAX_LINKS) next.push(blankBlock());
+		onChange(next);
 	}
 
 	/** 预览只显示填好的条目(还没写完的不出现在下面) */
 	const previews = value
 		.map((block, index) => ({ block, index, url: block.url.trim() }))
 		.filter((item) => item.url !== "");
+	const invalidUrls = previews.filter((item) => !usableLinkUrl(item.url));
+	const seenUrls = new Set<string>();
+	const duplicateUrls = previews.filter((item) => {
+		if (seenUrls.has(item.url)) return true;
+		seenUrls.add(item.url);
+		return false;
+	});
 
 	return (
 		<div className="space-y-2">
@@ -80,6 +88,16 @@ export function TaskLinkEditor({
 				</div>
 			))}
 
+			{invalidUrls.length > 0 ? (
+				<p role="alert" className="text-xs text-destructive">
+					{"链接须以 /、http:// 或 https:// 开头（不能以 // 开头）；无效链接无法保存。"}
+				</p>
+			) : null}
+			{duplicateUrls.length > 0 ? (
+				<p role="alert" className="text-xs text-destructive">
+					存在重复链接，保存前请删除重复项。
+				</p>
+			) : null}
 			{previews.length > 0 ? (
 				<div className="grid gap-2 pt-1 sm:grid-cols-2">
 					{previews.map(({ index, url }) => {

@@ -1,5 +1,5 @@
 import { Loader2, Paperclip, Plus, X } from "lucide-react";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { useAttachmentUpload } from "#/components/modules/task-close/use-attachment-upload";
 import { Button } from "#/components/ui/button";
 import { formatBytes } from "#/lib/format";
@@ -20,32 +20,48 @@ import { MAX_ATTACHMENTS } from "#/lib/task/payload";
 export function TaskAttachmentAddButton({
 	value,
 	onChange,
+	onUploadingChange,
 	disabled,
 	compact = false,
 }: {
 	value: TaskAttachment[];
 	onChange: (next: TaskAttachment[]) => void;
+	onUploadingChange?: (uploading: boolean) => void;
 	disabled?: boolean;
 	/** 新建任务的折叠标题行使用小型图标按钮。 */
 	compact?: boolean;
 }) {
 	const fileRef = useRef<HTMLInputElement | null>(null);
+	const latestValue = useRef(value);
+	latestValue.current = value;
 	const { uploading, pick } = useAttachmentUpload({
 		limit: MAX_ATTACHMENTS,
 		existing: () => value.length,
 		onRows: (rows) => {
-			// 多选要**攒齐再写一次**:逐个 onChange 会拿同一个旧 value,最后只剩最后传上的那个
+			// 多选要**攒齐再写一次**:逐个 onChange 会拿同一个旧 value,最后只剩最后传上的那个。
+			// 用 ref 读取上传完成时的最新列表,上传期间移除已有附件不会被旧快照复活。
+			const current = latestValue.current;
 			const picked: TaskAttachment[] = [];
 			for (const row of rows) {
-				if (value.some((item) => item.id === row.id) || picked.some((item) => item.id === row.id)) continue;
+				if (current.some((item) => item.id === row.id) || picked.some((item) => item.id === row.id)) continue;
 				picked.push({ id: row.id, name: row.originName, size: row.size });
 			}
-			if (picked.length > 0) onChange([...value, ...picked]);
+			if (picked.length > 0) onChange([...current, ...picked]);
 		},
 		resetInput: () => {
 			if (fileRef.current) fileRef.current.value = "";
 		},
 	});
+	useEffect(() => {
+		onUploadingChange?.(uploading);
+	}, [uploading, onUploadingChange]);
+	useEffect(
+		() => () => {
+			// 折叠附件区会卸载上传按钮；必须解除父级 busy，避免表单永久卡在上传中。
+			onUploadingChange?.(false);
+		},
+		[onUploadingChange],
+	);
 
 	return (
 		<>

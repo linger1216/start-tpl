@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Filter, ListChecks } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { DepartmentUserSelect } from "#/components/modules/shared/department-user-select";
+import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
 import {
@@ -18,7 +19,7 @@ import {
 import { Input } from "#/components/ui/input";
 import type { MultiSelectOption } from "#/components/ui/multi-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
-import { toastApiError } from "#/lib/api/error";
+import { toApiError, toastApiError, trpcErrorCode } from "#/lib/api/error";
 import { taskClose } from "#/lib/api/task-close";
 
 /** 下发子任务及其筛选、手动分配数据。 */
@@ -42,6 +43,8 @@ export function TaskDispatchDialog({
 	const [dispatchRules, setDispatchRules] = useState<Record<string, { field: string; value: string }>>({});
 	const [dispatchModes, setDispatchModes] = useState<Record<string, "filter" | "manual">>({});
 	const [dispatchManualRows, setDispatchManualRows] = useState<Record<string, number[]>>({});
+	const [expectedRevision, setExpectedRevision] = useState<number | null>(null);
+	const revisionRef = useRef<number | null>(null);
 	const dispatchMutation = useMutation(
 		taskClose.taskDispatch.mutationOptions({
 			onSuccess: async (result) => {
@@ -53,9 +56,40 @@ export function TaskDispatchDialog({
 				setDispatchManualRows({});
 				toast.success(`已下发 ${result.taskIds.length} 个子任务`);
 			},
-			onError: toastApiError,
+			onError: async (error) => {
+				toastApiError(error);
+				if (trpcErrorCode(error) === "CONFLICT") {
+					revisionRef.current = null;
+					setExpectedRevision(null);
+					setDispatchManualRows({});
+					await client.invalidateQueries({ queryKey: taskClose.reportGet.queryOptions({ taskId }).queryKey });
+				}
+			},
 		}),
 	);
+
+	useEffect(() => {
+		if (!open) {
+			revisionRef.current = null;
+			setExpectedRevision(null);
+			return;
+		}
+		const revision = dispatchReportQuery.data?.report.revision;
+		if (revision === undefined) return;
+		if (revisionRef.current === null) {
+			revisionRef.current = revision;
+			setExpectedRevision(revision);
+			return;
+		}
+		if (revisionRef.current !== revision) {
+			// 填报数据在弹窗打开期间变化：固定新快照并清掉按旧行号做的选择。
+			revisionRef.current = revision;
+			setExpectedRevision(revision);
+			setDispatchManualRows({});
+			setDispatchRules({});
+			setDispatchModes({});
+		}
+	}, [open, dispatchReportQuery.data]);
 
 	// reportGet 的 schema 已由服务端解析好(任务快照优先,缺失时回落模板当前 payload);
 	// 还没取到就当作「没有可筛选字段」,不阻塞弹窗渲染
@@ -74,9 +108,37 @@ export function TaskDispatchDialog({
 	const missingManualSelection = dispatchIds.some(
 		(userId) => (dispatchModes[userId] ?? "filter") === "manual" && !(dispatchManualRows[userId]?.length ?? 0),
 	);
+	const missingFilter =
+		reportSchema?.kind === "TABLE" &&
+		dispatchIds.length > 1 &&
+		dispatchIds.some((userId) => {
+			if ((dispatchModes[userId] ?? "filter") !== "filter") return false;
+			const rule = dispatchRules[userId];
+			const field = scopeFields.find((item) => item.id === rule?.field);
+			return !field || !rule?.value?.trim();
+		});
+	const invalidFilter =
+		reportSchema?.kind === "TABLE" &&
+		dispatchIds.some((userId) => {
+			if ((dispatchModes[userId] ?? "filter") !== "filter") return false;
+			const rule = dispatchRules[userId];
+			const field = scopeFields.find((item) => item.id === rule?.field);
+			const value = rule?.value?.trim();
+			if (!field || !value || (field.type !== "integer" && field.type !== "decimal")) return false;
+			return !Number.isFinite(Number(value));
+		});
+	const dispatchBlocked =
+		!dispatchIds.length ||
+		missingManualSelection ||
+		Boolean(missingFilter) ||
+		invalidFilter ||
+		dispatchReportQuery.isPending ||
+		dispatchReportQuery.isError ||
+		Boolean(dispatchReportQuery.data && expectedRevision === null) ||
+		dispatchMutation.isPending;
 
 	const dispatchTasks = () => {
-		if (!dispatchIds.length || dispatchMutation.isPending) return;
+		if (dispatchBlocked) return;
 		const targets = dispatchIds.map((userId) => {
 			const mode = dispatchModes[userId] ?? "filter";
 			if (mode === "manual") return { userId, mode, rowIndexes: dispatchManualRows[userId] ?? [] };
@@ -101,8 +163,8 @@ export function TaskDispatchDialog({
 		dispatchMutation.mutate({
 			taskId: taskId,
 			targets,
-			// 母版填报的乐观锁:弹窗打开后填报被改过,服务端返回冲突而不是按过期行下发
-			expectedRevision: dispatchReportQuery.data?.report.revision,
+			// 母版填报的乐观锁:使用打开弹窗时固定的版本快照,避免后台刷新绕过冲突检测
+			expectedRevision: expectedRevision ?? dispatchReportQuery.data?.report.revision,
 		});
 	};
 
@@ -143,6 +205,16 @@ export function TaskDispatchDialog({
 							);
 						}}
 					/>
+					{dispatchReportQuery.isPending ? (
+						<p className="text-xs text-muted-foreground">正在读取填报数据…</p>
+					) : dispatchReportQuery.isError ? (
+						<Alert variant="danger">
+							读取填报数据失败：{toApiError(dispatchReportQuery.error).message}
+							<Button variant="outline" size="sm" className="ml-2" onClick={() => void dispatchReportQuery.refetch()}>
+								重试
+							</Button>
+						</Alert>
+					) : null}
 					{reportSchema?.kind === "TABLE" && dispatchIds.length > 0 && (
 						<section className="grid gap-2 border-t border-border pt-3">
 							<p className="text-xs text-muted-foreground">
@@ -194,6 +266,7 @@ export function TaskDispatchDialog({
 											{mode === "filter" ? (
 												<div className="flex min-w-0 items-center gap-1.5">
 													<Select
+														items={scopeFields.map((field) => ({ value: field.id, label: field.label }))}
 														value={rule.field || undefined}
 														onValueChange={(field) =>
 															setDispatchRules((current) => ({
@@ -202,7 +275,10 @@ export function TaskDispatchDialog({
 															}))
 														}
 													>
-														<SelectTrigger className="h-7 min-w-0 flex-1 px-2 text-xs">
+														<SelectTrigger
+															className="h-7 min-w-0 flex-1 px-2 text-xs"
+															aria-label={`${person?.label ?? "执行人"}的筛选字段`}
+														>
 															<SelectValue placeholder={scopeFields.length ? "字段" : "无可筛选字段"} />
 														</SelectTrigger>
 														<SelectContent>
@@ -287,15 +363,21 @@ export function TaskDispatchDialog({
 							</div>
 						</section>
 					)}
+					{invalidFilter ? (
+						<p role="alert" className="text-xs text-destructive">
+							数字筛选值必须是有效数字。
+						</p>
+					) : missingFilter ? (
+						<p role="alert" className="text-xs text-destructive">
+							同时下发多位执行人时，请为每位执行人选择筛选字段并填写值。
+						</p>
+					) : null}
 				</DialogBody>
 				<DialogFooter>
 					<Button variant="outline" onClick={() => onOpenChange(false)}>
 						取消
 					</Button>
-					<Button
-						disabled={!dispatchIds.length || missingManualSelection || dispatchMutation.isPending}
-						onClick={dispatchTasks}
-					>
+					<Button disabled={dispatchBlocked} onClick={dispatchTasks}>
 						{dispatchMutation.isPending ? "下发中…" : `下发${dispatchIds.length ? ` ${dispatchIds.length} 个` : ""}`}
 					</Button>
 				</DialogFooter>

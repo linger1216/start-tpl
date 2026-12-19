@@ -11,7 +11,7 @@ import (
 
 // Transit 处理直接改状态请求。
 func (c *Controller) Transit(ctx context.Context, req *v1.TransitTaskReq) (*v1.TransitTaskRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}
@@ -25,7 +25,7 @@ func (c *Controller) Transit(ctx context.Context, req *v1.TransitTaskReq) (*v1.T
 func (c *Controller) CreateAction(
 	ctx context.Context, req *v1.CreateTaskActionReq,
 ) (*v1.CreateTaskActionRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func (c *Controller) CreateAction(
 func (c *Controller) ViewAction(
 	ctx context.Context, req *v1.ViewTaskActionReq,
 ) (*v1.ViewTaskActionRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func (c *Controller) ViewAction(
 func (c *Controller) RespondAction(
 	ctx context.Context, req *v1.RespondTaskActionReq,
 ) (*v1.RespondTaskActionRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}
@@ -74,7 +74,7 @@ func (c *Controller) RespondAction(
 func (c *Controller) ReplyAction(
 	ctx context.Context, req *v1.ReplyTaskActionReq,
 ) (*v1.ReplyTaskActionRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +91,7 @@ func (c *Controller) ReplyAction(
 func (c *Controller) WithdrawAction(
 	ctx context.Context, req *v1.WithdrawTaskActionReq,
 ) (*v1.WithdrawTaskActionRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}

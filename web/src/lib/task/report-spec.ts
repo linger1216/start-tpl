@@ -2,6 +2,7 @@ import { z } from "zod";
 import { MAX_TEXT_LENGTH } from "#/lib/task/close-spec";
 import { isRecord } from "#/lib/task/json";
 import { MAX_ATTACHMENTS } from "#/lib/task/payload";
+import { isValidIsoDateTime } from "#/lib/time";
 
 /** 数组字段(元素数组 / 表格)的最大元素数 —— zod 校验与前端「添加」按钮共用。 */
 export const MAX_ARRAY_ITEMS = 200;
@@ -42,7 +43,9 @@ export function mergeReportOptions(current: readonly string[], labels: readonly 
 }
 
 /** 填报结构是业务数据，不依赖具体表格组件。发布后作为不可变版本保存。 */
-const fieldId = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/);
+const fieldId = z
+	.string()
+	.regex(/^[a-zA-Z][a-zA-Z0-9_]{0,63}$/, "字段标识须以字母开头，仅含字母、数字、下划线且不超过 64 位");
 const scalar = z.union([z.string(), z.number(), z.boolean(), z.null()]);
 const condition = z.object({ field: fieldId, equals: scalar });
 
@@ -54,11 +57,14 @@ const condition = z.object({ field: fieldId, equals: scalar });
  */
 const fieldBaseShape = {
 	id: fieldId,
-	label: z.string().trim().min(1).max(100),
+	label: z.string().trim().min(1, "字段名称不能为空").max(100, "字段名称不能超过 100 字"),
 	required: z.boolean().default(false),
 	readOnly: z.boolean().default(false),
 	/** 单选 / 多选的候选值 */
-	options: z.array(z.string().trim().min(1).max(200)).max(100).optional(),
+	options: z
+		.array(z.string().trim().min(1, "选项不能为空").max(200, "选项不能超过 200 字"))
+		.max(100, "选项最多 100 个")
+		.optional(),
 	/** 条件必填:另一个字段等于某值时,这一项才必填 */
 	requiredWhen: condition.optional(),
 };
@@ -74,7 +80,9 @@ const taskReportFieldSchema = z.object({
 	type: z.enum(topFieldTypeValues),
 	/** 单选:是否允许填「空」。填报表单的下拉里因此多一个「（空）」项 */
 	allowEmpty: z.boolean().default(false),
-	defaultValue: z.union([scalar, z.array(z.string().max(200)).max(100)]).optional(),
+	defaultValue: z
+		.union([scalar, z.array(z.string().max(200, "默认值单项不能超过 200 字")).max(100, "默认值最多 100 项")])
+		.optional(),
 	/**
 	 * **数组类型**:元素对象的字段(至少 1 个,元素层不再允许数组)。
 	 * 填报时每个元素就是一个"小对象":页面给「添加」按钮,一次加一条。
@@ -86,12 +94,16 @@ export const taskReportSchema = z
 	.object({
 		id: fieldId,
 		kind: z.enum(["OBJECT", "TABLE", "EXCEL"]),
-		fields: z.array(taskReportFieldSchema).max(100),
+		fields: z.array(taskReportFieldSchema).max(100, "字段最多 100 个"),
 		excel: z
 			.object({
-				templateFileId: z.string().trim().min(1).max(36),
-				sheetName: z.string().trim().min(1).max(31),
-				dataStartRow: z.number().int().min(1).max(10000),
+				templateFileId: z.string().trim().min(1, "缺少工作簿文件").max(36),
+				sheetName: z.string().trim().min(1, "缺少工作表").max(31, "工作表名称不能超过 31 字"),
+				dataStartRow: z
+					.number()
+					.int("数据起始行必须为整数")
+					.min(1, "数据起始行不能小于 1")
+					.max(10000, "数据起始行不能超过 10000"),
 			})
 			.optional(),
 		rules: z
@@ -100,7 +112,7 @@ export const taskReportSchema = z
 					left: fieldId,
 					op: z.enum(["lte", "gte", "eq"]),
 					right: fieldId,
-					message: z.string().trim().min(1).max(200),
+					message: z.string().trim().min(1, "规则提示不能为空").max(200, "规则提示不能超过 200 字"),
 				}),
 			)
 			.max(50)
@@ -330,11 +342,7 @@ function invalidReason(field: ValueField, value: unknown): string | null {
 				? null
 				: "日期格式不正确";
 		case "datetime":
-			return typeof value === "string" &&
-				/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)?(?:Z|[+-]\d{2}:\d{2})$/.test(value) &&
-				!Number.isNaN(Date.parse(value))
-				? null
-				: "日期时间格式不正确";
+			return typeof value === "string" && isValidIsoDateTime(value) ? null : "日期时间格式不正确";
 		case "array": {
 			if (!Array.isArray(value) || value.length > MAX_ARRAY_ITEMS) return "数组格式无效";
 			const allowed = new Set((field.itemFields ?? []).map((item) => item.id));

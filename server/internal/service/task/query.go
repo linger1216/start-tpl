@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	dueSoonDuration   = 48 * time.Hour
+	dueSoonDuration   = 7 * 24 * time.Hour
 	userNameBatchSize = 200
 )
 
@@ -46,10 +46,9 @@ func List(ctx context.Context, userID string, filter ListFilter) (*ListResult, e
 		return nil, err
 	}
 	now := time.Now()
-	weekLater := now.Add(7 * 24 * time.Hour)
 	counts := make([]int, 3)
 	countQueries := []*gdb.Model{
-		base.Clone().WhereGTE(cols.DueAt, gtime.New(now)).WhereLT(cols.DueAt, gtime.New(weekLater)).WhereNull(cols.ClosedAt),
+		base.Clone().WhereGTE(cols.DueAt, gtime.New(now)).WhereLT(cols.DueAt, gtime.New(now.Add(dueSoonDuration))).WhereNull(cols.ClosedAt),
 		base.Clone().WhereLT(cols.DueAt, gtime.New(now)).WhereNull(cols.ClosedAt),
 		nil,
 	}
@@ -121,8 +120,8 @@ func listWhere(userID string, admin bool, filter ListFilter) (string, []any) {
 		args = append(args, filter.EndTime)
 	}
 	if keyword := strings.TrimSpace(filter.Keyword); keyword != "" {
-		parts = append(parts, "name LIKE ?")
-		args = append(args, "%"+keyword+"%")
+		parts = append(parts, "name LIKE ? ESCAPE '!'")
+		args = append(args, likeContains(keyword))
 	}
 	if filter.Pending {
 		parts = append(parts, "id IN (SELECT task_id FROM tc_action WHERE assignee_id = ? AND action_status = 'active' AND deleted_at IS NULL)")
@@ -148,6 +147,12 @@ func listWhere(userID string, admin bool, filter ListFilter) (string, []any) {
 		return "", nil
 	}
 	return strings.Join(parts, " AND "), args
+}
+
+// likeContains 把用户输入当字面字符串匹配，转义 LIKE 的 %、_ 与转义符 !。
+func likeContains(term string) string {
+	term = strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(term)
+	return "%" + term + "%"
 }
 
 // briefsOf 批量补全列表卡片所需的姓名、子任务数、待办动作与删除权限。

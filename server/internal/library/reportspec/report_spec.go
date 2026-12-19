@@ -232,6 +232,9 @@ func ValidateSchema(schema *Schema) error {
 				if target == item.Id || !itemIDs[target] {
 					return fmt.Errorf("元素字段的条件引用不存在")
 				}
+				if !isScalar(item.RequiredWhen.Equals) {
+					return fmt.Errorf("元素字段的条件值必须是字符串、数字、布尔或空")
+				}
 			}
 		} else if len(field.ItemFields) > 0 {
 			return fmt.Errorf("只有数组字段可以带元素字段")

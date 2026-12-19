@@ -112,7 +112,7 @@ func (c *Controller) GetReminderHistory(
 func (c *Controller) SendReminder(
 	ctx context.Context, req *v1.SendTaskReminderReq,
 ) (*v1.SendTaskReminderRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}

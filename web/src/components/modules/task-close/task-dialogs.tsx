@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { DepartmentUserSelect } from "#/components/modules/shared/department-user-select";
 import { AttachmentChips, TaskAttachmentAddButton } from "#/components/modules/task-close/task-content-attachments";
 import { Alert } from "#/components/ui/alert";
@@ -77,6 +77,7 @@ export function TaskAttachDialog({
 	onConfirm: () => void;
 	hasChildren: boolean;
 }) {
+	const [uploading, setUploading] = useState(false);
 	return (
 		<TaskActionDialog
 			open={open}
@@ -84,7 +85,7 @@ export function TaskAttachDialog({
 			title="附件"
 			description="选完即传;保存后随整棵树可见(父子任务都能看到)。"
 			pending={pending}
-			confirmDisabled={false}
+			confirmDisabled={uploading}
 			confirmText="保存"
 			pendingText="保存中…"
 			bodyClassName=""
@@ -102,7 +103,12 @@ export function TaskAttachDialog({
 							? "还没有附件。选完即传,保存只写一条轻量记录。"
 							: `共 ${value.length} / ${MAX_ATTACHMENTS} 个`}
 					</p>
-					<TaskAttachmentAddButton value={value} onChange={onChange} disabled={pending} />
+					<TaskAttachmentAddButton
+						value={value}
+						onChange={onChange}
+						onUploadingChange={setUploading}
+						disabled={pending}
+					/>
 				</div>
 				{value.length > 0 ? (
 					<AttachmentChips
@@ -203,7 +209,7 @@ export function TaskInitiateDialog({
 					: "征询不改状态、也不锁任务,只是请对方给个意见。"
 			}
 			pending={pending}
-			confirmDisabled={assignees.length === 0}
+			confirmDisabled={assignees.length === 0 || (mode === "approve" && targetOptions.length === 0)}
 			confirmText="发起"
 			pendingText="发起中…"
 			onConfirm={onConfirm}
@@ -233,7 +239,11 @@ export function TaskInitiateDialog({
 					<p className="text-xs text-muted-foreground">
 						{mode === "approve"
 							? "点选的人会按先后排成一串;选谁、谁先谁后都由你定。"
-							: "点选的人会按先后排成一串,先选的人先收到征询。"}
+							: consultMode === "parallel" && assignees.length > 1
+								? "点选的人会同时收到征询，全部回复后结束。"
+								: assignees.length > 1
+									? "点选的人会按先后排成一串,先选的人先收到征询。"
+									: "选中的成员会收到征询并回复。"}
 					</p>
 					{mode === "consult" ? orderHint : null}
 				</div>
@@ -258,7 +268,7 @@ export function TaskInitiateDialog({
 							</SelectContent>
 						</Select>
 						<p className="text-xs text-muted-foreground">
-							逐级:按顺序逐位处理,前一位回复后才轮到下一位;并行:同时送出,一位回复即结束。
+							逐级:按顺序逐位处理,前一位回复后才轮到下一位;并行:同时送出,全部回复后结束。
 						</p>
 					</div>
 				</DetailRow>
@@ -316,6 +326,7 @@ export function TaskRespondDialog({
 			<DetailRow label={approved ? "意见" : "原因"} align="center">
 				<Textarea
 					rows={3}
+					aria-label={approved ? "意见" : "原因"}
 					value={reason}
 					placeholder={approved ? "可写一句通过意见,留空也行…" : "说明为什么驳回…"}
 					onChange={(event) => onReasonChange(event.target.value)}

@@ -16,8 +16,8 @@ type ScopeTarget = { key: string; label: string };
 /**
  * 「带数下发」的数据范围编辑器(仅表格模板)。
  *
- * 导入 Excel 底表后,为每位执行人各划一条 `字段 = 值` 的等值范围。范围**可以重叠**:
- * 父任务读时组合,同一行最多出现两次,不会互相覆盖。未配范围的人默认拿到全部行。
+ * 导入 Excel 底表后,为每位执行人各划一条 `字段 = 值` 的等值范围。
+ * 多人下发时范围必须互不重叠且每人都有范围;单人任务可不限范围。
  */
 export function TaskScopeEditor({
 	rows,
@@ -183,7 +183,7 @@ export function TaskScopeEditor({
 						})}
 					</div>
 					<p className="text-xs text-muted-foreground">
-						未划范围的人默认拿到全部 {rows.length} 行;范围重叠不会互相覆盖,但同一行会显示两次。
+						多人下发时需为每位执行人设置互不重叠的数据范围;单人任务可不限范围。范围为空视为全部 {rows.length} 行。
 					</p>
 				</div>
 			) : null}

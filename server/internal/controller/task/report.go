@@ -131,7 +131,7 @@ func (c *Controller) GetTaskReport(
 func (c *Controller) SaveTaskReportDraft(
 	ctx context.Context, req *v1.SaveTaskReportDraftReq,
 ) (*v1.SaveTaskReportDraftRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func (c *Controller) SaveTaskReportDraft(
 func (c *Controller) SubmitTaskReport(
 	ctx context.Context, req *v1.SubmitTaskReportReq,
 ) (*v1.SubmitTaskReportRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}
@@ -163,7 +163,7 @@ func (c *Controller) SubmitTaskReport(
 func (c *Controller) SetTaskReportParentParticipation(
 	ctx context.Context, req *v1.SetTaskReportParentParticipationReq,
 ) (*v1.SetTaskReportParentParticipationRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}
@@ -178,7 +178,7 @@ func (c *Controller) SetTaskReportParentParticipation(
 func (c *Controller) ClearTaskReportParentDraft(
 	ctx context.Context, req *v1.ClearTaskReportParentDraftReq,
 ) (*v1.ClearTaskReportParentDraftRes, error) {
-	identity, err := guard.Identity(ctx)
+	identity, err := guard.Require(ctx, "sys:tc_task:edit")
 	if err != nil {
 		return nil, err
 	}
