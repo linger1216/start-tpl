@@ -1,5 +1,6 @@
 import { Button as ButtonPrimitive } from "@base-ui/react/button";
 import { cva, type VariantProps } from "class-variance-authority";
+import { Check, Loader2 } from "lucide-react";
 
 import { cn } from "#/lib/utils";
 
@@ -51,9 +52,35 @@ function Button({
 	className,
 	variant = "default",
 	size = "default",
+	loading = false,
+	success = false,
+	disabled,
+	children,
 	...props
-}: ButtonPrimitive.Props & VariantProps<typeof buttonVariants>) {
-	return <ButtonPrimitive data-slot="button" className={cn(buttonVariants({ variant, size, className }))} {...props} />;
+}: ButtonPrimitive.Props &
+	VariantProps<typeof buttonVariants> & {
+		/** 加载态:显示旋转圈并禁用重复点击(aria-busy) */
+		loading?: boolean;
+		/** 成功态:显示勾号并回弹,由调用方在异步完成后传入 */
+		success?: boolean;
+	}) {
+	return (
+		<ButtonPrimitive
+			data-slot="button"
+			data-state={loading ? "busy" : success ? "ok" : "idle"}
+			disabled={disabled || loading}
+			aria-busy={loading || undefined}
+			className={cn("ux u438", buttonVariants({ variant, size, className }))}
+			{...props}
+		>
+			{loading ? (
+				<Loader2 aria-hidden className="u438-spin size-4" />
+			) : success ? (
+				<Check aria-hidden className="u438-check size-4" />
+			) : null}
+			{children}
+		</ButtonPrimitive>
+	);
 }
 
 export { Button, buttonVariants };

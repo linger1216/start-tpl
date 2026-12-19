@@ -21,6 +21,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover
 import { SearchSelect } from "#/components/ui/search-select";
 import { Switch } from "#/components/ui/switch";
 import { Tag } from "#/components/ui/tag";
+import { useHasPerm } from "#/hooks/use-perms";
 import {
 	type DataMapping,
 	type DataMappingInput,
@@ -53,14 +54,14 @@ import { type DataEditorProps, DataResourcePage, DataStatus } from "./resource-p
 
 type StrategyPair = { target: string; from: string };
 type WritePair = { target: string; from: string[] };
-type StrategyDraft = { key: string; pairs: RuleRow<StrategyPair>[] };
+type StrategyDraft = { pairs: RuleRow<StrategyPair>[] };
 type WriteDraft = WritePair & {
 	writeMode: NonNullable<FieldMapping["writeMode"]>;
 	presence: NonNullable<FieldMapping["presence"]>;
 };
 
 const emptyStrategyPair = (): StrategyPair => ({ target: "", from: "" });
-const emptyStrategy = (): StrategyDraft => ({ key: "", pairs: [ruleRow(emptyStrategyPair())] });
+const emptyStrategy = (): StrategyDraft => ({ pairs: [ruleRow(emptyStrategyPair())] });
 const emptyWrite = (): WriteDraft => ({ target: "", from: [], writeMode: "update", presence: "any" });
 
 const CREATE_SUBJECT_FIELD = "__create_subject_field__";
@@ -100,9 +101,16 @@ function SubjectFieldDialog({
 		...dataApi.subjectTypes.save.mutationOptions(),
 		onSuccess: (updated) => {
 			const queryKey = dataApi.subjectTypes.all.queryOptions().queryKey;
-			queryClient.setQueryData<SubjectTypeSchema[]>(queryKey, (previous) =>
-				previous ? previous.map((item) => (item.type === updated.type ? updated : item)) : [updated],
-			);
+			// 查询缓存里存的是接口原始形状 { rows }, select 只在读取时展开;
+			// setQueryData 的回调拿到的是原始数据,不能直接当数组 map。
+			queryClient.setQueryData<{ rows: SubjectTypeSchema[] }>(queryKey, (previous) => {
+				const rows = previous?.rows ?? [];
+				return {
+					rows: rows.some((item) => item.type === updated.type)
+						? rows.map((item) => (item.type === updated.type ? updated : item))
+						: [...rows, updated],
+				};
+			});
 			void queryClient.invalidateQueries({ queryKey });
 			const added = updated.fields.at(-1);
 			if (added) onCreated(added);
@@ -275,6 +283,7 @@ const mappingModes = [
 ] as const;
 
 function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<DataMapping, DataMappingInput>) {
+	const canEditSubject = useHasPerm("sys:data_subject:edit");
 	const [basics, setBasics] = useState(() => ({
 		name: initial?.name ?? "",
 		pipelineId: initial?.pipelineId ?? "",
@@ -290,12 +299,9 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 	const [strategies, setStrategies] = useState<RuleRow<StrategyDraft>[]>(() =>
 		initial
 			? initial.mapping.matchStrategies.map((strategy) =>
-					ruleRow({
-						key: strategy.key,
-						pairs: Object.entries(strategy.match).map(([target, from]) => ruleRow({ target, from })),
-					}),
+					ruleRow({ pairs: Object.entries(strategy.match).map(([target, from]) => ruleRow({ target, from })) }),
 				)
-			: [ruleRow({ ...emptyStrategy(), key: "A" })],
+			: [ruleRow(emptyStrategy())],
 	);
 	const [writes, setWrites] = useState<RuleRow<WriteDraft>[]>(() =>
 		initial
@@ -352,11 +358,12 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 	const subjectFields = subjectTypes.find((item) => item.type === basics.targetSubjectType)?.fields ?? [];
 	const subjectFieldKeys = new Set(subjectFields.map((field) => field.key));
 	// 「主体字段」只列这类主体当前定义的字段 —— 不能拿数据源字段凑数,
-	// 否则用户会以为这些字段已经是主体的一部分。缺字段可在下拉里直接新建。
+	// 否则用户会以为这些字段已经是主体的一部分。有权限时可下拉直接新建。
 	const subjectOptions = subjectFields.map((field) => ({ value: field.key, label: field.label || field.key }));
-	const subjectSelectOptions = basics.targetSubjectType
-		? [...subjectOptions, { value: CREATE_SUBJECT_FIELD, label: "＋ 新建主体字段…" }]
-		: subjectOptions;
+	const subjectSelectOptions =
+		basics.targetSubjectType && canEditSubject
+			? [...subjectOptions, { value: CREATE_SUBJECT_FIELD, label: "＋ 新建主体字段…" }]
+			: subjectOptions;
 
 	function subjectFieldPrefill(froms: string[]): FieldPrefill {
 		const label = froms
@@ -365,7 +372,9 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			.join(" + ");
 		const type: ValueType =
 			froms.length === 1
-				? asValueType(dataFieldTypes.get(froms[0]))
+				? arrayFieldKeys.has(froms[0])
+					? "array"
+					: asValueType(dataFieldTypes.get(froms[0]))
 				: froms.length > 1 && froms.every((key) => dataFieldTypes.get(key) === "number")
 					? "number"
 					: "text";
@@ -374,7 +383,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 
 	function openFieldDialog(target: FieldDialogTarget, froms: string[]) {
 		const subjectType = subjectTypes.find((item) => item.type === basics.targetSubjectType);
-		if (!subjectType) return;
+		if (!subjectType || !canEditSubject) return;
 		setFieldDialog({ subjectType, prefill: subjectFieldPrefill(froms), target });
 	}
 
@@ -401,6 +410,22 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			),
 		);
 	}
+
+	// 任一关键输入变化都清掉上一次的预览结果/错误,避免旧统计对应新配置。
+	const previewKey = JSON.stringify([
+		basics.pipelineId,
+		basics.targetSubjectType,
+		basics.mode,
+		basics.onMissing,
+		strategies.map((item) => item.data),
+		writes.map((item) => item.data),
+	]);
+	const resetPreview = preview.reset;
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 任一映射输入变化都需要清掉上一次预览
+	useEffect(() => {
+		resetPreview();
+		setPreviewError("");
+	}, [previewKey, resetPreview]);
 
 	// 治理与目标主体都选好后,默认把数据源字段全部铺成写入行;同名的主体字段顺手对上。
 	const seededWrites = useRef(false);
@@ -508,12 +533,21 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 
 	function saveMapping() {
 		const name = requiredText(basics.name, "名称");
-		onSave({ ...basics, ...buildMapping(), name });
+		if (!basics.pipelineId) throw new Error("请选择治理 Pipeline");
+		const built = buildMapping();
+		onSave({
+			name,
+			pipelineId: basics.pipelineId,
+			targetSubjectType: built.targetSubjectType,
+			mapping: built.mapping,
+			status: basics.status,
+		});
 	}
 
 	/** 预览不落库:有原始数据就按治理后的前 100 行试跑一遍。 */
 	function previewMapping() {
 		setPreviewError("");
+		preview.reset();
 		try {
 			preview.mutate({ ...buildMapping(), limit: 100 });
 		} catch (error) {
@@ -603,7 +637,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 								写入 {preview.data.changes} 个字段
 								{preview.data.links ? ` · 建立关联 ${preview.data.links} 条` : ""}
 							</p>
-							{preview.data.issueCounts.map((issue) => (
+							{(preview.data.issueCounts ?? []).map((issue) => (
 								<p key={issue.code} className="text-muted-foreground">
 									{issue.message} × {issue.count}
 								</p>
@@ -619,14 +653,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 								按顺序尝试，命中即止。同一策略内条件要同时满足；标量按相等匹配，数组自动判断归属/包含/任意相等。
 							</p>
 						</div>
-						<ActionButton
-							onClick={() =>
-								setStrategies([
-									...strategies,
-									ruleRow({ ...emptyStrategy(), key: String.fromCharCode(65 + strategies.length) }),
-								])
-							}
-						>
+						<ActionButton onClick={() => setStrategies([...strategies, ruleRow(emptyStrategy())])}>
 							新增策略
 						</ActionButton>
 					</div>
@@ -724,7 +751,11 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 					<RuleGrid
 						label="写入档案"
 						itemLabel="写入字段"
-						hint="数据源字段可多选：目标为数字类型时自动加和，其他类型按选择顺序拼接；字段不够时可在下拉里新建主体字段。"
+						hint={
+							canEditSubject
+								? "数据源字段可多选：目标为数字类型时自动加和，其他类型按选择顺序拼接；字段不够时可在下拉里新建主体字段。"
+								: "数据源字段可多选：目标为数字类型时自动加和，其他类型按选择顺序拼接。"
+						}
 						template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_8rem_8.5rem_1.5rem]"
 						header={["数据源字段", "写入字段", "写入方式", "存在方式"]}
 						rows={writes}

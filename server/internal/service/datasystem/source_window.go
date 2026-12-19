@@ -86,11 +86,6 @@ func fetchHTTP(ctx context.Context, source Source, win *timeWindow) ([]windowRow
 	}
 	rows := make([]windowRow, 0)
 	issues := make([]Issue, 0)
-	// 接口返回里的属性名就是业务键(field.Key);Label 只是给人看的中文名,不能拿去查 JSON。
-	fields := make([]SourceField, len(source.Config.Fields))
-	for index, field := range source.Config.Fields {
-		fields[index] = SourceField{Key: field.Key, Label: field.Key}
-	}
 	// 首轮全量时按配置的起点圈一段固定范围;没配就不带时间参数,由对方默认。
 	requestWin := win
 	if requestWin == nil {
@@ -108,7 +103,7 @@ func fetchHTTP(ctx context.Context, source Source, win *timeWindow) ([]windowRow
 				issues = append(issues, Issue{Code: "row_limit", Message: fmt.Sprintf("单次最多取 %d 行,其余已忽略", maxHTTPRows)})
 				return rows, true, issues, nil
 			}
-			cells, problem := projectRecord(record, fields)
+			cells, problem := projectRecord(record, source.Config.Fields)
 			if problem != "" {
 				issues = append(issues, Issue{Code: "invalid_row", Message: problem, Row: index + 1})
 				continue
@@ -121,8 +116,8 @@ func fetchHTTP(ctx context.Context, source Source, win *timeWindow) ([]windowRow
 					issues = append(issues, Issue{Code: "invalid_row", Message: fmt.Sprintf("时间列「%s」无法解析,该行已跳过", config.WindowColumn), Row: index + 1})
 					continue
 				}
-				key, ok := recordKey(record, config.KeyColumn)
-				if !ok && win != nil {
+				key, keyOK := recordKey(record, config.KeyColumn)
+				if !keyOK {
 					issues = append(issues, Issue{Code: "invalid_row", Message: fmt.Sprintf("唯一列「%s」为空,该行已跳过", config.KeyColumn), Row: index + 1})
 					continue
 				}
@@ -212,7 +207,8 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 		}
 	}
 	rows := make([]windowRow, 0, len(records))
-	for _, record := range records {
+	issues := make([]Issue, 0)
+	for index, record := range records {
 		cells := make(map[string]string, len(source.Config.Fields))
 		for _, field := range source.Config.Fields {
 			text := strings.TrimSpace(record[strings.TrimSpace(field.Key)].String())
@@ -224,19 +220,25 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 		item := windowRow{Cells: cells}
 		if config.WindowMinutes > 0 {
 			at := record[windowColumn].GTime()
-			// 窗口里时间读不出来的行没法判断归属,跳过;首轮全量则保留,不能因此丢数据。
+			// 窗口里时间读不出来的行没法判断归属,跳过;首轮全量则保留时间,不能因此丢数据。
 			if at == nil {
 				if win != nil {
+					issues = append(issues, Issue{Code: "invalid_row", Message: fmt.Sprintf("时间列「%s」无法解析,该行已跳过", windowColumn), Row: index + 1})
 					continue
 				}
 			} else {
 				item.At = at.Time
 			}
-			item.Key = strings.TrimSpace(record[keyColumn].String())
+			key := strings.TrimSpace(record[keyColumn].String())
+			if key == "" {
+				issues = append(issues, Issue{Code: "invalid_row", Message: fmt.Sprintf("唯一列「%s」为空,该行已跳过", keyColumn), Row: index + 1})
+				continue
+			}
+			item.Key = key
 		}
 		rows = append(rows, item)
 	}
-	return rows, false, nil, nil
+	return rows, false, issues, nil
 }
 
 // requestHTTPPage 发一次取数请求。page 为 0 表示不加分页参数;win 非空时带上窗口起止。

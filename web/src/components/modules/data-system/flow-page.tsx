@@ -1,16 +1,20 @@
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "@tanstack/react-router";
 import type { LucideIcon } from "lucide-react";
-import { ChevronRight, Database, FolderOpen, GitMerge, Table2, Workflow } from "lucide-react";
+import { ChevronRight, Database, FolderOpen, GitMerge, Loader2, Play, Table2, Workflow } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { StatCards } from "#/components/modules/shared/stat-cards";
+import { ActionIconButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { Card } from "#/components/ui/card";
 import { RefreshButton } from "#/components/ui/refresh-button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Spinner } from "#/components/ui/spinner";
 import { Tag } from "#/components/ui/tag";
+import { useHasPerm } from "#/hooks/use-perms";
 import { dataApi } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import {
@@ -34,9 +38,9 @@ const STAGE_ICONS: Record<FlowStage, LucideIcon> = {
 };
 
 /**
- * 数据流程 —— 从原始行到主体档案的横向传递带。
+ * 数据流程 —— 数据建档的横向传递带。
  *
- * 数据源同步只更新原始数据,不触发数据治理与数据映射;
+ * 数据建档本身不产生新内容,只是「读原始行 → 治理 → 映射 → 写档案」这条输送带;
  * 每条链路一行,一眼看出断在哪一段:断点用虚线 + 未配置占位,点节点直达对应页面详情。
  */
 export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
@@ -78,9 +82,13 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 	const typeLabels = subjectTypeQuery.data ?? [];
 	const labelOf = (type: string) => typeLabels.find((item) => item.type === type)?.label || type;
 
-	const errors = [sources, pipelines, mappings, subjectCounts, subjectTypeQuery]
-		.filter((query) => query.isError)
-		.map((query) => toApiError(query.error).message);
+	const errors = Array.from(
+		new Set(
+			[sources, pipelines, mappings, subjectCounts, subjectTypeQuery, ...rawQueries]
+				.filter((query) => query.isError)
+				.map((query) => toApiError(query.error).message),
+		),
+	);
 	const busy = [sources, pipelines, mappings, subjectCounts, subjectTypeQuery, ...rawQueries].some(
 		(query) => query.isFetching,
 	);
@@ -94,7 +102,7 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 		<PageFrame>
 			<PageHeader
 				title="数据流程"
-				description="从原始行到主体档案的链路:数据源同步只更新原始数据,不触发数据治理与数据映射。每条链路一行,断在哪一段一眼可见,点节点直达对应页面。"
+				description="数据建档是一条输送带:读原始行 → 数据治理 → 数据映射 → 写入主体档案。每条链路一行,断在哪一段一眼可见,点节点直达对应页面。"
 				actions={
 					<div className="flex flex-wrap items-center gap-2">
 						{/* 按主体类型看链路:只看「人」时,房屋/案件那几条链就收起来。 */}
@@ -113,7 +121,7 @@ export function DataFlowPage({ subjectType = "" }: { subjectType?: string }) {
 								<SelectItem value="">全部主体类型</SelectItem>
 								{subjectTypes.map((item) => (
 									<SelectItem key={item.type} value={item.type}>
-										{item.type} · {item.subjects} 条档案
+										{labelOf(item.type)} · {item.subjects} 条档案
 									</SelectItem>
 								))}
 							</SelectContent>
@@ -216,8 +224,28 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 	const { source, pipeline } = group[0];
 	const lead = group.find((chain) => !chain.breakAt);
 	const connected = group.length > 0 && group.some((chain) => chain.mapping);
+	const canSync = useHasPerm("sys:data_source:sync");
 	// 运行状态放在整张卡上:同一数据源的几条映射共用一轮同步,进度也只该出现一份。
 	const runState = useSourceRun(source.id);
+	const runAction = (chain: FlowChain) => {
+		if (!canSync || !chain.mapping) return undefined;
+		const disabledReason =
+			source.status !== 1
+				? "数据源已停用"
+				: pipeline?.status !== 1
+					? "数据治理已停用"
+					: chain.mapping.status !== 1
+						? "数据映射已停用"
+						: undefined;
+		return (
+			<ChainRunButton
+				state={runState}
+				mappingId={chain.mapping.id}
+				disabled={Boolean(disabledReason)}
+				disabledReason={disabledReason}
+			/>
+		);
+	};
 
 	return (
 		<Card size="sm" className="gap-0">
@@ -234,7 +262,9 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 						链路完整
 					</Tag>
 				) : (
-					<span className="shrink-0 text-xs text-muted-foreground">{breakHint(group[0])}</span>
+					<span className="shrink-0 text-xs text-muted-foreground">
+						{breakHint(group[0], group[0].mapping ? labelOf(group[0].mapping.targetSubjectType) : undefined)}
+					</span>
 				)}
 			</div>
 			{runState.run ? (
@@ -342,6 +372,7 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 										header={index === 0}
 										to="/data-system/subjects"
 										open={chain.subjectId}
+										action={runAction(chain)}
 									/>
 								) : chain.subjectCount > 0 ? (
 									<StageCell
@@ -350,8 +381,9 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 										detail={`${chain.subjectCount} 条档案`}
 										header={index === 0}
 										to="/data-system/subjects"
-										open={labelOf(chain.mapping.targetSubjectType)}
+										open={chain.mapping.targetSubjectType}
 										param="subjectType"
+										action={runAction(chain)}
 									/>
 								) : (
 									<StageCell
@@ -360,8 +392,9 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 										detail="还没有档案，点这里新建"
 										header={index === 0}
 										to="/data-system/subjects"
-										create={labelOf(chain.mapping.targetSubjectType)}
+										create={chain.mapping.targetSubjectType}
 										createParam="createType"
+										action={runAction(chain)}
 									/>
 								)}
 							</div>
@@ -373,16 +406,95 @@ function ChainCard({ group, labelOf }: { group: FlowChain[]; labelOf: (type: str
 	);
 }
 
-/** 一个数据源最近一轮原始数据同步;运行中时自动轮询。 */
+/** 一个数据源的一轮同步:按钮、轮询和进度条共用同一条 run。 */
 function useSourceRun(sourceId: string) {
+	const client = useQueryClient();
+	const [runId, setRunId] = useState("");
+	const [requestedAt, setRequestedAt] = useState(0);
+	const request = useMutation({
+		...dataApi.syncRuns.request.mutationOptions(),
+		onSuccess: (run) => {
+			setRunId(run.id);
+			setRequestedAt(Date.now());
+			toast.message("已开始运行，跑完会在这里提示");
+			// 同一查询 key 不会因为 runId 变化自动重取:必须主动失效,否则新 run 永远停在旧结果上。
+			void client.invalidateQueries({ queryKey: dataApi.syncRuns.list.queryOptions(sourceId, 1, 1).queryKey });
+		},
+		onError: (error) => toast.error(toApiError(error).message),
+	});
+	// 排队中的任务不阻塞页面:盯着这条 run 的状态,结束时报出结果。
+	// 不只在本次点击后查:刷新页面时也要能看见别的会话正在跑的进度。
 	const latest = useQuery({
 		...dataApi.syncRuns.list.queryOptions(sourceId, 1, 1),
 		refetchInterval: (query) => {
+			if (runId) return 1500;
 			const current = query.state.data?.rows?.[0];
 			return current && (current.runStatus === "pending" || current.runStatus === "running") ? 1500 : false;
 		},
 	});
-	return { run: latest.data?.rows?.[0] };
+	const latestRun = latest.data?.rows?.[0];
+	const activeRun =
+		latestRun && (latestRun.runStatus === "pending" || latestRun.runStatus === "running") ? latestRun : undefined;
+	const run = runId ? (latestRun?.id === runId ? latestRun : undefined) : (activeRun ?? latestRun);
+	useEffect(() => {
+		if (!runId) return;
+		// 请求后的列表已刷新，但最新一条不是本次 run：被更新的运行挤掉时停止轮询，避免永久运行中。
+		if (
+			latest.isSuccess &&
+			!latest.isFetching &&
+			requestedAt > 0 &&
+			latest.dataUpdatedAt >= requestedAt &&
+			latestRun?.id !== runId
+		) {
+			setRunId("");
+			setRequestedAt(0);
+			return;
+		}
+		if (!run || run.id !== runId) return;
+		if (run.runStatus !== "success" && run.runStatus !== "failed") return;
+		setRunId("");
+		setRequestedAt(0);
+		if (run.runStatus === "success") {
+			toast.success(
+				`运行完成 · 读取 ${run.fetchedRows} 行 · 更新 ${run.updatedSubjects} 份档案${run.createdSubjects ? ` · 新建 ${run.createdSubjects} 份` : ""} / ${run.updatedFields} 个字段${run.skippedFields ? ` · 跳过 ${run.skippedFields} 个` : ""}`,
+			);
+		} else {
+			toast.error(`运行失败：${run.error || "未知错误"}`);
+		}
+		// 跑完刷新整条输送带的计数,卡片上的「原始行 / 档案数」跟着变。
+		void client.invalidateQueries({ queryKey: ["data-system"] });
+	}, [run, runId, requestedAt, latestRun, latest.isSuccess, latest.isFetching, latest.dataUpdatedAt, client]);
+	return {
+		run,
+		running: Boolean(runId) || Boolean(activeRun),
+		request,
+		start: (mappingId?: string) => request.mutate({ sourceId, mappingId }),
+	};
+}
+
+type SourceRunState = ReturnType<typeof useSourceRun>;
+
+/** 运行按钮只负责触发;进度由卡片统一显示。 */
+function ChainRunButton({
+	state,
+	mappingId,
+	disabled = false,
+	disabledReason,
+}: {
+	state: SourceRunState;
+	mappingId: string;
+	disabled?: boolean;
+	disabledReason?: string;
+}) {
+	return (
+		<ActionIconButton
+			label={disabled ? (disabledReason ?? "暂不可运行") : state.running ? "正在运行…" : "运行这条链路"}
+			disabled={disabled || state.request.isPending || state.running}
+			onClick={() => state.start(mappingId)}
+		>
+			{state.running ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />}
+		</ActionIconButton>
+	);
 }
 
 type StageSpec = {
@@ -403,6 +515,8 @@ type StageSpec = {
 	createParam?: "create" | "createType";
 	/** 分叉里只有第一行画列名 —— 下面的分支共用同一个表头。 */
 	header?: boolean;
+	/** 格子右下角的动作按钮(如「运行这条链路」),不放进链接里。 */
+	action?: ReactNode;
 };
 
 function StageCell(props: StageSpec) {
@@ -442,10 +556,16 @@ function StageCell(props: StageSpec) {
 						{body}
 					</div>
 				) : (
-					<Link to={props.to} search={search} className={props.open ? nodeClass : `${nodeClass} border-dashed`}>
+					<Link
+						to={props.to}
+						search={search}
+						className={`${props.open ? nodeClass : `${nodeClass} border-dashed`} ${props.action ? "pr-8" : ""}`}
+					>
 						{body}
 					</Link>
 				)}
+				{/* 动作按钮压在格子右上角,不占布局宽度。 */}
+				{props.action ? <span className="absolute top-1 right-1">{props.action}</span> : null}
 			</div>
 		</div>
 	);

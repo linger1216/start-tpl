@@ -22,6 +22,18 @@ export const RANDOM_PALETTE = [
 	"bg-hue-orange-soft text-hue-orange-fg",
 ] as const;
 
+/** 8 个低饱和色相的 CSS 变量 —— 供以 `--c` 驱动着色的作用域组件(TagInput 等)使用 */
+export const TAG_HUE_TOKENS = [
+	"var(--hue-violet)",
+	"var(--hue-amber)",
+	"var(--hue-emerald)",
+	"var(--hue-blue)",
+	"var(--hue-rose)",
+	"var(--hue-teal)",
+	"var(--hue-sky)",
+	"var(--hue-orange)",
+] as const;
+
 /** 按 key 稳定哈希(31 进制)取下标 —— SSR 水合一致 + 重渲染不跳色 */
 export function stableIndex(key: string, length: number): number {
 	let h = 0;

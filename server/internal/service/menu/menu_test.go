@@ -154,3 +154,66 @@ func randomHex(n int) string {
 	_, _ = rand.Read(buf)
 	return hex.EncodeToString(buf)
 }
+
+func TestReorderRootMenusWithEmptyParentID(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if cfg.DatabaseURL == "" {
+		t.Skip("未配置 DATABASE_URL,跳过菜单集成测试")
+	}
+	if err = config.ApplyDB(cfg.DatabaseURL); err != nil {
+		t.Fatalf("ApplyDB: %v", err)
+	}
+	ctx := gctx.New()
+	cols := dao.SysMenu.Columns()
+	records, err := dao.SysMenu.Ctx(ctx).
+		WhereNull(cols.DeletedAt).
+		Where("(" + cols.ParentId + " IS NULL OR " + cols.ParentId + " = '')").
+		OrderAsc(cols.Sort).
+		All()
+	if err != nil {
+		t.Fatalf("查询根菜单: %v", err)
+	}
+	originalSorts := make(map[string]int, len(records)+1)
+	ordered := make([]string, 0, len(records)+1)
+	for _, record := range records {
+		id := record[cols.Id].String()
+		originalSorts[id] = record[cols.Sort].Int()
+		ordered = append(ordered, id)
+	}
+
+	suffix := randomHex(4)
+	temp, err := menusvc.Create(ctx, "", nil, "测试空父ID根菜单"+suffix, "/test-root-empty-"+suffix, nil, true, 1, nil)
+	if err != nil {
+		t.Fatalf("创建根菜单: %v", err)
+	}
+	if _, err = dao.SysMenu.Ctx(ctx).Where(cols.Id, temp.Id).Data("parent_id", "").Update(); err != nil {
+		t.Fatalf("写入空父 ID: %v", err)
+	}
+	originalSorts[temp.Id] = temp.Sort
+	t.Cleanup(func() {
+		_, _ = dao.SysMenu.Ctx(ctx).Where(cols.Id, temp.Id).Unscoped().Delete()
+		for id, sort := range originalSorts {
+			_, _ = dao.SysMenu.Ctx(ctx).Where(cols.Id, id).Data(cols.Sort, sort).Update()
+		}
+	})
+
+	// 模拟前端:接口把 NULL 和空串都归一成一级,重排列表里包含全部根菜单。
+	moved := append([]string{temp.Id}, ordered...)
+	updated, _, err := menusvc.Reorder(ctx, nil, moved)
+	if err != nil {
+		t.Fatalf("重排根菜单应成功,得到 %v", err)
+	}
+	if updated != len(moved) {
+		t.Fatalf("更新数量应为 %d,得到 %d", len(moved), updated)
+	}
+	row, err := dao.SysMenu.Ctx(ctx).Where(cols.Id, temp.Id).One()
+	if err != nil {
+		t.Fatalf("读取菜单: %v", err)
+	}
+	if row[cols.ParentId].String() != "" || row[cols.Sort].Int() != 0 {
+		t.Fatalf("空父 ID 根菜单应排到首位且保持父 ID,得到 parent=%q sort=%d", row[cols.ParentId].String(), row[cols.Sort].Int())
+	}
+}

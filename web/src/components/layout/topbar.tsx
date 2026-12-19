@@ -110,10 +110,16 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 	};
 
 	return (
-		<header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-border bg-background px-5">
+		<header className="relative z-20 flex h-14 shrink-0 items-center justify-between gap-4 px-5">
 			{/* ── 左:菜单 + 面包屑 ──────────────────────────────────────── */}
 			<div className="flex min-w-0 items-center gap-3">
-				<Button variant="ghost" size="icon" onClick={onToggle} aria-label="切换侧边栏" className="size-8">
+				<Button
+					variant="ghost"
+					size="icon"
+					onClick={onToggle}
+					aria-label="切换侧边栏"
+					className="size-8 rounded-[11px]"
+				>
 					<Menu className="size-4" />
 				</Button>
 				{/* key=pathname:换页时整条面包屑重挂载一次,播放一次进场而不是"原地改字" */}
@@ -148,7 +154,7 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 					size="sm"
 					aria-label="打开快捷键面板"
 					onClick={() => palette.setOpen(true)}
-					className="hidden md:inline-flex h-8 gap-2 rounded-md border border-border bg-muted/40 px-2.5 text-xs text-muted-foreground hover:bg-muted"
+					className="hidden md:inline-flex h-8 gap-2 rounded-[11px] border border-border bg-secondary px-2.5 text-xs text-muted-foreground hover:bg-secondary/70"
 				>
 					<Search className="size-3.5" />
 					<span>搜索</span>
@@ -161,7 +167,13 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 				<NotificationBell />
 
 				{/* 主题:切换时图标原地转着换出来(icon-swap 绑 key 重挂载) */}
-				<Button variant="ghost" size="icon" aria-label="切换主题" onClick={toggleTheme} className="size-8">
+				<Button
+					variant="ghost"
+					size="icon"
+					aria-label="切换主题"
+					onClick={toggleTheme}
+					className="size-8 rounded-[11px]"
+				>
 					<span key={theme} className="icon-swap flex">
 						{theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
 					</span>
@@ -174,7 +186,7 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 				<DropdownMenu>
 					<DropdownMenuTrigger
 						aria-label="用户菜单"
-						className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 outline-none transition-colors duration-150 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/40"
+						className="flex cursor-pointer items-center gap-2 rounded-[11px] px-1.5 py-1 outline-none transition-colors duration-150 hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring/40"
 					>
 						<Avatar name={user.name || user.email} size="md" aria-hidden />
 						<span className="hidden max-w-32 truncate text-sm sm:block">{user.name || user.email}</span>

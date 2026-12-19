@@ -1,5 +1,5 @@
 import { Check, ChevronDown, Search } from "lucide-react";
-import { type ReactNode, useMemo, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "#/components/ui/popover";
 import { Spinner } from "#/components/ui/spinner";
 import { cn } from "#/lib/utils";
@@ -63,9 +63,43 @@ export function SearchSelect<T extends string = string>({
 	const [open, setOpen] = useState(false);
 	const [query, setQuery] = useState("");
 	const [highlight, setHighlight] = useState(0);
+	const listRef = useRef<HTMLDivElement | null>(null);
+	const [pill, setPill] = useState<{ y: number; h: number } | null>(null);
+	const listboxId = useId();
 
 	const filtered = useOptionSearch(options, query);
 	const selected = options.find((o) => o.value === value);
+
+	// #429:高亮底板跟随键盘/悬停项位移;portal 内容晚于父级 effect 挂载,等一帧再量
+	useEffect(() => {
+		if (!open) {
+			setPill(null);
+			return;
+		}
+		let cancelled = false;
+		let frame = 0;
+		let tries = 0;
+		function measure() {
+			if (cancelled) return;
+			const list = listRef.current;
+			if (!list) {
+				if (tries++ < 10) frame = requestAnimationFrame(measure);
+				return;
+			}
+			const row = list.querySelector<HTMLElement>(`[data-index="${highlight}"]`);
+			if (!row) {
+				setPill(null);
+				return;
+			}
+			const next = { y: row.offsetTop, h: row.offsetHeight };
+			setPill((prev) => (prev && prev.y === next.y && prev.h === next.h ? prev : next));
+		}
+		frame = requestAnimationFrame(measure);
+		return () => {
+			cancelled = true;
+			cancelAnimationFrame(frame);
+		};
+	}, [open, highlight, filtered]);
 
 	function pick(v: T) {
 		onValueChange(v);
@@ -86,6 +120,12 @@ export function SearchSelect<T extends string = string>({
 			e.preventDefault();
 			const target = filtered[highlight];
 			if (target) pick(target.value);
+		} else if (e.key === "Home") {
+			e.preventDefault();
+			setHighlight(0);
+		} else if (e.key === "End") {
+			e.preventDefault();
+			setHighlight(filtered.length - 1);
 		}
 	}
 
@@ -104,6 +144,8 @@ export function SearchSelect<T extends string = string>({
 			<PopoverTrigger
 				data-slot="search-select-trigger"
 				aria-label={label}
+				aria-haspopup="listbox"
+				aria-expanded={open}
 				disabled={disabled}
 				aria-disabled={disabled}
 				title={triggerIcon ? label : undefined}
@@ -142,7 +184,7 @@ export function SearchSelect<T extends string = string>({
 			<PopoverContent
 				align={align}
 				className={cn(
-					"flex flex-col overflow-hidden p-0",
+					"ux u429 flex flex-col overflow-hidden p-0",
 					triggerIcon ? "w-72 max-w-[calc(100vw-2rem)]" : "w-(--anchor-width)",
 				)}
 				style={{ maxHeight: 288 }}
@@ -157,6 +199,9 @@ export function SearchSelect<T extends string = string>({
 					<input
 						// biome-ignore lint/a11y/noAutofocus: 打开浮层的目的就是搜索,不自动聚焦等于多一次点击
 						autoFocus
+						aria-label={label ? `搜索${label}` : "搜索选项"}
+						aria-controls={listboxId}
+						aria-activedescendant={filtered.length > 0 ? `${listboxId}-opt-${highlight}` : undefined}
 						value={query}
 						onChange={(e) => {
 							setQuery(e.target.value);
@@ -168,32 +213,56 @@ export function SearchSelect<T extends string = string>({
 					/>
 				</div>
 
-				<div className="min-h-0 flex-1 overflow-y-auto p-2.5 pt-1">
+				<div
+					ref={listRef}
+					id={listboxId}
+					role="listbox"
+					aria-label={label ?? "选项"}
+					className="relative min-h-0 flex-1 overflow-y-auto p-2.5 pt-1"
+				>
 					{filtered.length === 0 ? (
 						<div className="px-2.5 py-2 text-xs text-muted-foreground">{emptyText}</div>
 					) : (
-						filtered.map((o, i) => {
-							const active = o.value === value;
-							const highlighted = i === highlight;
-							return (
-								<button
-									key={o.value}
-									type="button"
-									role="option"
-									aria-selected={active}
-									onClick={() => pick(o.value)}
-									onMouseEnter={() => setHighlight(i)}
-									className={cn(
-										"flex w-full items-center gap-1 rounded-md px-1.5 py-1.5 text-left text-sm text-foreground transition-colors",
-										highlighted && "bg-muted",
-										active && "font-medium",
-									)}
-								>
-									<span className="flex-1 truncate">{o.label}</span>
-									{active && <Check className="size-3.5 shrink-0" />}
-								</button>
-							);
-						})
+						<>
+							{pill ? (
+								<span
+									aria-hidden="true"
+									className="u429-pill"
+									style={
+										{
+											"--py": `${pill.y}px`,
+											"--ph": `${pill.h}px`,
+											"--po": 1,
+										} as CSSProperties
+									}
+								/>
+							) : null}
+							{filtered.map((o, i) => {
+								const active = o.value === value;
+								const highlighted = i === highlight;
+								return (
+									<button
+										key={o.value}
+										id={`${listboxId}-opt-${i}`}
+										data-index={i}
+										type="button"
+										role="option"
+										aria-selected={active}
+										onClick={() => pick(o.value)}
+										onMouseEnter={() => setHighlight(i)}
+										style={{ "--i": i } as CSSProperties}
+										className={cn(
+											"u429-row flex w-full items-center gap-1 rounded-md px-1.5 py-1.5 text-left text-sm text-foreground transition-colors",
+											highlighted && "text-foreground",
+											active && "font-medium",
+										)}
+									>
+										<span className="flex-1 truncate">{o.label}</span>
+										{active && <Check aria-hidden="true" className="u429-check size-3.5 shrink-0" />}
+									</button>
+								);
+							})}
+						</>
 					)}
 				</div>
 			</PopoverContent>

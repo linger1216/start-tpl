@@ -73,7 +73,8 @@ export function inPlaceEnabled(draft: StepDraft, operatorMap: Map<string, Operat
 /** 原地修改生效时,每个输出槽都写回源字段键。 */
 export function normalizeDraft(draft: StepDraft, operatorMap: Map<string, OperatorDef>): StepDraft {
 	if (!inPlaceEnabled(draft, operatorMap)) return draft;
-	const outputs = Object.fromEntries(Object.keys(draft.outputs).map((slot) => [slot, draft.field]));
+	const last = operatorMap.get(draft.ops.at(-1)?.operatorId ?? "");
+	const outputs = Object.fromEntries((last?.outputs ?? []).map((slot) => [slot.key, draft.field]));
 	return { ...draft, outputs };
 }
 

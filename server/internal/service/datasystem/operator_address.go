@@ -63,9 +63,25 @@ func addressOperators() []OperatorDef {
 		Outputs: addressElementSlots,
 		Samples: []map[string]string{{"value": "闵行区七宝镇七宝华庭14栋17102室"}},
 		Run: func(inputs, _ map[string]string) (map[string]string, error) {
-			return standardizeAddress(strings.TrimSpace(inputs["value"]))
+			address := strings.TrimSpace(inputs["value"])
+			outputs, err := standardizeAddress(address)
+			// 标准地址服务不可用或解析失败时至少保留原始地址,
+			// 否则整组地址输出会被清空,档案地址看起来像从来没写过。
+			return addressOutputsWithFallback(address, outputs, err), nil
 		},
 	}}
+}
+
+// addressOutputsWithFallback 在标准化失败时把原始地址作为标准地址输出,
+// 保证治理链仍能把用户已经填写的地址写进档案。
+func addressOutputsWithFallback(address string, outputs map[string]string, err error) map[string]string {
+	if address == "" {
+		return nil
+	}
+	if err != nil || strings.TrimSpace(outputs["std"]) == "" {
+		return map[string]string{"std": address}
+	}
+	return outputs
 }
 
 // standardizeAddress 调标准地址库的 tRPC 接口。

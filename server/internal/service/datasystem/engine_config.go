@@ -13,9 +13,15 @@ func ValidateSource(sourceType string, config SourceConfig) error {
 	if err := validateSourceFields(config); err != nil {
 		return err
 	}
-	// 配置块要跟对接方式对上:接口源带着 Excel 参数只会在同步时才暴露。
+	// 配置块要跟对接方式对上:多余配置块只会在同步时才暴露。
 	if config.Excel != nil && sourceType != SourceTypeExcel {
 		return fmt.Errorf("只有 Excel 数据源可以配置工作表读取参数")
+	}
+	if config.HTTP != nil && sourceType != SourceTypeHTTP {
+		return fmt.Errorf("只有接口数据源可以配置接口读取参数")
+	}
+	if config.Database != nil && sourceType != SourceTypeDatabase {
+		return fmt.Errorf("只有数据库数据源可以配置数据库连接参数")
 	}
 	switch sourceType {
 	case SourceTypeHTTP:

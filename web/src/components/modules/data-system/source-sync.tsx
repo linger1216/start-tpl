@@ -188,7 +188,7 @@ export function SourceSyncPanel({
 			<p className="text-xs text-muted-foreground">
 				{excel
 					? "Excel 数据源由人工导入工作簿，不参与自动同步。"
-					: `「${sourceName}」的同步会按配置全量或增量更新原始数据，不触发数据治理与数据映射。`}
+					: `「${sourceName}」的同步会按配置全量或增量更新原始数据，并执行已启用的数据治理与数据映射。`}
 			</p>
 		</section>
 	);

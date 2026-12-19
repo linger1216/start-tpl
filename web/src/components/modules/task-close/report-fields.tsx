@@ -1,4 +1,4 @@
-import { Plus, X } from "lucide-react";
+import { Loader2, Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { ArrayReportTable } from "#/components/modules/task-close/array-report-table";
 import {
@@ -300,11 +300,7 @@ function ReportAttachmentField({
 						disabled={uploading || ids.length >= MAX_ATTACHMENTS}
 						onClick={() => inputRef.current?.click()}
 					>
-						{uploading ? (
-							<span className="size-3.5 animate-pulse rounded-full bg-primary/60" />
-						) : (
-							<Plus className="size-4" />
-						)}
+						{uploading ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-4" />}
 					</Button>
 					<input
 						ref={inputRef}

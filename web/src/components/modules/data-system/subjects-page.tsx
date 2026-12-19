@@ -27,6 +27,7 @@ import { DetailRow } from "#/components/ui/detail-row";
 import { Input } from "#/components/ui/input";
 import { Switch } from "#/components/ui/switch";
 import { Tag } from "#/components/ui/tag";
+import { Textarea } from "#/components/ui/textarea";
 import { useHasPerm } from "#/hooks/use-perms";
 import {
 	type DataSubject,
@@ -41,6 +42,7 @@ import {
 import { toApiError } from "#/lib/api/error";
 import { maskValue } from "#/lib/mask";
 import { pinyinKey } from "#/lib/pinyin-key";
+import { arrayItemText, parseArrayCell } from "./array-cell";
 import { CatalogCard } from "./catalog-card";
 import {
 	DataEditorDialog,
@@ -53,6 +55,7 @@ import {
 	valueTypeOptions,
 } from "./editor-kit";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
+import { SubjectFieldFilterBar } from "./subject-field-filters";
 
 /** 已有档案的主体类型,新建时从里面挑;类型的中文名取自服务端汇总。 */
 function useSubjectTypes() {
@@ -96,33 +99,61 @@ const emptyAttribute = (): AttributeDraft => ({
 function attributeValue(label: string, type: SubjectAttribute["type"], text: string): FieldValue {
 	const trimmed = text.trim();
 	if (type === "number") {
-		if (!trimmed) return "";
+		if (!trimmed) return null;
 		const value = Number(trimmed);
 		if (!Number.isFinite(value)) throw new Error(`字段「${label}」的值必须是数字`);
 		return value;
 	}
-	if (type === "boolean") return text === "是";
-	if (type === "array") {
-		if (!trimmed) return [];
-		try {
-			const parsed: unknown = JSON.parse(trimmed);
-			if (!Array.isArray(parsed)) throw new Error("not array");
-			return parsed as FieldValue;
-		} catch {
-			throw new Error(`字段「${label}」的值必须是 JSON 数组`);
-		}
+	if (type === "boolean") {
+		if (!trimmed) return null;
+		if (trimmed === "是") return true;
+		if (trimmed === "否") return false;
+		return null;
 	}
+	if (type === "array") return arrayDraftLines(text);
 	if (type === "date") {
-		if (!trimmed) return "";
+		if (!trimmed) return null;
 		// 只写日期时补成当天零点:服务端的日期字段统一按 YYYY-MM-DD HH:MM:SS 存。
 		return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? `${trimmed} 00:00:00` : trimmed;
 	}
-	return text;
+	return trimmed ? text : null;
+}
+
+/** 数组编辑草稿按行拆分:一行一个值,空行忽略。 */
+function arrayDraftLines(text: string): string[] {
+	return text
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean);
+}
+
+/** 数组草稿按行还原;文本相同的旧元素保留原始 JSON 类型(数字、对象、布尔),新行按字符串处理。 */
+function arrayValueFromText(text: string, original: SubjectAttribute | undefined): FieldValue[] {
+	const lines = arrayDraftLines(text);
+	if (!original || original.type !== "array" || !Array.isArray(original.value)) return lines;
+	const originalItems = original.value as FieldValue[];
+	const used = originalItems.map(() => false);
+	return lines.map((line) => {
+		const index = originalItems.findIndex((item, itemIndex) => {
+			return !used[itemIndex] && arrayItemText(item) === line;
+		});
+		if (index >= 0) {
+			used[index] = true;
+			return originalItems[index];
+		}
+		return line;
+	});
 }
 
 /** 档案里的值转成编辑器里的文本。 */
 function attributeText(attr: SubjectAttribute | undefined): string {
 	if (!attr || attr.value === undefined || attr.value === null) return "";
+	if (attr.type === "array" && Array.isArray(attr.value)) {
+		return attr.value.map(arrayItemText).join("\n");
+	}
+	if (attr.type === "boolean") {
+		return attr.value === true ? "是" : attr.value === false ? "否" : "";
+	}
 	return typeof attr.value === "string" ? attr.value : JSON.stringify(attr.value);
 }
 
@@ -173,7 +204,16 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 				const row = byKey.get(field.key);
 				if (row) {
 					byKey.delete(field.key);
-					return { ...row, data: { ...row.data, inType: true, schema: field } };
+					return {
+						...row,
+						data: {
+							...row.data,
+							label: field.label || field.key,
+							type: field.type as SubjectAttribute["type"],
+							inType: true,
+							schema: field,
+						},
+					};
 				}
 				return ruleRow({
 					label: field.label || field.key,
@@ -199,65 +239,29 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 
 	function saveSubject() {
 		const subjectType = requiredText(basics.subjectType, "主体类型");
-		const defs = fields.map((row) => {
-			const label = requiredText(row.data.label, "显示名");
-			const key = row.data.key.trim() || pinyinKey(label);
-			return {
-				label,
-				key,
-				value: row.data.value,
-				type: row.data.type,
-				original: row.data.original,
-				inType: row.data.inType === true,
-				schema: row.data.schema,
-			};
-		});
-		uniqueText(
-			defs.map((def) => def.key),
-			"业务键",
-		);
 		const attrs = Object.fromEntries(
-			defs
-				.filter((def) => def.original || def.value !== "")
-				.map((def) => [
-					def.key,
+			fields
+				.filter((row) => row.data.original || row.data.value !== "")
+				.map((row) => [
+					row.data.key,
 					{
-						type: def.type,
-						label: def.label,
-						value: attributeValue(def.label, def.type, def.value),
+						type: row.data.type,
+						label: row.data.label,
+						value:
+							row.data.type === "array"
+								? arrayValueFromText(row.data.value, row.data.original)
+								: attributeValue(row.data.label, row.data.type, row.data.value),
 					} satisfies SubjectAttribute,
 				]),
 		);
-		const type = types.find((item) => item.type === subjectType);
-		const typeKeys = new Set((type?.fields ?? []).map((field) => field.key));
-		// 删掉类型字段只去掉定义,这份档案的值保留为扩展字段;扩展字段删掉才真的清值。
-		const removeAttrs = Object.keys(initial?.attrs ?? {}).filter((key) => !(key in attrs) && !typeKeys.has(key));
-		// 类型字段随档案一起保存:新增的字段进入清单列,删掉的字段也从类型里去掉。
-		// 类型定义还没读到时不要提交字段表,否则会把类型字段误删。
-		const typeLoaded = Boolean(type);
-		const typeFields = defs
-			.filter((def) => def.inType)
-			.map((def) => ({
-				key: def.key,
-				label: def.label,
-				type: def.type,
-				fixed: def.schema?.fixed ?? true,
-				masked: Boolean(def.schema?.masked),
-			}));
-		onSave({
-			...basics,
-			subjectType,
-			attrs,
-			...(typeLoaded ? { fields: typeFields } : {}),
-			...(removeAttrs.length ? { removeAttrs } : {}),
-		});
+		onSave({ ...basics, subjectType, attrs });
 	}
 
 	return (
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑主体档案" : "新建主体档案"}
-			description="所属类型与各字段的值。新增或删除字段会同时更新这类主体的字段定义。"
+			description="只维护这份档案的字段值；显示名、业务键、类型和字段增删请在主体类型里配置。"
 			onSubmit={saveSubject}
 		>
 			<DetailRow label="状态">
@@ -289,67 +293,85 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 					/>
 				)}
 			</DetailRow>
-			<RuleGrid
-				label="档案字段"
-				itemLabel="字段"
-				template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6rem_minmax(0,1.4fr)_1.5rem]"
-				header={["显示名", "业务键", "类型", "值"]}
-				hint="显示名用中文;业务键默认按显示名生成,可以改。新增或删除字段会同时改这类主体的字段定义,所有同类档案与清单列一起生效;其他档案里已有的历史值保留为扩展字段。"
-				rows={fields}
-				create={emptyAttribute}
-				onChange={setFields}
-				canRemove={() => true}
-				render={(field, set) => [
-					<Input
-						key="label"
-						aria-label="显示名"
-						value={field.label}
-						placeholder="如 手机号"
-						onChange={(event) => {
-							const label = event.target.value;
-							set({ ...field, label, ...(field.keyEdited ? {} : { key: pinyinKey(label.trim()) }) });
-						}}
-					/>,
-					<Input
-						key="key"
-						aria-label="业务键"
-						value={field.key}
-						placeholder="默认按显示名生成"
-						className="font-mono text-xs"
-						onChange={(event) => set({ ...field, key: event.target.value, keyEdited: true })}
-					/>,
-					<RuleSelect
-						key="type"
-						label="字段类型"
-						value={field.type}
-						options={valueTypeOptions}
-						disabled={field.original?.value !== undefined && field.original?.value !== ""}
-						onChange={(type) => set({ ...field, type: type as SubjectAttribute["type"] })}
-					/>,
-					field.type === "boolean" ? (
-						<RuleSelect
-							key="value"
-							label="字段值"
-							value={field.value}
-							options={[
-								{ value: "", label: "空" },
-								{ value: "是", label: "是" },
-								{ value: "否", label: "否" },
-							]}
-							onChange={(value) => set({ ...field, value })}
-						/>
-					) : (
-						<Input
-							key="value"
-							aria-label="字段值"
-							value={field.value}
-							inputMode={field.type === "number" ? "decimal" : undefined}
-							placeholder={field.type === "date" ? "YYYY-MM-DD HH:MM:SS" : "值"}
-							onChange={(event) => set({ ...field, value: event.target.value })}
-						/>
-					),
-				]}
-			/>
+			<section className="space-y-1">
+				<div>
+					<h3 className="text-sm font-medium">档案字段</h3>
+					<p className="text-xs text-muted-foreground">
+						这里只编辑当前档案的值；显示名、业务键和类型由主体类型统一维护。
+					</p>
+				</div>
+				{fields.length === 0 ? (
+					<p className="rounded-md border border-dashed border-border px-3 py-4 text-center text-sm text-muted-foreground">
+						{basics.subjectType
+							? "该类型还没有字段，请先在「基本信息」中编辑主体类型。"
+							: "选择主体类型后填写档案字段。"}
+					</p>
+				) : (
+					<div className="rounded-md border border-border px-3">
+						{fields.map((row) => {
+							const field = row.data;
+							const inputId = `data-subject-field-${field.key}`;
+							const isArray = field.type === "array";
+							// 字段类型从数组改成文本后，存量数组值要用多行文本原样呈现，避免单行输入框吞掉换行。
+							const legacyArrayText =
+								field.type === "text" && field.original?.type === "array" && Array.isArray(field.original.value);
+							const multiline = isArray || legacyArrayText;
+							const setValue = (value: string) =>
+								setFields((previous) =>
+									previous.map((item) => (item.id === row.id ? { ...item, data: { ...item.data, value } } : item)),
+								);
+							return (
+								<DetailRow
+									key={row.id}
+									label={field.label || field.key}
+									htmlFor={inputId}
+									align={multiline ? "start" : "center"}
+									hint={
+										isArray
+											? `每行保存为一个数组项，空行忽略 · ${arrayDraftLines(field.value).length} 项`
+											: legacyArrayText
+												? "字段类型已改为文本，这里保留原数组的逐行内容，保存后按文本写入"
+												: undefined
+									}
+									className="border-b border-border/60 last:border-b-0"
+								>
+									{multiline ? (
+										<Textarea
+											id={inputId}
+											className="max-h-48 min-h-16 resize-y overflow-y-auto"
+											rows={Math.min(Math.max(arrayDraftLines(field.value).length + 1, 2), 8)}
+											value={field.value}
+											placeholder={"一行一个值，例如：\n上海市闵行区…\n上海市闵行区…"}
+											onChange={(event) => setValue(event.target.value)}
+										/>
+									) : field.type === "boolean" ? (
+										<RuleSelect
+											id={inputId}
+											label={field.label || field.key}
+											value={field.value}
+											options={[
+												{ value: "", label: "空" },
+												{ value: "是", label: "是" },
+												{ value: "否", label: "否" },
+											]}
+											onChange={setValue}
+										/>
+									) : (
+										<Input
+											id={inputId}
+											aria-label={field.label || field.key}
+											value={field.value}
+											inputMode={field.type === "number" ? "decimal" : undefined}
+											placeholder={field.type === "date" ? "YYYY-MM-DD HH:MM:SS" : "未填写"}
+											onChange={(event) => setValue(event.target.value)}
+										/>
+									)}
+								</DetailRow>
+							);
+						})}
+					</div>
+				)}
+			</section>
 		</DataEditorDialog>
 	);
 }
@@ -368,6 +390,11 @@ export function DataSubjectsPage({
 	const { types, labelOf } = useSubjectTypes();
 	const canAdd = useHasPerm("sys:data_subject:add");
 	const [typesOpen, setTypesOpen] = useState(false);
+	const [filterState, setFilterState] = useState<{ subjectType?: string; json: string }>({
+		subjectType,
+		json: "",
+	});
+	const filterQuery = filterState.subjectType === subjectType ? filterState.json : "";
 	// 老链接用 `?open=` 打开弹窗,现在统一跳到档案详情页。
 	const opened = useRef<string | null>(null);
 	useEffect(() => {
@@ -431,6 +458,16 @@ export function DataSubjectsPage({
 				}}
 				onDetails={(row) => void navigate({ to: "/data-system/subjects/$id", params: { id: row.id } })}
 				onRowClick={(row) => void navigate({ to: "/data-system/subjects/$id", params: { id: row.id } })}
+				filters={filterQuery}
+				filterBar={
+					subjectType ? (
+						<SubjectFieldFilterBar
+							key={subjectType}
+							subjectType={subjectType}
+							onChange={(json) => setFilterState({ subjectType, json })}
+						/>
+					) : null
+				}
 				headerActions={
 					<>
 						<Button
@@ -483,6 +520,26 @@ function SubjectExportButton({
 	return <ExcelExportButton columns={columns} rows={[]} loadRows={loadRows} fileName={`${typeLabel}档案`} />;
 }
 
+/** 档案清单的数组单元格:列宽有限,只露第一个值,其余用 +N 标示。 */
+function SubjectArrayCell({ items, masked }: { items: unknown[]; masked?: boolean }) {
+	if (items.length === 0) return <span className="text-muted-foreground">—</span>;
+	const texts = items.map((item) => arrayItemText(item));
+	const shown = texts.map((text) => (masked ? maskValue(text) : text));
+	return (
+		<span className="flex min-w-0 items-center gap-1.5" title={shown.join("\n")}>
+			<span className="min-w-0 truncate">{shown[0]}</span>
+			{shown.length > 1 ? (
+				<span
+					className="shrink-0 rounded-full bg-secondary px-1.5 py-0.5 text-xs leading-none font-medium text-muted-foreground tabular-nums"
+					title={`还有 ${shown.length - 1} 项`}
+				>
+					+{shown.length - 1}
+				</span>
+			) : null}
+		</span>
+	);
+}
+
 /** 固定字段直接当清单列;值是 JSON 标量,这里只做展示。 */
 function fixedColumns(fields: SubjectFieldSchema[]) {
 	return fields
@@ -493,6 +550,10 @@ function fixedColumns(fields: SubjectFieldSchema[]) {
 			render: (row: DataSubject) => {
 				const value = row.attrs?.[field.key]?.value;
 				if (value === undefined || value === null || value === "") return "—";
+				if (field.type === "array") {
+					const items = Array.isArray(value) ? value : typeof value === "string" ? parseArrayCell(value) : null;
+					if (items) return <SubjectArrayCell items={items} masked={field.masked} />;
+				}
 				const text = String(value);
 				return field.masked ? maskValue(text) : text;
 			},
@@ -517,6 +578,8 @@ function SubjectTypeCards({
 	onOpen: (type: string) => void;
 }) {
 	const queryClient = useQueryClient();
+	const canEditType = useHasPerm("sys:data_subject:edit");
+	const canRemoveType = useHasPerm("sys:data_subject:remove");
 	const [editingType, setEditingType] = useState<SubjectTypeSchema | "new" | null>(null);
 	const [removing, setRemoving] = useState<{ type: SubjectTypeSchema; count: number } | null>(null);
 	const impactQuery = useQuery({
@@ -590,6 +653,8 @@ function SubjectTypeCards({
 						onOpen={() => onOpen(type.type)}
 						onRename={() => setEditingType(type)}
 						onRemove={(count) => setRemoving({ type, count })}
+						canEdit={canEditType}
+						canRemove={canRemoveType}
 					/>
 				))}
 			</div>
@@ -622,12 +687,16 @@ function SubjectTypeCard({
 	onOpen,
 	onRename,
 	onRemove,
+	canEdit,
+	canRemove,
 }: {
 	type: SubjectTypeSchema;
 	count: number;
 	onOpen: () => void;
 	onRename: () => void;
 	onRemove: (count: number) => void;
+	canEdit: boolean;
+	canRemove: boolean;
 }) {
 	const fields = type.fields ?? [];
 	const Icon = TYPE_ICONS[type.type] ?? FolderOpen;
@@ -653,17 +722,22 @@ function SubjectTypeCard({
 				{ label: "档案", value: `${count} 份` },
 			]}
 			footer={`共 ${count} 份档案`}
-			openLabel="查看清单"
 			onOpen={onOpen}
 			actions={
-				<>
-					<ActionIconButton label={`编辑${label}类型`} onClick={onRename}>
-						<Pencil className="size-3.5" />
-					</ActionIconButton>
-					<ActionIconButton label={`删除类型${label}`} tone="danger" onClick={() => onRemove(count)}>
-						<Trash2 className="size-3.5" />
-					</ActionIconButton>
-				</>
+				canEdit || canRemove ? (
+					<>
+						{canEdit ? (
+							<ActionIconButton label={`编辑${label}类型`} onClick={onRename}>
+								<Pencil className="size-3.5" />
+							</ActionIconButton>
+						) : null}
+						{canRemove ? (
+							<ActionIconButton label={`删除类型${label}`} tone="danger" onClick={() => onRemove(count)}>
+								<Trash2 className="size-3.5" />
+							</ActionIconButton>
+						) : null}
+					</>
+				) : undefined
 			}
 		/>
 	);
@@ -778,7 +852,6 @@ function SubjectTypeEditor({ type, onClose }: { type: SubjectTypeSchema | null; 
 						label="字段类型"
 						value={field.type}
 						options={valueTypeOptions}
-						disabled={field.original !== undefined}
 						onChange={(next) => {
 							if (next) set({ ...field, type: next });
 						}}

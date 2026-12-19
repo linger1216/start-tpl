@@ -115,7 +115,7 @@ function LoginPage() {
 
 	return (
 		<div className="grid min-h-screen place-items-center bg-background p-6">
-			<form onSubmit={submit} className="grid w-full max-w-sm gap-5 rounded-md border border-border bg-card p-8">
+			<form onSubmit={submit} className="grid w-full max-w-sm gap-5 rounded-card border border-border bg-card p-8">
 				<div className="grid gap-1">
 					<h1 className="font-heading text-2xl font-semibold">{APP_TITLE}</h1>
 					<p className="text-sm text-muted-foreground">使用邮箱和密码登录</p>

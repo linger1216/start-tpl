@@ -342,10 +342,7 @@ export function SettingsDataScopePreviewDialog({
 										<TableHeader>
 											<TableRow>
 												{rowColumns.map((column) => (
-													<TableHead
-														key={column}
-														className="h-8 bg-muted/60 px-2 font-mono text-xs text-muted-foreground"
-													>
+													<TableHead key={column} className="h-8 px-2 font-mono text-xs text-muted-foreground">
 														{column}
 													</TableHead>
 												))}

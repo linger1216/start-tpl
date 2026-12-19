@@ -644,7 +644,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 				{/* 右 检查器 —— 两块合成**一张面板**:内部用 inset 细线分组,不再每块各画一条虚线 */}
 				{!inspectorCollapsed ? (
 					<aside className="sticky top-18 self-start">
-						<div className="overflow-hidden rounded-xl border border-border bg-card">
+						<div className="overflow-hidden rounded-card border border-border bg-card">
 							{/* 参与人 —— 创建人 + 成员,所以不叫「成员」 */}
 							<TaskMembers
 								creatorId={task.creatorId}

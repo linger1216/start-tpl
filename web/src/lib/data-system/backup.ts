@@ -49,6 +49,7 @@ export type BackupMapping = {
 	mapping: {
 		/** 旧备份没有 mode,按复制字段处理。 */
 		mode?: "copy" | "link";
+		onMissing?: "skip" | "create";
 		matchStrategies: MatchStrategy[];
 		fieldMap: Record<string, FieldMapping>;
 	};
@@ -80,12 +81,16 @@ export function buildBackup(input: {
 	mappings: DataMapping[];
 	exportedAt?: string;
 }): GovernanceBackup {
-	const sourceNames = new Map(input.sources.map((row) => [row.id, row.name] as const));
+	const sourceById = new Map(input.sources.map((row) => [row.id, row] as const));
 	const pipelineNames = new Map(input.pipelines.map((row) => [row.id, row.name] as const));
+	const chain = input.scope === "chain";
 	const pipelines: BackupPipeline[] = [];
 	for (const row of input.pipelines) {
-		const sourceName = sourceNames.get(row.sourceId);
-		if (!sourceName) continue;
+		const source = sourceById.get(row.sourceId);
+		if (!source) continue;
+		// 全链路备份只承载 Excel 源，接口/数据库源的治理与映射不能脱离源配置单独恢复。
+		if (chain && source.sourceType !== "excel") continue;
+		const sourceName = source.name;
 		pipelines.push({
 			name: row.name,
 			sourceName,
@@ -95,7 +100,6 @@ export function buildBackup(input: {
 			status: row.status,
 		});
 	}
-	const chain = input.scope === "chain";
 	const usedSources = new Set(pipelines.map((row) => row.sourceName));
 	const keptPipelines = new Set(pipelines.map((row) => row.name));
 	return {
@@ -207,6 +211,7 @@ function parseMapping(raw: unknown, index: number): BackupMapping {
 		targetSubjectType: text(item.targetSubjectType, `数据映射「${name}」的主体类型`),
 		mapping: {
 			...(mapping.mode === "link" || mapping.mode === "copy" ? { mode: mapping.mode } : {}),
+			...(mapping.onMissing === "skip" || mapping.onMissing === "create" ? { onMissing: mapping.onMissing } : {}),
 			matchStrategies: Array.isArray(mapping.matchStrategies) ? (mapping.matchStrategies as MatchStrategy[]) : [],
 			fieldMap:
 				mapping.fieldMap && typeof mapping.fieldMap === "object"

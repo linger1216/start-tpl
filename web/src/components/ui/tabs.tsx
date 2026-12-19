@@ -1,5 +1,5 @@
 import { Tabs as TabsPrimitive } from "@base-ui/react/tabs";
-import { createContext, useContext } from "react";
+import { type CSSProperties, createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 
 import { Tag } from "#/components/ui/tag";
 import { cn } from "#/lib/utils";
@@ -78,7 +78,7 @@ export function Tabs({
 			<TabsPrimitive.Root
 				data-slot="tabs"
 				data-variant={variant}
-				className={cn("flex flex-col gap-4", className)}
+				className={cn("ux flex flex-col gap-4", className)}
 				{...props}
 			>
 				{children}
@@ -87,15 +87,61 @@ export function Tabs({
 	);
 }
 
-export function TabsList({ className, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
+export function TabsList({ className, children, ...props }: React.ComponentProps<typeof TabsPrimitive.List>) {
 	const variant = useContext(TabVariantContext);
+	const listRef = useRef<HTMLDivElement | null>(null);
+	const [thumb, setThumb] = useState<{ left: number; right: number } | null>(null);
+
+	// #416:测量激活项的左右边缘,滑块用 left/right 双过渡拉长再追上
+	useLayoutEffect(() => {
+		if (variant !== "segmented") return;
+		const list = listRef.current;
+		if (!list) return;
+		function measure() {
+			const active = list?.querySelector<HTMLElement>("[data-active]");
+			if (!active) {
+				setThumb(null);
+				return;
+			}
+			const left = active.offsetLeft;
+			const right = (list?.clientWidth ?? 0) - left - active.offsetWidth;
+			setThumb((prev) => (prev && prev.left === left && prev.right === right ? prev : { left, right }));
+		}
+		measure();
+		const frame = requestAnimationFrame(measure);
+		const mutation = new MutationObserver(measure);
+		mutation.observe(list, {
+			subtree: true,
+			attributes: true,
+			attributeFilter: ["data-active", "aria-selected"],
+		});
+		const resize = new ResizeObserver(measure);
+		resize.observe(list);
+		window.addEventListener("resize", measure);
+		return () => {
+			cancelAnimationFrame(frame);
+			mutation.disconnect();
+			resize.disconnect();
+			window.removeEventListener("resize", measure);
+		};
+	}, [variant]);
+
 	return (
 		<TabsPrimitive.List
+			ref={listRef}
 			data-slot="tabs-list"
 			data-variant={variant}
-			className={cn(LIST_STYLE[variant], className)}
+			className={cn(LIST_STYLE[variant], variant === "segmented" && "u416-list", className)}
+			style={
+				variant === "segmented" && thumb
+					? ({ "--l": `${thumb.left}px`, "--r": `${thumb.right}px`, "--o": 1 } as CSSProperties)
+					: undefined
+			}
 			{...props}
-		/>
+		>
+			{variant === "segmented" ? <span aria-hidden className="u416-th" /> : null}
+			{children}
+		</TabsPrimitive.List>
 	);
 }
 
@@ -112,7 +158,12 @@ export function TabsTrigger({
 	return (
 		<TabsPrimitive.Tab
 			data-slot="tabs-trigger"
-			className={cn(TRIGGER_BASE[variant], TRIGGER_ACTIVE[variant], className)}
+			className={cn(
+				TRIGGER_BASE[variant],
+				TRIGGER_ACTIVE[variant],
+				variant === "segmented" && "u416-trigger",
+				className,
+			)}
 			{...props}
 		>
 			{children}
@@ -160,7 +211,12 @@ export function TabsContent({ className, ...props }: React.ComponentProps<typeof
 		<TabsPrimitive.Panel
 			data-slot="tabs-content"
 			data-variant={variant}
-			className={cn("flex-1 outline-none", variant === "card" && "pt-3", className)}
+			className={cn(
+				"flex-1 outline-none",
+				variant === "card" && "pt-3",
+				variant === "segmented" && "u416-panel",
+				className,
+			)}
 			{...props}
 		/>
 	);

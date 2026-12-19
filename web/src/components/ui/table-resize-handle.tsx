@@ -81,7 +81,7 @@ export function TableResizeHandle({
 			onPointerDown={handlePointerDown}
 			onDoubleClick={handleDoubleClick}
 			className="group absolute top-0 right-0 z-10 h-full w-2 cursor-col-resize touch-none appearance-none border-0 bg-transparent p-0 select-none
-			after:absolute after:inset-y-1.5 after:right-0 after:w-px after:rounded-full after:bg-border-strong/70 after:transition-colors
+			after:absolute after:top-1/2 after:right-0 after:h-4 after:-translate-y-1/2 after:w-px after:rounded-full after:bg-border-strong/70 after:transition-colors
 			transition-colors hover:bg-primary/10 hover:after:bg-primary active:bg-primary/15 active:after:bg-primary focus-visible:after:bg-primary"
 		/>
 	);

@@ -162,7 +162,7 @@ export const flowStageLabels: Record<FlowStage, string> = {
 };
 
 /** 断点提示文案:说明缺什么、下一步做什么。 */
-export function breakHint(chain: FlowChain): string {
+export function breakHint(chain: FlowChain, typeLabel?: string): string {
 	switch (chain.breakAt) {
 		case "raw":
 		case "pipeline":
@@ -170,7 +170,7 @@ export function breakHint(chain: FlowChain): string {
 		case "mapping":
 			return "还没有数据映射 —— 治理结果还没告诉系统该写成哪个字段。";
 		case "subject":
-			return `还没有「${chain.mapping?.targetSubjectType ?? ""}」类型的档案 —— 导入后会自动建档。`;
+			return `还没有「${typeLabel || chain.mapping?.targetSubjectType || ""}」类型的档案 —— 导入后会自动建档。`;
 		default:
 			return "";
 	}

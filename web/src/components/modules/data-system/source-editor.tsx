@@ -41,8 +41,6 @@ const ExcelHeaderImportDialog = lazy(() =>
 );
 
 /** 编辑中的有效列。 */
-type SourceFieldDraft = SourceField;
-
 /** 旧版 Excel 字段把表头存在 label、拼音存在 key;打开时迁成「表头=key」。 */
 function migrateExcelField(type: SourceType | undefined, field: SourceField): SourceField {
 	if (type !== "excel") return field;
@@ -52,7 +50,7 @@ function migrateExcelField(type: SourceType | undefined, field: SourceField): So
 	return field;
 }
 
-const emptyField = (): SourceFieldDraft => ({ key: "", label: "" });
+const emptyField = (): SourceField => ({ key: "", label: "" });
 
 const SOURCE_TYPES: Array<{ value: SourceType; label: string; hint: string; Icon: typeof Database }> = [
 	{ value: "excel", label: "Excel 工作表", hint: "手工上传工作簿导入", Icon: FileSpreadsheet },
@@ -240,7 +238,7 @@ function ProbePanel({
 }
 
 /** SQL 预览:与后台库表取数同一套拼法,方便核对表、列、窗口与排序。 */
-function databaseSQL(database: DatabaseSource, fields: RuleRow<SourceFieldDraft>[]): string {
+function databaseSQL(database: DatabaseSource, fields: RuleRow<SourceField>[]): string {
 	const table = database.table.trim();
 	if (!table) return "";
 	const quote = (name: string) => `\`${name.replaceAll("`", "``")}\``;
@@ -302,7 +300,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 		database: initial?.config.database ?? emptyDatabase(),
 		schedule: initial?.config.schedule ?? emptySchedule(),
 	}));
-	const [fields, setFields] = useState<RuleRow<SourceFieldDraft>[]>(() =>
+	const [fields, setFields] = useState<RuleRow<SourceField>[]>(() =>
 		(initial?.config.fields ?? []).map((field) => ruleRow(migrateExcelField(initial?.sourceType, field))),
 	);
 	const [headerImportOpen, setHeaderImportOpen] = useState(false);
@@ -322,6 +320,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 	const [sheetNames, setSheetNames] = useState<string[]>([]);
 	const type = config.sourceType;
 	const headerLabel = HEADER_LABELS[type];
+	const scheduleMode = type === "excel" ? "manual" : config.schedule.mode;
 
 	function saveSource() {
 		const name = requiredText(config.name, "名称");
@@ -359,7 +358,8 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 			sourceFields.map(({ key }) => key),
 			"业务键",
 		);
-		const schedule = config.schedule.mode === "manual" ? { mode: "manual" as const } : config.schedule;
+		const schedule =
+			type === "excel" || config.schedule.mode === "manual" ? { mode: "manual" as const } : config.schedule;
 		onSave({
 			name,
 			sourceType: type,
@@ -460,7 +460,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 					let key = field;
 					for (let index = 2; used.has(key); index += 1) key = `${field}_${index}`;
 					used.add(key);
-					return ruleRow<SourceFieldDraft>({ key, label: "" });
+					return ruleRow<SourceField>({ key, label: "" });
 				});
 				setFields(detected);
 				addedFields = detected.length;
@@ -492,7 +492,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 			}
 			let added = 0;
 			if (!fields.length && result.columns.length) {
-				const detected = result.columns.map((column) => ruleRow<SourceFieldDraft>({ key: column, label: "" }));
+				const detected = result.columns.map((column) => ruleRow<SourceField>({ key: column, label: "" }));
 				setFields(detected);
 				added = detected.length;
 			}
@@ -545,7 +545,13 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 								type="button"
 								disabled={Boolean(initial) && !active}
 								title={item.hint}
-								onClick={() => setConfig({ ...config, sourceType: item.value })}
+								onClick={() =>
+									setConfig({
+										...config,
+										sourceType: item.value,
+										...(item.value === "excel" ? { schedule: { mode: "manual" as const } } : {}),
+									})
+								}
 								className={`flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs transition-colors disabled:cursor-not-allowed disabled:opacity-40 ${
 									active
 										? "border-primary/45 bg-primary/5 text-foreground"
@@ -1189,13 +1195,14 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 					<Label htmlFor="data-source-sync-mode" className="grid gap-1.5 text-xs font-normal text-muted-foreground">
 						调度
 						<Select
-							value={config.schedule.mode}
+							value={scheduleMode}
+							disabled={type === "excel"}
 							onValueChange={(value) =>
 								setConfig({ ...config, schedule: { ...config.schedule, mode: value as SyncSchedule["mode"] } })
 							}
 						>
 							<SelectTrigger id="data-source-sync-mode" aria-label="调度" className="w-full min-w-0">
-								<SelectValue>{SCHEDULE_LABELS[config.schedule.mode]}</SelectValue>
+								<SelectValue>{SCHEDULE_LABELS[scheduleMode]}</SelectValue>
 							</SelectTrigger>
 							<SelectContent alignItemWithTrigger={false} align="start">
 								<SelectItem value="manual">手动 / 推送</SelectItem>
@@ -1204,7 +1211,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 							</SelectContent>
 						</Select>
 					</Label>
-					{config.schedule.mode === "interval" ? (
+					{type !== "excel" && config.schedule.mode === "interval" ? (
 						<Label
 							htmlFor="data-source-sync-interval"
 							className="grid gap-0.5 text-xs font-normal text-muted-foreground"
@@ -1225,7 +1232,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 							/>
 						</Label>
 					) : null}
-					{config.schedule.mode === "cron" ? (
+					{type !== "excel" && config.schedule.mode === "cron" ? (
 						<Label htmlFor="data-source-sync-cron" className="grid gap-0.5 text-xs font-normal text-muted-foreground">
 							Cron 表达式
 							<Input

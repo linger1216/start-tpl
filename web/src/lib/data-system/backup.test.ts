@@ -13,6 +13,16 @@ const sourceA: DataSource = {
 	config: { excel: { sheet: "Sheet1", headerRow: 1, dataStartRow: 2 }, fields: [{ key: "qi_ye", label: "企业" }] },
 };
 const sourceUnused: DataSource = { ...sourceA, id: "src-b", name: "闲置数据源" };
+const sourceHTTP: DataSource = {
+	...row,
+	id: "src-http",
+	name: "接口数据源",
+	sourceType: "http",
+	config: {
+		fields: [{ key: "name", label: "姓名" }],
+		http: { method: "GET", url: "https://example.com/rows" },
+	},
+};
 
 const pipelineA: DataPipeline = {
 	...row,
@@ -21,6 +31,12 @@ const pipelineA: DataPipeline = {
 	sourceId: "src-a",
 	steps: [{ op: "trim", in: { value: "qi_ye" }, out: { value: "qi_ye" } }],
 	fields: [{ key: "qi_ye", type: "text" }],
+};
+const pipelineHTTP: DataPipeline = {
+	...pipelineA,
+	id: "pipe-http",
+	name: "接口治理",
+	sourceId: "src-http",
 };
 const pipelineOrphan: DataPipeline = {
 	...row,
@@ -37,7 +53,7 @@ const mappingA: DataMapping = {
 	name: "企业映射",
 	pipelineId: "pipe-a",
 	targetSubjectType: "company",
-	mapping: { matchStrategies: [], fieldMap: {} },
+	mapping: { matchStrategies: [], fieldMap: {}, onMissing: "create" },
 };
 
 test("全链路备份按名称引用,只带被引用的数据源", () => {
@@ -63,6 +79,20 @@ test("全链路备份按名称引用,只带被引用的数据源", () => {
 		[["企业映射", "企业治理"]],
 	);
 	assert.equal(backup.mappings[0].targetSubjectType, "company");
+	assert.equal(backup.mappings[0].mapping.onMissing, "create");
+});
+
+test("全链路备份不导出接口源的治理与映射", () => {
+	const backup = buildBackup({
+		scope: "chain",
+		sources: [sourceA, sourceHTTP],
+		pipelines: [pipelineA, pipelineHTTP],
+		mappings: [mappingA],
+	});
+	assert.deepEqual(
+		backup.pipelines.map((item) => item.name),
+		["企业治理"],
+	);
 });
 
 test("只治理流程范围不带数据源与映射", () => {

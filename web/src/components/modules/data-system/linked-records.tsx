@@ -26,7 +26,7 @@ export function LinkedRecords({ subjectId }: { subjectId: string }) {
 	const total = records.data?.total ?? 0;
 
 	return (
-		<section className="rounded-xl border border-border bg-card p-4">
+		<section className="rounded-card border border-border bg-card p-4">
 			<div className="mb-2 flex items-center justify-between gap-2">
 				<div className="text-xs font-medium text-muted-foreground">关联记录</div>
 				<Tag variant="secondary" className="tabular-nums text-xs">

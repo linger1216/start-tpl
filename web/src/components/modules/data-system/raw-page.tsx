@@ -1,6 +1,6 @@
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Columns3, Plus, RefreshCw, Rows3, Table2, Upload } from "lucide-react";
-import { useState } from "react";
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Columns3, Plus, RefreshCw, Rows3, Table2, Upload, X } from "lucide-react";
+import { type CSSProperties, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
@@ -23,10 +23,12 @@ import { Tag } from "#/components/ui/tag";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { usePageSize } from "#/hooks/use-para-prefs";
 import { useHasPerm } from "#/hooks/use-perms";
-import { type DataSource, dataApi, type RawArchive, type RawRecordRow } from "#/lib/api/data-system";
+import { type DataSource, dataApi, previewApi, type RawArchive, type RawRecordRow } from "#/lib/api/data-system";
 import { toApiError, toastApiError } from "#/lib/api/error";
+import { newId } from "#/lib/ids";
 import { createAppColumnHelper } from "#/lib/table";
-import { ArrayCellValue } from "./array-cell";
+import { stableIndex, TAG_HUE_TOKENS } from "#/lib/tag-color";
+import { ArrayCellValue, arrayItemText, parseArrayCell } from "./array-cell";
 import { DataEditorDialog } from "./editor-kit";
 import { RawImportDialog } from "./raw-import-dialog";
 import { DataReferenceCard } from "./reference-card";
@@ -207,6 +209,25 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 	});
 
 	const editing = form?.id ? (details.data ?? null) : null;
+	// 数据源字段没有单独的类型元数据；当前页与服务端样例里出现过的 JSON 数组列，都按标签编辑。
+	// 样例扫描前 200 行，跨页的数组列不会再退化成普通文本输入。
+	const fieldSamples = useQueries({
+		queries: source.config.fields.map((field) => ({
+			...previewApi.fieldValues.queryOptions(source.id, field.key, 5),
+			enabled: active && Boolean(source.id),
+		})),
+	});
+	const arrayFields = new Set<string>();
+	source.config.fields.forEach((field, index) => {
+		if ((fieldSamples[index]?.data?.values ?? []).some((value) => parseArrayCell(value))) {
+			arrayFields.add(field.key);
+		}
+	});
+	for (const row of tableRows) {
+		for (const field of source.config.fields) {
+			if (parseArrayCell(row.cells[field.key] ?? "")) arrayFields.add(field.key);
+		}
+	}
 
 	return (
 		<div className="space-y-3 pt-3">
@@ -313,6 +334,7 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 				<RawRecordEditor
 					key={form.id ?? "new"}
 					source={source}
+					arrayFields={arrayFields}
 					initial={editing}
 					pending={save.isPending}
 					error={save.isError ? toApiError(save.error).message : null}
@@ -327,7 +349,14 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 					onOpenChange={(open) => {
 						if (!open) setViewing(null);
 					}}
-					onEdit={canEdit ? () => setForm({ id: viewing.id }) : undefined}
+					onEdit={
+						canEdit
+							? () => {
+									setViewing(null);
+									setForm({ id: viewing.id });
+								}
+							: undefined
+					}
 				>
 					<DataReferenceCard target="data_raw" id={viewing.id} />
 					<DetailRow label="入档结果">
@@ -385,26 +414,183 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 	);
 }
 
+type RawArrayItem = { id: string; value: unknown };
+type RawArrayScalarKind = "number" | "boolean" | "string";
+type RawCellDraft =
+	| { kind: "text"; value: string }
+	| { kind: "array"; items: RawArrayItem[]; scalarKind?: RawArrayScalarKind };
+
+/** 数组里全是同一种标量时保留元素类型;混合或全是对象时返回 undefined。 */
+function rawArrayScalarKind(items: RawArrayItem[]): RawArrayScalarKind | undefined {
+	const scalars = items.map((item) => item.value).filter((value) => value !== null);
+	if (scalars.length === 0) return undefined;
+	if (scalars.every((value) => typeof value === "number")) return "number";
+	if (scalars.every((value) => typeof value === "boolean")) return "boolean";
+	if (scalars.every((value) => typeof value === "string")) return "string";
+	return undefined;
+}
+
+/** 新加的数组项:沿用原数组的标量类型,删空后也按初始类型推断,避免数字 / 布尔数组变成字符串。 */
+function coerceRawArrayItem(items: RawArrayItem[], text: string, fallback?: RawArrayScalarKind): unknown {
+	const scalarKind = rawArrayScalarKind(items) ?? fallback;
+	if (scalarKind === "number") {
+		const number = Number(text);
+		if (Number.isFinite(number)) return number;
+	}
+	if (scalarKind === "boolean") {
+		if (text === "true" || text === "是") return true;
+		if (text === "false" || text === "否") return false;
+	}
+	return text;
+}
+
+/** 原始文本里的数组按标签维护;已存在的对象 / 数字元素保持原值,不被重新编码成字符串。 */
+function RawArrayField({
+	id,
+	items,
+	scalarKind,
+	onChange,
+}: {
+	id: string;
+	items: RawArrayItem[];
+	scalarKind?: RawArrayScalarKind;
+	onChange: (items: RawArrayItem[]) => void;
+}) {
+	const [draft, setDraft] = useState("");
+	const [armedIndex, setArmedIndex] = useState<number | null>(null);
+
+	function commitDraft() {
+		setArmedIndex(null);
+		const text = draft.trim();
+		if (!text) {
+			setDraft("");
+			return;
+		}
+		onChange([...items, { id: newId(), value: coerceRawArrayItem(items, text, scalarKind) }]);
+		setDraft("");
+	}
+
+	function removeAt(index: number) {
+		setArmedIndex(null);
+		onChange(items.filter((_, itemIndex) => itemIndex !== index));
+	}
+
+	return (
+		<div className="ux u029 min-w-0">
+			{items.map((item, index) => {
+				const text = arrayItemText(item.value);
+				return (
+					<span
+						key={item.id}
+						className={`u029-tag max-w-full ${armedIndex === index ? "is-armed" : ""}`}
+						style={
+							{
+								"--c": TAG_HUE_TOKENS[stableIndex(text, TAG_HUE_TOKENS.length)],
+							} as CSSProperties
+						}
+						title={text}
+					>
+						<span className="min-w-0 truncate">{text}</span>
+						<button
+							type="button"
+							className="u029-tag-remove"
+							onMouseDown={(event) => event.preventDefault()}
+							onClick={() => removeAt(index)}
+							aria-label={`删除 ${text}`}
+							title="删除"
+						>
+							<X className="size-3" />
+						</button>
+					</span>
+				);
+			})}
+			<input
+				id={id}
+				className="u029-input"
+				value={draft}
+				onChange={(event) => {
+					setDraft(event.target.value);
+					setArmedIndex(null);
+				}}
+				onKeyDown={(event) => {
+					if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+					if (event.key === "Enter") {
+						event.preventDefault();
+						commitDraft();
+						return;
+					}
+					if (event.key === "Backspace" && draft === "" && items.length > 0) {
+						event.preventDefault();
+						if (armedIndex !== null) removeAt(armedIndex);
+						else setArmedIndex(items.length - 1);
+					}
+				}}
+				onBlur={() => {
+					setArmedIndex(null);
+					commitDraft();
+				}}
+				placeholder={items.length === 0 ? "输入后回车添加" : ""}
+				aria-label="输入后回车添加数组项"
+			/>
+			<span className="u029-count" title={`共 ${items.length} 项`}>
+				{items.length} 项
+			</span>
+		</div>
+	);
+}
+
 function RawRecordEditor({
 	source,
+	arrayFields,
 	initial,
 	onSave,
 	...dialog
 }: {
 	source: DataSource;
+	arrayFields: Set<string>;
 	initial: RawRecordRow | null;
 	pending: boolean;
 	error: string | null;
 	onCancel: () => void;
 	onSave: (input: { sourceId: string; cells: Record<string, string> }) => void;
 }) {
-	const [cells, setCells] = useState<Record<string, string>>(() => {
-		const draft: Record<string, string> = {};
-		for (const field of source.config.fields) draft[field.key] = initial?.cells[field.key] ?? "";
-		return draft;
+	const [drafts, setDrafts] = useState<Record<string, RawCellDraft>>(() => {
+		const next: Record<string, RawCellDraft> = {};
+		for (const field of source.config.fields) {
+			const raw = initial?.cells[field.key] ?? "";
+			const parsed = initial ? parseArrayCell(raw) : null;
+			// 已知数组列的空单元格也按数组维护；混合列里的普通文本仍保持文本。
+			const items = parsed ?? (arrayFields.has(field.key) && (!initial || raw.trim() === "") ? [] : null);
+			const draftItems = items?.map((value) => ({ id: newId(), value }));
+			next[field.key] = draftItems
+				? { kind: "array", items: draftItems, scalarKind: rawArrayScalarKind(draftItems) }
+				: { kind: "text", value: raw };
+		}
+		return next;
 	});
 
+	// 样例异步到达后，已打开的弹窗也要把仍为空文本的已知数组列切到标签编辑。
+	useEffect(() => {
+		setDrafts((previous) => {
+			let changed = false;
+			const next = { ...previous };
+			for (const field of source.config.fields) {
+				const draft = next[field.key];
+				if (!arrayFields.has(field.key) || draft?.kind !== "text" || draft.value !== "") continue;
+				if (initial && (initial.cells[field.key] ?? "") !== "") continue;
+				next[field.key] = { kind: "array", items: [], scalarKind: "string" };
+				changed = true;
+			}
+			return changed ? next : previous;
+		});
+	}, [arrayFields, source.config.fields, initial]);
+
 	function saveRecord() {
+		const cells: Record<string, string> = {};
+		for (const field of source.config.fields) {
+			const draft = drafts[field.key] ?? { kind: "text" as const, value: "" };
+			cells[field.key] = draft.kind === "array" ? JSON.stringify(draft.items.map((item) => item.value)) : draft.value;
+		}
 		onSave({ sourceId: source.id, cells });
 	}
 
@@ -412,25 +598,50 @@ function RawRecordEditor({
 		<DataEditorDialog
 			{...dialog}
 			title={initial ? "编辑原始数据" : "新增原始数据"}
-			description={`按「${source.name}」的有效列逐格填写，全部按原始文本保存。`}
+			description={`按「${source.name}」的有效列逐格填写；数组字段用标签维护，其余按原始文本保存。`}
 			onSubmit={saveRecord}
 		>
 			{/* 一列一字段的窄行会把 20 多列拉成两屏;两列网格让整张表一次看完。
 			    业务键退到悬停提示 —— 填值时用不到,摆出来只是噪音。 */}
 			<div className="grid gap-x-5 gap-y-4 sm:grid-cols-2">
-				{source.config.fields.map((field, index) => (
-					<div key={field.key} className="min-w-0 space-y-1.5" title={field.key}>
-						<Label htmlFor={`raw-cell-${field.key}`} className="block truncate text-xs leading-4 text-muted-foreground">
-							{field.label}
-						</Label>
-						<Input
-							id={`raw-cell-${field.key}`}
-							autoFocus={index === 0}
-							value={cells[field.key] ?? ""}
-							onChange={(event) => setCells((prev) => ({ ...prev, [field.key]: event.target.value }))}
-						/>
-					</div>
-				))}
+				{source.config.fields.map((field, index) => {
+					const draft = drafts[field.key] ?? { kind: "text" as const, value: "" };
+					return (
+						<div key={field.key} className="min-w-0 space-y-1.5" title={field.key}>
+							<Label
+								htmlFor={`raw-cell-${field.key}`}
+								className="block truncate text-xs leading-4 text-muted-foreground"
+							>
+								{field.label}
+							</Label>
+							{draft.kind === "array" ? (
+								<RawArrayField
+									id={`raw-cell-${field.key}`}
+									items={draft.items}
+									scalarKind={draft.scalarKind}
+									onChange={(items) =>
+										setDrafts((prev) => ({
+											...prev,
+											[field.key]: { kind: "array", items, scalarKind: draft.scalarKind },
+										}))
+									}
+								/>
+							) : (
+								<Input
+									id={`raw-cell-${field.key}`}
+									autoFocus={index === 0}
+									value={draft.value}
+									onChange={(event) =>
+										setDrafts((prev) => ({
+											...prev,
+											[field.key]: { kind: "text", value: event.target.value },
+										}))
+									}
+								/>
+							)}
+						</div>
+					);
+				})}
 			</div>
 		</DataEditorDialog>
 	);

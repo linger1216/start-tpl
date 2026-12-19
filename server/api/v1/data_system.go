@@ -313,19 +313,27 @@ type DataSubjectInput struct {
 	Attrs       json.RawMessage `json:"attrs" p:"档案字段"`
 	// RemoveAttrs 是要删掉的字段键;传入的属性表只表示要改哪些,不算删除。
 	RemoveAttrs []string `json:"removeAttrs" p:"删除的字段"`
-	// Fields 是这类主体的字段定义;随档案一起改,保证清单列与字段结构同步。
-	Fields []datasystem.SubjectFieldSchema `json:"fields" p:"字段定义"`
-	Status *int                            `json:"status" p:"状态" v:"in:0,1"`
+	Status      *int     `json:"status" p:"状态" v:"in:0,1"`
 }
 
 type ListDataSubjectsReq struct {
 	g.Meta `path:"/data-subjects" method:"get" tags:"DataSystem" summary:"主体档案列表"`
 	DataPageReq
 	SubjectType string `json:"subjectType" p:"主体类型" v:"max-length:36"`
+	Filters     string `json:"filters" p:"字段筛选" v:"max-length:32768"`
 }
 type ListDataSubjectsRes struct {
 	Rows  []DataSubject `json:"rows"`
 	Total int           `json:"total"`
+}
+
+// ListDataSubjectFilterOptionsReq 返回档案清单可筛选的字段与选项值。
+type ListDataSubjectFilterOptionsReq struct {
+	g.Meta      `path:"/data-subjects/filter-options" method:"get" tags:"DataSystem" summary:"主体档案字段筛选选项"`
+	SubjectType string `json:"subjectType" p:"主体类型" v:"required|max-length:36"`
+}
+type ListDataSubjectFilterOptionsRes struct {
+	Fields []datasystem.SubjectFilterField `json:"fields"`
 }
 
 // ListDataSubjectCountsReq 给数据流程页用:只返回每类档案的数量与唯一 id,不拉全量档案。
@@ -370,7 +378,6 @@ type DataRawRecord struct {
 type DataRawRecordInput struct {
 	SourceId string            `json:"sourceId" p:"数据源 ID" v:"required|max-length:36"`
 	Cells    map[string]string `json:"cells" p:"单元格"`
-	Status   *int              `json:"status" p:"状态" v:"in:0,1"`
 }
 
 type ListDataRawRecordsReq struct {
@@ -491,8 +498,9 @@ type ListDataSyncRunsRes struct {
 }
 
 type RequestDataSourceSyncReq struct {
-	g.Meta `path:"/data-sources/{id}/syncs" method:"post" tags:"DataSystem" summary:"立即同步原始数据"`
-	Id     string `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
+	g.Meta    `path:"/data-sources/{id}/syncs" method:"post" tags:"DataSystem" summary:"立即同步"`
+	Id        string `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
+	MappingId string `json:"mappingId" p:"映射 ID" v:"max-length:36"`
 }
 type RequestDataSourceSyncRes = DataSyncRun
 

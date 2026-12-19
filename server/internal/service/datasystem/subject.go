@@ -32,25 +32,38 @@ func SaveSubject(ctx context.Context, actor Actor, input Subject) (Subject, erro
 	if !subjectTypePattern.MatchString(input.SubjectType) {
 		return Subject{}, configError(errors.New("请填写主体类型，类型由字母、数字、下划线或连字符组成"))
 	}
-	// 类型是档案的容器:先有类型,才能往里新建档案。
-	if n, err := dao.DataSubjectType.Ctx(ctx).Where("code", input.SubjectType).Count(); err != nil {
-		return Subject{}, err
-	} else if n == 0 {
-		return Subject{}, configError(fmt.Errorf("主体类型「%s」不存在，请先新建这类主体", input.SubjectType))
-	}
-	var nextFields []SubjectFieldSchema
-	if input.Fields != nil {
-		fields, err := normalizeSubjectFields(input.Fields)
-		if err != nil {
-			return Subject{}, err
-		}
-		nextFields = fields
-		input.Fields = fields
-	}
 	dataWrites.Lock()
 	defer dataWrites.Unlock()
+	// 类型是档案的容器:先有类型,才能往里新建档案。
+	var typeRow entity.DataSubjectType
+	if err := dao.DataSubjectType.Ctx(ctx).Where("code", input.SubjectType).Scan(&typeRow); err != nil {
+		return Subject{}, err
+	}
+	if typeRow.Id == "" {
+		return Subject{}, configError(fmt.Errorf("主体类型「%s」不存在，请先新建这类主体", input.SubjectType))
+	}
+	var typeFields []SubjectFieldSchema
+	if typeRow.FieldsJson != "" {
+		_ = json.Unmarshal([]byte(typeRow.FieldsJson), &typeFields)
+	}
+	schemaTypes := make(map[string]string, len(typeFields))
+	for _, field := range typeFields {
+		schemaTypes[field.Key] = field.Type
+	}
+	for key, attr := range input.Attrs {
+		if fieldType, ok := schemaTypes[key]; ok && fieldType != attr.Type {
+			label := key
+			for _, field := range typeFields {
+				if field.Key == key && field.Label != "" {
+					label = field.Label
+					break
+				}
+			}
+			return Subject{}, configError(fmt.Errorf("字段「%s」在主体类型里定义为%s，不能按%s保存", label, subjectValueTypeLabel(fieldType), subjectValueTypeLabel(attr.Type)))
+		}
+	}
 	if input.ID == "" {
-		return createSubject(ctx, actor, input)
+		return createSubject(ctx, actor, input, schemaTypes)
 	}
 
 	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
@@ -66,11 +79,6 @@ func SaveSubject(ctx context.Context, actor Actor, input Subject) (Subject, erro
 		if input.SubjectType != previous.SubjectType {
 			return configError(errors.New("主体建档后不能修改主体类型"))
 		}
-		if input.Fields != nil {
-			if err = applySubjectTypeFields(ctx, tx, actor.ID, input.SubjectType, nextFields); err != nil {
-				return err
-			}
-		}
 		// 删字段前先看有没有映射还在写它,否则下一次同步会把它原样建回来。
 		if err = guardRemovedFields(ctx, previous, input.RemoveAttrs); err != nil {
 			return err
@@ -78,7 +86,7 @@ func SaveSubject(ctx context.Context, actor Actor, input Subject) (Subject, erro
 		for _, key := range input.RemoveAttrs {
 			delete(previous.Attrs, key)
 		}
-		if err = applyManualSubject(previous, input, history, now, actor.ID); err != nil {
+		if err = applyManualSubject(previous, input, history, now, actor.ID, schemaTypes); err != nil {
 			return err
 		}
 		data, err := subjectUpdate(previous.Attrs, history, actor.ID)
@@ -95,10 +103,10 @@ func SaveSubject(ctx context.Context, actor Actor, input Subject) (Subject, erro
 	return GetSubject(ctx, input.ID)
 }
 
-func createSubject(ctx context.Context, actor Actor, input Subject) (Subject, error) {
+func createSubject(ctx context.Context, actor Actor, input Subject, schemaTypes map[string]string) (Subject, error) {
 	previous := Subject{Attrs: make(map[string]Attribute, len(input.Attrs))}
 	history := make(subjectHistory)
-	if err := applyManualSubject(previous, input, history, time.Now().UTC().Format(time.RFC3339Nano), actor.ID); err != nil {
+	if err := applyManualSubject(previous, input, history, time.Now().UTC().Format(time.RFC3339Nano), actor.ID, schemaTypes); err != nil {
 		return Subject{}, err
 	}
 	data, err := subjectUpdate(previous.Attrs, history, actor.ID)
@@ -109,13 +117,8 @@ func createSubject(ctx context.Context, actor Actor, input Subject) (Subject, er
 	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		data.Id, data.CreatedBy = id, actor.ID
 		data.SubjectType, data.Status = input.SubjectType, input.Status
-		if _, err := dao.DataSubject.Ctx(ctx).TX(tx).Data(data).Insert(); err != nil {
-			return err
-		}
-		if input.Fields != nil {
-			return applySubjectTypeFields(ctx, tx, actor.ID, input.SubjectType, input.Fields)
-		}
-		return nil
+		_, err := dao.DataSubject.Ctx(ctx).TX(tx).Data(data).Insert()
+		return err
 	})
 	if err != nil {
 		return Subject{}, err
@@ -137,21 +140,27 @@ func subjectSnapshot(row entity.DataSubject) (Subject, subjectHistory, error) {
 	return subject, history, err
 }
 
-func applyManualSubject(previous, input Subject, history subjectHistory, now, actorID string) error {
+func applyManualSubject(previous, input Subject, history subjectHistory, now, actorID string, schemaTypes map[string]string) error {
 	for key, attr := range input.Attrs {
 		if !validSubjectFieldKey(key) || key == subjectNameHistoryKey {
 			return configError(fmt.Errorf("主体字段名 %q 无效或为保留名称", key))
 		}
-		if err := ValidateValue(attr.Type, attr.Value); err != nil {
-			return configError(fmt.Errorf("字段「%s」%w", key, err))
-		}
 		old, exists := previous.Attrs[key]
-		if exists && old.Type != attr.Type && old.Value != nil {
+		definedType, inSchema := schemaTypes[key]
+		if exists && old.Type != attr.Type && old.Value != nil && !(inSchema && definedType == attr.Type) {
 			return configError(fmt.Errorf("字段「%s」已有值，不能修改类型", key))
 		}
 		if attr.Value == nil {
+			// 类型已变化时不能静默继承旧类型的值，否则会落成 type 与 value 不一致。
+			if exists && old.Value != nil && old.Type != attr.Type {
+				return configError(fmt.Errorf("字段「%s」类型已变化，请提供新类型的值", key))
+			}
 			attr.Value = old.Value
-		} else if old.Value == nil || !EqualValue(old.Value, attr.Value) {
+		}
+		if err := ValidateValue(attr.Type, attr.Value); err != nil {
+			return configError(fmt.Errorf("字段「%s」%w", key, err))
+		}
+		if attr.Value != nil && (old.Value == nil || !EqualValue(old.Value, attr.Value)) {
 			history.appendValue(key, attr.Value, now, actorID, Origin{Kind: "manual"})
 		}
 		previous.Attrs[key] = attr

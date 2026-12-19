@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { type CSSProperties, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "#/components/ui/button";
 import { PAGE_SIZES } from "#/lib/constants";
@@ -48,11 +48,29 @@ export function PaginationControl({
 		setPill({ x: active.offsetLeft, w: active.offsetWidth });
 	}, [pageSize]);
 
-	// 最多展示 7 个页码:当前页居中,首尾补全
+	// 最多展示 7 个槽位:当前页居中,首尾补全;总量稳定,避免页码区宽度跳动
 	const pages = buildPageList(safePage, totalPages);
 
+	// #449:当前页滑块,按激活项位置弹簧位移
+	const pagesGroupRef = useRef<HTMLDivElement | null>(null);
+	const [pagePill, setPagePill] = useState<{ x: number; w: number } | null>(null);
+	// biome-ignore lint/correctness/useExhaustiveDependencies: 只在页码或总页数变化时重测
+	useLayoutEffect(() => {
+		const group = pagesGroupRef.current;
+		if (!group) {
+			setPagePill(null);
+			return;
+		}
+		const active = group.querySelector<HTMLElement>('[data-active="true"]');
+		if (!active) {
+			setPagePill(null);
+			return;
+		}
+		setPagePill({ x: active.offsetLeft, w: active.offsetWidth });
+	}, [safePage, totalPages]);
+
 	return (
-		<nav aria-label="分页" className="flex flex-wrap items-center justify-between gap-2 pt-3">
+		<nav aria-label="分页" className="ux u449 flex flex-wrap items-center justify-between gap-2 pt-3">
 			<div className="flex items-center gap-3 text-xs text-muted-foreground">
 				<div className="flex items-center gap-2">
 					{onPageSizeChange ? (
@@ -62,7 +80,7 @@ export function PaginationControl({
 								{pill ? (
 									<span
 										aria-hidden="true"
-										className="pointer-events-none absolute inset-y-0.5 left-0 rounded-md bg-card shadow-card transition-[transform,width] duration-200 ease-brand"
+										className="u449-size-pill pointer-events-none absolute inset-y-0.5 left-0 rounded-md bg-card shadow-card"
 										style={{ width: pill.w, transform: `translateX(${pill.x}px)` }}
 									/>
 								) : null}
@@ -76,7 +94,7 @@ export function PaginationControl({
 											aria-pressed={active}
 											onClick={() => onPageSizeChange(n)}
 											className={cn(
-												"relative z-10 h-7 rounded-md px-2.5 text-xs font-medium transition-colors",
+												"u449-size-button relative z-10 h-7 rounded-md px-2.5 text-xs font-medium transition-colors",
 												active ? "text-foreground" : "text-muted-foreground hover:text-foreground",
 											)}
 										>
@@ -95,35 +113,57 @@ export function PaginationControl({
 				<Button
 					variant="ghost"
 					size="icon-sm"
+					className="u449-arrow size-7 sm:size-8"
 					disabled={safePage <= 1}
 					onClick={() => onPageChange(Math.max(1, safePage - 1))}
 					aria-label="上一页"
 				>
 					<ChevronLeft className="size-4" />
 				</Button>
-				{pages.map((p, i) =>
-					p === "..." ? (
-						<span key={`gap-${pages[i - 1] ?? "start"}`} className="px-1 text-xs text-muted-foreground">
-							…
-						</span>
-					) : (
-						<button
-							key={p}
-							type="button"
-							aria-current={p === safePage ? "page" : undefined}
-							onClick={() => onPageChange(p)}
-							className={cn(
-								"inline-flex h-7 min-w-7 items-center justify-center rounded-md px-2.5 text-xs font-medium transition-colors",
-								p === safePage ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted",
-							)}
-						>
-							{p}
-						</button>
-					),
-				)}
+				<div ref={pagesGroupRef} className="relative flex items-center gap-0.5 sm:gap-1">
+					{pagePill ? (
+						<span
+							aria-hidden="true"
+							className="u449-pill"
+							style={
+								{
+									width: pagePill.w,
+									"--px": `${pagePill.x}px`,
+									"--po": 1,
+								} as CSSProperties
+							}
+						/>
+					) : null}
+					{pages.map((p, i) =>
+						p === "..." ? (
+							<span
+								key={`gap-${pages[i - 1] ?? "start"}-${pages[i + 1] ?? "end"}`}
+								aria-hidden="true"
+								className="inline-flex h-7 min-w-6 items-center justify-center px-0.5 text-xs text-muted-foreground sm:min-w-7 sm:px-1"
+							>
+								…
+							</span>
+						) : (
+							<button
+								key={p}
+								type="button"
+								data-active={p === safePage}
+								aria-current={p === safePage ? "page" : undefined}
+								onClick={() => onPageChange(p)}
+								className={cn(
+									"u449-page inline-flex h-7 min-w-6 items-center justify-center rounded-md px-1.5 text-xs font-medium transition-[color,background-color,transform] duration-150 sm:min-w-7 sm:px-2.5",
+									p === safePage ? "text-primary" : "text-foreground hover:bg-muted",
+								)}
+							>
+								{p}
+							</button>
+						),
+					)}
+				</div>
 				<Button
 					variant="ghost"
 					size="icon-sm"
+					className="u449-arrow size-7 sm:size-8"
 					disabled={safePage >= totalPages}
 					onClick={() => onPageChange(Math.min(totalPages, safePage + 1))}
 					aria-label="下一页"
@@ -139,14 +179,11 @@ function buildPageList(current: number, total: number): Array<number | "..."> {
 	if (total <= 7) {
 		return Array.from({ length: total }, (_, i) => i + 1);
 	}
-	const list: Array<number | "..."> = [];
-	const window = 1;
-	const left = Math.max(2, current - window);
-	const right = Math.min(total - 1, current + window);
-	list.push(1);
-	if (left > 2) list.push("...");
-	for (let i = left; i <= right; i++) list.push(i);
-	if (right < total - 1) list.push("...");
-	list.push(total);
-	return list;
+	if (current <= 4) {
+		return [1, 2, 3, 4, 5, "...", total];
+	}
+	if (current >= total - 3) {
+		return [1, "...", total - 4, total - 3, total - 2, total - 1, total];
+	}
+	return [1, "...", current - 1, current, current + 1, "...", total];
 }

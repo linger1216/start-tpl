@@ -1,5 +1,4 @@
-import { ArrowRight, Lock, Paperclip, ReplyIcon, TriangleAlert } from "lucide-react";
-import { motion, useInView, useReducedMotion } from "motion/react";
+import { ArrowRight, Check, Lock, Paperclip, ReplyIcon, TriangleAlert } from "lucide-react";
 import { useRef, useState } from "react";
 import { AttachmentChip } from "#/components/modules/task-close/task-content-attachments";
 import { MentionTextarea, type Participant, useMentionPicker } from "#/components/modules/task-close/task-mention";
@@ -38,11 +37,8 @@ export function TaskFlowSpine({
 	/** 任务被未完成的审批动作锁住 —— 当前节点额外显示锁图标 */
 	locked: boolean;
 }) {
-	const reducedMotion = useReducedMotion();
-	const spineRef = useRef<HTMLOListElement>(null);
-	const inView = useInView(spineRef);
 	return (
-		<ol ref={spineRef} className="flex flex-wrap items-start gap-x-2 gap-y-3">
+		<ol className="ux flex flex-wrap items-start gap-x-2 gap-y-3">
 			{statuses.map((status, index) => {
 				const isCurrent = status.value === current;
 				const isVisited = !isCurrent && visited.has(status.value);
@@ -52,8 +48,9 @@ export function TaskFlowSpine({
 				return (
 					<li key={status.value} className="flex items-start gap-x-2">
 						<span
+							data-state={isCurrent ? "current" : isVisited ? "done" : "todo"}
 							className={cn(
-								"relative inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1 text-sm",
+								"u444-step relative inline-flex items-center gap-1.5 rounded-[10px] border px-2.5 py-1 text-sm",
 								isCurrent
 									? "border-primary/40 bg-primary/5 font-semibold text-primary"
 									: isVisited
@@ -62,34 +59,19 @@ export function TaskFlowSpine({
 							)}
 							aria-current={isCurrent ? "step" : undefined}
 						>
-							{isCurrent ? (
-								<span className="relative inline-flex size-3 shrink-0 items-center justify-center" aria-hidden>
-									<motion.span
-										className="pointer-events-none absolute size-2 rounded-full bg-current motion-reduce:hidden"
-										initial={{ opacity: 0, scale: 1 }}
-										animate={
-											reducedMotion || !inView
-												? { opacity: 0, scale: 1 }
-												: { opacity: [0, 0.32, 0], scale: [1, 1.35, 2.4] }
-										}
-										transition={
-											reducedMotion || !inView
-												? { duration: 0 }
-												: { duration: 2.4, repeat: Infinity, ease: "easeOut", repeatDelay: 0.4 }
-										}
-									/>
-									{locked ? (
-										<Lock className="relative size-3" />
+							<span className="u444-dot" aria-hidden="true">
+								{isCurrent ? (
+									locked ? (
+										<Lock className="size-3" />
 									) : (
-										<span className="relative size-1.5 rounded-full bg-current" />
-									)}
-								</span>
-							) : isVisited ? (
-								/* 走过的节点 = 这一站已经"盖过章":一枚内部小圆点,不请 Seal 组件(它只有圆章两档) */
-								<span aria-hidden className="inline-block size-1.5 shrink-0 rounded-full bg-success" />
-							) : (
-								<span aria-hidden className="size-1.5 shrink-0 rounded-[2px] bg-border" />
-							)}
+										<span className="size-1.5 rounded-full bg-current" />
+									)
+								) : isVisited ? (
+									<Check className="size-3" />
+								) : (
+									<span className="size-1.5 rounded-[2px] bg-border" />
+								)}
+							</span>
 							{status.label}
 							<span className="sr-only">
 								{isCurrent ? (locked ? "当前状态，已锁定" : "当前状态") : isVisited ? "已到达" : "未到达"}
@@ -204,7 +186,7 @@ export function TaskTodoStrip({
 	}
 
 	return (
-		<section className="grid gap-2 rounded-xl border border-warn/30 bg-warn-soft px-3.5 py-3">
+		<section className="grid gap-2 rounded-card border border-warn/30 bg-warn-soft px-3.5 py-3">
 			<div className="flex flex-wrap items-center gap-1.5 text-xs font-semibold tracking-wide text-warn-fg">
 				<TriangleAlert className="size-3.5 shrink-0" aria-hidden />
 				轮到你了 · {items.length} 项

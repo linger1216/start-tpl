@@ -139,14 +139,14 @@ func importSubjects(ctx context.Context, tx gdb.TX, mappings []Mapping) ([]Subje
 	return dataResources(records, decodeSubject)
 }
 
-func makeImportPreview(upload workbookUpload, actor Actor, config importConfig, rows []GovernedRow, issues []Issue, subjects []Subject) (Preview, error) {
+func makeImportPreview(upload workbookUpload, actor Actor, config importConfig, rows []GovernedRow, issues []Issue, subjects []Subject, fieldTypes map[string]map[string]string) (Preview, error) {
 	preview := Preview{Changes: []Change{}, Issues: append([]Issue{}, issues...), RowCount: len(rows)}
 	for _, issue := range issues {
 		if issue.Blocking {
 			return preview, nil
 		}
 	}
-	changes, links, mappingIssues, matchedSubjects := computeMatch(upload.name, config.source, config.pipeline, config.mappings, subjects, rows)
+	changes, links, mappingIssues, matchedSubjects := computeMatch(upload.name, config.source, config.pipeline, config.mappings, subjects, rows, fieldTypes)
 	preview.Changes = append(preview.Changes, changes...)
 	preview.Links = len(links)
 	preview.Issues = append(preview.Issues, mappingIssues...)
@@ -200,7 +200,25 @@ func PreviewImport(ctx context.Context, actor Actor, pipelineID, fileName, conte
 	if err != nil {
 		return Preview{}, err
 	}
-	return makeImportPreview(upload, actor, config, rows, issues, subjects)
+	blocking := false
+	for _, issue := range issues {
+		if issue.Blocking {
+			blocking = true
+			break
+		}
+	}
+	var fieldTypes map[string]map[string]string
+	if !blocking {
+		types, err := ListSubjectTypes(ctx)
+		if err != nil {
+			return Preview{}, err
+		}
+		if err = validateMappingFieldTypes(config.pipeline, config.mappings, rows, types); err != nil {
+			return Preview{}, err
+		}
+		fieldTypes = subjectTypeFieldTypes(types)
+	}
+	return makeImportPreview(upload, actor, config, rows, issues, subjects, fieldTypes)
 }
 
 func importPreviewSnapshot(ctx context.Context, actor Actor, pipelineID string) (importConfig, []Subject, error) {
@@ -241,13 +259,31 @@ func ConfirmImport(ctx context.Context, actor Actor, pipelineID, fileName, conte
 	if fingerprint != config.fingerprint() {
 		return ImportResult{}, stalePreview()
 	}
+	blocking := false
+	for _, issue := range issues {
+		if issue.Blocking {
+			blocking = true
+			break
+		}
+	}
+	var fieldTypes map[string]map[string]string
+	if !blocking {
+		types, err := ListSubjectTypes(ctx)
+		if err != nil {
+			return ImportResult{}, err
+		}
+		if err = validateMappingFieldTypes(config.pipeline, config.mappings, rows, types); err != nil {
+			return ImportResult{}, err
+		}
+		fieldTypes = subjectTypeFieldTypes(types)
+	}
 	var result ImportResult
 	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		subjects, err := importSubjects(ctx, tx, config.mappings)
 		if err != nil {
 			return err
 		}
-		preview, err := makeImportPreview(upload, actor, config, rows, issues, subjects)
+		preview, err := makeImportPreview(upload, actor, config, rows, issues, subjects, fieldTypes)
 		if err != nil {
 			return err
 		}
@@ -261,6 +297,58 @@ func ConfirmImport(ctx context.Context, actor Actor, pipelineID, fileName, conte
 		return ImportResult{}, err
 	}
 	return result, nil
+}
+
+// validateChangeFieldTypes 在真正落库前再对每条变更核对主体类型字段定义，
+// 覆盖预检无法枚举到的新建档案候选和多来源合并结果。
+func validateChangeFieldTypes(ctx context.Context, outputTypes map[string]string, changes []Change, subjects []Subject) error {
+	if len(changes) == 0 {
+		return nil
+	}
+	types, err := ListSubjectTypes(ctx)
+	if err != nil {
+		return err
+	}
+	schemas := make(map[string]map[string]SubjectFieldSchema, len(types))
+	typeLabels := make(map[string]string, len(types))
+	for _, item := range types {
+		fields := make(map[string]SubjectFieldSchema, len(item.Fields))
+		for _, field := range item.Fields {
+			fields[field.Key] = field
+		}
+		schemas[item.Type] = fields
+		typeLabels[item.Type] = item.Label
+	}
+	subjectTypes := make(map[string]string, len(subjects))
+	for _, subject := range subjects {
+		subjectTypes[subject.ID] = subject.SubjectType
+	}
+	for _, change := range changes {
+		subjectType := subjectTypes[change.SubjectID]
+		if subjectType == "" {
+			subjectType = change.SubjectType
+		}
+		field, ok := schemas[subjectType][change.FieldKey]
+		if !ok {
+			continue
+		}
+		actualType := changeValueType(change, outputTypes)
+		if actualType == "" || actualType == field.Type {
+			continue
+		}
+		typeName := typeLabels[subjectType]
+		if typeName == "" {
+			typeName = subjectType
+		}
+		fieldName := field.Label
+		if fieldName == "" {
+			fieldName = change.FieldKey
+		}
+		return configError(fmt.Errorf("主体类型「%s」的字段「%s」定义为%s，但映射第 %d 行实际产出%s；请先把主体类型里的该字段类型改为%s后再运行",
+			typeName, fieldName, subjectValueTypeLabel(field.Type), change.Source.Row,
+			subjectValueTypeLabel(actualType), subjectValueTypeLabel(actualType)))
+	}
+	return nil
 }
 
 func importConfigChanged(err error) error {
@@ -294,6 +382,9 @@ func commitImportChanges(ctx context.Context, tx gdb.TX, actor Actor, output Out
 			continue
 		}
 		outputLabels[key] = change.Source.InputHeaders[0]
+	}
+	if err := validateChangeFieldTypes(ctx, outputTypes, changes, subjects); err != nil {
+		return ImportResult{}, err
 	}
 
 	// importSubjects orders rows by ID. Keep the same order when taking write locks.

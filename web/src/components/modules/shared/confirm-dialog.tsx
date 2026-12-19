@@ -1,3 +1,4 @@
+import { Trash2 } from "lucide-react";
 import { Button } from "#/components/ui/button";
 import {
 	Dialog,
@@ -45,16 +46,31 @@ export function ConfirmDialog({
 				if (!v) onOpenChange(false);
 			}}
 		>
-			<DialogContent>
+			<DialogContent className="ux u436">
 				<DialogHeader>
-					<DialogTitle>{title}</DialogTitle>
-					<DialogDescription>{description}</DialogDescription>
+					<div className="u436-head">
+						{confirmVariant === "destructive" ? (
+							<span className="u436-icon" aria-hidden="true">
+								<Trash2 className="size-5" />
+							</span>
+						) : null}
+						<div className="grid gap-1">
+							<DialogTitle>{title}</DialogTitle>
+							<DialogDescription>{description}</DialogDescription>
+						</div>
+					</div>
 				</DialogHeader>
 				<DialogFooter>
-					<Button variant="ghost" onClick={() => onOpenChange(false)}>
+					<Button variant="ghost" className="u436-cancel" onClick={() => onOpenChange(false)} disabled={isPending}>
 						取消
 					</Button>
-					<Button variant={confirmVariant} onClick={onConfirm} disabled={isPending}>
+					<Button
+						variant={confirmVariant}
+						className="u436-confirm"
+						loading={isPending}
+						onClick={onConfirm}
+						disabled={isPending}
+					>
 						{isPending ? pendingText : confirmText}
 					</Button>
 				</DialogFooter>

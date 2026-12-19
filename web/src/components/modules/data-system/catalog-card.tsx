@@ -1,7 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 
-import { ActionButton } from "#/components/ui/action-button";
 import { Card } from "#/components/ui/card";
 import { Skeleton } from "#/components/ui/skeleton";
 import { cn } from "#/lib/utils";
@@ -14,8 +13,8 @@ export type CatalogMetric = {
 };
 
 /**
- * 数据系统目录卡片 —— 与主体类型卡片同一套骨架：标题 + 图标 → 标签与打开动作 →
- * 两行摘要 → 三项指标 → 页脚。整卡可点，内部动作按钮盖在遮罩之上。
+ * 数据系统目录卡片 —— 与主体类型卡片同一套骨架：标题 + 图标 → 标签 →
+ * 两行摘要 → 三项指标 → 页脚。整卡可点即打开详情，内部动作按钮盖在遮罩之上。
  */
 export function CatalogCard({
 	title,
@@ -26,7 +25,6 @@ export function CatalogCard({
 	footer,
 	actions,
 	onOpen,
-	openLabel = "查看详情",
 	ariaLabel,
 	className,
 }: {
@@ -38,7 +36,6 @@ export function CatalogCard({
 	footer?: ReactNode;
 	actions?: ReactNode;
 	onOpen?: () => void;
-	openLabel?: string;
 	ariaLabel?: string;
 	className?: string;
 }) {
@@ -52,7 +49,7 @@ export function CatalogCard({
 					type="button"
 					aria-label={ariaLabel ?? `打开「${title}」详情`}
 					onClick={onOpen}
-					className="absolute inset-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
+					className="absolute inset-0 cursor-pointer rounded-md outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-inset"
 				/>
 			) : null}
 			<div className="flex min-w-0 items-start justify-between gap-3">
@@ -61,14 +58,7 @@ export function CatalogCard({
 					<Icon className="size-3.5" aria-hidden />
 				</span>
 			</div>
-			<div className="mt-2 flex min-h-7 flex-wrap items-center justify-between gap-2">
-				<div className="flex min-w-0 flex-wrap items-center gap-1.5">{badges}</div>
-				{onOpen ? (
-					<div className="relative z-10 flex shrink-0 items-center gap-2">
-						<ActionButton onClick={onOpen}>{openLabel}</ActionButton>
-					</div>
-				) : null}
-			</div>
+			<div className="mt-2 flex min-h-7 min-w-0 flex-wrap items-center gap-1.5">{badges}</div>
 			<div className="mt-1.5 line-clamp-2 min-h-9 text-xs leading-relaxed text-muted-foreground">{summary}</div>
 			<dl className="mt-3 grid grid-cols-3 gap-2 rounded-md border border-border/60 bg-muted/40 px-2.5 py-1.5">
 				{metrics.slice(0, 3).map((metric) => (

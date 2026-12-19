@@ -171,7 +171,8 @@ func Reorder(ctx context.Context, parentID *string, orderedIDs []string) (int, [
 	cols := dao.SysMenu.Columns()
 	model := dao.SysMenu.Ctx(ctx).WhereNull(cols.DeletedAt)
 	if parentID == nil || *parentID == "" {
-		model = model.WhereNull(cols.ParentId)
+		// 历史根菜单的 parent_id 可能存成空串，接口都会归一成 null；重排必须同时认这两种根节点。
+		model = model.Where(model.Builder().WhereNull(cols.ParentId).WhereOr(cols.ParentId, ""))
 	} else {
 		model = model.Where(cols.ParentId, *parentID)
 	}
@@ -199,6 +200,8 @@ func Reorder(ctx context.Context, parentID *string, orderedIDs []string) (int, [
 			return 0, nil, err
 		}
 	}
+	// 侧边栏读的是 permission 里的菜单快照，重排只改 sort 也必须让快照失效，否则仍按旧顺序返回。
+	permission.InvalidateCache()
 	rows, err := List(ctx)
 	return len(orderedIDs), rows, err
 }
@@ -255,7 +258,7 @@ func nextMenuSort(ctx context.Context, parentID *string) (int, error) {
 	cols := dao.SysMenu.Columns()
 	model := dao.SysMenu.Ctx(ctx).WhereNull(cols.DeletedAt)
 	if parentID == nil || *parentID == "" {
-		model = model.WhereNull(cols.ParentId)
+		model = model.Where(model.Builder().WhereNull(cols.ParentId).WhereOr(cols.ParentId, ""))
 	} else {
 		model = model.Where(cols.ParentId, *parentID)
 	}

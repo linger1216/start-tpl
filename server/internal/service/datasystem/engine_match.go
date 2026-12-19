@@ -27,6 +27,7 @@ type compiledMapping struct {
 	mapping    Mapping
 	strategies []strategyIndex
 	fieldKeys  []string
+	fieldTypes map[string]string
 }
 
 type candidateKey struct {
@@ -52,7 +53,7 @@ func ComputeRecordLinks(fileName string, source Source, pipeline Pipeline, mappi
 	return links, issues, matched
 }
 
-func computeMatch(fileName string, source Source, pipeline Pipeline, mappings []Mapping, subjects []Subject, rows []GovernedRow) ([]Change, []RecordLink, []Issue, []string) {
+func computeMatch(fileName string, source Source, pipeline Pipeline, mappings []Mapping, subjects []Subject, rows []GovernedRow, schemaTypes ...map[string]map[string]string) ([]Change, []RecordLink, []Issue, []string) {
 	byType := make(map[string][]*Subject)
 	for i := range subjects {
 		subject := &subjects[i]
@@ -60,9 +61,14 @@ func computeMatch(fileName string, source Source, pipeline Pipeline, mappings []
 			byType[subject.SubjectType] = append(byType[subject.SubjectType], subject)
 		}
 	}
+	var fieldTypes map[string]map[string]string
+	if len(schemaTypes) > 0 {
+		fieldTypes = schemaTypes[0]
+	}
 	compiled := make([]compiledMapping, len(mappings))
 	for index, mapping := range mappings {
 		compiled[index] = compileMapping(mapping, byType[mapping.TargetSubjectType])
+		compiled[index].fieldTypes = fieldTypes[mapping.TargetSubjectType]
 	}
 	candidates := make(map[candidateKey][]fieldCandidate)
 	links := make([]RecordLink, 0)
@@ -222,13 +228,11 @@ func findSubject(compiled compiledMapping, row GovernedRow, matched map[string]s
 		for subject := range candidates {
 			hits = append(hits, subject)
 		}
-		for _, subject := range hits {
-			matched[subject.ID] = struct{}{}
-		}
 		if len(hits) > 1 {
 			issue := mappingIssue("ambiguous_subject", fmt.Sprintf("策略「%s」命中 %d 条档案", strategy.key, len(hits)), mapping.ID, "", row.Row)
 			return nil, &issue
 		}
+		matched[hits[0].ID] = struct{}{}
 		return hits[0], nil
 	}
 	issue := mappingIssue("subject_not_found", "未找到符合查找条件的主体档案", mapping.ID, "", row.Row)
@@ -286,7 +290,7 @@ func newSubjectCandidates(fileName string, source Source, pipeline Pipeline, map
 	for _, key := range mapping.fieldKeys {
 		fieldMap := mapping.mapping.Mapping.FieldMap[key]
 		normalizePresence(&fieldMap)
-		value, issueCode, issueMessage := combineFieldValue(fieldMap.From, row, pipeline.Output, "")
+		value, issueCode, issueMessage := combineFieldValue(fieldMap.From, row, pipeline.Output, mapping.fieldTypes[key])
 		if issueCode != "" {
 			issues = append(issues, mappingIssue(issueCode, issueMessage, mapping.mapping.ID, key, row.Row))
 			continue
@@ -319,8 +323,8 @@ func rowCandidates(fileName string, source Source, pipeline Pipeline, compiled c
 		fieldMap := mapping.Mapping.FieldMap[key]
 		normalizePresence(&fieldMap)
 		attr, exists := subject.Attrs[key]
-		targetType := ""
-		if exists {
+		targetType := compiled.fieldTypes[key]
+		if targetType == "" && exists {
 			targetType = attr.Type
 		}
 		value, issueCode, issueMessage := combineFieldValue(fieldMap.From, row, pipeline.Output, targetType)

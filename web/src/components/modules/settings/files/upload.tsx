@@ -1,4 +1,4 @@
-import { Check, FileText, HardDrive, Plus, X, Zap } from "lucide-react";
+import { Check, FileText, Loader2, Plus, X, Zap } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDropzone } from "#/components/modules/shared/file-dropzone";
@@ -270,7 +270,7 @@ export function SettingsFilesUpload({
 						取消
 					</Button>
 					<Button onClick={() => void handleUpload()} disabled={working || waiting.length === 0}>
-						{working ? <HardDrive className="size-3.5 animate-pulse" /> : <Plus className="size-3.5" />}
+						{working ? <Loader2 className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
 						{working ? "上传中…" : waiting.length > 0 ? `上传 ${waiting.length} 个文件` : "上传文件"}
 					</Button>
 				</DialogFooter>

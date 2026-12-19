@@ -120,6 +120,12 @@ func GovernWorkbook(file []byte, config SourceConfig, steps []Step, output Outpu
 // GovernRows 治理一批已经落库的原始行。与 GovernWorkbook 的差别只有数据来源:
 // Excel 从工作簿逐行读,接口/数据库数据源从取到的行直接进同一套算子。
 func GovernRows(config SourceConfig, steps []Step, output OutputSchema, rows []map[string]string) ([]GovernedRow, []Issue, error) {
+	return GovernRowsFrom(config, steps, output, rows, 0)
+}
+
+// GovernRowsFrom 与 GovernRows 相同，但把行号从 rowOffset 之后开始计，
+// 分块同步时历史来源与问题提示仍能对应源数据里的真实行号。
+func GovernRowsFrom(config SourceConfig, steps []Step, output OutputSchema, rows []map[string]string, rowOffset int) ([]GovernedRow, []Issue, error) {
 	if err := validateSourceFields(config); err != nil {
 		return nil, nil, err
 	}
@@ -147,7 +153,7 @@ func GovernRows(config SourceConfig, steps []Step, output OutputSchema, rows []m
 		if len(raw) == 0 {
 			continue
 		}
-		values, rowIssues := governSourceRow(index+1, raw, config.Fields, steps, output.Fields)
+		values, rowIssues := governSourceRow(rowOffset+index+1, raw, config.Fields, steps, output.Fields)
 		governed = append(governed, values)
 		issues = append(issues, rowIssues...)
 	}
@@ -467,7 +473,30 @@ func EqualValue(a, b json.RawMessage) bool {
 	if bytes.Equal(left, right) {
 		return true
 	}
+	if equalJSONArrays(left, right) {
+		return true
+	}
 	return scalarIdentity(left) == scalarIdentity(right)
+}
+
+// equalJSONArrays 忽略 JSON 数组里的空白与数字写法差异，按元素身份比较语义相同的数组。
+func equalJSONArrays(left, right json.RawMessage) bool {
+	if len(left) == 0 || len(right) == 0 || left[0] != '[' || right[0] != '[' {
+		return false
+	}
+	var leftItems, rightItems []json.RawMessage
+	if json.Unmarshal(left, &leftItems) != nil || json.Unmarshal(right, &rightItems) != nil {
+		return false
+	}
+	if len(leftItems) != len(rightItems) {
+		return false
+	}
+	for index := range leftItems {
+		if scalarIdentity(leftItems[index]) != scalarIdentity(rightItems[index]) {
+			return false
+		}
+	}
+	return true
 }
 
 func scalarIdentity(raw json.RawMessage) string {

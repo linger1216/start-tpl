@@ -81,7 +81,7 @@ export function DataOperatorsPage() {
 				{list.isPending && rows.length === 0 ? (
 					<CatalogCardSkeletons />
 				) : list.isError && rows.length === 0 ? null : rows.length === 0 ? (
-					<div className="rounded-xl border border-dashed border-border-strong bg-card px-4 py-12 text-center text-sm text-muted-foreground">
+					<div className="rounded-card border border-dashed border-border-strong bg-card px-4 py-12 text-center text-sm text-muted-foreground">
 						没有匹配的算子
 					</div>
 				) : (

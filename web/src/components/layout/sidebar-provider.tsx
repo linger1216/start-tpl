@@ -32,18 +32,20 @@ export function SidebarProvider({ user, children }: { user: SessionUser; childre
 			<a href="#main-content" className="skip-link">
 				跳到主要内容
 			</a>
-			<Sidebar collapsed={collapsed} onExpand={() => setCollapsed(false)} />
-			<div className="relative flex min-w-0 flex-1 flex-col bg-background">
-				<RouteProgress />
-				<Topbar user={user} onToggle={() => setCollapsed((c) => !c)} />
-				<OfflineIndicator />
-				<main
-					id="main-content"
-					tabIndex={-1}
-					className="relative flex min-h-0 flex-1 flex-col overflow-hidden px-6 pt-5 pb-8 focus:outline-none"
-				>
-					<PageTransition>{children}</PageTransition>
-				</main>
+			<Sidebar collapsed={collapsed} onToggle={() => setCollapsed((c) => !c)} />
+			<div className="u417-main">
+				<div className="u417-panel">
+					<RouteProgress />
+					<Topbar user={user} onToggle={() => setCollapsed((c) => !c)} />
+					<OfflineIndicator />
+					<main
+						id="main-content"
+						tabIndex={-1}
+						className="relative flex min-h-0 flex-1 flex-col overflow-hidden px-5 pt-2 pb-5 focus:outline-none"
+					>
+						<PageTransition>{children}</PageTransition>
+					</main>
+				</div>
 			</div>
 		</div>
 	);

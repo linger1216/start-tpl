@@ -2,6 +2,7 @@ package datasystem
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -39,5 +40,20 @@ func TestStandardizeAddressAtError(t *testing.T) {
 
 	if _, err := standardizeAddressAt(server.URL, "A"); err == nil {
 		t.Fatal("ok=false 应返回错误")
+	}
+}
+
+func TestAddressOutputsWithFallback(t *testing.T) {
+	if got := addressOutputsWithFallback("某路1号", nil, errors.New("服务不可用")); got["std"] != "某路1号" {
+		t.Fatalf("服务失败时应保留原始地址: %+v", got)
+	}
+	if got := addressOutputsWithFallback("某路1号", map[string]string{"std": ""}, nil); got["std"] != "某路1号" {
+		t.Fatalf("标准地址为空时应保留原始地址: %+v", got)
+	}
+	if got := addressOutputsWithFallback("某路1号", map[string]string{"std": "某标准路1号", "city": "上海市"}, nil); got["std"] != "某标准路1号" || got["city"] != "上海市" {
+		t.Fatalf("成功结果不应被覆盖: %+v", got)
+	}
+	if got := addressOutputsWithFallback("", nil, nil); got != nil {
+		t.Fatalf("空地址不应生成输出: %+v", got)
 	}
 }

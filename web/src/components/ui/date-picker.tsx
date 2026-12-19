@@ -63,7 +63,7 @@ export function DatePicker({
 				<span className={cn("truncate", !value && "text-muted-foreground")}>{value || placeholder}</span>
 				<CalendarIcon className="size-4 shrink-0 text-muted-foreground" />
 			</PopoverTrigger>
-			<PopoverContent align="start" className="w-auto p-3">
+			<PopoverContent align="start" className="ux u431 w-auto p-3">
 				<Calendar mode="single" selected={selected} defaultMonth={selected} onSelect={pick} />
 				<div className="mt-2 flex justify-end gap-3 border-t border-border pt-2 text-xs">
 					<button

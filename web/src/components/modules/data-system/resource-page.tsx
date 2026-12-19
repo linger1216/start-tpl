@@ -5,6 +5,7 @@ import { type ComponentType, type ReactNode, useDeferredValue, useEffect, useSta
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
+import { ColumnToggle } from "#/components/modules/shared/column-toggle";
 import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
 import { DeleteImpactDialog } from "#/components/modules/shared/delete-impact-dialog";
 import { DetailDialog } from "#/components/modules/shared/detail-dialog";
@@ -48,7 +49,6 @@ export type DataCardConfig<T> = {
 	summary: (row: T) => ReactNode;
 	metrics: (row: T) => CatalogMetric[];
 	footer?: (row: T) => ReactNode;
-	openLabel?: string;
 };
 
 type DataPageProps<T extends Row, TInput> = {
@@ -92,6 +92,10 @@ type DataPageProps<T extends Row, TInput> = {
 	impactTarget?: DataDeleteImpactTarget;
 	/** 提供时以卡片栅格展示清单，与主体档案的类型卡片保持同一套骨架。 */
 	card?: DataCardConfig<T>;
+	/** 清单上方的业务筛选区(如档案字段筛选)。 */
+	filterBar?: ReactNode;
+	/** 业务筛选传给列表接口的查询串。 */
+	filters?: string;
 };
 
 export function DataResourcePage<T extends Row, TInput>({
@@ -120,6 +124,8 @@ export function DataResourcePage<T extends Row, TInput>({
 	detailSizeClass,
 	impactTarget,
 	card,
+	filterBar,
+	filters,
 }: DataPageProps<T, TInput>) {
 	const client = useQueryClient();
 	const navigate = useNavigate();
@@ -130,6 +136,7 @@ export function DataResourcePage<T extends Row, TInput>({
 	const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: defaultPageSize });
 	const [keyword, setKeyword] = useState("");
 	const [subjectType, setSubjectType] = useState(initialSubjectType ?? "");
+	const deferredFilters = useDeferredValue(filters);
 	const [form, setForm] = useState<{ id?: string } | null>(null);
 	const [viewing, setViewing] = useState<T | null>(null);
 	const [deleting, setDeleting] = useState<T | null>(null);
@@ -149,9 +156,14 @@ export function DataResourcePage<T extends Row, TInput>({
 			pageSize: pagination.pageSize,
 			keyword: useDeferredValue(keyword.trim()),
 			subjectType: useDeferredValue(subjectType.trim()),
+			filters: deferredFilters?.trim() || undefined,
 		}),
 		placeholderData: keepPreviousData,
 	});
+	useEffect(() => {
+		if (filters === undefined) return;
+		setPagination((previous) => (previous.pageIndex === 0 ? previous : { ...previous, pageIndex: 0 }));
+	}, [filters]);
 	// `?open=` 的记录和点「详情」打开的走同一条详情查询:谁在前面用谁。
 	const details = useQuery(resource.detail.queryOptions(form?.id ?? viewing?.id ?? openId ?? ""));
 	const impactQuery = useQuery({
@@ -165,6 +177,7 @@ export function DataResourcePage<T extends Row, TInput>({
 		...resource.save.mutationOptions(),
 		onSuccess: async () => {
 			setForm(null);
+			if (createId) void navigate({ to: ".", search: {}, replace: true });
 			await invalidate();
 			onSaved?.();
 			toast.success("已保存");
@@ -190,7 +203,7 @@ export function DataResourcePage<T extends Row, TInput>({
 	}
 
 	const col = createAppColumnHelper<T>();
-	const { table, persistColumnSizing } = useLedgerTable({
+	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns: [
 			...(showNameColumn
 				? [col.display({ id: "name", header: "名称", cell: ({ row }) => getName(row.original) })]
@@ -206,6 +219,7 @@ export function DataResourcePage<T extends Row, TInput>({
 			col.display({
 				id: "actions",
 				header: "操作",
+				enableHiding: false,
 				cell: ({ row }) => (
 					<div className="flex items-center gap-3">
 						<ActionButton onClick={() => (onDetails ? onDetails(row.original) : setViewing(row.original))}>
@@ -343,66 +357,61 @@ export function DataResourcePage<T extends Row, TInput>({
 								}}
 							/>
 						) : null}
+						{!card ? <ColumnToggle table={table} onPersist={persistColumns} /> : null}
 					</>
 				}
 			/>
+			{filterBar}
 			{list.isError ? <Alert variant="danger">{toApiError(list.error).message}</Alert> : null}
 			{notice}
 			{card ? (
-				<>
-					{list.isPending && rows.length === 0 ? (
-						<CatalogCardSkeletons />
-					) : list.isError && rows.length === 0 ? null : rows.length === 0 ? (
-						<div className="rounded-xl border border-dashed border-border-strong bg-card px-4 py-12 text-center text-sm text-muted-foreground">
-							暂无匹配记录
-						</div>
-					) : (
-						<>
-							<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-								{rows.map((row) => (
-									<CatalogCard
-										key={row.id}
-										title={getName(row)}
-										icon={card.icon(row)}
-										badges={card.badges?.(row)}
-										summary={card.summary(row)}
-										metrics={card.metrics(row)}
-										footer={card.footer?.(row)}
-										openLabel={card.openLabel ?? "查看详情"}
-										onOpen={() => (onRowClick ? onRowClick(row) : onDetails ? onDetails(row) : setViewing(row))}
-										actions={
-											<>
-												{extraAction?.(row)}
-												{canEdit && row.canManage !== false ? (
-													<ActionIconButton label={`编辑${getName(row)}`} onClick={() => openEditor(row.id)}>
-														<Pencil className="size-3.5" />
-													</ActionIconButton>
-												) : null}
-												{canRemove && row.canManage !== false ? (
-													<ActionIconButton
-														label={`删除${getName(row)}`}
-														tone="danger"
-														onClick={() => setDeleting(row)}
-													>
-														<Trash2 className="size-3.5" />
-													</ActionIconButton>
-												) : null}
-											</>
-										}
-									/>
-								))}
-							</div>
-							<div className="shrink-0 border-t border-border pt-1">
-								<PaginationControl
-									page={pagination.pageIndex + 1}
-									pageSize={pagination.pageSize}
-									total={total}
-									onPageChange={(next) => setPagination((prev) => ({ ...prev, pageIndex: next - 1 }))}
+				list.isPending && rows.length === 0 ? (
+					<CatalogCardSkeletons />
+				) : list.isError && rows.length === 0 ? null : rows.length === 0 ? (
+					<div className="rounded-card border border-dashed border-border-strong bg-card px-4 py-12 text-center text-sm text-muted-foreground">
+						暂无匹配记录
+					</div>
+				) : (
+					<>
+						<div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+							{rows.map((row) => (
+								<CatalogCard
+									key={row.id}
+									title={getName(row)}
+									icon={card.icon(row)}
+									badges={card.badges?.(row)}
+									summary={card.summary(row)}
+									metrics={card.metrics(row)}
+									footer={card.footer?.(row)}
+									onOpen={() => (onRowClick ? onRowClick(row) : onDetails ? onDetails(row) : setViewing(row))}
+									actions={
+										<>
+											{extraAction?.(row)}
+											{canEdit && row.canManage !== false ? (
+												<ActionIconButton label={`编辑${getName(row)}`} onClick={() => openEditor(row.id)}>
+													<Pencil className="size-3.5" />
+												</ActionIconButton>
+											) : null}
+											{canRemove && row.canManage !== false ? (
+												<ActionIconButton label={`删除${getName(row)}`} tone="danger" onClick={() => setDeleting(row)}>
+													<Trash2 className="size-3.5" />
+												</ActionIconButton>
+											) : null}
+										</>
+									}
 								/>
-							</div>
-						</>
-					)}
-				</>
+							))}
+						</div>
+						<div className="shrink-0 border-t border-border pt-1">
+							<PaginationControl
+								page={pagination.pageIndex + 1}
+								pageSize={pagination.pageSize}
+								total={total}
+								onPageChange={(next) => setPagination((prev) => ({ ...prev, pageIndex: next - 1 }))}
+							/>
+						</div>
+					</>
+				)
 			) : (
 				<LedgerCard
 					title={`${title}清单`}

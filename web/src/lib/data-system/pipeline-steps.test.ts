@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { GovernanceOutput, GovernanceStep, OperatorDef } from "../api/data-system.ts";
-import { expandDraft, groupSteps, inPlaceEnabled, newStepDraft, withOps } from "./pipeline-steps.ts";
+import { expandDraft, groupSteps, inPlaceEnabled, newStepDraft, normalizeDraft, withOps } from "./pipeline-steps.ts";
 
 function operator(id: string, outputs = 1): OperatorDef {
 	return {
@@ -96,6 +96,14 @@ test("单输出算子默认原地修改,写回源字段键", () => {
 	const normalized = withOps(draft, operatorMap, draft.ops);
 	assert.equal(normalized.inPlace, true);
 	assert.deepEqual(normalized.outputs, { value: "xing_ming" });
+});
+
+test("默认步骤直接选源字段,保存前也能补齐原地输出键", () => {
+	const draft = { ...newStepDraft(), field: "xing_ming" };
+	draft.ops = [{ id: "a", operatorId: "trim", params: {} }];
+	const normalized = normalizeDraft(draft, operatorMap);
+	assert.deepEqual(normalized.outputs, { value: "xing_ming" });
+	assert.deepEqual(expandDraft(normalized, operatorMap, "")[0].out, { value: "xing_ming" });
 });
 
 test("多输出算子不能串链", () => {

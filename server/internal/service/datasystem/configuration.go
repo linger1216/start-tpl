@@ -55,6 +55,10 @@ func SaveSource(ctx context.Context, actor Actor, item Source) (Source, error) {
 	if err := ValidateSource(item.SourceType, item.Config); err != nil {
 		return Source{}, configError(err)
 	}
+	// Excel 由人工导入工作簿，不参与自动同步；调度配置一律收敛为手动。
+	if item.SourceType == SourceTypeExcel {
+		item.Config.Schedule = &SyncSchedule{Mode: "manual"}
+	}
 	document, err := json.Marshal(item.Config)
 	if err != nil {
 		return Source{}, err
@@ -84,7 +88,7 @@ func SaveSource(ctx context.Context, actor Actor, item Source) (Source, error) {
 	if err != nil {
 		return Source{}, err
 	}
-	if item.ID != "" && item.Status != 1 {
+	if item.ID != "" && (item.Status != 1 || nextSync == nil) {
 		// 结构体更新会跳过空字段,清空 next_sync_at 必须显式写 NULL。
 		if _, err = dao.DataSource.Ctx(ctx).Where("id", item.ID).Data(map[string]any{"next_sync_at": gdb.Raw("NULL")}).Update(); err != nil {
 			return Source{}, err
@@ -237,8 +241,9 @@ func SaveMapping(ctx context.Context, actor Actor, item Mapping) (Mapping, error
 		return Mapping{}, err
 	}
 	if item.Status != 1 ||
-		(previous.ID != "" && mappingMode(previous.Mapping) == mappingModeLink && mappingMode(item.Mapping) != mappingModeLink) {
-		// 停用或改成复制字段后,这条映射不再产生关联,旧关联一并清掉。
+		(previous.ID != "" && mappingMode(previous.Mapping) == mappingModeLink &&
+			(mappingMode(item.Mapping) != mappingModeLink || previous.TargetSubjectType != item.TargetSubjectType)) {
+		// 停用、改成复制字段或更换目标类型后,旧关联一并清掉。
 		if _, cleanupErr := dao.DataSubjectLink.Ctx(ctx).Where("mapping_id", item.ID).Unscoped().Delete(); cleanupErr != nil {
 			return Mapping{}, cleanupErr
 		}

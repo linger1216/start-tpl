@@ -121,7 +121,7 @@ export function TaskComments({
 			<div className="grid grid-cols-[36px_minmax(0,1fr)] items-start gap-3">
 				<Avatar name="我" size="lg" aria-hidden />
 				{/* 输入框:静态描边 + 一条**焦点环**(不换边框色,只加环 —— 键盘用户要看得见落点) */}
-				<div className="rounded-md border border-border bg-card">
+				<div className="rounded-card border border-border bg-card">
 					<MentionTextarea
 						value={content}
 						onChange={setContent}
@@ -190,7 +190,7 @@ export function TaskComments({
 					onRetry={() => listQuery.refetch()}
 				/>
 			) : (
-				<ul className="grid gap-4.5 rounded-md bg-card p-4">
+				<ul className="grid gap-4.5 rounded-card bg-card p-4">
 					{items.map((item) => (
 						<li key={item.id} className="grid grid-cols-[36px_minmax(0,1fr)] items-start gap-3 group">
 							<Avatar name={item.authorName ?? "?"} size="lg" aria-hidden />

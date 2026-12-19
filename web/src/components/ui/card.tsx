@@ -20,10 +20,9 @@ function Card({
 			data-slot="card"
 			data-size={size}
 			className={cn(
-				"relative flex flex-col gap-5 overflow-hidden rounded-xl border border-border bg-card text-card-foreground",
+				"relative flex flex-col gap-5 overflow-hidden rounded-card border border-border bg-card text-card-foreground",
 				interactive &&
 					"transition-[border-color,box-shadow] duration-200 ease-brand hover:border-border-strong hover:shadow-raise-1",
-				"data-[size=sm]:rounded-md",
 				className,
 			)}
 			{...props}

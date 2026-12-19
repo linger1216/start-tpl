@@ -69,7 +69,7 @@ export function DetailTable({
 				 * 所以用实色 `bg-card` + 上浮层级。
 				 */}
 				<div
-					className={`sticky top-0 z-10 ${gridClass} items-center gap-2 border-b border-border bg-card px-2.5 py-1.5 text-xs font-medium tracking-[0.05em] text-muted-foreground`}
+					className={`sticky top-0 z-10 ${gridClass} items-center gap-2 rounded-xl bg-table-head px-2.5 py-1.5 text-xs font-medium tracking-[0.03em] text-muted-foreground`}
 					style={gridStyle}
 				>
 					{/*

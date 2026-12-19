@@ -35,12 +35,20 @@ const sourceTimezone = "Asia/Shanghai"
 // maskedCredential 是凭据读出时的掩码;保存时收到这个值表示沿用原值。
 const maskedCredential = "******"
 
-// RequestSync 把一次原始数据同步排进队列。同源已有等待中的任务时直接复用,不重复入队。
+// RequestSync 把一次同步排进队列。同源已有等待中的任务时直接复用,不重复入队。
 func RequestSync(ctx context.Context, actor Actor, sourceID, trigger string) (SyncRun, error) {
-	return requestSync(ctx, actor, sourceID, trigger)
+	return requestSync(ctx, actor, sourceID, trigger, "")
 }
 
-func requestSync(ctx context.Context, actor Actor, sourceID, trigger string) (SyncRun, error) {
+// RequestSyncForMapping 只跑一条映射(如「仅关联记录」),不碰同一数据源的其他映射。
+func RequestSyncForMapping(ctx context.Context, actor Actor, sourceID, mappingID string) (SyncRun, error) {
+	if mappingID == "" {
+		return SyncRun{}, gerror.NewCode(consts.CodeBadRequest, "缺少映射 ID")
+	}
+	return requestSync(ctx, actor, sourceID, SyncTriggerManual, mappingID)
+}
+
+func requestSync(ctx context.Context, actor Actor, sourceID, trigger, mappingID string) (SyncRun, error) {
 	source, err := GetSource(ctx, actor, sourceID)
 	if err != nil {
 		return SyncRun{}, err
@@ -49,16 +57,37 @@ func requestSync(ctx context.Context, actor Actor, sourceID, trigger string) (Sy
 		return SyncRun{}, gerror.NewCode(consts.CodeBadRequest, "数据源已停用,请先启用再同步")
 	}
 	if source.SourceType == SourceTypeExcel {
-		return SyncRun{}, gerror.NewCode(consts.CodeBadRequest, "Excel 数据源请在「原始数据」页导入数据")
+		// Excel 不拉取,直接用已经导入的原始行建档;行还没导就先提示。
+		hasRows, err := dao.DataRaw.Ctx(ctx).Where("source_id", sourceID).WhereNull("deleted_at").Count()
+		if err != nil {
+			return SyncRun{}, err
+		}
+		if hasRows == 0 {
+			return SyncRun{}, gerror.NewCode(consts.CodeBadRequest, "请先在「原始数据」页导入 Excel")
+		}
 	}
 	if err = ValidateSource(source.SourceType, source.Config); err != nil {
 		return SyncRun{}, configError(err)
+	}
+	if mappingID != "" {
+		mapping, err := GetMapping(ctx, actor, mappingID)
+		if err != nil {
+			return SyncRun{}, err
+		}
+		pipeline, err := GetPipeline(ctx, actor, mapping.PipelineID)
+		if err != nil {
+			return SyncRun{}, err
+		}
+		if pipeline.SourceID != sourceID || pipeline.Status != 1 || mapping.Status != 1 {
+			return SyncRun{}, gerror.NewCode(consts.CodeBadRequest, "该映射不属于当前数据源或未启用,不能单独运行")
+		}
 	}
 	dataWrites.Lock()
 	defer dataWrites.Unlock()
 	var existing []entity.DataLog
 	if err = dao.DataLog.Ctx(ctx).
 		Where("source_id", sourceID).
+		Where("mapping_id", mappingID).
 		WhereIn("run_status", []string{SyncStatusPending, SyncStatusRunning}).
 		OrderAsc("created_at").Limit(1).Scan(&existing); err != nil {
 		return SyncRun{}, err
@@ -67,16 +96,16 @@ func requestSync(ctx context.Context, actor Actor, sourceID, trigger string) (Sy
 		return decodeSyncRun(existing[0]), nil
 	}
 	// 手动「运行」是让用户强制重新跑一遍:清掉指纹,别因为数据没变就 2 秒跳过。
-	// 定时轮询仍保留指纹跳过,避免空转。
-	if trigger == SyncTriggerManual {
+	// 定时轮询仍保留指纹跳过,避免空转。只跑单条映射时不动整源指纹。
+	if trigger == SyncTriggerManual && mappingID == "" {
 		clearSyncFingerprint(ctx, sourceID)
 	}
 	run := SyncRun{
-		ID: ids.New(), SourceID: sourceID, TriggerKind: trigger, RunStatus: SyncStatusPending,
+		ID: ids.New(), SourceID: sourceID, MappingID: mappingID, TriggerKind: trigger, RunStatus: SyncStatusPending,
 		StartedAt: gtime.Now(),
 	}
 	_, err = dao.DataLog.Ctx(ctx).Data(do.DataLog{
-		Id: run.ID, SourceId: sourceID, TriggerKind: trigger, RunStatus: SyncStatusPending,
+		Id: run.ID, SourceId: sourceID, MappingId: mappingID, TriggerKind: trigger, RunStatus: SyncStatusPending,
 		Status: 1, CreatedBy: actor.ID, UpdatedBy: actor.ID, DataChanged: 0,
 	}).Insert()
 	if err != nil {
@@ -285,11 +314,25 @@ func advanceNextSync(ctx context.Context, row entity.DataSource, actor Actor) er
 	if err := decodeSourceConfig(row.ConfigJson, &config); err != nil {
 		return err
 	}
-	next, err := nextSyncTime(config.Schedule, time.Now())
-	if err != nil {
+	var next *gtime.Time
+	var err error
+	if row.SourceType != SourceTypeExcel {
+		next, err = nextSyncTime(config.Schedule, time.Now())
+		if err != nil {
+			return err
+		}
+	}
+	return updateSourceNextSync(ctx, row.Id, next)
+}
+
+// updateSourceNextSync 写入下次同步时间；为空时必须显式写 NULL，结构体更新会跳过空字段。
+func updateSourceNextSync(ctx context.Context, sourceID string, next *gtime.Time) error {
+	model := dao.DataSource.Ctx(ctx).Where("id", sourceID)
+	if next == nil {
+		_, err := model.Data(map[string]any{"next_sync_at": gdb.Raw("NULL")}).Update()
 		return err
 	}
-	_, err = dao.DataSource.Ctx(ctx).Where("id", row.Id).Data(do.DataSource{NextSyncAt: next}).Update()
+	_, err := model.Data(do.DataSource{NextSyncAt: next}).Update()
 	return err
 }
 
@@ -309,7 +352,7 @@ func nextSyncTime(schedule *SyncSchedule, after time.Time) (*gtime.Time, error) 
 	return gtime.NewFromTime(next), nil
 }
 
-// runSync 执行一次原始数据同步:取数 → 写原始数据 → 回写结果;不触发治理与映射。
+// runSync 执行一次同步:取数 → 写原始数据 → 逐治理配置写档案 → 回写结果。
 // 配了时间窗口的源只覆盖窗口内的行,窗口外的历史行原样保留。
 func runSync(ctx context.Context, runID, sourceID string) error {
 	started := time.Now()
@@ -324,7 +367,7 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	// 调度没有登录会话,用数据源创建者身份并授予管理员可见性(可信内部调用)。
 	actor := Actor{ID: row.CreatedBy, Admin: true}
 
-	// 只锁当前源:大表同步不该挡住其它数据源和配置保存。
+	// 只锁当前源；网络取数不占全局写锁，只在预检、替换原始行与分块提交档案时持锁。
 	unlock := lockSource(sourceID)
 	defer unlock()
 
@@ -350,7 +393,20 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	var rows []windowRow
 	var truncated bool
 	var issues []Issue
-	rows, truncated, issues, err = FetchRows(ctx, source, win)
+	var runRow entity.DataLog
+	if err = dao.DataLog.Ctx(ctx).Where("id", runID).Scan(&runRow); err != nil {
+		return finishSync(ctx, runID, started, 0, 0, 0, 0, 0, false, err)
+	}
+	mappingID := runRow.MappingId
+	// 只跑单条映射(如仅关联记录)时,原始数据必须用库里已有的行,
+	// 不能重新取数/替换,否则关联里的 raw_record_id 会对不上。
+	if source.SourceType == SourceTypeExcel || mappingID != "" {
+		// 直接用库里现有原始行:不取数,也不重写原始数据。
+		rows, err = existingRawRows(ctx, source.ID)
+		win = nil
+	} else {
+		rows, truncated, issues, err = FetchRows(ctx, source, win)
+	}
 	if err != nil {
 		return finishSync(ctx, runID, started, 0, 0, 0, 0, 0, false, err)
 	}
@@ -359,11 +415,11 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 			return finishSync(ctx, runID, started, len(rows), 0, 0, 0, 0, false, errors.New(issue.Message))
 		}
 	}
+	if truncated {
+		// 没取全就不能判「源里删了」,无论窗口还是全量都整轮不写。
+		return finishSync(ctx, runID, started, len(rows), 0, 0, 0, 0, false, errors.New("单次取数超过上限,本次未写入;请缩小同步范围或缩短窗口"))
+	}
 	if win != nil {
-		// 没取全就不能判「源里删了」,整轮不写。
-		if truncated {
-			return finishSync(ctx, runID, started, len(rows), 0, 0, 0, 0, false, errors.New("窗口内数据超过单次上限,本次未写入;请缩短同步窗口"))
-		}
 		// 窗口内没有数据时保持原样:接口抖动返回空不等于源里全删。
 		if len(rows) == 0 {
 			if err := advanceNextSyncFromSource(ctx, source); err != nil {
@@ -378,30 +434,66 @@ func runSync(ctx context.Context, runID, sourceID string) error {
 	// 先把总行数落库,页面才能在写入前显示「0 / 总数」而不是空进度。
 	updateSyncProgress(ctx, runID, 0, len(rows), 0, 0, 0, 0)
 
-	// 内容没变就到此为止:原始数据保持现状,只推进下次时间。
+	// 内容没变就到此为止:原始行和档案都保持现状,只推进下次时间。
+	// 手工改过档案也靠这条保住,不会被定时轮询冲回去。
+	// 单条映射运行是用户主动指定的,跳过指纹判断。
 	fingerprint := rowsFingerprint(rows)
-	if fingerprint == row.LastSyncHash {
-		if err := advanceNextSyncFromSource(ctx, source); err != nil {
-			_ = err
+	if mappingID == "" {
+		linkFingerprint, linkErr := linkMappingFingerprint(ctx, source.ID)
+		if linkErr != nil {
+			return finishSync(ctx, runID, started, len(rows), 0, 0, 0, 0, false, linkErr)
 		}
-		return finishSync(ctx, runID, started, len(rows), 0, 0, 0, 0, false, nil)
+		if linkFingerprint != "" {
+			sum := sha256.Sum256([]byte(fingerprint + "|" + linkFingerprint))
+			fingerprint = hex.EncodeToString(sum[:])
+		}
+		if fingerprint == row.LastSyncHash {
+			if err := advanceNextSyncFromSource(ctx, source); err != nil {
+				_ = err
+			}
+			return finishSync(ctx, runID, started, len(rows), 0, 0, 0, 0, false, nil)
+		}
 	}
 
-	if err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-		return replaceRawRows(ctx, tx, source, actor, rows, win, fullInit)
-	}); err != nil {
+	cells := make([]map[string]string, 0, len(rows))
+	for _, item := range rows {
+		cells = append(cells, item.Cells)
+	}
+	// 类型预检与替换原始行在写锁内完成：预检失败时一条原始数据和档案都不改写；
+	// 后续分块提交在 commitGoverned 内逐块持锁，避免整轮同步长期阻塞其它数据源。
+	dataWrites.Lock()
+	if err = preflightSyncFieldTypes(ctx, actor, source, cells, mappingID); err != nil {
+		dataWrites.Unlock()
+		markAllArchiveFailed(ctx, mappingID, rows, err.Error())
 		return finishSync(ctx, runID, started, len(rows), 0, 0, 0, 0, false, err)
 	}
-
-	// 记下这次的数据指纹,下一轮内容相同就跳过重写。
-	if _, err = dao.DataSource.Ctx(ctx).Where("id", source.ID).Data(do.DataSource{LastSyncHash: fingerprint}).Update(); err != nil {
-		_ = err
+	if mappingID == "" && source.SourceType != SourceTypeExcel {
+		err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
+			return replaceRawRows(ctx, tx, source, actor, rows, win, fullInit)
+		})
+	}
+	dataWrites.Unlock()
+	if err != nil {
+		return finishSync(ctx, runID, started, len(rows), 0, 0, 0, 0, false, err)
+	}
+	subjects, created, fields, skipped, err := syncGovernedRows(ctx, actor, source, cells, rows, mappingID,
+		func(done, subjects, created, fields, skipped int) {
+			updateSyncProgress(ctx, runID, done, len(rows), subjects, created, fields, skipped)
+		})
+	if err != nil {
+		return finishSync(ctx, runID, started, len(rows), 0, 0, 0, 0, false, err)
+	}
+	// 记下这次的数据指纹,下一轮内容相同就跳过重写。单条映射运行不能覆盖整源指纹。
+	if mappingID == "" {
+		if _, err = dao.DataSource.Ctx(ctx).Where("id", source.ID).Data(do.DataSource{LastSyncHash: fingerprint}).Update(); err != nil {
+			_ = err
+		}
 	}
 	if err = advanceNextSyncFromSource(ctx, source); err != nil {
 		// 推进下次时间失败不该抹掉这次同步的成功结果。
 		_ = err
 	}
-	return finishSync(ctx, runID, started, len(rows), 0, 0, 0, 0, true, nil)
+	return finishSync(ctx, runID, started, len(rows), subjects, created, fields, skipped, true, nil)
 }
 
 // replaceRawRows 用本次取到的行替换原始数据。全量模式清空整源;窗口模式只动窗口内、
@@ -464,7 +556,9 @@ func replaceRawRows(ctx context.Context, tx gdb.TX, source Source, actor Actor, 
 		}
 		if win != nil || fullInit {
 			data.SourceKey = rows[index].Key
-			data.SourceTime = gtime.NewFromTime(rows[index].At)
+			if !rows[index].At.IsZero() {
+				data.SourceTime = gtime.NewFromTime(rows[index].At)
+			}
 		}
 		if _, err = dao.DataRaw.Ctx(ctx).TX(tx).Data(data).Insert(); err != nil {
 			return err
@@ -475,15 +569,72 @@ func replaceRawRows(ctx context.Context, tx gdb.TX, source Source, actor Actor, 
 	return nil
 }
 
+// preflightSyncFieldTypes 在写入任何原始数据/档案之前校验整批数据的映射产出类型。
+func preflightSyncFieldTypes(ctx context.Context, actor Actor, source Source, rows []map[string]string, mappingID string) error {
+	pipelines, _, err := ListPipelines(ctx, actor, ListFilter{ParentID: source.ID, PageSize: 100})
+	if err != nil {
+		return err
+	}
+	types, err := ListSubjectTypes(ctx)
+	if err != nil {
+		return err
+	}
+	for _, pipeline := range pipelines {
+		if pipeline.Status != 1 {
+			continue
+		}
+		config, err := getImportConfig(ctx, actor, pipeline.ID)
+		if err != nil {
+			continue
+		}
+		if mappingID != "" {
+			filtered := make([]Mapping, 0, 1)
+			for _, item := range config.mappings {
+				if item.ID == mappingID {
+					filtered = append(filtered, item)
+				}
+			}
+			if len(filtered) == 0 {
+				continue
+			}
+			config.mappings = filtered
+		}
+		governed, issues, err := GovernRows(source.Config, pipeline.Steps, pipeline.Output, rows)
+		if err != nil {
+			continue
+		}
+		blocking := false
+		for _, issue := range issues {
+			if issue.Blocking {
+				blocking = true
+				break
+			}
+		}
+		if blocking {
+			continue
+		}
+		if err := validateMappingFieldTypes(pipeline, config.mappings, governed, types); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // syncGovernedRows 对数据源下每个启用的治理配置跑一遍治理并写档案,
 // 同时把每一行原始数据的入档结果记回 data_raw。
 // 分批提交:几万行的源也能边跑边看到档案增长,不用等整轮结束。
 func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []map[string]string, rawRows []windowRow, mappingID string, progress func(done, subjects, created, fields, skipped int)) (int, int, int, int, error) {
 	pipelines, _, err := ListPipelines(ctx, actor, ListFilter{ParentID: source.ID, PageSize: 100})
 	if err != nil {
-		markArchiveFailed(rawArchiveStates(len(rows)), err.Error())
+		markAllArchiveFailed(ctx, mappingID, rawRows, err.Error())
 		return 0, 0, 0, 0, err
 	}
+	types, err := ListSubjectTypes(ctx)
+	if err != nil {
+		markAllArchiveFailed(ctx, mappingID, rawRows, err.Error())
+		return 0, 0, 0, 0, err
+	}
+	fieldTypes := subjectTypeFieldTypes(types)
 	totalSubjects, totalCreated, totalFields, totalSkipped := 0, 0, 0, 0
 	governedAny := false
 	var firstErr error
@@ -522,8 +673,8 @@ func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []ma
 			}
 			chunkGoverned = true
 			governedAny = true
-			governed, issues, err := GovernRows(source.Config, pipeline.Steps, pipeline.Output, chunk)
-			applyArchiveIssues(states, issues)
+			governed, issues, err := GovernRowsFrom(source.Config, pipeline.Steps, pipeline.Output, chunk, start)
+			applyArchiveIssues(states, issues, start)
 			if err != nil {
 				markArchiveFailed(states, err.Error())
 				if firstErr == nil {
@@ -544,8 +695,8 @@ func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []ma
 				}
 				continue
 			}
-			subjects, created, fields, skipped, previewIssues, written, err := commitGoverned(ctx, actor, config, chunkRaw, governed, source.Name)
-			applyArchiveIssues(states, previewIssues)
+			subjects, created, fields, skipped, previewIssues, written, err := commitGoverned(ctx, actor, config, chunkRaw, governed, source.Name, start, fieldTypes)
+			applyArchiveIssues(states, previewIssues, start)
 			if err != nil {
 				markArchiveFailed(states, err.Error())
 				if firstErr == nil {
@@ -554,8 +705,8 @@ func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []ma
 				continue
 			}
 			for row, count := range written {
-				if row >= 1 && row <= len(states) {
-					states[row-1].Written += count
+				if local := row - start; local >= 1 && local <= len(states) {
+					states[local-1].Written += count
 				}
 			}
 			totalSubjects += subjects
@@ -563,7 +714,10 @@ func syncGovernedRows(ctx context.Context, actor Actor, source Source, rows []ma
 			totalFields += fields
 			totalSkipped += skipped
 		}
-		updateArchiveStates(ctx, chunkRaw, states, chunkGoverned)
+		// 单条映射运行只改对应档案/关联，不能用局部结果覆盖整源上次的入档状态。
+		if mappingID == "" {
+			updateArchiveStates(ctx, chunkRaw, states, chunkGoverned)
+		}
 		if progress != nil {
 			progress(end, totalSubjects, totalCreated, totalFields, totalSkipped)
 		}
@@ -585,22 +739,25 @@ const syncChunkSize = 500
 
 // commitGoverned 在一个事务内算出变更并写档案,与人工导入走同一套落库逻辑。
 // 返回的 issues 用于判定每一行原始数据的入档结果,written 是每行实际写入的字段数。
-func commitGoverned(ctx context.Context, actor Actor, config importConfig, rawRows []windowRow, rows []GovernedRow, fileName string) (int, int, int, int, []Issue, map[int]int, error) {
+func commitGoverned(ctx context.Context, actor Actor, config importConfig, rawRows []windowRow, rows []GovernedRow, fileName string, rowOffset int, fieldTypes map[string]map[string]string) (int, int, int, int, []Issue, map[int]int, error) {
 	var result ImportResult
 	skipped := 0
 	var previewIssues []Issue
 	written := map[int]int{}
 	for index := range rows {
-		if index < len(rawRows) {
-			rows[index].RawRecordID = rawRows[index].ID
+		rawIndex := rows[index].Row - rowOffset - 1
+		if rawIndex >= 0 && rawIndex < len(rawRows) {
+			rows[index].RawRecordID = rawRows[rawIndex].ID
 		}
 	}
+	dataWrites.Lock()
+	defer dataWrites.Unlock()
 	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		subjects, err := importSubjects(ctx, tx, config.mappings)
 		if err != nil {
 			return err
 		}
-		changes, links, issues, _ := computeMatch(fileName, config.source, config.pipeline, config.mappings, subjects, rows)
+		changes, links, issues, _ := computeMatch(fileName, config.source, config.pipeline, config.mappings, subjects, rows, fieldTypes)
 		previewIssues = issues
 		for _, issue := range issues {
 			if issue.Blocking {
@@ -649,12 +806,23 @@ func rawArchiveStates(size int) []rowArchive {
 	return make([]rowArchive, size)
 }
 
-func applyArchiveIssues(states []rowArchive, issues []Issue) {
+// markAllArchiveFailed 把整批原始行标为入档失败;单映射运行不覆盖整源入档状态。
+func markAllArchiveFailed(ctx context.Context, mappingID string, rawRows []windowRow, message string) {
+	if mappingID != "" {
+		return
+	}
+	states := rawArchiveStates(len(rawRows))
+	markArchiveFailed(states, message)
+	updateArchiveStates(ctx, rawRows, states, true)
+}
+
+func applyArchiveIssues(states []rowArchive, issues []Issue, rowOffset int) {
 	for _, issue := range issues {
-		if issue.Row < 1 || issue.Row > len(states) || issue.Blocking {
+		local := issue.Row - rowOffset
+		if local < 1 || local > len(states) || issue.Blocking {
 			continue
 		}
-		states[issue.Row-1].Notes = append(states[issue.Row-1].Notes, issue)
+		states[local-1].Notes = append(states[local-1].Notes, issue)
 	}
 }
 
@@ -782,12 +950,15 @@ func updateArchiveStates(ctx context.Context, rows []windowRow, states []rowArch
 }
 
 func advanceNextSyncFromSource(ctx context.Context, source Source) error {
-	next, err := nextSyncTime(source.Config.Schedule, time.Now())
-	if err != nil {
-		return err
+	var next *gtime.Time
+	var err error
+	if source.SourceType != SourceTypeExcel {
+		next, err = nextSyncTime(source.Config.Schedule, time.Now())
+		if err != nil {
+			return err
+		}
 	}
-	_, err = dao.DataSource.Ctx(ctx).Where("id", source.ID).Data(do.DataSource{NextSyncAt: next}).Update()
-	return err
+	return updateSourceNextSync(ctx, source.ID, next)
 }
 
 // updateSyncProgress 分批回写进度,让运行中的记录能看到已处理多少行。
@@ -873,4 +1044,22 @@ func rowsFingerprint(rows []windowRow) string {
 	sort.Strings(lines)
 	sum := sha256.Sum256([]byte(strings.Join(lines, "\x1d")))
 	return hex.EncodeToString(sum[:])
+}
+
+// existingRawRows 读出库里已导入的原始行,供 Excel 源或单条映射运行使用。
+func existingRawRows(ctx context.Context, sourceID string) ([]windowRow, error) {
+	var records []entity.DataRaw
+	if err := dao.DataRaw.Ctx(ctx).Where("source_id", sourceID).
+		OrderAsc("created_at").OrderAsc("id").Scan(&records); err != nil {
+		return nil, err
+	}
+	rows := make([]windowRow, 0, len(records))
+	for _, record := range records {
+		cells := map[string]string{}
+		if err := json.Unmarshal([]byte(record.AttrsJson), &cells); err != nil {
+			return nil, err
+		}
+		rows = append(rows, windowRow{ID: record.Id, Cells: cells})
+	}
+	return rows, nil
 }

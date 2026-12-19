@@ -56,7 +56,15 @@ export function NotificationBell() {
 	return (
 		<DropdownMenu open={open} onOpenChange={setOpen}>
 			<DropdownMenuTrigger
-				render={<Button variant="ghost" size="icon" aria-label="通知" title="通知" className="relative size-8" />}
+				render={
+					<Button
+						variant="ghost"
+						size="icon"
+						aria-label="通知"
+						title="通知"
+						className="relative size-8 rounded-[11px]"
+					/>
+				}
 			>
 				<Bell className="size-4" />
 				{unread > 0 ? (

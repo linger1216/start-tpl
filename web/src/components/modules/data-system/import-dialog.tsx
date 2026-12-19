@@ -131,7 +131,9 @@ export function PipelineImportDialog({ pipeline, onClose }: { pipeline: DataPipe
 		...dataApi.confirmImport.mutationOptions(pipeline.id),
 		onSuccess: async (result) => {
 			await client.invalidateQueries({ queryKey: dataApi.subjects.queryKey });
-			toast.success(`已更新 ${result.updatedSubjects} 个主体的 ${result.updatedFields} 个字段`);
+			const created = result.createdSubjects ?? 0;
+			const updated = `已更新 ${result.updatedSubjects} 个主体的 ${result.updatedFields} 个字段`;
+			toast.success(created > 0 ? `${updated}，新建 ${created} 份档案` : updated);
 			onClose();
 		},
 		onError: (error) => {

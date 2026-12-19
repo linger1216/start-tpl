@@ -1,19 +1,34 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Database, FileSpreadsheet, Globe, MoreHorizontal } from "lucide-react";
+import {
+	ArrowRight,
+	Check,
+	CheckCircle2,
+	CircleDashed,
+	Clock3,
+	Database,
+	FileSpreadsheet,
+	Globe,
+	Loader2,
+	MoreHorizontal,
+	RefreshCw,
+	Upload,
+	XCircle,
+} from "lucide-react";
 import { useState, useSyncExternalStore } from "react";
 import { toast } from "sonner";
-import { ActionButton, ActionIconButton } from "#/components/ui/action-button";
+import { ActionIconButton } from "#/components/ui/action-button";
 import { DetailRow } from "#/components/ui/detail-row";
 import { Tag } from "#/components/ui/tag";
 import { useHasPerm } from "#/hooks/use-perms";
-import { type DataSource, dataApi, type SourceType } from "#/lib/api/data-system";
+import { type DataSource, dataApi, type SourceType, type SyncSchedule } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { formatLocalMinute } from "#/lib/time";
+import { cn } from "#/lib/utils";
 import { RawImportDialog } from "./raw-import-dialog";
 import { DataResourcePage, DataStatus } from "./resource-page";
 import { HEADER_LABELS, SCHEDULE_LABELS, SourceEditor } from "./source-editor";
 import { SourceSyncDialog } from "./source-sync";
-import { SyncStatusTag, syncRunSummary, TRIGGER_LABELS } from "./sync-run-list";
+import { SYNC_STATUS_LABELS, SyncStatusTag, syncRunSummary, TRIGGER_LABELS } from "./sync-run-list";
 
 const TYPE_LABELS: Record<SourceType, string> = {
 	excel: "Excel 工作表",
@@ -120,10 +135,12 @@ function SourceDetails({ record }: { record: DataSource }) {
 				<DetailRow label="同步">
 					<span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
 						<Tag variant="outline" className="text-xs">
-							{SCHEDULE_LABELS[record.config.schedule?.mode ?? "manual"]}
+							{SCHEDULE_LABELS[type === "excel" ? "manual" : (record.config.schedule?.mode ?? "manual")]}
 						</Tag>
 						<span className="text-muted-foreground">
-							{record.status !== 1 ? (
+							{type === "excel" ? (
+								"由人工导入工作簿，不参与定时同步"
+							) : record.status !== 1 ? (
 								"已停用，不再定时同步"
 							) : record.nextSyncAt ? (
 								<span className="flex flex-wrap items-center gap-1">
@@ -136,7 +153,7 @@ function SourceDetails({ record }: { record: DataSource }) {
 						</span>
 						{record.lastSyncStatus ? <SyncStatusTag status={record.lastSyncStatus} /> : null}
 						{record.lastSyncedAt ? (
-							<span className="text-muted-foreground">最近 {record.lastSyncedAt}</span>
+							<span className="text-muted-foreground">最近 {formatLocalMinute(record.lastSyncedAt)}</span>
 						) : (
 							<span className="text-muted-foreground">还没有同步过</span>
 						)}
@@ -282,15 +299,13 @@ function SyncCountdown({ at }: { at?: string }) {
 /** 取数到建档的四个步骤:已完成绿色,未完成红色。 */
 function SourceSetupSteps({ source }: { source: DataSource }) {
 	const raw = useQuery(dataApi.rawRecords.list.queryOptions({ sourceId: source.id, page: 1, pageSize: 1 }));
-	const pipelines = useQuery(dataApi.pipelines.list.queryOptions({ sourceId: source.id, page: 1, pageSize: 100 }));
-	const mappings = useQuery(dataApi.mappings.list.queryOptions({ page: 1, pageSize: 100 }));
+	const pipelines = useQuery(dataApi.pipelines.all.queryOptions({ sourceId: source.id }));
+	const mappings = useQuery(dataApi.mappings.all.queryOptions({}));
 	const subjectCounts = useQuery(dataApi.subjectCounts.queryOptions());
 	const rawRows = raw.data?.total ?? 0;
-	const enabledPipelines = (pipelines.data?.rows ?? []).filter((row) => row.status === 1);
+	const enabledPipelines = (pipelines.data ?? []).filter((row) => row.status === 1);
 	const enabledIds = new Set(enabledPipelines.map((row) => row.id));
-	const enabledMappings = (mappings.data?.rows ?? []).filter(
-		(row) => row.status === 1 && enabledIds.has(row.pipelineId),
-	);
+	const enabledMappings = (mappings.data ?? []).filter((row) => row.status === 1 && enabledIds.has(row.pipelineId));
 	const targetTypes = new Set(enabledMappings.map((row) => row.targetSubjectType));
 	const subjectCount = (subjectCounts.data ?? [])
 		.filter((row) => targetTypes.has(row.type))
@@ -316,34 +331,53 @@ function SourceSetupSteps({ source }: { source: DataSource }) {
 			hint: subjectCount > 0 ? `${subjectCount} 条档案` : "还没有档案",
 		},
 	];
+	const currentIndex = steps.findIndex((step) => !step.done);
 	return (
 		<DetailRow label="流程">
-			<ol className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-				{steps.map((step, index) => (
-					<li key={step.key} className="flex items-center gap-2">
-						<span
-							className={`rounded-full px-2 py-0.5 ${
-								step.done ? "bg-hue-teal-soft text-hue-teal-fg" : "bg-destructive/10 text-destructive"
-							}`}
-						>
-							{step.label} · {step.hint}
-						</span>
-						{index < steps.length - 1 ? <span className="text-muted-foreground">→</span> : null}
-					</li>
-				))}
+			<ol className="ux flex flex-wrap items-start gap-x-2 gap-y-3">
+				{steps.map((step, index) => {
+					const state = step.done ? "done" : index === currentIndex ? "current" : "todo";
+					return (
+						<li key={step.key} className="flex items-start gap-x-2">
+							<span
+								data-state={state}
+								className={cn(
+									"u444-step relative inline-flex items-center gap-1.5 rounded-[10px] border px-2.5 py-1 text-sm",
+									state === "current"
+										? "border-primary/40 bg-primary/5 font-semibold text-primary"
+										: state === "done"
+											? "border-success/30 bg-success-soft text-success-fg"
+											: "border-dashed border-border text-muted-foreground",
+								)}
+								aria-current={state === "current" ? "step" : undefined}
+							>
+								<span className="u444-dot" aria-hidden="true">
+									{state === "done" ? (
+										<Check className="size-3" />
+									) : state === "current" ? (
+										<span className="size-1.5 rounded-full bg-current" />
+									) : (
+										<span className="size-1.5 rounded-[2px] bg-border" />
+									)}
+								</span>
+								{step.label}
+								<span className="text-xs tabular-nums text-muted-foreground">{step.hint}</span>
+								<span className="sr-only">
+									{state === "done" ? "已完成" : state === "current" ? "当前阶段" : "未开始"}
+								</span>
+							</span>
+							{index < steps.length - 1 ? (
+								<ArrowRight className="mt-2 size-3.5 shrink-0 text-border" aria-hidden />
+							) : null}
+						</li>
+					);
+				})}
 			</ol>
 		</DetailRow>
 	);
 }
 
 const SOURCE_ICONS = { excel: FileSpreadsheet, http: Globe, database: Database } as const;
-
-const SYNC_STATE_LABELS: Record<string, string> = {
-	pending: "排队中",
-	running: "同步中",
-	success: "同步成功",
-	failed: "同步失败",
-};
 
 function sourceEndpoint(record: DataSource): string {
 	if (record.sourceType === "excel") {
@@ -361,9 +395,39 @@ function sourceEndpoint(record: DataSource): string {
 	return `${db.user || "用户"}@${db.host || "主机"}:${db.port || 3306}/${db.name || "库"} · ${db.table || "未选择表"}`;
 }
 
-function sourceSyncState(record: DataSource): string {
-	if (!record.lastSyncStatus) return "未同步";
-	return SYNC_STATE_LABELS[record.lastSyncStatus] ?? record.lastSyncStatus;
+function SyncStateIcon({ status, at }: { status?: string; at?: string }) {
+	const label = status ? (SYNC_STATUS_LABELS[status] ?? status) : "未同步";
+	const title = at ? `${label} · 最近同步 ${formatLocalMinute(at)}` : label;
+	let icon = <CircleDashed className="size-4 text-muted-foreground" aria-hidden />;
+	if (status === "success") {
+		icon = <CheckCircle2 className="size-4 text-success-fg" aria-hidden />;
+	} else if (status === "failed") {
+		icon = <XCircle className="size-4 text-destructive" aria-hidden />;
+	} else if (status === "running") {
+		icon = <Loader2 className="size-4 animate-spin text-primary" aria-hidden />;
+	} else if (status === "pending") {
+		icon = <Clock3 className="size-4 text-hue-amber-fg" aria-hidden />;
+	}
+	return (
+		<span className="inline-flex items-center align-middle" title={title}>
+			{icon}
+			<span className="sr-only">{label}</span>
+		</span>
+	);
+}
+
+function ScheduleTag({ mode }: { mode: SyncSchedule["mode"] }) {
+	const tone =
+		mode === "interval"
+			? "border-transparent bg-hue-blue-soft text-hue-blue-fg"
+			: mode === "cron"
+				? "border-transparent bg-hue-violet-soft text-hue-violet-fg"
+				: "text-muted-foreground";
+	return (
+		<Tag variant="outline" className={`px-1.5 ${tone}`}>
+			{SCHEDULE_LABELS[mode] ?? mode}
+		</Tag>
+	);
 }
 
 export function DataSourcesPage({ openId }: { openId?: string }) {
@@ -402,32 +466,23 @@ export function DataSourcesPage({ openId }: { openId?: string }) {
 					{ label: "有效列", value: `${row.config.fields.length} 列` },
 					{
 						label: "同步计划",
-						value: SCHEDULE_LABELS[row.config.schedule?.mode ?? "manual"] ?? "手动",
-						title: SCHEDULE_LABELS[row.config.schedule?.mode ?? "manual"],
+						value: (
+							<ScheduleTag mode={row.sourceType === "excel" ? "manual" : (row.config.schedule?.mode ?? "manual")} />
+						),
+						title: SCHEDULE_LABELS[row.sourceType === "excel" ? "manual" : (row.config.schedule?.mode ?? "manual")],
 					},
 					{
 						label: "最近同步",
-						value: (
-							<span
-								className={
-									row.lastSyncStatus === "failed"
-										? "text-destructive"
-										: row.lastSyncStatus === "success"
-											? "text-hue-teal-fg"
-											: undefined
-								}
-							>
-								{sourceSyncState(row)}
-							</span>
-						),
-						title: row.lastSyncedAt ? `最近同步 ${formatLocalMinute(row.lastSyncedAt)}` : "还没有同步过",
+						value: <SyncStateIcon status={row.lastSyncStatus} at={row.lastSyncedAt} />,
 					},
 				],
 				footer: (row) => (
 					<span className="flex min-w-0 items-center gap-2">
 						<span className="shrink-0">{row.share === 1 ? "已共享" : "私有"}</span>
 						<span aria-hidden>·</span>
-						{row.status === 1 ? (
+						{row.sourceType === "excel" ? (
+							<span className="truncate">人工导入</span>
+						) : row.status === 1 ? (
 							<SyncCountdown at={row.nextSyncAt} />
 						) : (
 							<span className="truncate">已停用，不定时同步</span>
@@ -456,7 +511,9 @@ export function DataSourcesPage({ openId }: { openId?: string }) {
 					key: "nextSync",
 					label: "下次同步",
 					render: (row) =>
-						row.status === 1 ? (
+						row.sourceType === "excel" ? (
+							<span className="text-xs text-muted-foreground">人工导入</span>
+						) : row.status === 1 ? (
 							<SyncCountdown at={row.nextSyncAt} />
 						) : (
 							<span className="text-xs text-muted-foreground">已停用</span>
@@ -469,7 +526,9 @@ export function DataSourcesPage({ openId }: { openId?: string }) {
 						row.lastSyncStatus ? (
 							<span className="flex items-center gap-1.5">
 								<SyncStatusTag status={row.lastSyncStatus} />
-								{row.lastSyncedAt ? <span className="text-xs text-muted-foreground">{row.lastSyncedAt}</span> : null}
+								{row.lastSyncedAt ? (
+									<span className="text-xs text-muted-foreground">{formatLocalMinute(row.lastSyncedAt)}</span>
+								) : null}
 							</span>
 						) : (
 							<span className="text-xs text-muted-foreground">未同步</span>
@@ -490,8 +549,9 @@ export function DataSourcesPage({ openId }: { openId?: string }) {
 	);
 }
 
-/** 行内「立即同步」:只同步原始数据,入队后由后台 worker 执行。 */
+/** 行内「立即同步」:入队后由后台 worker 执行，同步原始数据并写入档案。 */
 function SyncNowButton({ sourceId, disabled }: { sourceId: string; disabled?: boolean }) {
+	const canSync = useHasPerm("sys:data_source:sync");
 	const client = useQueryClient();
 	const request = useMutation({
 		...dataApi.syncRuns.request.mutationOptions(),
@@ -502,14 +562,15 @@ function SyncNowButton({ sourceId, disabled }: { sourceId: string; disabled?: bo
 		},
 		onError: (error) => toast.error(toApiError(error).message),
 	});
+	if (!canSync) return null;
 	return (
-		<ActionButton
-			aria-label="立即同步"
+		<ActionIconButton
+			label={request.isPending ? "同步排队中" : "同步数据"}
 			disabled={disabled || request.isPending}
 			onClick={() => request.mutate(sourceId)}
 		>
-			{request.isPending ? "排队中…" : "同步"}
-		</ActionButton>
+			{request.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+		</ActionIconButton>
 	);
 }
 
@@ -521,9 +582,9 @@ function SourceImportButton({ source }: { source: DataSource }) {
 	if (!canImport) return null;
 	return (
 		<>
-			<ActionButton aria-label={`导入${source.name}`} onClick={() => setOpen(true)}>
-				导入数据
-			</ActionButton>
+			<ActionIconButton label={`导入${source.name}`} onClick={() => setOpen(true)}>
+				<Upload className="size-3.5" />
+			</ActionIconButton>
 			{open ? (
 				<RawImportDialog
 					source={source}

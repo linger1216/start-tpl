@@ -26,7 +26,7 @@ export function TaskLinkBlocks({ links }: { links: TaskLinkBlock[] }) {
 					<div key={block.url} className="grid min-w-0 content-start gap-2">
 						<LinkView url={block.url} open={open} onToggle={() => setOpenUrl(open ? null : block.url)} />
 						{open ? (
-							<div className="grid gap-2 rounded-md border border-border bg-card p-2">
+							<div className="grid gap-2 rounded-card border border-border bg-card p-2">
 								<div className="flex flex-wrap items-center gap-2">
 									<span className="min-w-0 flex-1 truncate font-mono text-xs text-muted-foreground">{block.url}</span>
 									{!isInternalUrl(block.url) ? (

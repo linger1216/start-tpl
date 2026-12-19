@@ -42,7 +42,7 @@ export function PageHeader({
 			<div className="page-head-row">
 				<div className="flex min-w-0 items-start gap-2.5">
 					{TitleIcon ? (
-						<span className={cn("mt-0.5 grid size-8 shrink-0 place-items-center rounded-md", tone.tile)}>
+						<span className={cn("mt-0.5 grid size-8 shrink-0 place-items-center rounded-[10px]", tone.tile)}>
 							<TitleIcon className="size-4" aria-hidden="true" />
 						</span>
 					) : null}

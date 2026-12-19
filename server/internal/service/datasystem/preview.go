@@ -49,7 +49,7 @@ func previewCells(ctx context.Context, sourceID string, limit int) ([]map[string
 		}
 		staged := make(map[string]sourceCell, len(cells))
 		for key, value := range cells {
-			staged[key] = sourceCell{text: value, raw: value}
+			staged[key] = newSourceCell(value, value, "")
 		}
 		results = append(results, staged)
 	}
@@ -126,13 +126,15 @@ func PreviewPipelineSteps(ctx context.Context, actor Actor, sourceID string, ste
 				runErr = fmt.Errorf("未知的治理算子「%s」", current.OperatorID)
 				break
 			}
+			// 前置步骤执行完、本步执行前取输入:原地写回会覆盖同键的值。
+			if index == target {
+				item.Inputs = collectInputs(staged, current, def, true)
+			}
 			if err := runGovernanceStep(staged, current, def); err != nil {
 				runErr = err
 				break
 			}
 		}
-		// 前置步骤执行完再取输入:多步链里本步的输入可能是前一步的产出。
-		item.Inputs = collectInputs(staged, step, operator, true)
 		if runErr != nil {
 			item.Error = trimStepMessage(runErr.Error())
 		} else {
@@ -191,6 +193,23 @@ func PreviewSchedule(mode string, intervalSeconds int, cronExpression string) ([
 	return times, nil
 }
 
+// governPreviewRows 读取少量原始数据并按真实治理流程试跑,供整条治理与映射预览共用。
+func governPreviewRows(ctx context.Context, sourceID string, source SourceConfig, steps []Step, output OutputSchema, limit int) ([]GovernedRow, []Issue, error) {
+	cells, err := previewCells(ctx, sourceID, limit)
+	if err != nil {
+		return nil, nil, err
+	}
+	rows := make([]map[string]string, 0, len(cells))
+	for _, staged := range cells {
+		row := make(map[string]string, len(staged))
+		for key, cell := range staged {
+			row[key] = cell.text
+		}
+		rows = append(rows, row)
+	}
+	return GovernRows(source, steps, output, rows)
+}
+
 // PreviewPipelineRows 用数据源的原始数据跑整条治理,返回前 limit 行的输出值。
 // 只读预览:不写原始数据、不写档案,失败只体现在返回的错误或空行里。
 func PreviewPipelineRows(ctx context.Context, actor Actor, pipelineID string, limit int) (PipelineRowPreview, error) {
@@ -203,19 +222,7 @@ func PreviewPipelineRows(ctx context.Context, actor Actor, pipelineID string, li
 		return PipelineRowPreview{}, err
 	}
 	limit = previewLimitDefault(limit, 10)
-	cells, err := previewCells(ctx, pipeline.SourceID, limit)
-	if err != nil {
-		return PipelineRowPreview{}, err
-	}
-	rows := make([]map[string]string, 0, len(cells))
-	for _, staged := range cells {
-		row := make(map[string]string, len(staged))
-		for key, cell := range staged {
-			row[key] = cell.text
-		}
-		rows = append(rows, row)
-	}
-	governed, _, err := GovernRows(source.Config, pipeline.Steps, pipeline.Output, rows)
+	governed, _, err := governPreviewRows(ctx, pipeline.SourceID, source.Config, pipeline.Steps, pipeline.Output, limit)
 	if err != nil {
 		return PipelineRowPreview{}, gerror.NewCode(consts.CodeBadRequest, err.Error())
 	}
@@ -267,19 +274,7 @@ func PreviewMapping(ctx context.Context, actor Actor, pipelineID, targetSubjectT
 	if limit > previewScanRows {
 		limit = previewScanRows
 	}
-	cells, err := previewCells(ctx, pipeline.SourceID, limit)
-	if err != nil {
-		return MappingPreview{}, err
-	}
-	rows := make([]map[string]string, 0, len(cells))
-	for _, staged := range cells {
-		row := make(map[string]string, len(staged))
-		for key, cell := range staged {
-			row[key] = cell.text
-		}
-		rows = append(rows, row)
-	}
-	governed, issues, err := GovernRows(source.Config, pipeline.Steps, pipeline.Output, rows)
+	governed, issues, err := governPreviewRows(ctx, pipeline.SourceID, source.Config, pipeline.Steps, pipeline.Output, limit)
 	if err != nil {
 		return MappingPreview{}, configError(err)
 	}
@@ -289,11 +284,18 @@ func PreviewMapping(ctx context.Context, actor Actor, pipelineID, targetSubjectT
 		}
 	}
 	draft := Mapping{ID: "preview", PipelineID: pipeline.ID, Name: "预览", TargetSubjectType: targetSubjectType, Status: 1, Mapping: config}
+	types, err := ListSubjectTypes(ctx)
+	if err != nil {
+		return MappingPreview{}, err
+	}
+	if err := validateMappingFieldTypes(pipeline, []Mapping{draft}, governed, types); err != nil {
+		return MappingPreview{}, err
+	}
 	subjects, err := importSubjects(ctx, nil, []Mapping{draft})
 	if err != nil {
 		return MappingPreview{}, err
 	}
-	changes, links, mappingIssues, matched := computeMatch(source.Name, source, pipeline, []Mapping{draft}, subjects, governed)
+	changes, links, mappingIssues, matched := computeMatch(source.Name, source, pipeline, []Mapping{draft}, subjects, governed, subjectTypeFieldTypes(types))
 	counts := map[string]*PreviewIssueCount{}
 	for _, issue := range append(issues, mappingIssues...) {
 		item, ok := counts[issue.Code]
@@ -303,7 +305,10 @@ func PreviewMapping(ctx context.Context, actor Actor, pipelineID, targetSubjectT
 		}
 		item.Count++
 	}
-	result := MappingPreview{Rows: len(governed), Matched: len(matched), Changes: len(changes), Links: len(links)}
+	result := MappingPreview{
+		Rows: len(governed), Matched: len(matched), Changes: len(changes), Links: len(links),
+		IssueCounts: []PreviewIssueCount{},
+	}
 	created := map[string]struct{}{}
 	for _, change := range changes {
 		if strings.HasPrefix(change.SubjectID, "new:") {

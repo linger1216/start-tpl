@@ -97,7 +97,8 @@ export function BackupExportDialog({ open, onClose }: { open: boolean; onClose: 
 						</div>
 					)}
 					<p className="text-xs leading-relaxed text-muted-foreground">
-						数据源只导出被治理流程引用的读取配置;主体档案、原始数据行与 Excel 文件不在备份范围内,恢复后仍要重新导入。
+						仅导出 Excel 数据源及其治理与映射;接口与数据库源不进备份。主体档案、原始数据行与 Excel
+						文件不在备份范围内,恢复后仍要重新导入。
 					</p>
 				</DialogBody>
 				<DialogFooter>
@@ -157,6 +158,8 @@ export function BackupImportDialog({ open, onClose }: { open: boolean; onClose: 
 			return { backup: null, error: error instanceof Error ? error.message : String(error) };
 		}
 	}, [text]);
+	const existingError = sources.error ?? pipelines.error ?? mappings.error;
+	const existingLoading = Boolean(parsed?.backup) && !existing && !existingError;
 	const plan = useMemo(
 		() => (parsed?.backup && existing ? planRestore(parsed.backup, existing) : []),
 		[parsed, existing],
@@ -211,7 +214,26 @@ export function BackupImportDialog({ open, onClose }: { open: boolean; onClose: 
 							{parsed.error}
 						</p>
 					) : null}
-					{parsed?.backup && !restore.data ? (
+					{existingError ? (
+						<div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+							<span>读取现有配置失败：{toApiError(existingError).message}</span>
+							<Button
+								size="sm"
+								variant="outline"
+								onClick={() => {
+									if (sources.isError) void sources.refetch();
+									if (pipelines.isError) void pipelines.refetch();
+									if (mappings.isError) void mappings.refetch();
+								}}
+							>
+								重试
+							</Button>
+						</div>
+					) : null}
+					{existingLoading && !existingError ? (
+						<p className="text-xs text-muted-foreground">正在读取现有配置…</p>
+					) : null}
+					{parsed?.backup && existing && !restore.data ? (
 						<div className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-md border border-border bg-secondary/40 px-3 py-2 text-sm">
 							<CountLine label="新建" value={counts.create} />
 							<CountLine label="覆盖" value={counts.update} />
@@ -278,7 +300,9 @@ export function BackupImportDialog({ open, onClose }: { open: boolean; onClose: 
 					</Button>
 					{restore.data ? null : (
 						<Button
-							disabled={!parsed?.backup || plan.length === 0 || restore.isPending}
+							disabled={
+								!parsed?.backup || existingLoading || Boolean(existingError) || plan.length === 0 || restore.isPending
+							}
 							onClick={() =>
 								restore.mutate(undefined, {
 									onSuccess: (outcomes) => {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
+	"github.com/gogf/gf/v2/database/gdb"
+
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/model/entity"
 )
@@ -24,17 +26,18 @@ func ListSubjectRecords(ctx context.Context, actor Actor, subjectID string, page
 		pageSize = 100
 	}
 	visible := visibleSources(ctx, actor).Fields("id")
-	base := dao.DataSubjectLink.Ctx(ctx).
-		Where("subject_id", subjectID).Where("status", 1).WhereIn("source_id", visible)
-	total, err := base.Count()
+	visibleRaw := dao.DataRaw.Ctx(ctx).Fields("id").Where("status", 1).WhereNull("deleted_at")
+	linkQuery := func() *gdb.Model {
+		return dao.DataSubjectLink.Ctx(ctx).
+			Where("subject_id", subjectID).Where("status", 1).
+			WhereIn("source_id", visible).WhereIn("raw_record_id", visibleRaw)
+	}
+	total, err := linkQuery().Count()
 	if err != nil {
 		return nil, 0, err
 	}
 	var links []entity.DataSubjectLink
-	if err = dao.DataSubjectLink.Ctx(ctx).
-		Where("subject_id", subjectID).Where("status", 1).WhereIn("source_id", visible).
-		OrderDesc("created_at").OrderDesc("id").
-		Page(page, pageSize).Scan(&links); err != nil {
+	if err = linkQuery().OrderDesc("created_at").OrderDesc("id").Page(page, pageSize).Scan(&links); err != nil {
 		return nil, 0, err
 	}
 	if len(links) == 0 {

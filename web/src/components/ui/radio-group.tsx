@@ -24,7 +24,7 @@ function Radio({ className, children, ...props }: RadioPrimitive.Root.Props) {
 		<RadioPrimitive.Root
 			data-slot="radio"
 			className={cn(
-				"flex cursor-pointer items-center gap-1.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-checked:text-foreground",
+				"ux u433-radio flex cursor-pointer items-center gap-1.5 text-sm text-muted-foreground transition-colors outline-none hover:text-foreground focus-visible:ring-1 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 data-checked:text-foreground",
 				className,
 			)}
 			{...props}
@@ -45,7 +45,7 @@ function Radio({ className, children, ...props }: RadioPrimitive.Root.Props) {
 			>
 				<span
 					className={cn(
-						"size-1.5 rounded-full bg-primary-foreground transition-transform",
+						"u433-radio-dot size-1.5 rounded-full bg-primary-foreground transition-transform",
 						"data-checked:scale-100 scale-0",
 					)}
 				/>

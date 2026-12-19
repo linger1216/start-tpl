@@ -529,6 +529,22 @@ type SubjectFieldUsage struct {
 	Total int `json:"total"`
 }
 
+// SubjectFieldFilter 是档案清单上的一个字段筛选:字段 + 值。
+type SubjectFieldFilter struct {
+	Field string `json:"field"`
+	Type  string `json:"type"`
+	Value string `json:"value"`
+}
+
+// SubjectFilterField 是档案清单可筛选的字段及其选项值。
+type SubjectFilterField struct {
+	Key    string   `json:"key"`
+	Label  string   `json:"label,omitempty"`
+	Type   string   `json:"type"`
+	Masked bool     `json:"masked,omitempty"`
+	Values []string `json:"values"`
+}
+
 // Subject 是一份主体档案。SubjectType 决定它属于哪类主体(people/house/...),
 // Attrs 是字段表;属性值都是按 Type 校验过的 JSON 标量。
 type Subject struct {
@@ -539,10 +555,8 @@ type Subject struct {
 	Attrs       map[string]Attribute `json:"attrs"`
 	// RemoveAttrs 是要删掉的字段;属性没出现在 Attrs 里只表示这次没改它,不算删除。
 	RemoveAttrs []string `json:"removeAttrs,omitempty"`
-	// Fields 是这类主体的字段定义。nil 表示不改类型结构;传空数组表示删掉全部固定字段。
-	Fields    []SubjectFieldSchema `json:"fields,omitempty"`
-	Status    int                  `json:"-"`
-	UpdatedAt string               `json:"-"`
+	Status      int      `json:"-"`
+	UpdatedAt   string   `json:"-"`
 }
 
 // Origin 记录一个值从哪来:哪次导入、哪份文件、文件里哪一行。

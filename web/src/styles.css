@@ -11,6 +11,8 @@
 
 @import 'tw-animate-css';
 
+@import './components/ui/lucian.css';
+
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
@@ -18,6 +20,7 @@
   --paper: #f6f7f9;             /* 画布:中性冷灰 */
   --paper-raised: #ffffff;      /* 卡面:比画布白一档 */
   --paper-panel: #f1f3f6;       /* 面板:侧栏 / 表头 / 次级区 */
+  --table-head-bg: #f5f5f5;     /* 表头条带:不透明浅灰,圆角贴卡片面 */
   --ink: #17191e;               /* 墨:正文 */
   --ink-soft: #5a606b;          /* 墨的次级(次要文字) */
   --line: #e4e7ec;              /* 中性灰线:1px 分隔与控件边 */
@@ -183,6 +186,7 @@
   --paper: #111317;            /* 夜墨画布 */
   --paper-raised: #191b20;     /* 卡 / 弹窗 */
   --paper-panel: #15171b;      /* 面板 */
+  --table-head-bg: #23262d;    /* 表头条带:夜墨下比卡面略亮 */
   --ink: #e7e9ee;              /* 文字 = 冷纸白 */
   --ink-soft: #9aa1ac;
   --line: #2a2e36;
@@ -331,10 +335,12 @@
   --color-hue-orange-line: var(--hue-orange-line);
   --color-hue-orange-on: var(--hue-orange-on);
 
-  /* 圆角只有三档角色:2px 小方角 / 6px 控件 / 10px 面板。 */
+  /* 圆角:2px 小方角 / 6px 控件 / 10px 面板 / 20px 卡片(与左侧菜单同值)。 */
   --radius-sm: 0.125rem;
   --radius-md: 0.375rem;
   --radius-xl: 0.625rem;
+  --radius-card: 1.25rem;
+  --color-table-head: var(--table-head-bg);
 
   /* 动效曲线进 @theme,npm 侧可直接用 `ease-brand` 工具类 */
   --ease-brand: cubic-bezier(0.22, 1, 0.36, 1);
@@ -568,12 +574,12 @@ a {
   inset: 0;
   transform: translateX(-100%);
   background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in oklab, currentColor 6%, transparent) 50%,
-    transparent 100%
+    100deg,
+    transparent 30%,
+    color-mix(in oklab, currentColor 7%, transparent) 50%,
+    transparent 70%
   );
-  animation: skeleton-shimmer 1500ms var(--ease-brand) infinite;
+  animation: skeleton-shimmer 1250ms ease-in-out infinite;
 }
 @media (prefers-reduced-motion: reduce) {
   .skeleton-shimmer::after { animation: none; }
@@ -966,7 +972,7 @@ button:not(:disabled):active:not([role="switch"]):not([role="checkbox"]) {
   .page-head {
     position: relative;
     padding: 4px 0 0;
-    background: var(--background);
+    background: transparent;
   }
   .page-head-row {
     display: flex;

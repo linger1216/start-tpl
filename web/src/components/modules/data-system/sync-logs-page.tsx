@@ -12,6 +12,7 @@ import { dataApi, type SyncRun } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { createAppColumnHelper } from "#/lib/table";
 import { formatLocalMinute } from "#/lib/time";
+import { progressOf } from "./sync-progress";
 import { SyncStatusTag, TRIGGER_LABELS } from "./sync-run-list";
 
 const col = createAppColumnHelper<SyncRun>();
@@ -19,7 +20,7 @@ const col = createAppColumnHelper<SyncRun>();
 /**
  * 数据日志 —— 每次同步一行:谁触发、取了哪份数据、结果与错误。
  *
- * 同步只更新原始数据,不触发数据治理和数据映射。
+ * 同步更新原始数据,并执行已启用的数据治理与数据映射。
  */
 export function DataSyncLogsPage() {
 	const defaultPageSize = usePageSize();
@@ -119,7 +120,7 @@ export function DataSyncLogsPage() {
 		<PageFrame>
 			<PageHeader
 				title="数据日志"
-				description="每次同步的触发方式、取数结果与错误。同步只更新原始数据，不触发数据治理与数据映射。"
+				description="每次同步的触发方式、取数结果与错误。同步更新原始数据，并执行已启用的数据治理与数据映射。"
 			/>
 			<div className="space-y-3">
 				{runs.isError ? <Alert variant="danger">{toApiError(runs.error).message}</Alert> : null}
@@ -144,10 +145,8 @@ function RunSummary({ run }: { run: SyncRun }) {
 		return <span className="text-muted-foreground">排队中</span>;
 	}
 	if (run.runStatus === "running") {
-		const total = Math.max(run.fetchedRows, 0);
-		const done = Math.min(Math.max(run.processedRows, 0), total);
+		const { done, total, percent } = progressOf(run);
 		if (total === 0) return <span className="text-muted-foreground">正在取数…</span>;
-		const percent = Math.min(100, Math.floor((done / total) * 100));
 		return (
 			<span className="text-muted-foreground tabular-nums">
 				已处理 {done.toLocaleString()} / {total.toLocaleString()} 行 · {percent}%

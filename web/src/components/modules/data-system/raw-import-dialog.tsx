@@ -1,6 +1,6 @@
 import { useMutation } from "@tanstack/react-query";
 import { Download, FileSpreadsheet } from "lucide-react";
-import { useState } from "react";
+import { type CSSProperties, useState } from "react";
 import { toast } from "sonner";
 import { FileDropzone } from "#/components/modules/shared/file-dropzone";
 import { Button } from "#/components/ui/button";
@@ -62,6 +62,26 @@ export function RawImportDialog({
 		onError: (caught) => setError(toApiError(caught).message),
 	});
 
+	function startImport() {
+		if (!file || upload.isPending) return;
+		setError(null);
+		setProgress(0);
+		upload.mutate({ sourceId: source.id, file, replace, onProgress: setProgress });
+	}
+
+	const uploadPercent = Math.min(100, Math.max(0, progress));
+	const uploadFailed = !upload.isPending && Boolean(error);
+	const uploadDone = upload.isPending && uploadPercent >= 100;
+	const showProgress = upload.isPending || uploadFailed;
+	const progressStyle = { "--p": uploadPercent / 100 } as CSSProperties;
+	const uploadTitle = uploadFailed
+		? "导入失败"
+		: uploadPercent === 0
+			? "正在读取 Excel…"
+			: uploadPercent >= 100
+				? "服务端正在导入…"
+				: "正在上传 Excel…";
+
 	return (
 		<Dialog open onOpenChange={(open) => !open && !upload.isPending && onClose()}>
 			<DialogContent className={`${DIALOG_FIT} sm:max-w-lg`}>
@@ -81,10 +101,15 @@ export function RawImportDialog({
 					<FileDropzone
 						onFile={(picked) => {
 							setError(null);
+							setProgress(0);
 							setFile(picked);
 						}}
 						fileName={file?.name ?? null}
-						onClear={() => setFile(null)}
+						onClear={() => {
+							setFile(null);
+							setError(null);
+							setProgress(0);
+						}}
 						accept=".xlsx"
 						maxSizeMb={50}
 						icon={<FileSpreadsheet className="size-5" />}
@@ -109,28 +134,72 @@ export function RawImportDialog({
 					<p className="text-xs text-muted-foreground">
 						文件里的表头行要与数据源配置一致（第 {source.config.excel?.headerRow} 行）。
 					</p>
-					{upload.isPending ? (
-						<output className="block space-y-1">
-							<div className="flex items-center justify-between text-xs text-muted-foreground">
-								<span>
-									{progress === 0 ? "正在读取 Excel…" : progress >= 100 ? "服务端正在导入…" : "正在上传 Excel…"}
-								</span>
-								<span className="tabular-nums">{progress}%</span>
+					{showProgress ? (
+						<section
+							className={cn("ux u075 u075-inline", uploadDone && "is-done", uploadFailed && "is-bad")}
+							aria-label="导入进度"
+						>
+							<div className="u075-pan">
+								<div className="u075-hd">
+									<span className="u075-ring" style={progressStyle} aria-hidden="true">
+										<svg viewBox="0 0 38 38" aria-hidden="true">
+											<circle className="t" cx="19" cy="19" r="16" />
+											<circle className="p" cx="19" cy="19" r="16" pathLength="100" />
+										</svg>
+										<i>
+											<svg viewBox="0 0 18 18" aria-hidden="true">
+												<path d="M4 9.4l3.2 3.2L14 5.6" />
+											</svg>
+										</i>
+									</span>
+									<span className="u075-ht" aria-live="polite">
+										<b>{uploadTitle}</b>
+										<small>{file?.name ? `${file.name} · ${uploadPercent}%` : `${uploadPercent}%`}</small>
+									</span>
+								</div>
+								<div className="u075-body">
+									<ul>
+										<li className={cn("u075-f", uploadDone && "ok", uploadFailed && "bad")}>
+											<span className="u075-ic" aria-hidden="true">
+												XLSX
+											</span>
+											<span className="u075-fx">
+												<b>
+													<span>{file?.name ?? "Excel 文件"}</span>
+													<small>
+														{uploadFailed ? `失败 · ${uploadPercent}%` : uploadDone ? "已上传" : `${uploadPercent}%`}
+													</small>
+												</b>
+												<span
+													className="u075-bar"
+													role="progressbar"
+													aria-label="导入进度"
+													aria-valuemin={0}
+													aria-valuemax={100}
+													aria-valuenow={uploadPercent}
+													style={progressStyle}
+												>
+													<i />
+												</span>
+											</span>
+											<span className="u075-st">
+												{uploadFailed ? (
+													<button type="button" className="u075-retry" aria-label="重试导入" onClick={startImport}>
+														<svg viewBox="0 0 16 16" aria-hidden="true">
+															<path d="M13 8a5 5 0 1 1-1.5-3.6M13 2.5v2.5h-2.5" />
+														</svg>
+													</button>
+												) : (
+													<svg viewBox="0 0 18 18" aria-hidden="true">
+														<path d="M4 9.4l3.2 3.2L14 5.6" />
+													</svg>
+												)}
+											</span>
+										</li>
+									</ul>
+								</div>
 							</div>
-							<div
-								className="h-1.5 overflow-hidden rounded-full bg-muted"
-								role="progressbar"
-								aria-label="导入进度"
-								aria-valuemin={0}
-								aria-valuemax={100}
-								aria-valuenow={progress}
-							>
-								<div
-									className="h-full rounded-full bg-primary transition-[width] duration-150"
-									style={{ width: `${progress}%` }}
-								/>
-							</div>
-						</output>
+						</section>
 					) : null}
 					{error ? (
 						<p role="alert" className="text-sm text-destructive">
@@ -142,16 +211,14 @@ export function RawImportDialog({
 					<Button variant="ghost" onClick={onClose} disabled={upload.isPending}>
 						取消
 					</Button>
-					<Button
-						disabled={!file || upload.isPending}
-						onClick={() => {
-							if (!file) return;
-							setError(null);
-							setProgress(0);
-							upload.mutate({ sourceId: source.id, file, replace, onProgress: setProgress });
-						}}
-					>
-						{upload.isPending ? `导入中 ${progress}%` : "开始导入"}
+					<Button disabled={!file || upload.isPending} onClick={startImport}>
+						{upload.isPending
+							? uploadPercent >= 100
+								? "服务端处理中…"
+								: `上传中 ${uploadPercent}%`
+							: uploadFailed
+								? "重试导入"
+								: "开始导入"}
 					</Button>
 				</DialogFooter>
 			</DialogContent>

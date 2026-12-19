@@ -28,6 +28,7 @@ type ListFilter struct {
 	Status         *int
 	ParentID       string
 	SubjectType    string
+	FieldFilters   []SubjectFieldFilter
 }
 
 func pageBounds(page, size int) (int, int) {
@@ -115,7 +116,7 @@ func decodeSource(row entity.DataSource, actor Actor) (Source, error) {
 		Metadata: configMetadata(row.CreatedBy, row.UpdatedBy, row.CreatedAt, row.UpdatedAt),
 		ID:       row.Id, Name: row.Name, SourceType: row.SourceType, Status: row.Status,
 		Share: row.Share, CanManage: actor.Admin || actor.ID == row.CreatedBy,
-		NextSyncAt: row.NextSyncAt,
+		NextSyncAt:   row.NextSyncAt,
 		HealthStatus: row.HealthStatus, HealthError: row.HealthError, HealthCheckedAt: row.HealthCheckedAt,
 	}
 	if err := json.Unmarshal([]byte(row.ConfigJson), &result.Config); err != nil {
@@ -301,12 +302,26 @@ func ListSubjects(ctx context.Context, filter ListFilter) ([]Subject, int, error
 	if filter.SubjectType != "" {
 		model = model.Where("subject_type", filter.SubjectType)
 	}
-	// 固定字段要进清单列,所以列表带上属性值;关键字也按固定字段搜。
-	if term := strings.TrimSpace(filter.Keyword); term != "" && filter.SubjectType != "" {
-		if condition, args := fixedFieldSearch(ctx, filter.SubjectType, term); condition != "" {
-			model = model.Where(condition, args...)
-			filter.Keyword = ""
+	if err := ValidateSubjectFieldFilters(filter.FieldFilters); err != nil {
+		return nil, 0, err
+	}
+	for _, item := range filter.FieldFilters {
+		condition, args := subjectFieldFilterWhere(item)
+		model = model.Where(condition, args...)
+	}
+	// 固定字段要进清单列,所以列表带上属性值;关键字按固定字段搜,绝不落到 created_at 上。
+	if term := strings.TrimSpace(filter.Keyword); term != "" {
+		condition, args, err := fixedFieldSearch(ctx, filter.SubjectType, term)
+		if err != nil {
+			return nil, 0, err
 		}
+		if condition != "" {
+			model = model.Where(condition, args...)
+		} else {
+			// 没有可搜索的固定字段时关键字不能匹配任何行，也不能退化成无过滤。
+			model = model.Where("1 = 0")
+		}
+		filter.Keyword = ""
 	}
 	rows, total, err := listDataRows[entity.DataSubject](model, "created_at", filter,
 		"id, subject_type, attrs_json, status, created_at, updated_at, created_by, updated_by")
@@ -333,30 +348,53 @@ func SubjectTypeCounts(ctx context.Context) ([]SubjectTypeCount, error) {
 	return rows, nil
 }
 
-// fixedFieldSearch 在名称与固定字段的取值上做模糊匹配;没有固定字段时返回空条件。
-func fixedFieldSearch(ctx context.Context, subjectType, term string) (string, []any) {
+// fixedFieldSearch 在固定字段取值上做模糊匹配;指定类型只搜该类型,未指定则逐类型分组 OR。
+func fixedFieldSearch(ctx context.Context, subjectType, term string) (string, []any, error) {
 	like := "%" + term + "%"
-	var row entity.DataSubjectType
-	_ = dao.DataSubjectType.Ctx(ctx).Where("code", subjectType).Fields("fields_json").Scan(&row)
-	var fields []SubjectFieldSchema
-	_ = json.Unmarshal([]byte(row.FieldsJson), &fields)
-	parts := make([]string, 0, len(fields))
-	args := make([]any, 0, len(fields))
-	for _, field := range fields {
-		if !field.Fixed {
+	model := dao.DataSubjectType.Ctx(ctx).Fields("code, fields_json")
+	if subjectType != "" {
+		model = model.Where("code", subjectType)
+	}
+	var types []entity.DataSubjectType
+	if err := model.Scan(&types); err != nil {
+		return "", nil, err
+	}
+	parts := make([]string, 0, len(types))
+	args := make([]any, 0, len(types))
+	for _, item := range types {
+		var fields []SubjectFieldSchema
+		if err := json.Unmarshal([]byte(item.FieldsJson), &fields); err != nil {
+			return "", nil, fmt.Errorf("类型「%s」的字段定义损坏: %w", item.Code, err)
+		}
+		fieldParts := make([]string, 0, len(fields))
+		for _, field := range fields {
+			if !field.Fixed {
+				continue
+			}
+			fieldParts = append(fieldParts, "JSON_UNQUOTE(JSON_EXTRACT(attrs_json, ?)) LIKE ?")
+		}
+		if len(fieldParts) == 0 {
 			continue
 		}
-		parts = append(parts, "JSON_UNQUOTE(JSON_EXTRACT(attrs_json, ?)) LIKE ?")
-		args = append(args, `$."`+field.Key+`"`, like)
+		condition := "(" + strings.Join(fieldParts, " OR ") + ")"
+		if subjectType == "" {
+			condition = "(subject_type = ? AND " + condition + ")"
+		}
+		parts = append(parts, condition)
+		if subjectType == "" {
+			args = append(args, item.Code)
+		}
+		for _, field := range fields {
+			if field.Fixed {
+				args = append(args, subjectValueJSONPath(field.Key), like)
+			}
+		}
 	}
 	if len(parts) == 0 {
-		return "", nil
+		return "", nil, nil
 	}
-	return "(" + strings.Join(parts, " OR ") + ")", args
+	return "(" + strings.Join(parts, " OR ") + ")", args, nil
 }
-
-// ListSubjectTypes 汇总每个主体类型的字段定义,给映射编辑器做主体字段下拉。
-// 同一类型下各档案的字段表应当一致;遇到先后补的字段取并集,显示名以非空为准。
 
 func GetSource(ctx context.Context, actor Actor, id string) (Source, error) {
 	row, err := dataRecord[entity.DataSource](visibleSources(ctx, actor).Where("id", id), "数据源")

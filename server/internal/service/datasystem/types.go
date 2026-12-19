@@ -74,6 +74,8 @@ type (
 	SubjectTypeCount   = datasystem.SubjectTypeCount
 	SubjectFieldSchema = datasystem.SubjectFieldSchema
 	SubjectFieldUsage  = datasystem.SubjectFieldUsage
+	SubjectFieldFilter = datasystem.SubjectFieldFilter
+	SubjectFilterField = datasystem.SubjectFilterField
 	Origin             = datasystem.Origin
 	Issue              = datasystem.Issue
 	Change             = datasystem.Change

@@ -293,13 +293,18 @@ export type DataMappingInput = {
 export type DataMapping = DataMappingInput & ResourceRow;
 
 export type SubjectAttribute = { type: ValueType; label?: string; value?: FieldValue };
+export type SubjectFilterField = {
+	key: string;
+	label?: string;
+	type: ValueType;
+	masked?: boolean;
+	values: string[];
+};
 export type DataSubjectInput = {
 	subjectType: string;
 	attrs: Record<string, SubjectAttribute>;
 	/** 要删掉的字段;属性没出现在 attrs 里只表示没改它,不算删除。 */
 	removeAttrs?: string[];
-	/** 这类主体的字段定义;随档案一起保存,清单列随之更新。 */
-	fields?: SubjectFieldSchema[];
 	status: Status;
 };
 export type DataSubject = DataSubjectInput & ResourceRow & { subjectName: string };
@@ -423,6 +428,7 @@ type ListQuery = {
 	sourceId?: string;
 	pipelineId?: string;
 	subjectType?: string;
+	filters?: string;
 };
 type Page<T> = { rows: T[]; total: number };
 
@@ -455,7 +461,7 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 					queryFn: ({ signal }) => apiRequest<Page<T>>("GET", path, { query, signal }),
 				}),
 		},
-		/** 取全部匹配行(不分页)—— 导出用;分页上限 100 页,足够覆盖手工维护的原始数据。 */
+		/** 按页取全部匹配行(不分页)—— 导出、恢复与下拉选项用。 */
 		all: {
 			queryOptions: (query: Omit<ListQuery, "page" | "pageSize">) =>
 				queryOptions({
@@ -468,16 +474,7 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 				queryOptions({
 					queryKey: [...queryKey, "options"],
 					queryFn: async ({ signal }) => {
-						const rows: T[] = [];
-						const pageSize = 100;
-						let total = 0;
-						for (let page = 1; page === 1 || rows.length < total; page += 1) {
-							const result = await apiRequest<Page<T>>("GET", path, { query: { page, pageSize }, signal });
-							const next = result.rows ?? [];
-							if (next.length === 0) break;
-							rows.push(...next);
-							total = result.total;
-						}
+						const rows = await fetchAllRows<T>(path, {}, signal);
 						return Array.from(new Map(rows.map((row) => [row.id, row])).values());
 					},
 				}),
@@ -497,24 +494,6 @@ function dataResource<T extends ResourceRow, TInput>(path: string) {
 						id
 							? apiRequest<T>("PUT", `${path}/${encodeURIComponent(id)}`, { body: input })
 							: apiRequest<T>("POST", path, { body: input }),
-				}),
-		},
-		extensions: {
-			queryOptions: (id: string) =>
-				queryOptions({
-					queryKey: ["data-system", "/data-subject-types", id, "extensions"],
-					queryFn: ({ signal }) =>
-						apiRequest<{ rows: SubjectFieldUsage[] }>(
-							"GET",
-							`/data-subject-types/${encodeURIComponent(id)}/extensions`,
-							{ signal },
-						),
-					select: (data) => data.rows,
-					enabled: Boolean(id),
-					// 扩展字段跟着档案值变,不留缓存。
-					gcTime: 0,
-					staleTime: 0,
-					refetchOnMount: "always",
 				}),
 		},
 		remove: {
@@ -571,8 +550,13 @@ export const dataApi = {
 		request: {
 			mutationOptions: () =>
 				mutationOptions({
-					mutationFn: (sourceId: string) =>
-						apiRequest<SyncRun>("POST", `/data-sources/${encodeURIComponent(sourceId)}/syncs`),
+					mutationFn: (input: string | { sourceId: string; mappingId?: string }) => {
+						const sourceId = typeof input === "string" ? input : input.sourceId;
+						const mappingId = typeof input === "string" ? "" : (input.mappingId ?? "");
+						return apiRequest<SyncRun>("POST", `/data-sources/${encodeURIComponent(sourceId)}/syncs`, {
+							...(mappingId ? { body: { mappingId } } : {}),
+						});
+					},
 				}),
 		},
 		token: {
@@ -607,6 +591,23 @@ export const dataApi = {
 						query: { fieldKey, page, pageSize },
 						signal,
 					}),
+			}),
+	},
+	subjectFilterOptions: {
+		queryOptions: (subjectType: string) =>
+			queryOptions({
+				queryKey: ["data-system", "/data-subjects", "filter-options", subjectType],
+				queryFn: ({ signal }) =>
+					apiRequest<{ fields: SubjectFilterField[] }>("GET", "/data-subjects/filter-options", {
+						query: { subjectType },
+						signal,
+					}),
+				select: (data) => data.fields,
+				enabled: Boolean(subjectType),
+				// 选项值跟着档案内容变,不留缓存,每次进入清单重新取。
+				gcTime: 0,
+				staleTime: 0,
+				refetchOnMount: "always",
 			}),
 	},
 	subjectTypes: {
@@ -757,7 +758,6 @@ export type OperatorSample = { inputs: Record<string, string>; outputs: Record<s
  * 没有增删改/共享/状态,所以不走通用 dataResource。
  */
 export const operatorsApi = {
-	queryKey: ["data-system", "/data-operators"],
 	list: {
 		queryOptions: (query: { page: number; pageSize: number; keyword?: string }) =>
 			queryOptions({
@@ -786,15 +786,6 @@ export const operatorsApi = {
 					},
 				}),
 		},
-	},
-	detail: {
-		queryOptions: (id: string) =>
-			queryOptions({
-				queryKey: ["data-system", "/data-operators", "detail", id],
-				queryFn: ({ signal }) =>
-					apiRequest<OperatorDef>("GET", `/data-operators/${encodeURIComponent(id)}`, { signal }),
-				enabled: Boolean(id),
-			}),
 	},
 	preview: {
 		mutationOptions: (id: string) =>

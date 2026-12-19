@@ -86,6 +86,26 @@ func dataListFilter(req v1.DataPageReq, parentID, subjectType string) service.Li
 		Status: req.Status, ParentID: parentID, SubjectType: subjectType}
 }
 
+// parseSubjectFieldFilters 解析档案清单的字段筛选(JSON 数组)。
+func parseSubjectFieldFilters(raw string) ([]service.SubjectFieldFilter, error) {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return nil, nil
+	}
+	var filters []service.SubjectFieldFilter
+	if err := json.Unmarshal([]byte(raw), &filters); err != nil {
+		return nil, gerror.NewCode(consts.CodeBadRequest, "字段筛选参数无效")
+	}
+	for index := range filters {
+		filters[index].Field = strings.TrimSpace(filters[index].Field)
+		filters[index].Type = strings.TrimSpace(filters[index].Type)
+	}
+	if err := service.ValidateSubjectFieldFilters(filters); err != nil {
+		return nil, err
+	}
+	return filters, nil
+}
+
 func inputStatus(status *int) int {
 	if status != nil {
 		return *status
@@ -228,7 +248,12 @@ func (c *Controller) RequestDataSourceSync(ctx context.Context, req *v1.RequestD
 	if err != nil {
 		return nil, err
 	}
-	run, err := service.RequestSync(ctx, actor, req.Id, service.SyncTriggerManual)
+	var run service.SyncRun
+	if req.MappingId != "" {
+		run, err = service.RequestSyncForMapping(ctx, actor, req.Id, req.MappingId)
+	} else {
+		run, err = service.RequestSync(ctx, actor, req.Id, service.SyncTriggerManual)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -332,8 +357,7 @@ func saveDataRawRecord(ctx context.Context, action, id string, input v1.DataRawR
 		return nil, err
 	}
 	item, err := service.SaveRawRecord(ctx, actor, service.RawRecord{
-		ID: id, Status: inputStatus(input.Status),
-		SourceID: input.SourceId, Cells: input.Cells,
+		ID: id, SourceID: input.SourceId, Cells: input.Cells,
 	})
 	if err != nil {
 		return nil, err
@@ -706,15 +730,31 @@ func dataSubject(item service.Subject) v1.DataSubject {
 }
 
 func (c *Controller) ListDataSubjects(ctx context.Context, req *v1.ListDataSubjectsReq) (*v1.ListDataSubjectsRes, error) {
-	_, err := dataActor(ctx, "", subjectPath)
+	if _, err := dataActor(ctx, "", subjectPath); err != nil {
+		return nil, err
+	}
+	filters, err := parseSubjectFieldFilters(req.Filters)
 	if err != nil {
 		return nil, err
 	}
-	items, total, err := service.ListSubjects(ctx, dataListFilter(req.DataPageReq, "", req.SubjectType))
+	filter := dataListFilter(req.DataPageReq, "", req.SubjectType)
+	filter.FieldFilters = filters
+	items, total, err := service.ListSubjects(ctx, filter)
 	if err != nil {
 		return nil, err
 	}
 	return &v1.ListDataSubjectsRes{Rows: dataItems(items, dataSubject), Total: total}, nil
+}
+
+func (c *Controller) ListDataSubjectFilterOptions(ctx context.Context, req *v1.ListDataSubjectFilterOptionsReq) (*v1.ListDataSubjectFilterOptionsRes, error) {
+	if _, err := dataActor(ctx, "", subjectPath); err != nil {
+		return nil, err
+	}
+	fields, err := service.ListSubjectFilterFields(ctx, req.SubjectType)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ListDataSubjectFilterOptionsRes{Fields: fields}, nil
 }
 
 func (c *Controller) ListDataSubjectCounts(ctx context.Context, _ *v1.ListDataSubjectCountsReq) (*v1.ListDataSubjectCountsRes, error) {
@@ -764,7 +804,6 @@ func saveDataSubject(ctx context.Context, action, id string, input v1.DataSubjec
 	item, err := service.SaveSubject(ctx, actor, service.Subject{
 		ID: id, Status: inputStatus(input.Status),
 		SubjectType: input.SubjectType, Attrs: attrs, RemoveAttrs: input.RemoveAttrs,
-		Fields: input.Fields,
 	})
 	if err != nil {
 		return nil, err

@@ -21,9 +21,9 @@ function Skeleton({ className, ...props }: React.ComponentProps<"div">) {
 /** 统计卡加载骨架（数量由调用方控制） */
 export function SkeletonCards({ count = 4, className }: { count?: number; className?: string }) {
 	return (
-		<div aria-hidden="true" className={cn("grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4", className)}>
+		<div aria-hidden="true" className={cn("ux u439 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4", className)}>
 			{Array.from({ length: count }).map((_, i) => (
-				<div key={i} className="rounded-xl border border-border bg-background px-3 py-2.5">
+				<div key={i} className="u439-card rounded-card border border-border bg-card px-3 py-2.5">
 					<div className="flex items-center justify-between">
 						<Skeleton className="h-3 w-16" />
 						<Skeleton className="size-7 rounded-md" />

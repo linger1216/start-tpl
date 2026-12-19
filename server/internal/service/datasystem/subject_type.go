@@ -10,6 +10,7 @@ import (
 
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
+	"github.com/gogf/gf/v2/frame/g"
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
@@ -54,8 +55,8 @@ func normalizeSubjectFields(fields []SubjectFieldSchema) ([]SubjectFieldSchema, 
 	for _, field := range fields {
 		key := strings.TrimSpace(field.Key)
 		label := strings.TrimSpace(field.Label)
-		if key == "" {
-			return nil, configError(fmt.Errorf("字段「%s」缺少业务键", label))
+		if !validSubjectFieldKey(key) {
+			return nil, configError(fmt.Errorf("字段「%s」缺少有效业务键(长度不超过 128 且不含控制字符)", label))
 		}
 		if _, ok := seen[key]; ok {
 			return nil, configError(fmt.Errorf("字段「%s」重复", label))
@@ -97,6 +98,25 @@ func SaveSubjectType(ctx context.Context, actor Actor, id, code, name string, fi
 			} else if used > 0 {
 				return SubjectTypeSchema{}, configError(errors.New("类型下已有档案，不能改类型码"))
 			}
+			var mappingCount int
+			if mappingCount, err = dao.DataMapping.Ctx(ctx).Where("target_subject_type", previous.Code).Count(); err != nil {
+				return SubjectTypeSchema{}, err
+			}
+			if mappingCount > 0 {
+				return SubjectTypeSchema{}, configError(fmt.Errorf("主体类型「%s」仍被 %d 个数据映射使用，不能修改类型码", previous.Name, mappingCount))
+			}
+			var duplicated int
+			if duplicated, err = dao.DataSubjectType.Ctx(ctx).Where("code", code).Count(); err != nil {
+				return SubjectTypeSchema{}, err
+			}
+			if duplicated > 0 {
+				return SubjectTypeSchema{}, configError(fmt.Errorf("类型码「%s」已存在", code))
+			}
+		}
+		var previousFields []SubjectFieldSchema
+		_ = json.Unmarshal([]byte(previous.FieldsJson), &previousFields)
+		if err = guardTypeFieldRemoval(ctx, previous.Code, previousFields, cleaned); err != nil {
+			return SubjectTypeSchema{}, err
 		}
 		_, err = dao.DataSubjectType.Ctx(ctx).Where("id", id).Data(do.DataSubjectType{
 			Code: code, Name: name, FieldsJson: mustJSON(cleaned), UpdatedBy: actor.ID,
@@ -278,7 +298,9 @@ func DeleteSubjectType(ctx context.Context, actor Actor, id string, opts DeleteO
 					return err
 				}
 				if pipeline.SourceId != "" {
-					clearSyncFingerprint(ctx, pipeline.SourceId)
+					if _, err := dao.DataSource.Ctx(ctx).TX(tx).Where("id", pipeline.SourceId).Update(g.Map{"last_sync_hash": nil}); err != nil {
+						return err
+					}
 				}
 			}
 		}

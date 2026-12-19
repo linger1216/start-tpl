@@ -1,9 +1,8 @@
-import { Tag } from "#/components/ui/tag";
 import type { SyncRun } from "#/lib/api/data-system";
 import { formatLocalMinute } from "#/lib/time";
 import { SyncRunProgress } from "./sync-progress";
 
-const SYNC_STATUS_LABELS: Record<string, string> = {
+export const SYNC_STATUS_LABELS: Record<string, string> = {
 	pending: "排队中",
 	running: "同步中",
 	success: "同步成功",
@@ -12,15 +11,14 @@ const SYNC_STATUS_LABELS: Record<string, string> = {
 
 /** 同步状态标签:清单、详情与日志页共用。 */
 export function SyncStatusTag({ status }: { status: string }) {
+	const label = SYNC_STATUS_LABELS[status] ?? status;
+	const tone =
+		status === "pending" || status === "running" || status === "success" || status === "failed" ? status : "idle";
+	const active = tone === "pending" || tone === "running";
 	return (
-		<Tag
-			variant="outline"
-			className={`px-1.5 text-xs ${
-				status === "success" ? "text-hue-teal-fg" : status === "failed" ? "text-destructive" : "text-muted-foreground"
-			}`}
-		>
-			{SYNC_STATUS_LABELS[status] ?? status}
-		</Tag>
+		<span className="ux u083-pill" data-tone={tone} data-active={active}>
+			{label}
+		</span>
 	);
 }
 

@@ -41,7 +41,7 @@ export function EmptyState({
 		<div
 			className={cn(
 				"flex flex-col items-center justify-center px-6 py-14 text-center",
-				!bare && "rounded-xl border border-border bg-secondary/30",
+				!bare && "rounded-card border border-border bg-secondary/30",
 				className,
 			)}
 		>

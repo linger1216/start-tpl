@@ -1,4 +1,4 @@
-import { Paperclip, Plus, X } from "lucide-react";
+import { Loader2, Paperclip, Plus, X } from "lucide-react";
 import { useRef } from "react";
 import { useAttachmentUpload } from "#/components/modules/task-close/use-attachment-upload";
 import { Button } from "#/components/ui/button";
@@ -60,7 +60,7 @@ export function TaskAttachmentAddButton({
 				onClick={() => fileRef.current?.click()}
 			>
 				{uploading ? (
-					<span className="size-3.5 animate-pulse rounded-full bg-primary/60" />
+					<Loader2 className="size-3.5 animate-spin" />
 				) : (
 					<Plus className={compact ? "size-3.5" : "size-4"} />
 				)}

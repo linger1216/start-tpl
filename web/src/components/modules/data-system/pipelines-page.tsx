@@ -65,7 +65,6 @@ import {
 	RuleSelect,
 	requiredText,
 	ruleRow,
-	uniqueText,
 	valueTypeOptions,
 } from "./editor-kit";
 import { PipelineImportDialog } from "./import-dialog";
@@ -405,12 +404,16 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 	}, [prefill, initial, sourceQuery.data]);
 
 	function savePipeline() {
+		if (operatorQuery.isPending) throw new Error("正在读取算子目录，请稍候");
+		if (operatorQuery.isError) throw new Error("算子目录读取失败，请稍后重试");
 		const name = requiredText(basics.name, "名称");
 		if (!basics.sourceId) throw new Error("请选择数据源");
+		if (!steps.length) throw new Error("请至少添加一个治理步骤");
 		const available = new Set(rawKeys);
 		const payloadSteps: GovernanceStep[] = [];
 		steps.forEach(({ data }, index) => {
-			const expanded = expandDraft(normalizeDraft(data, operatorMap), operatorMap, newId());
+			const draft = normalizeDraft(data, operatorMap);
+			const expanded = expandDraft(draft, operatorMap, newId());
 			if (!expanded.length) throw new Error(`第 ${index + 1} 步还没有选择算子`);
 			for (const step of expanded) {
 				for (const slot of Object.keys(step.in)) {
@@ -421,22 +424,31 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 					step.in[slot] = key;
 				}
 				const keys = Object.values(step.out);
-				if (keys.some((key) => !key.trim())) throw new Error(`第 ${index + 1} 步请填写输出显示名`);
+				if (keys.some((key) => !key.trim())) throw new Error(`第 ${index + 1} 步请填写输出业务键`);
 				for (const key of keys) available.add(key);
 				payloadSteps.push(step);
 			}
+			if (!inPlaceEnabled(draft, operatorMap)) {
+				const last = operatorMap.get(draft.ops.filter((op) => op.operatorId).at(-1)?.operatorId ?? "");
+				const slots = last?.outputs ?? [];
+				const selected = slots.length > 1 ? slots.filter((slot) => draft.names[slot.key] !== undefined) : slots;
+				if (!selected.length) throw new Error(`第 ${index + 1} 步请至少添加一个输出字段`);
+				for (const slot of selected) {
+					if (!draft.outputs[slot.key]?.trim()) throw new Error(`第 ${index + 1} 步请填写输出业务键`);
+				}
+			}
 		});
-		if (!steps.length) throw new Error("请至少添加一个治理步骤");
 		// 输出字段由每行末算子的槽位产出。
 		const fields: GovernanceOutput[] = [];
 		const seen = new Set<string>();
-		for (const { data } of steps) {
+		steps.forEach(({ data }, index) => {
 			// 原地修改生效时,输出的业务键就是源字段键,得按规范化的草稿取。
 			const draft = normalizeDraft(data, operatorMap);
 			const last = operatorMap.get(draft.ops[draft.ops.length - 1]?.operatorId ?? "");
 			for (const slot of last?.outputs ?? []) {
 				const key = draft.outputs[slot.key]?.trim();
-				if (!key || seen.has(key)) continue;
+				if (!key) continue;
+				if (seen.has(key)) throw new Error(`第 ${index + 1} 步的输出业务键「${key}」重复`);
 				seen.add(key);
 				// 原地修改沿用源字段的显示名;新字段用用户写的显示名。label 落库后,
 				// 自动建档的档案字段才能显示显示名,而不是业务键。
@@ -444,17 +456,13 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 				const label = typed || sourceFields.find((field) => field.key === draft.field)?.label || "";
 				fields.push({ key, type: draft.type, ...(label ? { label } : {}) });
 			}
-		}
+		});
 		for (const field of carriedOutputs) {
 			if (seen.has(field.key)) continue;
 			seen.add(field.key);
 			fields.push(field);
 		}
 		if (!fields.length) throw new Error("请至少添加一个治理步骤");
-		uniqueText(
-			fields.map(({ key }) => key),
-			"输出名",
-		);
 		onSave({ ...basics, name, steps: payloadSteps, fields });
 	}
 
@@ -486,6 +494,9 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 				/>
 				{sourceQuery.isError ? <Alert variant="danger">{toApiError(sourceQuery.error).message}</Alert> : null}
 			</DetailRow>
+			{operatorQuery.isError ? (
+				<Alert variant="danger">算子目录读取失败：{toApiError(operatorQuery.error).message}</Alert>
+			) : null}
 
 			<section className="space-y-2">
 				<div className="flex items-center justify-between gap-2">
@@ -656,7 +667,7 @@ function StepCard({
 	}
 
 	return (
-		<div className="rounded-md border border-border bg-card p-2.5">
+		<div className="rounded-card border border-border bg-card p-2.5">
 			<div className="flex items-center gap-1.5">
 				<span className="w-3.5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{index + 1}</span>
 				<div className="flex w-44 min-w-0 items-center gap-0.5">
@@ -753,6 +764,20 @@ function StepCard({
 										onValueChange={(operatorId) => changeOperator(position, operatorId)}
 									/>
 								</div>
+								<ActionIconButton
+									label="上移这个算子"
+									disabled={position === 0}
+									onClick={() => moveOperator(position, position - 1)}
+								>
+									<ChevronUp className="size-3" />
+								</ActionIconButton>
+								<ActionIconButton
+									label="下移这个算子"
+									disabled={position === draft.ops.length - 1}
+									onClick={() => moveOperator(position, position + 1)}
+								>
+									<ChevronDown className="size-3" />
+								</ActionIconButton>
 								<ActionIconButton
 									label="移除这个算子"
 									disabled={draft.ops.length === 1}
@@ -1048,7 +1073,6 @@ export function DataPipelinesPage({ openId, createId }: { openId?: string; creat
 	const [importing, setImporting] = useState<DataPipeline | null>(null);
 	const [backup, setBackup] = useState<"export" | "import" | null>(null);
 	const canImport = useHasPerm("sys:data_pipeline:import");
-	const canAdd = useHasPerm("sys:data_pipeline:add");
 	const mappingAccess = useQuery({ ...accessQueryOptions("/data-system/mappings"), enabled: canImport });
 	const subjectAccess = useQuery({ ...accessQueryOptions("/data-system/subjects"), enabled: canImport });
 	const sources = useQuery(dataApi.sources.options.queryOptions());
@@ -1069,7 +1093,7 @@ export function DataPipelinesPage({ openId, createId }: { openId?: string; creat
 						<Button size="sm" variant="outline" onClick={() => setBackup("export")}>
 							<Download className="size-3.5" /> 导出配置
 						</Button>
-						{canAdd ? (
+						{canImport ? (
 							<Button size="sm" variant="outline" onClick={() => setBackup("import")}>
 								<Upload className="size-3.5" /> 导入配置
 							</Button>
@@ -1118,7 +1142,9 @@ export function DataPipelinesPage({ openId, createId }: { openId?: string; creat
 				Details={PipelineDetails}
 				extraAction={(row) =>
 					canImport && mappingAccess.data?.allowed && subjectAccess.data?.allowed && row.status === 1 ? (
-						<ActionButton onClick={() => setImporting(row)}>导入 Excel</ActionButton>
+						<ActionIconButton label={`导入 Excel · ${row.name}`} onClick={() => setImporting(row)}>
+							<Upload className="size-3.5" />
+						</ActionIconButton>
 					) : null
 				}
 			/>

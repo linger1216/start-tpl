@@ -17,10 +17,11 @@ import { Tag } from "#/components/ui/tag";
 import { Tooltip, TooltipContent, TooltipTrigger } from "#/components/ui/tooltip";
 import { PageTitle } from "#/components/ui/typography";
 import { useHasPerm } from "#/hooks/use-perms";
-import { dataApi, type SubjectProfileField } from "#/lib/api/data-system";
+import { dataApi, type FieldValue, type SubjectProfileField } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
 import { maskValue } from "#/lib/mask";
 import { formatLocalDateTime } from "#/lib/time";
+import { arrayItemText, parseArrayCell } from "./array-cell";
 import { fieldValueText } from "./editor-kit";
 import { LinkedRecords } from "./linked-records";
 import { FieldProvenance } from "./provenance";
@@ -41,7 +42,11 @@ export function SubjectDetailPage({ id }: { id: string }) {
 	const profile = useQuery(dataApi.subjectProfile.queryOptions(id));
 	const types = useQuery(dataApi.subjectTypes.all.queryOptions());
 	const queryClient = useQueryClient();
-	const [historyField, setHistoryField] = useState<{ key: string; label: string } | null>(null);
+	const [historyField, setHistoryField] = useState<{
+		key: string;
+		label: string;
+		type: SubjectProfileField["type"];
+	} | null>(null);
 	const [relationsOpen, setRelationsOpen] = useState(false);
 	const [editing, setEditing] = useState(false);
 	const [deleting, setDeleting] = useState(false);
@@ -113,7 +118,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 					<ArrowLeft className="size-3.5" /> 返回清单
 				</Button>
 
-				<section className="rounded-xl border border-border bg-card p-5">
+				<section className="rounded-card border border-border bg-card p-5">
 					<div className="flex flex-wrap items-start justify-between gap-4">
 						<div className="min-w-0 space-y-2">
 							<div className="flex flex-wrap items-center gap-2">
@@ -127,7 +132,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 							</PageTitle>
 						</div>
 						<div className="flex flex-wrap items-center gap-2">
-							{canEdit && data?.subject.canManage !== false ? (
+							{canEdit && data && data.subject.canManage !== false ? (
 								<Button size="sm" onClick={() => setEditing(true)}>
 									<Pencil className="size-3.5" /> 编辑
 								</Button>
@@ -135,7 +140,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 							<Button variant="outline" size="sm" onClick={() => setRelationsOpen(true)}>
 								<Network className="size-3.5" /> 关系构成
 							</Button>
-							{canRemove && data?.subject.canManage !== false ? (
+							{canRemove && data && data.subject.canManage !== false ? (
 								<Button variant="outline" size="sm" onClick={() => setDeleting(true)}>
 									<Trash2 className="size-3.5" /> 删除
 								</Button>
@@ -157,7 +162,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 				{data ? (
 					<>
 						<div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_26rem]">
-							<section className="min-w-0 rounded-xl border border-border bg-card p-4">
+							<section className="min-w-0 rounded-card border border-border bg-card p-4">
 								{groups.length ? (
 									<Tabs variant="card" defaultValue={groups[0].key}>
 										<TabsList className="flex-wrap">
@@ -188,7 +193,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 								)}
 							</section>
 							<aside className="space-y-4">
-								<section className="rounded-xl border border-border bg-card p-4">
+								<section className="rounded-card border border-border bg-card p-4">
 									<div className="mb-2 text-xs font-medium text-muted-foreground">档案信息</div>
 									<dl className="space-y-2 text-sm">
 										<InfoRow label="主体类型" value={typeText || "—"} />
@@ -210,6 +215,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 					subjectName={data?.subject.subjectName ?? ""}
 					fieldKey={historyField.key}
 					fieldLabel={historyField.label}
+					fieldType={historyField.type}
 					onClose={() => setHistoryField(null)}
 				/>
 			) : null}
@@ -283,35 +289,72 @@ function FieldGrid({
 	fields: SubjectProfileField[];
 	subjectId: string;
 	maskedKeys: Set<string>;
-	onHistory: (field: { key: string; label: string }) => void;
+	onHistory: (field: { key: string; label: string; type: SubjectProfileField["type"] }) => void;
 }) {
 	return (
 		<div className="grid gap-1 sm:grid-cols-2">
-			{fields.map((field) => (
-				<div
-					key={field.key}
-					className="group flex min-w-0 items-start justify-between gap-3 rounded-md px-2.5 py-2 transition-colors duration-150 hover:bg-muted/50"
-				>
-					<div className="min-w-0 space-y-0.5">
-						<div className="text-xs text-muted-foreground">{field.label}</div>
-						<div className="min-w-0 truncate text-sm font-medium text-foreground">
-							{field.value ? (
-								<HistoryValue subjectId={subjectId} field={field} masked={maskedKeys.has(field.key)} />
-							) : (
-								<span className="font-normal text-muted-foreground">—</span>
-							)}
-						</div>
-					</div>
-					<ActionIconButton
-						label={`${field.label}历史`}
-						className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-						onClick={() => onHistory({ key: field.key, label: field.label })}
+			{fields.map((field) => {
+				const arrayItems = field.type === "array" && field.value ? parseArrayCell(field.value) : null;
+				const isArray = field.type === "array";
+				return (
+					<div
+						key={field.key}
+						className={`group flex min-w-0 items-start justify-between gap-3 rounded-md px-2.5 py-2 transition-colors duration-150 hover:bg-muted/50 ${isArray ? "sm:col-span-2" : ""}`}
 					>
-						<History className="size-3.5" />
-					</ActionIconButton>
-				</div>
-			))}
+						<div className="min-w-0 flex-1 space-y-0.5">
+							<div className="flex items-center gap-2 text-xs text-muted-foreground">
+								<span>{field.label}</span>
+								{arrayItems ? <span className="tabular-nums">{arrayItems.length} 项</span> : null}
+							</div>
+							<div className={`min-w-0 text-sm font-medium text-foreground ${isArray ? "" : "truncate"}`}>
+								{field.value ? (
+									<HistoryValue subjectId={subjectId} field={field} masked={maskedKeys.has(field.key)} />
+								) : (
+									<span className="font-normal text-muted-foreground">—</span>
+								)}
+							</div>
+						</div>
+						<ActionIconButton
+							label={`${field.label}历史`}
+							className="opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+							onClick={() => onHistory({ key: field.key, label: field.label, type: field.type })}
+						>
+							<History className="size-3.5" />
+						</ActionIconButton>
+					</div>
+				);
+			})}
 		</div>
+	);
+}
+
+function historyText(value: FieldValue | undefined, masked: boolean, type?: string) {
+	if (Array.isArray(value)) {
+		if (!value.length) return "空数组";
+		return value
+			.map((item) => {
+				const text = arrayItemText(item);
+				return masked ? maskValue(text) : text;
+			})
+			.join("\n");
+	}
+	const text = type === "date" ? dateText(fieldValueText(value), type) : fieldValueText(value);
+	return masked ? maskValue(text) : text;
+}
+
+function HistoryValuePair({ before, after }: { before: string; after: string }) {
+	if (!before.includes("\n") && !after.includes("\n")) {
+		return (
+			<span className="min-w-0 break-words">
+				{before} → {after}
+			</span>
+		);
+	}
+	return (
+		<span className="flex min-w-0 flex-col gap-0.5">
+			<span className="whitespace-pre-line break-words">{before}</span>
+			<span className="whitespace-pre-line break-words opacity-90">→ {after}</span>
+		</span>
 	);
 }
 
@@ -329,14 +372,45 @@ function HistoryValue({
 	// 悬停才查:详情页可能几十个字段,不为每个字段预取历史。
 	const history = useQuery({ ...dataApi.fieldHistory.queryOptions(subjectId, field.key, 1, 3), enabled: open });
 	const rows = history.data?.rows ?? [];
+	const arrayItems = field.type === "array" ? parseArrayCell(field.value) : null;
+	const counts = new Map<string, number>();
+	const shownItems = arrayItems?.map((item) => {
+		const text = arrayItemText(item);
+		const occurrence = counts.get(text) ?? 0;
+		counts.set(text, occurrence + 1);
+		return { key: `${text}#${occurrence}`, text };
+	});
 	return (
 		<Tooltip open={open} onOpenChange={setOpen}>
 			<TooltipTrigger
 				render={
-					<span className="block cursor-help truncate underline decoration-muted-foreground/40 decoration-dotted underline-offset-4" />
+					<div
+						className={
+							shownItems
+								? "block min-w-0 cursor-help"
+								: "block min-w-0 cursor-help truncate underline decoration-muted-foreground/40 decoration-dotted underline-offset-4"
+						}
+					/>
 				}
 			>
-				{show(dateText(field.value, field.type))}
+				{shownItems ? (
+					shownItems.length === 0 ? (
+						<span className="font-normal text-muted-foreground">空数组</span>
+					) : (
+						<ol className="space-y-1">
+							{shownItems.map((item, index) => (
+								<li key={item.key} className="flex items-start gap-2">
+									<span className="w-4 shrink-0 text-right text-[11px] leading-5 text-muted-foreground/70 tabular-nums">
+										{index + 1}
+									</span>
+									<span className="min-w-0 break-words">{show(item.text)}</span>
+								</li>
+							))}
+						</ol>
+					)
+				) : (
+					show(dateText(field.value, field.type))
+				)}
 			</TooltipTrigger>
 			<TooltipContent side="top" align="start" className="max-w-sm flex-col items-stretch gap-1.5">
 				<span className="text-xs font-medium opacity-70">最近变更</span>
@@ -344,10 +418,10 @@ function HistoryValue({
 				{history.isSuccess && !rows.length ? <span>暂无历史值。</span> : null}
 				{rows.map((entry) => (
 					<span key={entry.version} className="flex flex-col">
-						<span>
-							{show(dateText(fieldValueText(entry.beforePresent ? entry.before : undefined), field.type))} →{" "}
-							{show(dateText(fieldValueText(entry.value), field.type))}
-						</span>
+						<HistoryValuePair
+							before={historyText(entry.beforePresent ? entry.before : undefined, masked, field.type)}
+							after={historyText(entry.value, masked, field.type)}
+						/>
 						<span className="text-xs opacity-70">
 							{formatLocalDateTime(entry.updatedAt) || entry.updatedAt} · {entry.actorName || entry.actorId} ·{" "}
 							{entry.source.sourceName || (entry.source.kind === "import" ? "导入" : "手工维护")}
@@ -366,6 +440,7 @@ function FieldHistoryDialog({
 	subjectName,
 	fieldKey,
 	fieldLabel,
+	fieldType,
 	masked,
 	onClose,
 }: {
@@ -373,10 +448,10 @@ function FieldHistoryDialog({
 	subjectName: string;
 	fieldKey: string;
 	fieldLabel: string;
+	fieldType: string;
 	masked: boolean;
 	onClose: () => void;
 }) {
-	const show = (text: string) => (masked ? maskValue(text) : text);
 	const [page, setPage] = useState(1);
 	const pageSize = 20;
 	const history = useQuery(dataApi.fieldHistory.queryOptions(subjectId, fieldKey, page, pageSize));
@@ -397,10 +472,12 @@ function FieldHistoryDialog({
 				<ol className="space-y-2">
 					{rows.map((entry) => (
 						<li key={entry.version} className="rounded-md border border-border px-3 py-2">
-							<div className="flex flex-wrap items-center justify-between gap-2 border-b border-border pb-2 text-xs text-muted-foreground">
-								<span className="font-medium text-foreground">
-									{show(fieldValueText(entry.beforePresent ? entry.before : undefined))} →{" "}
-									{show(fieldValueText(entry.value))}
+							<div className="flex flex-wrap items-start justify-between gap-2 border-b border-border pb-2 text-xs text-muted-foreground">
+								<span className="min-w-0 font-medium text-foreground">
+									<HistoryValuePair
+										before={historyText(entry.beforePresent ? entry.before : undefined, masked, fieldType)}
+										after={historyText(entry.value, masked, fieldType)}
+									/>
 								</span>
 								<time dateTime={entry.updatedAt}>{formatLocalDateTime(entry.updatedAt) || entry.updatedAt}</time>
 							</div>

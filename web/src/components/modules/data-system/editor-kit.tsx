@@ -222,6 +222,7 @@ export function RuleSelect<T extends string>({
 	disabled?: boolean;
 }) {
 	const missing = value && !options.some((option) => option.value === value);
+	const hasEmptyOption = options.some((option) => String(option.value) === "");
 	return (
 		<Select<T | "">
 			value={value}
@@ -237,7 +238,7 @@ export function RuleSelect<T extends string>({
 				<SelectValue>{options.find((option) => option.value === value)?.label ?? (value || emptyLabel)}</SelectValue>
 			</SelectTrigger>
 			<SelectContent alignItemWithTrigger={false} align="start">
-				<SelectItem value="">{emptyLabel}</SelectItem>
+				{hasEmptyOption ? null : <SelectItem value="">{emptyLabel}</SelectItem>}
 				{missing && <SelectItem value={value}>{value}</SelectItem>}
 				{options.map((option) => (
 					<SelectItem key={option.value} value={option.value}>

@@ -106,7 +106,10 @@ export function DateRangePicker({
 				<CalendarIcon className="size-4 shrink-0 text-muted-foreground" />
 			</PopoverTrigger>
 
-			<PopoverContent align="start" className="flex w-max max-w-screen gap-2 overflow-x-auto border bg-card p-2">
+			<PopoverContent
+				align="start"
+				className="ux u030 flex w-max max-w-screen gap-2 overflow-x-auto border bg-card p-2"
+			>
 				{/* 左侧快捷范围 */}
 				<div className="flex w-24 shrink-0 flex-col gap-1 border-r pr-2">
 					{PRESETS.map((p) => (
