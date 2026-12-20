@@ -27,6 +27,7 @@ import (
 	"stacktpl/server/internal/library/xlsx"
 	"stacktpl/server/internal/model/entity"
 	filesvc "stacktpl/server/internal/service/file"
+	importparse "stacktpl/server/internal/service/importparse"
 )
 
 const (
@@ -184,7 +185,7 @@ func PreviewTaskReportExcel(
 	if err != nil {
 		return nil, err
 	}
-	result, err := xlsx.PreviewReportWorkbook(schema, fileBase64)
+	result, err := previewTaskReportWorkbook(schema, fileBase64)
 	if err != nil {
 		return nil, reportExcelError(err)
 	}
@@ -200,11 +201,33 @@ func PreviewTaskReportTemplateExcel(
 	if err != nil {
 		return nil, err
 	}
-	result, err := xlsx.PreviewReportWorkbook(schema, fileBase64)
+	result, err := previewTaskReportWorkbook(schema, fileBase64)
 	if err != nil {
 		return nil, reportExcelError(err)
 	}
 	return result, nil
+}
+
+// previewTaskReportWorkbook 用导入解析引擎解析上传的填报工作簿，再交给填报校验逻辑。
+func previewTaskReportWorkbook(schema *reportspec.Schema, fileBase64 string) (*xlsx.PreviewResult, error) {
+	workbook, err := importparse.ParseBusinessWorkbookBase64(fileBase64, xlsx.DefaultLimit)
+	if err != nil {
+		return nil, err
+	}
+	return xlsx.PreviewReportWorkbookFromSource(schema, xlsx.PreviewWorkbookSource{
+		SheetNames: workbook.SheetNames(),
+		Rows: func(sheet string) ([][]string, error) {
+			found, findErr := workbook.FindSheet(sheet)
+			if findErr != nil {
+				return nil, findErr
+			}
+			rows := make([][]string, 0, len(found.Rows))
+			for _, row := range found.Rows {
+				rows = append(rows, append([]string{}, row.Raw...))
+			}
+			return rows, nil
+		},
+	})
 }
 
 // buildTemplateWorkbook 只出空模版:Excel 用原模板文件,其余按 schema 现生成。
@@ -344,7 +367,9 @@ func validateExcelTemplateWorkbook(
 	if err != nil {
 		return err
 	}
-	if _, err = xlsx.MergeExcelWorkbooks(body, nil, schema.Excel.SheetName, schema.Excel.DataStartRow); err != nil {
+	if err = importparse.ValidateReportWorkbookUpload(
+		body, nil, schema.Excel.SheetName, schema.Excel.DataStartRow,
+	); err != nil {
 		return reportExcelError(err)
 	}
 	return nil
@@ -410,7 +435,9 @@ func validateExcelDraftFile(ctx context.Context, actorID, taskID string, draft a
 	if err != nil {
 		return err
 	}
-	_, err = xlsx.MergeExcelWorkbooks(template, [][]byte{uploaded}, schema.Excel.SheetName, schema.Excel.DataStartRow)
+	err = importparse.ValidateReportWorkbookUpload(
+		template, uploaded, schema.Excel.SheetName, schema.Excel.DataStartRow,
+	)
 	return reportExcelError(err)
 }
 

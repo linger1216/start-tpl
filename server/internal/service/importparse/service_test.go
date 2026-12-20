@@ -3,10 +3,13 @@ package importparse
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"strings"
 	"testing"
 
 	"github.com/xuri/excelize/v2"
+
+	"stacktpl/server/internal/library/xlsx"
 )
 
 func buildServiceTestWorkbook(t *testing.T) []byte {
@@ -354,5 +357,78 @@ func TestSummaryClassificationEdgeCases(t *testing.T) {
 	}
 	if parsed.Sheets[1].Summary || parsed.Sheets[2].Summary {
 		t.Fatalf("明细表不应识别为汇总: %+v", parsed.Sheets)
+	}
+}
+
+func TestParseBusinessWorkbookUsesImportParserLimits(t *testing.T) {
+	data := buildServiceTestWorkbook(t)
+	book, err := ParseBusinessWorkbook(data, xlsx.DefaultLimit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := book.SheetNames()
+	if len(names) != 3 || names[0] != "明细" || names[2] != "隐藏表" {
+		t.Fatalf("工作表列表不正确: %+v", names)
+	}
+	sheet, err := ParseBusinessSheet(data, xlsx.DefaultLimit, "明细")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sheet.Rows) < 3 || sheet.Rows[1].Raw[0] != "序号" {
+		t.Fatalf("明细行读取不正确: %+v", sheet.Rows)
+	}
+	if _, err = ParseBusinessSheet(data, xlsx.DefaultLimit, "不存在"); err == nil ||
+		!strings.Contains(err.Error(), "找不到") {
+		t.Fatalf("缺少工作表应报错: %v", err)
+	}
+	if _, err = ParseBusinessWorkbookBase64("not-base64", xlsx.DefaultLimit); err == nil ||
+		!strings.Contains(err.Error(), "编码") {
+		t.Fatalf("非法 base64 应报错: %v", err)
+	}
+	// 超过默认列上限应被同一套行列限制拦下。
+	big := excelize.NewFile()
+	row := make([]any, xlsx.MaxColumns+1)
+	for index := range row {
+		row[index] = "x"
+	}
+	_ = big.SetSheetRow("Sheet1", "A1", &row)
+	buffer, err := big.WriteToBuffer()
+	_ = big.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ParseBusinessWorkbook(buffer.Bytes(), xlsx.DefaultLimit); err == nil ||
+		!strings.Contains(err.Error(), "行列超过限制") {
+		t.Fatalf("超列应被拒绝: %v", err)
+	}
+	encoded := base64.StdEncoding.EncodeToString(data)
+	decoded, err := ParseBusinessWorkbookBase64(encoded, xlsx.DefaultLimit)
+	if err != nil || len(decoded.Sheets) != 3 {
+		t.Fatalf("base64 解析失败: %v %+v", err, decoded)
+	}
+}
+
+func TestBusinessWorkbookHonorsImportLimits(t *testing.T) {
+	book := excelize.NewFile()
+	rows := make([][]any, xlsx.MaxRows+1)
+	for index := range rows {
+		rows[index] = []any{"x", index}
+	}
+	for index, row := range rows {
+		axis, _ := excelize.CoordinatesToCellName(1, index+1)
+		_ = book.SetSheetRow("Sheet1", axis, &row)
+	}
+	buffer, err := book.WriteToBuffer()
+	_ = book.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = ParseBusinessWorkbook(buffer.Bytes(), xlsx.DefaultLimit); err == nil ||
+		!strings.Contains(err.Error(), "行列超过限制") {
+		t.Fatalf("默认上限应拦截超行: %v", err)
+	}
+	sheet, err := ParseBusinessSheet(buffer.Bytes(), xlsx.ImportLimit, "Sheet1")
+	if err != nil || len(sheet.Rows) != len(rows) {
+		t.Fatalf("原始导入上限应放行超行: %v rows=%d", err, len(sheet.Rows))
 	}
 }

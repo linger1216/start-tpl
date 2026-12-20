@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"stacktpl/server/internal/library/xlsx"
+	importparse "stacktpl/server/internal/service/importparse"
 )
 
 type GovernedValue struct {
@@ -95,20 +96,25 @@ func GovernWorkbook(file []byte, config SourceConfig, steps []Step, output Outpu
 	issues := make([]Issue, 0)
 	var columns []sourceColumn
 	var headersValid bool
-	err := xlsx.ReadSheet(file, excel.Sheet, func(row int, cells xlsx.SheetRow) {
-		switch {
-		case row == excel.HeaderRow:
-			columns, issues = readSourceHeaders(config, excel.HeaderRow, cells.Text)
-			headersValid = len(issues) == 0
-		case row >= excel.DataStartRow && headersValid:
-			raw := readSourceCells(columns, cells)
-			if len(raw) != 0 {
-				governed, rowIssues := governSourceRow(row, raw, config.Fields, steps, output.Fields)
-				rows = append(rows, governed)
-				issues = append(issues, rowIssues...)
+	// 业务治理与导入解析共用同一套工作簿解析引擎。
+	sheet, err := importparse.ParseBusinessSheet(file, xlsx.DefaultLimit, excel.Sheet)
+	if err == nil {
+		for _, row := range sheet.Rows {
+			cells := xlsx.SheetRow{Text: row.Text, Raw: row.Raw}
+			switch {
+			case row.Index == excel.HeaderRow:
+				columns, issues = readSourceHeaders(config, excel.HeaderRow, cells.Text)
+				headersValid = len(issues) == 0
+			case row.Index >= excel.DataStartRow && headersValid:
+				raw := readSourceCells(columns, cells)
+				if len(raw) != 0 {
+					governed, rowIssues := governSourceRow(row.Index, raw, config.Fields, steps, output.Fields)
+					rows = append(rows, governed)
+					issues = append(issues, rowIssues...)
+				}
 			}
 		}
-	})
+	}
 	if err != nil {
 		issues = append(issues, Issue{Code: "invalid_workbook", Message: err.Error(), Blocking: true})
 	} else if columns == nil {

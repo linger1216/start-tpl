@@ -176,11 +176,6 @@ export const apiTables = {
 				apiRequest<{ count: number }>("PUT", `/roles/${input.roleId}/menus`, { body: { menuIds: input.menuIds } }),
 			),
 		},
-		import: {
-			mutationOptions: mutation((_input: { rows: Record<string, string>[] }) =>
-				Promise.reject(new Error("角色导入暂未迁移")),
-			),
-		},
 	},
 	user: {
 		pathFilter: () => filter("user"),

@@ -14,6 +14,7 @@ import (
 
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/errors/gerror"
+	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/consts"
@@ -38,6 +39,8 @@ const (
 	pageSizeMax      = 100
 	cleanupInterval  = time.Hour
 	unconfirmedTTL   = 24 * time.Hour
+	// unreferencedImageTTL 未被任何业务数据引用的图片保留 30 天后清理。
+	unreferencedImageTTL = 30 * 24 * time.Hour
 )
 
 // Row 是文件台账的一行。
@@ -674,13 +677,101 @@ func dedupe(values []string) []string {
 	return out
 }
 
-// CleanupJob 是调度器入口:先清理超时未确认登记,再兜底删除已删除记录的残留对象。
+// CleanupJob 是调度器入口:清理超时未确认登记、兜底删除已删除记录的残留对象，
+// 并清理超过 30 天且没有任何业务引用的图片。
 func CleanupJob(ctx context.Context) error {
 	if _, err := CleanupUnconfirmed(ctx); err != nil {
 		return err
 	}
-	_, err := CleanupDeleted(ctx)
+	if _, err := CleanupDeleted(ctx); err != nil {
+		return err
+	}
+	_, err := CleanupUnreferencedImages(ctx)
 	return err
+}
+
+// CleanupUnreferencedImages 清理超过 30 天且没有被任何业务数据引用的图片文件。
+func CleanupUnreferencedImages(ctx context.Context) (int, error) {
+	return cleanupUnreferencedImagesBefore(ctx, time.Now().Add(-unreferencedImageTTL), nil)
+}
+
+func cleanupUnreferencedImagesBefore(ctx context.Context, cutoff time.Time, onlyIDs []string) (int, error) {
+	client, err := storage.Get()
+	if err != nil {
+		return 0, err
+	}
+	cols := dao.SysFile.Columns()
+	query := dao.SysFile.Ctx(ctx).
+		Where(cols.FileStatus, FileStatusReady).
+		WhereLT(cols.CreatedAt, cutoff).
+		Where("(LOWER(COALESCE(content_type, '')) LIKE 'image/%' OR LOWER(COALESCE(ext, '')) IN ('png','jpg','jpeg','gif','webp','bmp','svg','tif','tiff','emf','wmf'))")
+	if len(onlyIDs) > 0 {
+		query = query.WhereIn(cols.Id, onlyIDs)
+	}
+	records, err := query.Limit(200).All()
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for _, record := range records {
+		var row entity.SysFile
+		if err = record.Struct(&row); err != nil {
+			continue
+		}
+		referenced, checkErr := fileHasBusinessReference(ctx, row)
+		if checkErr != nil {
+			return removed, checkErr
+		}
+		if referenced {
+			continue
+		}
+		// 先抢占状态，避免与上传确认/业务录入竞争；对象删除失败留待 CleanupDeleted 兜底。
+		result, updateErr := dao.SysFile.Ctx(ctx).
+			Where(cols.Id, row.Id).
+			Where(cols.FileStatus, FileStatusReady).
+			Data(do.SysFile{FileStatus: FileStatusDeleted, UpdatedAt: gtime.Now()}).
+			Update()
+		if updateErr != nil {
+			return removed, updateErr
+		}
+		if affected, _ := result.RowsAffected(); affected == 0 {
+			continue
+		}
+		if err = client.Remove(ctx, row.Bucket, row.ObjectKey); err != nil {
+			// 状态已标记为已删除，后续 CleanupDeleted 会继续清理对象。
+			continue
+		}
+		removed++
+	}
+	return removed, nil
+}
+
+// fileHasBusinessReference 检查文件是否被任务附件/评论/填报/模板或用户头像引用。
+// 业务表新增文件引用字段时，需要把对应表/列补到这里（或改为显式引用表）。
+func fileHasBusinessReference(ctx context.Context, row entity.SysFile) (bool, error) {
+	id := row.Id
+	checks := []struct {
+		query string
+		args  []any
+	}{
+		{"SELECT 1 FROM tc_attachment_ref WHERE file_id = ? LIMIT 1", []any{id}},
+		{"SELECT 1 FROM tc_task WHERE payload LIKE ? LIMIT 1", []any{"%" + id + "%"}},
+		{"SELECT 1 FROM tc_comment WHERE attachments LIKE ? LIMIT 1", []any{"%" + id + "%"}},
+		{"SELECT 1 FROM tc_task_report WHERE draft LIKE ? OR synced LIKE ? LIMIT 1", []any{"%" + id + "%", "%" + id + "%"}},
+		{"SELECT 1 FROM tc_report_template WHERE payload LIKE ? LIMIT 1", []any{"%" + id + "%"}},
+		// 头像等公开图片以 URL 形式存进 sys_user.image，按 objectKey 或文件 ID 匹配。
+		{"SELECT 1 FROM sys_user WHERE image LIKE ? OR image LIKE ? LIMIT 1", []any{"%" + id + "%", "%" + row.ObjectKey + "%"}},
+	}
+	for _, check := range checks {
+		value, err := g.DB().GetValue(ctx, check.query, check.args...)
+		if err != nil {
+			return false, err
+		}
+		if !value.IsNil() && value.Int() == 1 {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // CleanupUnconfirmed 抢占超时未确认的上传登记,并删除对象。

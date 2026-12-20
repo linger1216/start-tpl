@@ -44,9 +44,14 @@ var (
 	splitValues         = regexp.MustCompile(`[;；]`)
 )
 
-// PreviewReportWorkbook 解析上传的工作簿。
-//
-// OBJECT/TABLE 读取「填报」表并按模板字段校验;EXCEL 只校验工作表与返回行列元数据。
+// PreviewWorkbookSource 是报表预览所需的最小工作簿数据源。
+// 任务填报 Excel 上传现在通过导入解析引擎解析后提供该数据源，预览逻辑保持不变。
+type PreviewWorkbookSource struct {
+	SheetNames []string
+	Rows       func(sheet string) ([][]string, error)
+}
+
+// PreviewReportWorkbook 解析上传的工作簿（安全预检后读取行数据再走统一预览校验）。
 func PreviewReportWorkbook(schema *reportspec.Schema, fileBase64 string) (*PreviewResult, error) {
 	if schema == nil {
 		return nil, errors.New("填报结构不能为空")
@@ -66,26 +71,48 @@ func PreviewReportWorkbook(schema *reportspec.Schema, fileBase64 string) (*Previ
 		return nil, err
 	}
 	defer book.Close()
-	if schema.Kind == reportspec.KindExcel {
-		return previewExcelWorkbook(book, schema)
-	}
-	return previewStructuredWorkbook(book, schema)
+	names := book.GetSheetList()
+	return PreviewReportWorkbookFromSource(schema, PreviewWorkbookSource{
+		SheetNames: names,
+		Rows: func(sheet string) ([][]string, error) {
+			rows, readErr := book.GetRows(sheet, excelize.Options{RawCellValue: true})
+			if readErr != nil {
+				return nil, errors.New("工作表数据无效")
+			}
+			return rows, nil
+		},
+	})
 }
 
-func previewExcelWorkbook(book *excelize.File, schema *reportspec.Schema) (*PreviewResult, error) {
+// PreviewReportWorkbookFromSource 基于已解析的工作簿数据执行填报预览与校验。
+func PreviewReportWorkbookFromSource(schema *reportspec.Schema, source PreviewWorkbookSource) (*PreviewResult, error) {
+	if schema == nil {
+		return nil, errors.New("填报结构不能为空")
+	}
+	if schema.Kind == reportspec.KindExcel {
+		return previewExcelWorkbook(schema, source)
+	}
+	return previewStructuredWorkbook(schema, source)
+}
+
+func previewExcelWorkbook(schema *reportspec.Schema, source PreviewWorkbookSource) (*PreviewResult, error) {
 	if schema.Excel == nil {
 		return nil, errors.New("Excel 填报配置无效")
 	}
 	sheetName := schema.Excel.SheetName
-	if err := requireSheet(book, sheetName); err != nil {
-		return nil, err
+	found := false
+	for _, name := range source.SheetNames {
+		if name == sheetName {
+			found = true
+			break
+		}
 	}
-	if err := enforceSheetDimension(book, sheetName); err != nil {
-		return nil, err
+	if !found {
+		return nil, fmt.Errorf("工作簿里找不到「%s」工作表", sheetName)
 	}
-	rows, err := book.GetRows(sheetName, excelize.Options{RawCellValue: true})
+	rows, err := source.Rows(sheetName)
 	if err != nil {
-		return nil, errors.New("工作表数据无效")
+		return nil, err
 	}
 	if len(rows) > MaxRows {
 		return nil, errors.New("工作表行列超过限制")
@@ -93,22 +120,19 @@ func previewExcelWorkbook(book *excelize.File, schema *reportspec.Schema) (*Prev
 	return &PreviewResult{
 		Issues: []PreviewIssue{},
 		Excel: &ExcelMeta{
-			SheetName: sheetName, RowCount: len(rows), SheetNames: book.GetSheetList(),
+			SheetName: sheetName, RowCount: len(rows), SheetNames: source.SheetNames,
 		},
 	}, nil
 }
 
-func previewStructuredWorkbook(book *excelize.File, schema *reportspec.Schema) (*PreviewResult, error) {
-	sheetName, err := structuredSheetName(book)
+func previewStructuredWorkbook(schema *reportspec.Schema, source PreviewWorkbookSource) (*PreviewResult, error) {
+	sheetName, err := structuredSheetName(source.SheetNames)
 	if err != nil {
 		return nil, err
 	}
-	if err = enforceSheetDimension(book, sheetName); err != nil {
-		return nil, err
-	}
-	rows, err := book.GetRows(sheetName, excelize.Options{RawCellValue: true})
+	rows, err := source.Rows(sheetName)
 	if err != nil {
-		return nil, errors.New("工作表数据无效")
+		return nil, err
 	}
 	if len(rows) > MaxRows {
 		return nil, errors.New("工作表行列超过限制")
@@ -196,8 +220,7 @@ func previewStructuredWorkbook(book *excelize.File, schema *reportspec.Schema) (
 	return &PreviewResult{Value: value, Issues: previewIssues}, nil
 }
 
-func structuredSheetName(book *excelize.File) (string, error) {
-	names := book.GetSheetList()
+func structuredSheetName(names []string) (string, error) {
 	for _, name := range names {
 		if name == SheetData {
 			return name, nil

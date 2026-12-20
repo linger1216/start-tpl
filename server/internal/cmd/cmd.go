@@ -39,6 +39,7 @@ import (
 	noticesvc "stacktpl/server/internal/service/notice"
 	schedulersvc "stacktpl/server/internal/service/scheduler"
 	tasksvc "stacktpl/server/internal/service/task"
+	"stacktpl/server/internal/webui"
 )
 
 // Main 是单一进程入口,由 main.go 调用。
@@ -108,6 +109,7 @@ func (c *mainCmd) Run(ctx context.Context) {
 		group.Middleware(middleware.Response, middleware.Origin(cfg.PublicOrigins))
 		group.Bind(health.New())
 	})
+	webui.Register(s)
 	s.Group("/api/v1", func(group *ghttp.RouterGroup) {
 		group.Middleware(middleware.Response, middleware.Origin(cfg.PublicOrigins))
 		group.Bind(authctl.New(), menu.New(), department.New(), role.New(), user.New(), dict.New(), para.New(), tagctl.New(), logctl.New(), datascopectl.New(), democtl.New(), importparsectl.New(), schedulerctl.New(), filectl.New(), noticectl.New(), globaleyectl.New(), databureauctl.New(), taskctl.New(), datasystemctl.New())

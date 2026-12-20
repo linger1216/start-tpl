@@ -146,6 +146,16 @@ func readZipEntry(entry *zip.File, limit int64) ([]byte, error) {
 	return content, nil
 }
 
+// OpenWorkbookForImport 供业务域 Excel 导入复用导入解析引擎的安全预检与打开逻辑。
+func OpenWorkbookForImport(buffer []byte, options excelize.Options, limit Limit) (*excelize.File, error) {
+	return openWorkbookWithOptions(buffer, options, limit)
+}
+
+// EnforceSheetDimensionLimit 供业务域导入按同一套行列上限校验工作表维度。
+func EnforceSheetDimensionLimit(book *excelize.File, sheetName string, limit Limit) error {
+	return enforceSheetDimensionLimit(book, sheetName, limit)
+}
+
 // openWorkbook 校验压缩包后解析工作簿。
 func openWorkbook(buffer []byte) (*excelize.File, error) {
 	return openWorkbookWithOptions(buffer, excelize.Options{RawCellValue: true}, DefaultLimit)

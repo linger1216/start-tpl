@@ -157,3 +157,7 @@ skills-lock.json
 # 脚手架工具的本地痕迹(`.cta.json` 里带着别的项目的 projectName,别带进模板)
 .cursorrules
 .cta.json
+
+# ─── Go 内嵌前端产物（pnpm build 生成，仅保留占位）─────────────
+server/internal/webui/assets/*
+!server/internal/webui/assets/.gitkeep

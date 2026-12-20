@@ -15,6 +15,10 @@ node_modules
 .tanstack
 .nitro
 dist
+web/dist
+server/internal/webui/assets/*
+!server/internal/webui/assets/.gitkeep
+web/public/file-viewer
 coverage
 .pnpm-store
 .git

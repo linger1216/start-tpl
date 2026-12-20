@@ -12,8 +12,6 @@ Before editing files for a substantial task:
 面向 AI 编码代理。**React SPA(`web/`)+ Go(GoFrame,`server/`)** 后台模板。
 只放「从代码里看不出来、且会改变行为」的规矩。
 
-> **早期开发阶段**:以代码和本文件为准,**不主动更新 `doc/`、README**;只有用户明确要求时才写文档。
-
 ## 目录
 
 ```
@@ -22,13 +20,14 @@ server/  Go(api/v1 → controller → service → dao/do/entity)
 hack/    GF CLI 配置在 server/hack/config.yaml
 ```
 
-旧 TanStack Start 全栈版本封存在 tag `archive/tanstack-start-v1`;`doc/` 里描述旧栈的文档只作历史参考。
+旧 TanStack Start 全栈版本封存在 tag `archive/tanstack-start-v1`。
 
 ## 常用命令(根目录)
 
 ```bash
 pnpm dev              # 只起前端(端口取 WEB_PORT)
 pnpm server           # 只起后端(端口取 SERVER_PORT)
+pnpm server:init      # 迁移 + 初始种子 + 对象存储桶
 pnpm typecheck        # tsc --noEmit
 pnpm check            # biome check --write
 pnpm build            # 前端生产构建
@@ -53,7 +52,6 @@ DAO 生成:`cd server && gf gen dao`(先填 `server/hack/config.yaml`)。
   service 只保留业务不变量(唯一性、锁定、权限等)。中文文案在 `server/resource/i18n/zh-CN/validation.toml`。
 
 **文档**
-- 开发早期不维护 `doc/`、README;不为了让文档同步而改它们。用户明确要求时才更新。
 
 **数据库**
 - `dao/internal`、`model/do`、`model/entity` 只能 `gf gen dao` 生成,禁止手写/手改;外层 `dao/*.go` 可加自定义方法。

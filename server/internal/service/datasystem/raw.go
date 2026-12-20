@@ -15,6 +15,7 @@ import (
 	"stacktpl/server/internal/library/xlsx"
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
+	importparse "stacktpl/server/internal/service/importparse"
 )
 
 func rawSourceVisible(ctx context.Context, actor Actor, sourceID string) (Source, error) {
@@ -214,23 +215,28 @@ func ReadRawWorkbook(file []byte, config SourceConfig) ([]rawWorkbookRow, []Issu
 	rows := make([]rawWorkbookRow, 0)
 	var issues []Issue
 	excel := config.ExcelSpec()
-	err := xlsx.ReadSheetLimit(file, excel.Sheet, xlsx.ImportLimit, func(row int, cells xlsx.SheetRow) {
-		switch {
-		case row == excel.HeaderRow:
-			columns, issues = readSourceHeaders(config, excel.HeaderRow, cells.Text)
-			headersValid = len(issues) == 0
-		case row >= excel.DataStartRow && headersValid:
-			raw := readSourceCells(columns, cells)
-			if len(raw) == 0 {
-				return
+	// 业务导入无感复用导入解析引擎读取工作簿（安全预检、工作表读取、行列上限一致）。
+	sheet, err := importparse.ParseBusinessSheet(file, xlsx.ImportLimit, excel.Sheet)
+	if err == nil {
+		for _, row := range sheet.Rows {
+			cells := xlsx.SheetRow{Text: row.Text, Raw: row.Raw}
+			switch {
+			case row.Index == excel.HeaderRow:
+				columns, issues = readSourceHeaders(config, excel.HeaderRow, cells.Text)
+				headersValid = len(issues) == 0
+			case row.Index >= excel.DataStartRow && headersValid:
+				raw := readSourceCells(columns, cells)
+				if len(raw) == 0 {
+					continue
+				}
+				values := make(map[string]string, len(raw))
+				for key, cell := range raw {
+					values[key] = cell.text
+				}
+				rows = append(rows, rawWorkbookRow{cells: values})
 			}
-			cells := make(map[string]string, len(raw))
-			for key, cell := range raw {
-				cells[key] = cell.text
-			}
-			rows = append(rows, rawWorkbookRow{cells: cells})
 		}
-	})
+	}
 	if err != nil {
 		issues = append(issues, Issue{Code: "invalid_workbook", Message: err.Error(), Blocking: true})
 	} else if columns == nil {

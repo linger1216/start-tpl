@@ -11,7 +11,7 @@ import { type RoleRow, roleColumns } from "#/components/modules/settings/roles/t
 import type { CheckboxTreeNode } from "#/components/modules/shared/checkbox-tree-select";
 import { ColumnToggle } from "#/components/modules/shared/column-toggle";
 import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
-import { ExcelExportButton, ExcelImportButton } from "#/components/modules/shared/excel-actions";
+import { ExcelExportButton } from "#/components/modules/shared/excel-actions";
 import { LedgerCard } from "#/components/modules/shared/ledger-card";
 import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
 import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
@@ -104,15 +104,6 @@ export function SettingsRolesPage() {
 	});
 
 	const excelRows = useMemo(() => roleExcelRows(filtered), [filtered]);
-
-	// 失败提示归导入对话框(整批错进警告区、逐行错进明细),这里只负责刷新列表 —— 与字典 / 参数导入同一个口径
-	const importMutation = useMutation(
-		trpc.role.import.mutationOptions({
-			onSuccess: async () => {
-				await invalidate();
-			},
-		}),
-	);
 
 	const stats: StatItem[] = useMemo(() => {
 		const assigned = roles.reduce((sum, row) => sum + row.memberCount, 0);
@@ -245,13 +236,6 @@ export function SettingsRolesPage() {
 					<>
 						<ColumnToggle table={table} onPersist={persistColumns} />
 						<ExcelExportButton columns={ROLE_EXCEL_COLUMNS} rows={excelRows} fileName="角色" />
-						<ExcelImportButton
-							title="导入角色"
-							description="一行 = 一个角色(角色名是业务键)。库里没有的建、已有的改排序 / 状态 / 备注;留空的单元格不动库里的值。"
-							fields={ROLE_EXCEL_COLUMNS}
-							fileNamePrefix="角色导入模板"
-							onImport={(importRows) => importMutation.mutateAsync({ rows: importRows })}
-						/>
 					</>
 				}
 			/>

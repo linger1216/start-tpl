@@ -22,6 +22,8 @@ import (
 	"stacktpl/server/internal/model/entity"
 	"stacktpl/server/internal/service/permission"
 	tasksvc "stacktpl/server/internal/service/task"
+
+	"stacktpl/server/migrations"
 )
 
 func insertWorkflow(t *testing.T, ctx context.Context, payload map[string]any) string {
@@ -1614,7 +1616,7 @@ func TestRemoveTaskCancelsLiveActionsAndPendingReminders(t *testing.T) {
 
 func TestTaskWritePermissionSeedIdempotent(t *testing.T) {
 	ctx := taskTestContext(t)
-	migrationPath := filepath.Join("..", "..", "..", "migrations", "mysql", "0022_task_write_permissions.sql")
+	migrationPath := filepath.Join("..", "..", "..", "migrations", "mysql", "0002_seed_core.sql")
 	body, err := os.ReadFile(migrationPath)
 	if err != nil {
 		t.Fatalf("读取权限 seed: %v", err)
@@ -1625,17 +1627,9 @@ func TestTaskWritePermissionSeedIdempotent(t *testing.T) {
 	if err != nil {
 		t.Fatalf("读取既有菜单: %v", err)
 	}
-	lines := make([]string, 0)
-	for _, line := range strings.Split(string(body), "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "--") {
-			continue
-		}
-		lines = append(lines, line)
-	}
-	cleaned := strings.Join(lines, "\n")
 	for round := 0; round < 2; round++ {
-		for _, statement := range strings.Split(cleaned, ";") {
-			if strings.TrimSpace(statement) == "" {
+		for _, statement := range migrations.SplitSQL(string(body)) {
+			if !strings.Contains(statement, "sys:tc_task") && !strings.Contains(strings.ToLower(statement), "sys_menu") {
 				continue
 			}
 			if _, err = g.DB().Exec(ctx, statement); err != nil {

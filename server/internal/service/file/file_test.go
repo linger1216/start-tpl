@@ -309,3 +309,59 @@ func TestConfirmDeduplicatesHash(t *testing.T) {
 		t.Fatalf("库中应只剩一条正常记录: count=%d err=%v", count, err)
 	}
 }
+
+func TestCleanupUnreferencedImages(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil || cfg.DatabaseURL == "" {
+		t.Skip("未配置 DATABASE_URL,跳过图片清理测试")
+	}
+	if err = config.ApplyDB(cfg.DatabaseURL); err != nil {
+		t.Fatalf("ApplyDB: %v", err)
+	}
+	client, err := storage.Get()
+	if err != nil {
+		t.Skipf("MinIO 未配置,跳过图片清理测试: %v", err)
+	}
+	ctx := gctx.New()
+	actorID := ids.New()
+	old := gtime.Now().Add(-31 * 24 * time.Hour)
+	unreferencedID := ids.New()
+	referencedID := ids.New()
+	refID := ids.New()
+	taskID := ids.New()
+	for _, id := range []string{unreferencedID, referencedID} {
+		if _, err = dao.SysFile.Ctx(ctx).Data(do.SysFile{
+			Id: id, Bucket: client.Config().BucketPrivate, ObjectKey: "missing/" + id + ".png",
+			OriginName: "old-image.png", Ext: "png", ContentType: "image/png", Size: 10,
+			FileStatus: FileStatusReady, Status: 1, CreatedBy: actorID,
+			CreatedAt: old, UpdatedAt: old,
+		}).Insert(); err != nil {
+			t.Fatalf("插入旧图片: %v", err)
+		}
+	}
+	if _, err = dao.TcAttachmentRef.Ctx(ctx).Data(do.TcAttachmentRef{
+		Id: refID, TaskId: taskID, SourceType: "task", SourceId: taskID,
+		FileId: referencedID, Status: 1, CreatedAt: gtime.Now(), UpdatedAt: gtime.Now(),
+	}).Insert(); err != nil {
+		t.Fatalf("插入引用: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = dao.SysFile.Ctx(ctx).WhereIn(dao.SysFile.Columns().Id, []string{unreferencedID, referencedID}).Unscoped().Delete()
+		_, _ = dao.TcAttachmentRef.Ctx(ctx).Where(dao.TcAttachmentRef.Columns().Id, refID).Unscoped().Delete()
+	})
+	removed, err := cleanupUnreferencedImagesBefore(ctx, time.Now().Add(-unreferencedImageTTL), []string{unreferencedID, referencedID})
+	if err != nil {
+		t.Fatalf("清理未引用图片: %v", err)
+	}
+	if removed != 1 {
+		t.Fatalf("应清理 1 张未引用图片,实际 %d", removed)
+	}
+	removedRow, err := dao.SysFile.Ctx(ctx).Where(dao.SysFile.Columns().Id, unreferencedID).One()
+	if err != nil || removedRow[dao.SysFile.Columns().FileStatus].Int() != FileStatusDeleted {
+		t.Fatalf("未引用图片应标记删除: %v %v", removedRow, err)
+	}
+	keptRow, err := dao.SysFile.Ctx(ctx).Where(dao.SysFile.Columns().Id, referencedID).One()
+	if err != nil || keptRow[dao.SysFile.Columns().FileStatus].Int() != FileStatusReady {
+		t.Fatalf("仍被引用的图片不能删除: %v %v", keptRow, err)
+	}
+}

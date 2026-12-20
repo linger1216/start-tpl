@@ -17,6 +17,7 @@ import (
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
+	"github.com/minio/minio-go/v7/pkg/lifecycle"
 )
 
 const (
@@ -247,4 +248,37 @@ func (c *Client) Remove(ctx context.Context, bucket, objectKey string) error {
 func isNotFound(err error) bool {
 	code := minio.ToErrorResponse(err).Code
 	return code == "NotFound" || code == "NoSuchKey"
+}
+
+// EnsureBuckets 幂等初始化两个桶：公开桶只读策略、私有桶 tmp/ 1 天过期。
+func (c *Client) EnsureBuckets(ctx context.Context) error {
+	cfg := c.cfg
+	for _, bucket := range []string{cfg.BucketPublic, cfg.BucketPrivate} {
+		exists, err := c.mini.BucketExists(ctx, bucket)
+		if err != nil {
+			return err
+		}
+		if !exists {
+			if err = c.mini.MakeBucket(ctx, bucket, minio.MakeBucketOptions{}); err != nil {
+				return err
+			}
+		}
+	}
+	publicPolicy := `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Principal":{"AWS":["*"]},"Action":["s3:GetObject"],"Resource":["arn:aws:s3:::` + cfg.BucketPublic + `/*"]}]}`
+	if err := c.mini.SetBucketPolicy(ctx, cfg.BucketPublic, publicPolicy); err != nil {
+		return err
+	}
+	config := lifecycle.NewConfiguration()
+	rule := lifecycle.Rule{
+		ID:     "tmp-1d",
+		Status: "Enabled",
+		RuleFilter: lifecycle.Filter{
+			Prefix: "tmp/",
+		},
+		Expiration: lifecycle.Expiration{
+			Days: lifecycle.ExpirationDays(1),
+		},
+	}
+	config.Rules = []lifecycle.Rule{rule}
+	return c.mini.SetBucketLifecycle(ctx, cfg.BucketPrivate, config)
 }
