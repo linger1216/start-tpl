@@ -95,12 +95,17 @@ type ImageRef struct {
 	ContentType string
 }
 
-// DatasetRow 是结构化后的一行数据；图片与文本单元格分开保存。
+// DatasetCell 是一个单元格：文本与图片放在一起，数组顺序与工作表 Columns 对齐。
+type DatasetCell struct {
+	Text   string
+	Images []ImageRef
+}
+
+// DatasetRow 是结构化后的一行数据；Cells 长度与所在工作表的 Columns 严格一致。
 type DatasetRow struct {
 	ExcelRow int
-	Cells    map[string]string
+	Cells    []DatasetCell
 	Flags    []string
-	Images   map[string][]ImageRef
 }
 
 // DatasetSheet 是结构化后的单张工作表。
@@ -484,7 +489,9 @@ func PreviewSession(
 				fmt.Sprintf("工作表「%s」：%v", sheet.Name, extractErr))
 		}
 		included++
-		rows, imageWarnings, convertErr := convertExtractedRows(ctx, actorID, entry, sheet.Name, extracted.Rows)
+		rows, imageWarnings, convertErr := convertExtractedRows(
+			ctx, actorID, entry, sheet.Name, extracted.Columns, extracted.Rows,
+		)
 		if convertErr != nil {
 			return nil, convertErr
 		}
@@ -529,40 +536,33 @@ func PreviewSession(
 }
 
 func convertExtractedRows(
-	ctx context.Context, actorID string, entry *sessionEntry, sheetName string, rows []xlsx.ImportRow,
+	ctx context.Context, actorID string, entry *sessionEntry, sheetName string,
+	columns []xlsx.ImportColumn, rows []xlsx.ImportRow,
 ) ([]DatasetRow, []Warning, error) {
 	converted := make([]DatasetRow, 0, len(rows))
 	warnings := []Warning{}
 	for _, row := range rows {
 		item := DatasetRow{
 			ExcelRow: row.ExcelRow,
-			Cells:    row.Cells,
+			Cells:    make([]DatasetCell, len(columns)),
 			Flags:    append([]string{}, row.Flags...),
 		}
-		if len(row.Images) > 0 {
-			images := map[string][]ImageRef{}
-			for colKey, pictures := range row.Images {
-				refs := make([]ImageRef, 0, len(pictures))
-				for _, picture := range pictures {
-					ref, warning, err := storeImportImage(ctx, actorID, entry, sheetName, row.ExcelRow, colKey, picture)
-					if err != nil {
-						return nil, warnings, err
-					}
-					if warning != nil {
-						warnings = append(warnings, *warning)
-						continue
-					}
-					if ref != nil {
-						refs = append(refs, *ref)
-					}
+		for index, column := range columns {
+			cell := DatasetCell{Text: row.Cells[column.Key]}
+			for _, picture := range row.Images[column.Key] {
+				ref, warning, err := storeImportImage(ctx, actorID, entry, sheetName, row.ExcelRow, column.Key, picture)
+				if err != nil {
+					return nil, warnings, err
 				}
-				if len(refs) > 0 {
-					images[colKey] = refs
+				if warning != nil {
+					warnings = append(warnings, *warning)
+					continue
+				}
+				if ref != nil {
+					cell.Images = append(cell.Images, *ref)
 				}
 			}
-			if len(images) > 0 {
-				item.Images = images
-			}
+			item.Cells[index] = cell
 		}
 		converted = append(converted, item)
 	}
@@ -640,13 +640,14 @@ func mergeDatasetSheets(sources []DatasetSheet) DatasetSheet {
 	}
 	usedLabels := map[string]bool{"子表名称": true}
 	usedKeys := map[string]bool{"sheet_name": true}
-	sourceKeyByLabel := map[string]string{}
+	columnIndexByLabel := map[string]int{}
 	nextKey := 1
-	for _, source := range sources {
-		remap := map[string]string{}
-		for _, column := range source.Columns {
-			if key, ok := sourceKeyByLabel[column.Label]; ok {
-				remap[column.Key] = key
+	remaps := make([][]int, len(sources))
+	for sourceIndex, source := range sources {
+		remap := make([]int, len(source.Columns))
+		for columnIndex, column := range source.Columns {
+			if mergedIndex, ok := columnIndexByLabel[column.Label]; ok {
+				remap[columnIndex] = mergedIndex
 				continue
 			}
 			displayLabel := column.Label
@@ -669,29 +670,30 @@ func mergeDatasetSheets(sources []DatasetSheet) DatasetSheet {
 				}
 			}
 			usedLabels[displayLabel] = true
-			sourceKeyByLabel[column.Label] = key
+			columnIndexByLabel[column.Label] = len(merged.Columns)
+			remap[columnIndex] = len(merged.Columns)
 			merged.Columns = append(merged.Columns, xlsx.ImportColumn{Key: key, Label: displayLabel})
-			remap[column.Key] = key
 		}
+		remaps[sourceIndex] = remap
+	}
+	for sourceIndex, source := range sources {
+		remap := remaps[sourceIndex]
 		for _, row := range source.Rows {
-			cells := map[string]string{"sheet_name": source.Name}
-			for oldKey, value := range row.Cells {
-				if newKey, ok := remap[oldKey]; ok {
-					cells[newKey] = value
+			cells := make([]DatasetCell, len(merged.Columns))
+			cells[0] = DatasetCell{Text: source.Name}
+			for sourceColumnIndex, cell := range row.Cells {
+				if sourceColumnIndex >= len(remap) {
+					continue
 				}
-			}
-			images := map[string][]ImageRef{}
-			for oldKey, list := range row.Images {
-				if newKey, ok := remap[oldKey]; ok {
-					images[newKey] = append(images[newKey], list...)
+				targetIndex := remap[sourceColumnIndex]
+				cells[targetIndex].Text = cell.Text
+				if len(cell.Images) > 0 {
+					cells[targetIndex].Images = append(cells[targetIndex].Images, cell.Images...)
 				}
 			}
 			flat := DatasetRow{ExcelRow: row.ExcelRow, Cells: cells}
 			if len(row.Flags) > 0 {
 				flat.Flags = append([]string{}, row.Flags...)
-			}
-			if len(images) > 0 {
-				flat.Images = images
 			}
 			merged.Rows = append(merged.Rows, flat)
 		}

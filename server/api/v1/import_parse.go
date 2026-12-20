@@ -43,11 +43,17 @@ type ImportParseImage struct {
 	ContentType string `json:"contentType"`
 }
 
+// ImportParseCell 是一个单元格：文本与图片放在一起，空单元格为 null。
+type ImportParseCell struct {
+	Text   string             `json:"text,omitempty"`
+	Images []ImportParseImage `json:"images,omitempty"`
+}
+
+// ImportParseRow 的 Cells 与所在 workSheet 的 Columns 按顺序一一对应，长度一致。
 type ImportParseRow struct {
-	ExcelRow int                           `json:"excelRow"`
-	Cells    map[string]string             `json:"cells"`
-	Images   map[string][]ImportParseImage `json:"images,omitempty"`
-	Flags    []string                      `json:"flags"`
+	ExcelRow int                `json:"excelRow"`
+	Cells    []*ImportParseCell `json:"cells"`
+	Flags    []string           `json:"flags"`
 }
 
 // ImportParseSheetSetting 是用户确认后的单表设置。

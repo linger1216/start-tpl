@@ -37,23 +37,23 @@ func toImportParseRows(ctx context.Context, rows []importparsesvc.DatasetRow) []
 	}
 	items := make([]v1.ImportParseRow, 0, len(rows))
 	for _, row := range rows {
-		cells := make(map[string]string, len(row.Cells))
-		for key, value := range row.Cells {
-			cells[key] = value
-		}
-		var images map[string][]v1.ImportParseImage
-		if len(row.Images) > 0 {
-			images = make(map[string][]v1.ImportParseImage, len(row.Images))
-			for key, refs := range row.Images {
-				items := make([]v1.ImportParseImage, 0, len(refs))
-				for _, ref := range refs {
-					items = append(items, resolveImage(ref))
-				}
-				images[key] = items
+		cells := make([]*v1.ImportParseCell, len(row.Cells))
+		for index, cell := range row.Cells {
+			if cell.Text == "" && len(cell.Images) == 0 {
+				continue
 			}
+			converted := &v1.ImportParseCell{Text: cell.Text}
+			if len(cell.Images) > 0 {
+				images := make([]v1.ImportParseImage, 0, len(cell.Images))
+				for _, ref := range cell.Images {
+					images = append(images, resolveImage(ref))
+				}
+				converted.Images = images
+			}
+			cells[index] = converted
 		}
 		items = append(items, v1.ImportParseRow{
-			ExcelRow: row.ExcelRow, Cells: cells, Images: images, Flags: append([]string{}, row.Flags...),
+			ExcelRow: row.ExcelRow, Cells: cells, Flags: append([]string{}, row.Flags...),
 		})
 	}
 	return items

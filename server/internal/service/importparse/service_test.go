@@ -81,7 +81,7 @@ func TestParseImportSessionAndDataset(t *testing.T) {
 	if view.Report.RowTotal != 2 || view.TotalRows != 2 || len(view.Rows) != 2 {
 		t.Fatalf("数据行统计不正确: report=%+v rows=%d", view.Report, len(view.Rows))
 	}
-	if view.Rows[1].Cells["col_3"] != "同备注" {
+	if view.Rows[1].Cells[2].Text != "同备注" {
 		t.Fatalf("合并单元格应向下填充: %+v", view.Rows[1])
 	}
 	if len(view.Sheets) != 1 || len(view.Sheets[0].Columns) != 3 || view.Sheets[0].Columns[0].Label != "序号" {
@@ -189,25 +189,28 @@ func TestPreviewSessionMergeSheets(t *testing.T) {
 	if view.Report.RowTotal != 3 || view.TotalRows != 3 || len(view.Rows) != 3 {
 		t.Fatalf("合并后行数不正确: report=%+v rows=%d", view.Report, len(view.Rows))
 	}
-	labels := map[string]string{}
-	for _, column := range view.Sheets[0].Columns {
-		labels[column.Key] = column.Label
-	}
-	keyOf := func(label string) string {
-		for key, name := range labels {
-			if name == label {
-				return key
+	indexOf := func(label string) int {
+		for index, column := range view.Sheets[0].Columns {
+			if column.Label == label {
+				return index
 			}
 		}
-		t.Fatalf("找不到列 %q: %+v", label, labels)
-		return ""
+		t.Fatalf("找不到列 %q: %+v", label, view.Sheets[0].Columns)
+		return -1
 	}
-	sheetKey, nameKey, remarkKey := keyOf("子表名称"), keyOf("姓名"), keyOf("备注")
-	if view.Rows[0].Cells[sheetKey] != "一组" || view.Rows[1].Cells[sheetKey] != "一组" {
+	sheetIndex, nameIndex, remarkIndex := indexOf("子表名称"), indexOf("姓名"), indexOf("备注")
+	if view.Rows[0].Cells[sheetIndex].Text != "一组" || view.Rows[1].Cells[sheetIndex].Text != "一组" {
 		t.Fatalf("合并行子表名称不正确: %+v", view.Rows)
 	}
-	if view.Rows[2].Cells[sheetKey] != "二组" || view.Rows[2].Cells[nameKey] != "王五" || view.Rows[2].Cells[remarkKey] != "新增" {
+	if view.Rows[2].Cells[sheetIndex].Text != "二组" ||
+		view.Rows[2].Cells[nameIndex].Text != "王五" ||
+		view.Rows[2].Cells[remarkIndex].Text != "新增" {
 		t.Fatalf("第二张子表未对齐合并: %+v", view.Rows[2])
+	}
+	for _, row := range view.Rows {
+		if len(row.Cells) != len(view.Sheets[0].Columns) {
+			t.Fatalf("行单元格应与列数对齐: cells=%d columns=%d", len(row.Cells), len(view.Sheets[0].Columns))
+		}
 	}
 }
 

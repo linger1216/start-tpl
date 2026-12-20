@@ -13,10 +13,15 @@ export type ImportParseImage = {
 	contentType: string;
 };
 
+/** 单元格：文本与图片放在一起，按列顺序与 columns 一一对应；空单元格为 null。 */
+export type ImportParseCell = {
+	text?: string;
+	images?: ImportParseImage[];
+};
+
 export type ImportParseRow = {
 	excelRow: number;
-	cells: Record<string, string>;
-	images?: Record<string, ImportParseImage[]>;
+	cells: (ImportParseCell | null)[];
 	flags: string[];
 };
 

@@ -914,13 +914,14 @@ function DatasetTable({
 				) : (
 					rows.map((row) => {
 						const flagged = row.flags.length > 0;
-						const sheetName = row.cells.sheet_name ?? "";
+						const sheetName = columns[0]?.key === "sheet_name" ? (row.cells[0]?.text ?? "") : "";
 						return (
 							<TableRow key={`${sheetName}-${row.excelRow}`} className={cn(flagged && "bg-warn-soft/30")}>
 								<TableCell className="align-top font-mono text-xs text-muted-foreground">{row.excelRow}</TableCell>
-								{columns.map((column) => {
-									const value = row.cells[column.key] ?? "";
-									const images = row.images?.[column.key] ?? [];
+								{columns.map((column, columnIndex) => {
+									const cell = row.cells[columnIndex] ?? null;
+									const value = cell?.text ?? "";
+									const images = cell?.images ?? [];
 									return (
 										<TableCell
 											key={column.key}
