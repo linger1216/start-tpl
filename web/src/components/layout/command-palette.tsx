@@ -189,7 +189,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 				aria-describedby={undefined}
 			>
 				<DialogTitle className="sr-only">快捷键面板</DialogTitle>
-				<div className="flex items-center gap-3 border-b border-border px-4 py-3">
+				<div className="flex items-center gap-3 border-b border-border py-3 pr-14 pl-4">
 					<span
 						aria-hidden
 						className="inline-grid size-8 shrink-0 place-items-center rounded-md bg-secondary text-muted-foreground"
@@ -208,9 +208,6 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 						placeholder="搜页面或菜单(空格分多关键词;⌘1-9 跳第 N 条)..."
 						className="h-9 flex-1 border-0 bg-transparent px-0 text-[15px] shadow-none focus-visible:ring-0"
 					/>
-					<kbd className="hidden shrink-0 rounded-md border border-border bg-secondary/60 px-1.5 py-0.5 text-[11px] text-muted-foreground sm:inline-flex">
-						ESC
-					</kbd>
 				</div>
 				<div
 					ref={listRef}
@@ -319,6 +316,11 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 							<span className="flex items-center gap-1.5">
 								<kbd className="rounded-[2px] border border-border bg-secondary/60 px-1 text-[11px]">⌘1-9</kbd>
 								跳第 N 条
+							</span>
+							<DocDot />
+							<span className="flex items-center gap-1.5">
+								<kbd className="rounded-[2px] border border-border bg-secondary/60 px-1 text-[11px]">ESC</kbd>
+								关闭
 							</span>
 						</span>
 						<span className="tabular-nums">{grouped.rows.length} 条结果</span>
