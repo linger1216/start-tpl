@@ -1,0 +1,355 @@
+package importparse
+
+import (
+	"bytes"
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/xuri/excelize/v2"
+)
+
+func buildServiceTestWorkbook(t *testing.T) []byte {
+	t.Helper()
+	book := excelize.NewFile()
+	defer book.Close()
+	if err := book.SetSheetName("Sheet1", "明细"); err != nil {
+		t.Fatal(err)
+	}
+	for cell, value := range map[string]any{
+		"A1": "汇总表", "A2": "序号", "B2": "姓名", "C2": "备注",
+		"A3": 1, "B3": "张三", "C3": "同备注",
+		"A4": 2, "B4": "李四",
+	} {
+		if err := book.SetCellValue("明细", cell, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, area := range []struct{ from, to string }{{"A1", "C1"}, {"C3", "C4"}} {
+		if err := book.MergeCell("明细", area.from, area.to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := book.NewSheet("空表"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.NewSheet("隐藏表"); err != nil {
+		t.Fatal(err)
+	}
+	if err := book.SetCellValue("隐藏表", "A1", 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := book.SetSheetVisible("隐藏表", false); err != nil {
+		t.Fatal(err)
+	}
+	var buffer bytes.Buffer
+	if err := book.Write(&buffer); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+func TestParseImportSessionAndDataset(t *testing.T) {
+	workbook := buildServiceTestWorkbook(t)
+	parsed, err := ParseUpload("样例.xlsx", workbook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.FileName != "样例.xlsx" || len(parsed.Sheets) != 3 {
+		t.Fatalf("解析结果不正确: %+v", parsed)
+	}
+	detail := parsed.Sheets[0]
+	if detail.Name != "明细" || !detail.Included || detail.HeaderStartRow != 2 || detail.DataStartRow != 3 {
+		t.Fatalf("明细探测不正确: %+v", detail)
+	}
+	if parsed.Sheets[1].Included {
+		t.Fatal("空表默认不应选中")
+	}
+	if parsed.Sheets[2].Included || !parsed.Sheets[2].Hidden {
+		t.Fatal("隐藏表默认不应选中")
+	}
+
+	view, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, []SheetSetting{{
+		Index: 0, Included: true, HeaderStartRow: 2, HeaderEndRow: 2, DataStartRow: 3, FillMerged: true,
+	}}, false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Report.SheetIncluded != 1 || view.Report.SheetTotal != 3 {
+		t.Fatalf("报告工作表统计不正确: %+v", view.Report)
+	}
+	if view.Report.RowTotal != 2 || view.TotalRows != 2 || len(view.Rows) != 2 {
+		t.Fatalf("数据行统计不正确: report=%+v rows=%d", view.Report, len(view.Rows))
+	}
+	if view.Rows[1].Cells["col_3"] != "同备注" {
+		t.Fatalf("合并单元格应向下填充: %+v", view.Rows[1])
+	}
+	if len(view.Sheets) != 1 || len(view.Sheets[0].Columns) != 3 || view.Sheets[0].Columns[0].Label != "序号" {
+		t.Fatalf("列信息不正确: %+v", view.Sheets)
+	}
+	if view.Report.DurationMs < 0 {
+		t.Fatalf("报告耗时不正确: %+v", view.Report)
+	}
+
+	pageView, err := GetDatasetView(view.ID, 0, 2, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pageView.Page != 2 || len(pageView.Rows) != 1 || pageView.Rows[0].ExcelRow != 4 {
+		t.Fatalf("分页不正确: %+v", pageView)
+	}
+	if view.Confirmed {
+		t.Fatal("预览数据集默认不应为已确认")
+	}
+	if _, ok := ReadDataset(view.ID); ok {
+		t.Fatal("未确认的预览数据集不应被业务模块读取")
+	}
+	confirmed, err := ConfirmDataset(view.ID, 0, 1, 50)
+	if err != nil || !confirmed.Confirmed {
+		t.Fatalf("确认导入失败: %v %+v", err, confirmed)
+	}
+	dataset, ok := ReadDataset(view.ID)
+	if !ok || dataset.ID != view.ID || len(dataset.Sheets) != 1 || !dataset.Confirmed {
+		t.Fatalf("业务模块读取数据集失败: %v %+v", ok, dataset)
+	}
+
+	if _, err = PreviewSession(context.Background(), "actor-test", parsed.SessionID, []SheetSetting{{Index: 0, Included: false}}, false, false); err == nil {
+		t.Fatal("没有任何选中工作表时应报错")
+	}
+	if _, err = ParseUpload("样例.csv", workbook); err == nil {
+		t.Fatal("非 xlsx 应报错")
+	}
+	if _, err = GetDatasetView("missing", 0, 1, 50); err == nil {
+		t.Fatal("不存在的数据集应报错")
+	}
+}
+
+func buildMergeTestWorkbook(t *testing.T) []byte {
+	t.Helper()
+	book := excelize.NewFile()
+	defer book.Close()
+	if err := book.SetSheetName("Sheet1", "一组"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.NewSheet("二组"); err != nil {
+		t.Fatal(err)
+	}
+	write := func(sheet, cell string, value any) {
+		if err := book.SetCellValue(sheet, cell, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("一组", "A1", "序号")
+	write("一组", "B1", "姓名")
+	write("一组", "C1", "数量")
+	write("一组", "A2", 1)
+	write("一组", "B2", "张三")
+	write("一组", "C2", 10)
+	write("一组", "A3", 2)
+	write("一组", "B3", "李四")
+	write("一组", "C3", 20)
+	write("二组", "A1", "序号")
+	write("二组", "B1", "姓名")
+	write("二组", "C1", "数量")
+	write("二组", "D1", "备注")
+	write("二组", "A2", 3)
+	write("二组", "B2", "王五")
+	write("二组", "C2", 30)
+	write("二组", "D2", "新增")
+	var buffer bytes.Buffer
+	if err := book.Write(&buffer); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+func TestPreviewSessionMergeSheets(t *testing.T) {
+	workbook := buildMergeTestWorkbook(t)
+	parsed, err := ParseUpload("合并样例.xlsx", workbook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := []SheetSetting{
+		{Index: 0, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
+		{Index: 1, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
+	}
+	view, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, settings, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !view.Merged || len(view.Sheets) != 1 || view.Sheets[0].Name != "合并数据" {
+		t.Fatalf("合并视图不正确: %+v", view)
+	}
+	if len(view.Sheets[0].Columns) != 5 {
+		t.Fatalf("合并列数应为 5（子表名称+4 列），实际 %+v", view.Sheets[0].Columns)
+	}
+	if view.Sheets[0].Columns[0].Label != "子表名称" {
+		t.Fatalf("首列应为子表名称: %+v", view.Sheets[0].Columns)
+	}
+	if view.Report.RowTotal != 3 || view.TotalRows != 3 || len(view.Rows) != 3 {
+		t.Fatalf("合并后行数不正确: report=%+v rows=%d", view.Report, len(view.Rows))
+	}
+	labels := map[string]string{}
+	for _, column := range view.Sheets[0].Columns {
+		labels[column.Key] = column.Label
+	}
+	keyOf := func(label string) string {
+		for key, name := range labels {
+			if name == label {
+				return key
+			}
+		}
+		t.Fatalf("找不到列 %q: %+v", label, labels)
+		return ""
+	}
+	sheetKey, nameKey, remarkKey := keyOf("子表名称"), keyOf("姓名"), keyOf("备注")
+	if view.Rows[0].Cells[sheetKey] != "一组" || view.Rows[1].Cells[sheetKey] != "一组" {
+		t.Fatalf("合并行子表名称不正确: %+v", view.Rows)
+	}
+	if view.Rows[2].Cells[sheetKey] != "二组" || view.Rows[2].Cells[nameKey] != "王五" || view.Rows[2].Cells[remarkKey] != "新增" {
+		t.Fatalf("第二张子表未对齐合并: %+v", view.Rows[2])
+	}
+}
+
+func buildSummaryTestWorkbook(t *testing.T) []byte {
+	t.Helper()
+	book := excelize.NewFile()
+	defer book.Close()
+	if err := book.SetSheetName("Sheet1", "汇总"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.NewSheet("一组"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.NewSheet("二组"); err != nil {
+		t.Fatal(err)
+	}
+	write := func(sheet, cell string, value any) {
+		if err := book.SetCellValue(sheet, cell, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("汇总", "A1", "单位")
+	write("汇总", "B1", "合计")
+	write("汇总", "A2", "一组")
+	write("汇总", "B2", 2)
+	for _, sheet := range []string{"一组", "二组"} {
+		write(sheet, "A1", "序号")
+		write(sheet, "B1", "姓名")
+		write(sheet, "C1", "数量")
+		write(sheet, "A2", 1)
+		write(sheet, "B2", "张三")
+		write(sheet, "C2", 10)
+		write(sheet, "A3", 2)
+		write(sheet, "B3", "李四")
+		write(sheet, "C3", 20)
+		write(sheet, "A4", "合计")
+		write(sheet, "C4", 30)
+	}
+	var buffer bytes.Buffer
+	if err := book.Write(&buffer); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+func TestSummarySheetAndSummaryRows(t *testing.T) {
+	workbook := buildSummaryTestWorkbook(t)
+	parsed, err := ParseUpload("汇总样例.xlsx", workbook)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !parsed.Sheets[0].Summary || parsed.Sheets[0].Included {
+		t.Fatalf("汇总表应被识别并默认不导入: %+v", parsed.Sheets[0])
+	}
+	if parsed.Sheets[1].Summary || !parsed.Sheets[1].Included || parsed.Sheets[2].Summary || !parsed.Sheets[2].Included {
+		t.Fatalf("明细表不应被识别为汇总表: %+v", parsed.Sheets)
+	}
+	if strings.Join(parsed.Sheets[1].Headers, "|") != strings.Join(parsed.Sheets[2].Headers, "|") {
+		t.Fatalf("明细表头应一致: %+v %+v", parsed.Sheets[1].Headers, parsed.Sheets[2].Headers)
+	}
+	settings := []SheetSetting{
+		{Index: 0, Included: false, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
+		{Index: 1, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
+		{Index: 2, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
+	}
+	view, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, settings, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.Report.SummaryRows != 2 || view.Report.RowTotal != 4 || len(view.Rows) != 4 {
+		t.Fatalf("合计行应被排除并计数: report=%+v rows=%d", view.Report, len(view.Rows))
+	}
+	if view.Sheets[0].Name != "合并数据" || len(view.Sheets[0].Columns) != 4 {
+		t.Fatalf("合并结果不正确: %+v", view.Sheets)
+	}
+	// 汇总表不能混进合并导入
+	if _, err = PreviewSession(context.Background(), "actor-test", parsed.SessionID, []SheetSetting{
+		{Index: 0, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
+		{Index: 1, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
+	}, true, true); err == nil {
+		t.Fatal("汇总表随合并导入时应报错")
+	}
+	// 关闭合并后可以单独导入汇总表
+	summaryView, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, []SheetSetting{
+		{Index: 0, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
+	}, false, false)
+	if err != nil || summaryView.Sheets[0].Name != "汇总" || len(summaryView.Rows) != 1 {
+		t.Fatalf("汇总表应支持单独导入: %v %+v", err, summaryView)
+	}
+}
+
+func TestSummaryClassificationEdgeCases(t *testing.T) {
+	// 只有一张表且名字叫「汇总」时不应自动排除
+	single := excelize.NewFile()
+	defer single.Close()
+	_ = single.SetSheetName("Sheet1", "汇总")
+	_ = single.SetCellValue("汇总", "A1", "单位")
+	_ = single.SetCellValue("汇总", "B1", "合计")
+	_ = single.SetCellValue("汇总", "A2", "一组")
+	_ = single.SetCellValue("汇总", "B2", 10)
+	var buffer bytes.Buffer
+	if err := single.Write(&buffer); err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := ParseUpload("单表.xlsx", buffer.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Sheets[0].Summary || !parsed.Sheets[0].Included {
+		t.Fatalf("唯一工作表不应被自动排除: %+v", parsed.Sheets[0])
+	}
+
+	// 普通工作表名但标题是「汇总表」，且存在两张同表头明细表时应识别为汇总
+	book := excelize.NewFile()
+	defer book.Close()
+	_ = book.SetSheetName("Sheet1", "表1")
+	_, _ = book.NewSheet("一组")
+	_, _ = book.NewSheet("二组")
+	write := func(sheet, cell string, value any) { _ = book.SetCellValue(sheet, cell, value) }
+	write("表1", "A1", "汇总表")
+	write("表1", "A2", "单位")
+	write("表1", "B2", "人数")
+	write("表1", "A3", "一组")
+	write("表1", "B3", 2)
+	for _, sheet := range []string{"一组", "二组"} {
+		write(sheet, "A1", "序号")
+		write(sheet, "B1", "姓名")
+		write(sheet, "A2", 1)
+		write(sheet, "B2", "张三")
+	}
+	buffer.Reset()
+	if err := book.Write(&buffer); err != nil {
+		t.Fatal(err)
+	}
+	parsed, err = ParseUpload("标题汇总.xlsx", buffer.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !parsed.Sheets[0].Summary || parsed.Sheets[0].Included {
+		t.Fatalf("标题为汇总表的表应识别为汇总: %+v", parsed.Sheets[0])
+	}
+	if parsed.Sheets[1].Summary || parsed.Sheets[2].Summary {
+		t.Fatalf("明细表不应识别为汇总: %+v", parsed.Sheets)
+	}
+}

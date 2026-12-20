@@ -1,0 +1,132 @@
+package v1
+
+import "github.com/gogf/gf/v2/frame/g"
+
+// ParseImportWorkbookReq 上传 Excel 工作簿并探测结构（multipart 字段名 file）。
+type ParseImportWorkbookReq struct {
+	g.Meta `path:"/import-parse/sessions" method:"post" tags:"ImportParse" summary:"上传 Excel 并探测导入结构"`
+}
+
+type ParseImportWorkbookRes struct {
+	SessionID string             `json:"sessionId"`
+	FileName  string             `json:"fileName"`
+	FileSize  int64              `json:"fileSize"`
+	Sheets    []ImportParseSheet `json:"sheets"`
+}
+
+type ImportParseSheet struct {
+	Index          int      `json:"index"`
+	Name           string   `json:"name"`
+	Hidden         bool     `json:"hidden"`
+	RowCount       int      `json:"rowCount"`
+	ColumnCount    int      `json:"columnCount"`
+	Included       bool     `json:"included"`
+	HeaderStartRow int      `json:"headerStartRow"`
+	HeaderEndRow   int      `json:"headerEndRow"`
+	DataStartRow   int      `json:"dataStartRow"`
+	FillMerged     bool     `json:"fillMerged"`
+	Confidence     string   `json:"confidence"`
+	Reasons        []string `json:"reasons"`
+	Headers        []string `json:"headers"`
+	Summary        bool     `json:"summary"`
+}
+
+type ImportParseColumn struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+}
+
+type ImportParseImage struct {
+	FileId      string `json:"fileId"`
+	Url         string `json:"url"`
+	Name        string `json:"name"`
+	ContentType string `json:"contentType"`
+}
+
+type ImportParseRow struct {
+	ExcelRow int                           `json:"excelRow"`
+	Cells    map[string]string             `json:"cells"`
+	Images   map[string][]ImportParseImage `json:"images,omitempty"`
+	Flags    []string                      `json:"flags"`
+}
+
+// ImportParseSheetSetting 是用户确认后的单表设置。
+type ImportParseSheetSetting struct {
+	Index          int  `json:"index" p:"工作表序号" v:"min:0|max:99999"`
+	Included       bool `json:"included" p:"是否导入"`
+	HeaderStartRow int  `json:"headerStartRow" p:"表头起始行" v:"min:0|max:1000000"`
+	HeaderEndRow   int  `json:"headerEndRow" p:"表头结束行" v:"min:0|max:1000000"`
+	DataStartRow   int  `json:"dataStartRow" p:"数据起始行" v:"min:1|max:1000000"`
+	FillMerged     bool `json:"fillMerged" p:"合并单元格填充"`
+}
+
+type PreviewImportDatasetReq struct {
+	g.Meta             `path:"/import-parse/sessions/{sessionId}/previews" method:"post" tags:"ImportParse" summary:"按设置生成可查看的结构化数据预览"`
+	SessionID          string                    `json:"sessionId" in:"path" p:"解析会话 ID" v:"required|max-length:64"`
+	Sheets             []ImportParseSheetSetting `json:"sheets" p:"工作表设置" v:"required"`
+	MergeSheets        bool                      `json:"mergeSheets" p:"合并工作表"`
+	ExcludeSummaryRows bool                      `json:"excludeSummaryRows" p:"排除合计行"`
+}
+
+type PreviewImportDatasetRes = ImportParseDatasetView
+
+type ConfirmImportDatasetReq struct {
+	g.Meta     `path:"/import-parse/datasets/{datasetId}/confirms" method:"post" tags:"ImportParse" summary:"确认预览数据集并开始导入"`
+	DatasetID  string `json:"datasetId" in:"path" p:"数据集 ID" v:"required|max-length:64"`
+	SheetIndex int    `json:"sheetIndex" in:"query" p:"工作表序号" v:"min:0|max:99999"`
+	Page       int    `json:"page" in:"query" p:"页码" v:"min:1|max:100000"`
+	PageSize   int    `json:"pageSize" in:"query" p:"每页条数" v:"min:1|max:500"`
+}
+
+type ConfirmImportDatasetRes = ImportParseDatasetView
+
+type GetImportDatasetReq struct {
+	g.Meta     `path:"/import-parse/datasets/{datasetId}" method:"get" tags:"ImportParse" summary:"查看内存中的结构化导入数据集"`
+	DatasetID  string `json:"datasetId" in:"path" p:"数据集 ID" v:"required|max-length:64"`
+	SheetIndex int    `json:"sheetIndex" in:"query" p:"工作表序号" v:"min:0|max:99999"`
+	Page       int    `json:"page" in:"query" p:"页码" v:"min:1|max:100000"`
+	PageSize   int    `json:"pageSize" in:"query" p:"每页条数" v:"min:1|max:500"`
+}
+
+type GetImportDatasetRes = ImportParseDatasetView
+
+type ImportParseWarning struct {
+	Sheet   string `json:"sheet"`
+	Row     int    `json:"row"`
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type ImportParseReport struct {
+	SheetTotal    int                  `json:"sheetTotal"`
+	SheetIncluded int                  `json:"sheetIncluded"`
+	RowTotal      int                  `json:"rowTotal"`
+	BlankRows     int                  `json:"blankRows"`
+	SummaryRows   int                  `json:"summaryRows"`
+	WarningCount  int                  `json:"warningCount"`
+	DurationMs    int64                `json:"durationMs"`
+	Warnings      []ImportParseWarning `json:"warnings"`
+}
+
+type ImportParseDatasetSheet struct {
+	Index    int                 `json:"index"`
+	Name     string              `json:"name"`
+	RowCount int                 `json:"rowCount"`
+	Columns  []ImportParseColumn `json:"columns"`
+}
+
+type ImportParseDatasetView struct {
+	DatasetID        string                    `json:"datasetId"`
+	FileName         string                    `json:"fileName"`
+	FileSize         int64                     `json:"fileSize"`
+	CreatedAt        string                    `json:"createdAt"`
+	Report           ImportParseReport         `json:"report"`
+	Sheets           []ImportParseDatasetSheet `json:"sheets"`
+	ActiveSheetIndex int                       `json:"activeSheetIndex"`
+	Confirmed        bool                      `json:"confirmed"`
+	Merged           bool                      `json:"merged"`
+	Rows             []ImportParseRow          `json:"rows"`
+	Page             int                       `json:"page"`
+	PageSize         int                       `json:"pageSize"`
+	TotalRows        int                       `json:"totalRows"`
+}

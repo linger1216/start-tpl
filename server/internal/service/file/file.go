@@ -3,7 +3,11 @@ package file
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
+	"mime"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -90,6 +94,13 @@ type ConfirmInput struct {
 	Bucket    string
 	ObjectKey string
 	Hash      string
+}
+
+// StoreBytesInput 是服务端直接存储文件字节的入参（如从 Excel 中提取的嵌图）。
+type StoreBytesInput struct {
+	Name        string
+	ContentType string
+	Data        []byte
 }
 
 // URLResult 是文件访问地址。
@@ -232,6 +243,70 @@ func Presign(ctx context.Context, actorID string, input PresignInput) (*PresignR
 		return nil, err
 	}
 	return &PresignResult{Bucket: bucket, ObjectKey: objectKey, UploadURL: uploadURL, ExpiresIn: expires}, nil
+}
+
+// StoreBytes 由服务端直接写入对象并登记为可用文件,同一用户相同内容会复用已有记录。
+func StoreBytes(ctx context.Context, actorID string, input StoreBytesInput) (*Row, error) {
+	name := strings.TrimSpace(input.Name)
+	if name == "" || len([]rune(name)) > 255 {
+		return nil, gerror.NewCode(consts.CodeBadRequest, "文件名不能为空且最长 255 字")
+	}
+	if len(input.Data) == 0 {
+		return nil, gerror.NewCode(consts.CodeBadRequest, "文件内容为空")
+	}
+	policy, err := readPolicy(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ext := extOf(name)
+	if ext == "" || (len(policy.allowExt) > 0 && !contains(policy.allowExt, ext)) {
+		return nil, gerror.NewCodef(consts.CodeBadRequest, "不允许的文件类型(%s)", strings.Join(policy.allowExt, " / "))
+	}
+	if int64(len(input.Data)) > policy.maxBytes {
+		return nil, gerror.NewCodef(consts.CodeBadRequest, "文件超过上限 %dMB", policy.maxBytes/(1024*1024))
+	}
+	contentType := strings.ToLower(strings.TrimSpace(input.ContentType))
+	if contentType == "" {
+		contentType = mime.TypeByExtension("." + ext)
+	}
+	if contentType == "" {
+		contentType = http.DetectContentType(input.Data)
+	}
+	if isUnsafeContentType(contentType) {
+		return nil, gerror.NewCode(consts.CodeBadRequest, "这个类型会把桶变成脚本页,已拒绝")
+	}
+	client, err := storage.Get()
+	if err != nil {
+		return nil, gerror.NewCode(consts.CodeUnavailable, err.Error())
+	}
+	bucket := client.Config().BucketFor("private")
+	sum := sha256.Sum256(input.Data)
+	hash := hex.EncodeToString(sum[:])
+	if hash != "" {
+		canonical, findErr := findCanonical(ctx, actorID, bucket, ext, hash, "")
+		if findErr != nil {
+			return nil, findErr
+		}
+		if canonical != nil {
+			return rowForID(ctx, canonical.Id)
+		}
+	}
+	id := ids.New()
+	objectKey := storage.ObjectKey(ext, id, time.Now())
+	if err = client.PutObject(ctx, bucket, objectKey, input.Data, contentType); err != nil {
+		return nil, gerror.NewCode(consts.CodeUnavailable, "写入对象存储失败: "+err.Error())
+	}
+	_, err = dao.SysFile.Ctx(ctx).Data(do.SysFile{
+		Id: id, Bucket: bucket, ObjectKey: objectKey, OriginName: name, Ext: ext,
+		Size: int64(len(input.Data)), Hash: hash, ContentType: contentType,
+		FileStatus: FileStatusReady, Status: 1,
+		CreatedBy: actorID, UpdatedBy: actorID, CreatedAt: gtime.Now(), UpdatedAt: gtime.Now(),
+	}).Insert()
+	if err != nil {
+		_ = client.Remove(ctx, bucket, objectKey)
+		return nil, err
+	}
+	return rowForID(ctx, id)
 }
 
 // Confirm 确认上传完成,校准大小与类型。

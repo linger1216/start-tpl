@@ -17,8 +17,11 @@ export class ApiError extends Error {
 
 type RequestOptions = {
 	query?: Record<string, string | number | boolean | undefined | null>;
+	/** FormData 走 multipart；其余按 JSON 序列化。 */
 	body?: unknown;
 	signal?: AbortSignal;
+	/** 单次请求超时(毫秒),不传用默认 10s；大文件解析可放宽。 */
+	timeoutMs?: number;
 	/** 上传进度(0-100);传入时改用 XHR,因为 fetch 拿不到上传进度。 */
 	onUploadProgress?: (percent: number) => void;
 };
@@ -36,16 +39,20 @@ export async function apiRequest<T>(method: string, path: string, options: Reque
 	const headers: Record<string, string> = {};
 	const accessToken = currentAccessToken();
 	if (accessToken) headers["X-Access-Token"] = accessToken;
-	let body: string | undefined;
+	let body: string | FormData | undefined;
 	if (options.body !== undefined) {
-		headers["Content-Type"] = "application/json";
-		body = JSON.stringify(options.body);
+		if (typeof FormData !== "undefined" && options.body instanceof FormData) {
+			body = options.body;
+		} else {
+			headers["Content-Type"] = "application/json";
+			body = JSON.stringify(options.body);
+		}
 	}
 	if (options.onUploadProgress) {
 		return sendWithProgress<T>(url, method, headers, body, options);
 	}
 	let response: Response;
-	const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+	const timeout = AbortSignal.timeout(options.timeoutMs ?? REQUEST_TIMEOUT_MS);
 	const signal = options.signal ? AbortSignal.any([options.signal, timeout]) : timeout;
 	try {
 		response = await fetch(url, {
@@ -83,14 +90,14 @@ function sendWithProgress<T>(
 	url: URL,
 	method: string,
 	headers: Record<string, string>,
-	body: string | undefined,
+	body: string | FormData | undefined,
 	options: RequestOptions,
 ): Promise<T> {
 	return new Promise((resolve, reject) => {
 		const request = new XMLHttpRequest();
 		request.open(method, url.toString());
 		request.withCredentials = true;
-		request.timeout = REQUEST_TIMEOUT_MS;
+		request.timeout = options.timeoutMs ?? REQUEST_TIMEOUT_MS;
 		for (const [key, value] of Object.entries(headers)) request.setRequestHeader(key, value);
 		request.upload.onprogress = (event) => {
 			if (event.lengthComputable && event.total > 0) {

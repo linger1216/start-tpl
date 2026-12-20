@@ -2,6 +2,7 @@
 package storage
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -151,6 +152,14 @@ func Get() (*Client, error) {
 
 // Config 返回客户端配置。
 func (c *Client) Config() Config { return c.cfg }
+
+// PutObject 由服务端直接写入对象（例如解析 Excel 时提取的内嵌图片）。
+func (c *Client) PutObject(ctx context.Context, bucket, objectKey string, data []byte, contentType string) error {
+	_, err := c.mini.PutObject(ctx, bucket, objectKey, bytes.NewReader(data), int64(len(data)), minio.PutObjectOptions{
+		ContentType: contentType,
+	})
+	return err
+}
 
 // PresignPut 签发 PUT 地址。
 func (c *Client) PresignPut(ctx context.Context, bucket, objectKey string) (string, int, error) {

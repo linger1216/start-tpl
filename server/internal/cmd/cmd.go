@@ -23,6 +23,7 @@ import (
 	filectl "stacktpl/server/internal/controller/file"
 	globaleyectl "stacktpl/server/internal/controller/globaleye"
 	"stacktpl/server/internal/controller/health"
+	importparsectl "stacktpl/server/internal/controller/importparse"
 	logctl "stacktpl/server/internal/controller/log"
 	"stacktpl/server/internal/controller/menu"
 	noticectl "stacktpl/server/internal/controller/notice"
@@ -109,7 +110,7 @@ func (c *mainCmd) Run(ctx context.Context) {
 	})
 	s.Group("/api/v1", func(group *ghttp.RouterGroup) {
 		group.Middleware(middleware.Response, middleware.Origin(cfg.PublicOrigins))
-		group.Bind(authctl.New(), menu.New(), department.New(), role.New(), user.New(), dict.New(), para.New(), tagctl.New(), logctl.New(), datascopectl.New(), democtl.New(), schedulerctl.New(), filectl.New(), noticectl.New(), globaleyectl.New(), databureauctl.New(), taskctl.New(), datasystemctl.New())
+		group.Bind(authctl.New(), menu.New(), department.New(), role.New(), user.New(), dict.New(), para.New(), tagctl.New(), logctl.New(), datascopectl.New(), democtl.New(), importparsectl.New(), schedulerctl.New(), filectl.New(), noticectl.New(), globaleyectl.New(), databureauctl.New(), taskctl.New(), datasystemctl.New())
 	})
 	s.Run()
 }

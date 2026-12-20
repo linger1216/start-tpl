@@ -39,6 +39,14 @@ const (
 	// ImportUnpackedBytes 是原始数据导入的单文件解压上限。
 	// 必须与 ImportFileBytes 同步放宽,否则 50 MB 的文件会卡在解压体积校验上。
 	ImportUnpackedBytes = 200 * 1024 * 1024
+	// ImportParseFileBytes 是「导入解析」工作簿的大小上限。
+	// 实测业务台账含大量内嵌图片时可达 50 MB 以上,这里单独放宽到 100 MB。
+	ImportParseFileBytes = 100 * 1024 * 1024
+	// ImportParseUnpackedBytes 是「导入解析」工作簿的解压上限。
+	ImportParseUnpackedBytes = 300 * 1024 * 1024
+	// ImportParseEntries 是「导入解析」工作簿的 ZIP 条目上限。
+	// 带内嵌图片的工作簿可轻松超过默认 150 个条目。
+	ImportParseEntries = 5000
 )
 
 // Limit 是一次工作簿解析的大小约束。
@@ -52,6 +60,9 @@ type Limit struct {
 	// RowLimit / ColumnLimit 为 0 表示不限制行列;原始数据导入走这条不设限的路径。
 	RowLimit    int
 	ColumnLimit int
+	// AllowFormulas 为真时允许工作表含公式(只读缓存值,不执行公式)。
+	// 默认关闭;「导入解析」需要读 WPS 的 DISPIMG 等公式单元格。
+	AllowFormulas bool
 }
 
 // DefaultLimit 是常规工作簿的限制。
@@ -60,6 +71,15 @@ var DefaultLimit = Limit{FileBytes: MaxFileBytes, UnpackedBytes: MaxUnpackedByte
 // ImportLimit 是数据管理「原始数据」导入的限制。
 // 原始数据导入不设行列上限:文件本身可能很大,行数由文件大小与解压体积兜住。
 var ImportLimit = Limit{FileBytes: ImportFileBytes, UnpackedBytes: ImportUnpackedBytes, Entries: MaxEntries}
+
+// ImportParseLimit 是「导入解析」的限制:允许公式与内嵌图片、放宽体积与条目数,
+// 仍拒绝宏、外链、嵌入对象与压缩炸弹。
+var ImportParseLimit = Limit{
+	FileBytes:     ImportParseFileBytes,
+	UnpackedBytes: ImportParseUnpackedBytes,
+	Entries:       ImportParseEntries,
+	AllowFormulas: true,
+}
 
 var formulaPattern = regexp.MustCompile(`(?i)<(?:[a-z]+:)?f(?:\s|/?>)`)
 
@@ -104,8 +124,8 @@ func inspectArchive(buffer []byte, limit Limit) error {
 			if strings.Contains(lower, "<!doctype") ||
 				strings.Contains(lower, "<!entity") ||
 				strings.Contains(lower, "targetmode=") ||
-				strings.Contains(lower, "vbaproject") ||
-				(strings.HasPrefix(name, "xl/worksheets/") && formulaPattern.MatchString(xml)) {
+				(name != "[content_types].xml" && strings.Contains(lower, "vbaproject")) ||
+				(!limit.AllowFormulas && strings.HasPrefix(name, "xl/worksheets/") && formulaPattern.MatchString(xml)) {
 				return errors.New("不支持公式、宏或外部链接")
 			}
 		}
