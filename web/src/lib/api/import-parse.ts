@@ -158,6 +158,17 @@ export const importParseApi = {
 					),
 			}),
 	},
+	exportDataset: {
+		mutationOptions: () =>
+			mutationOptions({
+				mutationFn: ({ datasetId }: { datasetId: string }) =>
+					apiRequest<{ fileBase64: string; fileName: string }>(
+						"POST",
+						`/import-parse/datasets/${encodeURIComponent(datasetId)}/exports`,
+						{ timeoutMs: PARSE_TIMEOUT_MS },
+					),
+			}),
+	},
 	dataset: {
 		queryKey: (datasetId: string, sheetIndex: number, page: number, pageSize: number) => [
 			"import-parse",

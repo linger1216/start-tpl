@@ -432,3 +432,42 @@ func TestBusinessWorkbookHonorsImportLimits(t *testing.T) {
 		t.Fatalf("原始导入上限应放行超行: %v rows=%d", err, len(sheet.Rows))
 	}
 }
+
+func TestExportDatasetWorkbook(t *testing.T) {
+	parsed, err := ParseUpload("导出测试.xlsx", buildServiceTestWorkbook(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, []SheetSetting{{
+		Index: 0, Included: true, HeaderStartRow: 2, HeaderEndRow: 2, DataStartRow: 3, FillMerged: true,
+	}}, true, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exported, err := ExportDataset(context.Background(), view.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exported.FileName != "导出测试-解析数据.xlsx" || exported.FileBase64 == "" {
+		t.Fatalf("导出文件信息不正确: %+v", exported)
+	}
+	raw, err := base64.StdEncoding.DecodeString(exported.FileBase64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	book, err := excelize.OpenReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("打开导出工作簿: %v", err)
+	}
+	defer book.Close()
+	if names := book.GetSheetList(); len(names) != 1 || names[0] != "合并数据" {
+		t.Fatalf("导出工作表不正确: %+v", names)
+	}
+	rows, err := book.GetRows("合并数据")
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("导出行数不正确: %v %+v", err, rows)
+	}
+	if rows[0][0] != "子表名称" || rows[0][1] != "序号" || rows[1][0] != "明细" || rows[1][1] != "1" {
+		t.Fatalf("导出表头或数据不正确: %+v", rows)
+	}
+}

@@ -96,6 +96,16 @@ type GetImportDatasetReq struct {
 
 type GetImportDatasetRes = ImportParseDatasetView
 
+type ExportImportDatasetReq struct {
+	g.Meta    `path:"/import-parse/datasets/{datasetId}/exports" method:"post" tags:"ImportParse" summary:"导出解析数据 Excel"`
+	DatasetID string `json:"datasetId" in:"path" p:"数据集 ID" v:"required|max-length:64"`
+}
+
+type ExportImportDatasetRes struct {
+	FileBase64 string `json:"fileBase64"`
+	FileName   string `json:"fileName"`
+}
+
 type ImportParseWarning struct {
 	Sheet   string `json:"sheet"`
 	Row     int    `json:"row"`

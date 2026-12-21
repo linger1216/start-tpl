@@ -1,5 +1,14 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, ChevronDown, FileSpreadsheet, FileText, ImageIcon, TriangleAlert, Upload } from "lucide-react";
+import {
+	CheckCircle2,
+	ChevronDown,
+	Download,
+	FileSpreadsheet,
+	FileText,
+	ImageIcon,
+	TriangleAlert,
+	Upload,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 
@@ -40,6 +49,7 @@ import {
 	type ParseImportWorkbookResult,
 } from "#/lib/api/import-parse";
 import { PAGE_SIZES } from "#/lib/constants";
+import { downloadXlsxBase64 } from "#/lib/download";
 import { cn } from "#/lib/utils";
 import { AttachmentFileViewer } from "./file-viewer";
 
@@ -244,6 +254,15 @@ export function ImportParsePage() {
 		onError: (caught) => setError(toApiError(caught).message),
 	});
 
+	const exportMutation = useMutation({
+		...importParseApi.exportDataset.mutationOptions(),
+		onSuccess: (result) => {
+			downloadXlsxBase64(result.fileBase64, result.fileName);
+			toast.success("解析数据已导出");
+		},
+		onError: (caught) => toast.error("导出失败", { description: toApiError(caught).message }),
+	});
+
 	const sheetByIndex = useMemo(() => new Map((parsed?.sheets ?? []).map((sheet) => [sheet.index, sheet])), [parsed]);
 	const activeSheetMeta = sheetByIndex.get(activeSheet) ?? parsed?.sheets[0] ?? null;
 	const activeSetting = settings.find((setting) => setting.index === activeSheet) ?? null;
@@ -333,6 +352,16 @@ export function ImportParsePage() {
 	const tableBusy = datasetQuery.isFetching || previewLoading;
 	const tableSkeleton = previewLoading || ((!rowsReady || datasetQuery.isPending) && tableHasData);
 
+	const canExport =
+		Boolean(view) &&
+		Boolean(parsed) &&
+		previewSynced &&
+		!validationError &&
+		!previewMutation.isPending &&
+		!confirmMutation.isPending &&
+		!exportMutation.isPending &&
+		includedSheetCount > 0;
+
 	const canConfirm =
 		Boolean(view) &&
 		!confirmed &&
@@ -416,6 +445,15 @@ export function ImportParsePage() {
 
 	const pageActions = parsed ? (
 		<div className="flex flex-wrap items-center gap-2">
+			<Button
+				variant="outline"
+				size="sm"
+				disabled={!canExport}
+				loading={exportMutation.isPending}
+				onClick={() => exportMutation.mutate({ datasetId: view?.datasetId ?? "" })}
+			>
+				<Download className="size-3.5" /> 导出 Excel
+			</Button>
 			<Button variant="outline" size="sm" onClick={() => setAttachmentOpen(true)}>
 				<FileText className="size-3.5" /> 查看原表
 			</Button>

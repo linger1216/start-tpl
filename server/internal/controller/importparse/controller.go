@@ -85,6 +85,18 @@ func (c *Controller) ConfirmDataset(ctx context.Context, req *v1.ConfirmImportDa
 	return toImportParseDatasetView(ctx, view), nil
 }
 
+// ExportDataset 把当前解析数据集导出为 Excel 文件（Base64），供前端下载。
+func (c *Controller) ExportDataset(ctx context.Context, req *v1.ExportImportDatasetReq) (*v1.ExportImportDatasetRes, error) {
+	if _, err := guard.Require(ctx, "sys:import_parse:parse"); err != nil {
+		return nil, err
+	}
+	file, err := importparsesvc.ExportDataset(ctx, req.DatasetID)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.ExportImportDatasetRes{FileBase64: file.FileBase64, FileName: file.FileName}, nil
+}
+
 // GetDataset 查看内存中已结构化数据集的工作表分页。
 func (c *Controller) GetDataset(ctx context.Context, req *v1.GetImportDatasetReq) (*v1.GetImportDatasetRes, error) {
 	if _, err := guard.Require(ctx, "page:demo_import_parse:view"); err != nil {

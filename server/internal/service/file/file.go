@@ -438,6 +438,27 @@ func URL(ctx context.Context, id string, download bool) (*URLResult, error) {
 	return &URLResult{URL: url, OriginName: row.OriginName, ContentType: row.ContentType, IsPublic: isPublic}, nil
 }
 
+// ReadFileContent 读取已确认文件的原始字节，供业务导出（如图片写入 Excel）使用。
+func ReadFileContent(ctx context.Context, id string) ([]byte, string, string, error) {
+	row, err := fileEntity(ctx, id)
+	if err != nil {
+		return nil, "", "", err
+	}
+	if row.FileStatus != FileStatusReady {
+		return nil, "", "", gerror.NewCode(consts.CodeBadRequest, "文件不存在或还没上传完成")
+	}
+	client, err := storage.Get()
+	if err != nil {
+		return nil, "", "", gerror.NewCode(consts.CodeUnavailable, err.Error())
+	}
+	const maxReadBytes = 64 * 1024 * 1024
+	data, err := client.GetObject(ctx, row.Bucket, row.ObjectKey, maxReadBytes)
+	if err != nil {
+		return nil, "", "", gerror.NewCode(consts.CodeUnavailable, "读取文件内容失败")
+	}
+	return data, row.Ext, row.ContentType, nil
+}
+
 // Rename 只修改展示文件名。
 func Rename(ctx context.Context, id, name, actorID string) (*Row, error) {
 	name = strings.TrimSpace(name)

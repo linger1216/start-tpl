@@ -8,8 +8,8 @@ import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { toastApiError } from "#/lib/api/error";
 import { taskClose } from "#/lib/api/task-close";
+import { downloadXlsxBase64 } from "#/lib/download";
 import { isRecord } from "#/lib/task/json";
-import { downloadReportWorkbook } from "#/lib/task/report-download";
 import { MAX_REPORT_FILE_BYTES, type TaskReportSchema } from "#/lib/task/report-spec";
 
 /**
@@ -56,7 +56,7 @@ export function TaskReportExcel({
 	const download = useMutation(
 		taskClose.reportExcelDownload.mutationOptions({
 			onSuccess: (result, variables) =>
-				downloadReportWorkbook(
+				downloadXlsxBase64(
 					result.fileBase64,
 					result.fileName ?? (variables.templateOnly ? "填报模板.xlsx" : "填报数据.xlsx"),
 				),

@@ -1,5 +1,5 @@
-/** 保存服务端生成的工作簿，不通过额外 HTTP 端点。 */
-export function downloadReportWorkbook(fileBase64: string, name: string) {
+/** 保存服务端生成的 xlsx（Base64），不通过额外 HTTP 端点。 */
+export function downloadXlsxBase64(fileBase64: string, name: string) {
 	const raw = atob(fileBase64);
 	const bytes = Uint8Array.from(raw, (char) => char.charCodeAt(0));
 	const url = URL.createObjectURL(
