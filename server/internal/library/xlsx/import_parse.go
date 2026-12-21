@@ -355,9 +355,18 @@ func (s *ImportSheet) rowHorizontalMergeCov(row int) int {
 }
 
 func (s *ImportSheet) rowHasHorizontalMerge(row int) bool {
+	filled := s.rawRowFilled(row)
+	if filled == 0 {
+		return false
+	}
 	for _, merge := range s.merges {
 		if merge.StartRow <= row && row <= merge.EndRow && merge.EndCol > merge.StartCol {
-			return true
+			width := merge.EndCol - merge.StartCol + 1
+			// 数据行旁边可能有独立的说明合并块（例如右侧备注区跨多行）；
+			// 只有横向合并覆盖了本行已填单元格的大半时，才判定它不是普通数据行。
+			if width*2 >= filled {
+				return true
+			}
 		}
 	}
 	return false
@@ -528,6 +537,24 @@ func (s *ImportSheet) DetectLayout() ImportSheetDetection {
 		if s.rangeHasHorizontalMerge(headerCandidate, headerEnd) {
 			detection.Reasons = append(detection.Reasons, "表头含合并单元格，已按合并关系展开列名")
 		}
+		if headerEnd-headerCandidate > 9 {
+			// 表头带超过 10 行通常是布局误判（例如数据区右侧有跨多行的说明合并块）。
+			// 退回「首行为表头」并标低置信度，交给用户在设置中确认，而不是给出非法默认设置。
+			detection.HeaderStartRow = headerCandidate
+			detection.HeaderEndRow = headerCandidate
+			detection.DataStartRow = headerCandidate + 1
+			for _, row := range nonEmpty {
+				if row > headerCandidate {
+					detection.DataStartRow = row
+					break
+				}
+			}
+			detection.Confidence = "low"
+			detection.Reasons = []string{
+				fmt.Sprintf("第 %d 行为候选表头，数据从第 %d 行开始", headerCandidate, detection.DataStartRow),
+				"表头区域超过 10 行，已按首行为表头处理，请确认表头与数据起始行",
+			}
+		}
 	}
 	if s.rangeHasMergeFrom(dataStart) {
 		detection.Reasons = append(detection.Reasons, "数据区含合并单元格，导入时默认向下填充（可在设置中关闭）")
@@ -542,9 +569,25 @@ type importColumnGroup struct {
 	columns []int
 }
 
-func (s *ImportSheet) columnGroups(dataStartRow int) []importColumnGroup {
-	imageOnly := make([]bool, s.ColumnCount+1)
+func (s *ImportSheet) columnExtent(hasHeader bool, headerStartRow, headerEndRow int) int {
+	if !hasHeader {
+		return s.ColumnCount
+	}
+	maxColumn := 0
 	for col := 1; col <= s.ColumnCount; col++ {
+		if s.columnHeaderText(col, true, headerStartRow, headerEndRow) != "" {
+			maxColumn = col
+		}
+	}
+	if maxColumn == 0 {
+		return s.ColumnCount
+	}
+	return maxColumn
+}
+
+func (s *ImportSheet) columnGroups(dataStartRow, columnCount int) []importColumnGroup {
+	imageOnly := make([]bool, columnCount+1)
+	for col := 1; col <= columnCount; col++ {
 		hasImage, hasText := false, false
 		for row := dataStartRow; row <= s.RowCount; row++ {
 			if len(s.cellImages(row, col)) > 0 {
@@ -556,11 +599,11 @@ func (s *ImportSheet) columnGroups(dataStartRow int) []importColumnGroup {
 		}
 		imageOnly[col] = hasImage && !hasText
 	}
-	groups := make([]importColumnGroup, 0, s.ColumnCount)
-	for col := 1; col <= s.ColumnCount; {
+	groups := make([]importColumnGroup, 0, columnCount)
+	for col := 1; col <= columnCount; {
 		end := col
 		if imageOnly[col] {
-			for end+1 <= s.ColumnCount && imageOnly[end+1] {
+			for end+1 <= columnCount && imageOnly[end+1] {
 				end++
 			}
 		}
@@ -601,7 +644,7 @@ func (s *ImportSheet) columnHeaderText(col int, hasHeader bool, startRow, endRow
 }
 
 func (s *ImportSheet) groupedColumnLabels(hasHeader bool, startRow, endRow, dataStartRow int) []string {
-	groups := s.columnGroups(dataStartRow)
+	groups := s.columnGroups(dataStartRow, s.columnExtent(hasHeader, startRow, endRow))
 	labels := make([]string, 0, len(groups))
 	counts := map[string]int{}
 	for _, group := range groups {
@@ -721,7 +764,15 @@ func (s *ImportSheet) extract(settings ImportSettings, rowLimit int) (ImportExtr
 		return result, err
 	}
 	hasHeader := settings.HeaderStartRow > 0 || settings.HeaderEndRow > 0
-	groups := s.columnGroups(settings.DataStartRow)
+	columnCount := s.columnExtent(hasHeader, settings.HeaderStartRow, settings.HeaderEndRow)
+	groups := s.columnGroups(settings.DataStartRow, columnCount)
+	if hasHeader && columnCount < s.ColumnCount {
+		result.Warnings = append(result.Warnings, ImportWarning{
+			Row:     settings.HeaderStartRow,
+			Code:    "ignored_columns",
+			Message: fmt.Sprintf("已忽略表头范围之外的 %d 列（右侧说明区或异常填充）", s.ColumnCount-columnCount),
+		})
+	}
 
 	labels := make([]string, len(groups))
 	for index, group := range groups {

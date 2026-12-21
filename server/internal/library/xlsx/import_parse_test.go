@@ -514,3 +514,59 @@ func TestImportWorkbookWPSDispImg(t *testing.T) {
 		t.Fatalf("DISPIMG 单元格不应残留内部 ID 文本: %+v", result.Rows[0].Cells)
 	}
 }
+
+func TestImportWorkbookIgnoresSideNoteMergeBlock(t *testing.T) {
+	book := excelize.NewFile()
+	defer book.Close()
+	if err := book.SetSheetName("Sheet1", "来访登记"); err != nil {
+		t.Fatal(err)
+	}
+	headers := []string{"编号", "信访时间", "信访人", "人数", "性质", "责任部门", "联系电话", "地址"}
+	for index, header := range headers {
+		cell, _ := excelize.CoordinatesToCellName(index+1, 1)
+		_ = book.SetCellValue("来访登记", cell, header)
+	}
+	for row := 2; row <= 26; row++ {
+		cell, _ := excelize.CoordinatesToCellName(1, row)
+		values := []any{row - 1, "2025.7.1", "来访人", 1, "个访", "动迁办", "13800000000", "某路1号"}
+		_ = book.SetSheetRow("来访登记", cell, &values)
+	}
+	// 数据区右侧跨多行的说明合并块，不应把整段数据误判成表头。
+	if err := book.SetCellValue("来访登记", "I2", "注意事项：请于每月25日前上报"); err != nil {
+		t.Fatal(err)
+	}
+	if err := book.MergeCell("来访登记", "I2", "K26"); err != nil {
+		t.Fatal(err)
+	}
+	var buffer bytes.Buffer
+	if err := book.Write(&buffer); err != nil {
+		t.Fatal(err)
+	}
+	workbook, err := LoadImportWorkbook(buffer.Bytes())
+	if err != nil {
+		t.Fatal(err)
+	}
+	sheet := sheetByName(t, workbook, "来访登记")
+	detection := sheet.DetectLayout()
+	if detection.HeaderStartRow != 1 || detection.HeaderEndRow != 1 || detection.DataStartRow != 2 {
+		t.Fatalf("侧边说明合并块不应拖偏表头/数据行: %+v", detection)
+	}
+	if detection.Confidence != "high" {
+		t.Fatalf("置信度应为 high: %+v", detection)
+	}
+	result, err := sheet.Extract(ImportSettings{HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Rows) != 25 {
+		t.Fatalf("应提取 25 行数据，实际 %d", len(result.Rows))
+	}
+	if len(result.Columns) != len(headers) {
+		t.Fatalf("表头范围外的说明区不应生成额外列，实际 %d 列", len(result.Columns))
+	}
+	for _, warning := range result.Warnings {
+		if warning.Code == "missing_header" {
+			t.Fatalf("不应为说明区生成缺失表头提示: %+v", result.Warnings)
+		}
+	}
+}
