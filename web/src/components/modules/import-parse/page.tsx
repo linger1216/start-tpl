@@ -75,7 +75,10 @@ function sheetNameMentionsSummary(name: string): boolean {
 }
 
 function sheetHeaderSignature(sheet: ImportParseSheet): string {
-	return (sheet.headers ?? []).join("\u0000");
+	// 与后端合并时的列头清洗口径一致：全半角归一、去除空白和零宽字符。
+	return (sheet.headers ?? [])
+		.map((header) => header.normalize("NFKC").replace(/[\s\u200b-\u200d\ufeff]/g, ""))
+		.join("\u0000");
 }
 
 function shareIdenticalHeaders(sheets: ImportParseSheet[]): boolean {

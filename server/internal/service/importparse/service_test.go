@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"slices"
 	"strings"
 	"testing"
 
@@ -469,5 +470,67 @@ func TestExportDatasetWorkbook(t *testing.T) {
 	}
 	if rows[0][0] != "子表名称" || rows[0][1] != "序号" || rows[1][0] != "明细" || rows[1][1] != "1" {
 		t.Fatalf("导出表头或数据不正确: %+v", rows)
+	}
+}
+
+func TestMergeSheetsCleansHeadersAndDropsEmptyColumns(t *testing.T) {
+	first := DatasetSheet{
+		Index: 1, Name: "一组",
+		Columns: []xlsx.ImportColumn{
+			{Key: "col_1", Label: "序号"}, {Key: "col_2", Label: "姓 名"},
+			{Key: "col_3", Label: "数\n量"}, {Key: "col_4", Label: "全空列"},
+		},
+		Rows: []DatasetRow{{
+			ExcelRow: 2,
+			Cells: []DatasetCell{
+				{Text: "1"}, {Text: "张三"}, {Text: "10"}, {},
+			},
+		}},
+	}
+	second := DatasetSheet{
+		Index: 2, Name: "二组",
+		Columns: []xlsx.ImportColumn{
+			{Key: "col_1", Label: "序 号"}, {Key: "col_2", Label: "姓名"},
+			{Key: "col_3", Label: " 数量 "}, {Key: "col_4", Label: "备 注"},
+			{Key: "col_5", Label: "图片列"},
+		},
+		Rows: []DatasetRow{{
+			ExcelRow: 2,
+			Cells: []DatasetCell{
+				{Text: "2"}, {Text: "李四"}, {Text: "20"}, {Text: "已复核"},
+				{Images: []ImageRef{{FileID: "img-1"}}},
+			},
+		}},
+	}
+	merged := mergeDatasetSheets([]DatasetSheet{first, second})
+	if len(merged.Columns) != 6 {
+		t.Fatalf("列头清洗/空列忽略后应剩 6 列（含图片列），实际: %+v", merged.Columns)
+	}
+	labels := make([]string, 0, len(merged.Columns))
+	for _, column := range merged.Columns {
+		labels = append(labels, column.Label)
+	}
+	want := []string{"子表名称", "序号", "姓名", "数量", "备注"}
+	if !slices.Equal(labels[:5], want) {
+		t.Fatalf("清洗后的合并列不正确: %+v", labels)
+	}
+	// second 的图片列有值，必须保留；全空列来自 first，应被忽略。
+	if !slices.Equal(labels, append(want, "图片列")) {
+		t.Fatalf("图片列应保留: %+v", labels)
+	}
+	rows := merged.Rows
+	if len(rows) != 2 || len(rows[0].Cells) != 6 || len(rows[1].Cells) != 6 {
+		t.Fatalf("合并行单元格应与列对齐: %+v", rows)
+	}
+	if rows[0].Cells[1].Text != "1" || rows[1].Cells[1].Text != "2" ||
+		rows[0].Cells[2].Text != "张三" || rows[1].Cells[2].Text != "李四" ||
+		rows[0].Cells[3].Text != "10" || rows[1].Cells[3].Text != "20" {
+		t.Fatalf("列头清洗后数据未对齐: %+v", rows)
+	}
+	if rows[0].Cells[4].Text != "" || rows[1].Cells[4].Text != "已复核" {
+		t.Fatalf("不同列数据应正确留空/填充: %+v", rows)
+	}
+	if len(rows[1].Cells[5].Images) != 1 || rows[1].Cells[5].Images[0].FileID != "img-1" {
+		t.Fatalf("图片列未保留: %+v", rows[1].Cells[5])
 	}
 }
