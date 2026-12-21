@@ -21,47 +21,47 @@ type ColumnProfile struct {
 	Samples    []string
 }
 
-// MergeSourcePlan 描述某个来源子表的列如何映射到合并列。
+// MergeSourcePlan 描述某张子表的一列最终映射到哪个合并列。
+// TargetKey 为空表示该来源列被忽略（整列为空或手动忽略）。
 type MergeSourcePlan struct {
-	SheetIndex  int
-	SheetName   string
 	ColumnIndex int
 	SourceLabel string
+	TargetKey   string
+	TargetLabel string
 	Match       string
 	Confidence  float64
 	Profile     ColumnProfile
 }
 
-// MergeColumnPlan 描述合并结果中的一列及其来源、匹配依据和画像。
-type MergeColumnPlan struct {
-	Key        string
-	Label      string
-	Sources    []MergeSourcePlan
-	FilledRows int
-	TotalRows  int
-	Type       string
-	NonEmpty   int
-	Unique     int
-	ImageCount int
-	Samples    []string
-	Warnings   []string
+// MergeSheetPlan 是一张子表的列映射方案。
+type MergeSheetPlan struct {
+	SheetIndex int
+	SheetName  string
+	RowCount   int
+	Columns    []MergeSourcePlan
 }
 
-// MergeIgnoredColumn 描述合并时被忽略的来源列。
-type MergeIgnoredColumn struct {
-	SheetIndex  int
-	SheetName   string
-	ColumnIndex int
-	SourceLabel string
-	Reason      string
+// MergeColumnPlan 描述合并结果中的一列：行数、类型、画像与来源数量。
+type MergeColumnPlan struct {
+	Key         string
+	Label       string
+	FilledRows  int
+	TotalRows   int
+	Type        string
+	Unique      int
+	ImageCount  int
+	Samples     []string
+	SourceCount int
+	Warnings    []string
 }
 
 // MergePlan 是合并后的列映射方案摘要。
 type MergePlan struct {
+	Sheets        []MergeSheetPlan
 	Columns       []MergeColumnPlan
-	Ignored       []MergeIgnoredColumn
 	SheetCount    int
 	TemplateCount int
+	IgnoredCount  int
 }
 
 // MergeOverride 是用户对某张表某列的手动合并指定。
@@ -239,8 +239,7 @@ func containsHeaderHint(inner string) bool {
 	return false
 }
 
-// mergeHeaderKey 用于合并匹配：列头清洗后再去掉所有空白和括号字符，
-// 避免仅因空格/换行/括号不同被拆成两列。
+// mergeHeaderKey 用于合并匹配：列头清洗后再去掉所有空白和括号字符。
 func mergeHeaderKey(label string) string {
 	cleaned := cleanupMergeHeader(label)
 	return strings.Map(func(r rune) rune {
@@ -289,14 +288,14 @@ func buildMergedDataset(sources []DatasetSheet, overrides []MergeOverride) (Data
 		Columns: []xlsx.ImportColumn{{Key: "sheet_name", Label: "子表名称"}},
 		Rows:    []DatasetRow{},
 	}
-	plan := MergePlan{Columns: []MergeColumnPlan{}, Ignored: []MergeIgnoredColumn{}, SheetCount: len(sources)}
 	usedLabels := map[string]bool{"子表名称": true}
 	columnIndexByKey := map[string]int{}
 	labelIndexByKey := map[string]int{}
-	columnSources := [][]MergeSourcePlan{nil}
 	firstRawLabels := []string{"子表名称"}
-	columnWarnings := []map[string]bool{nil}
+	columnWarnings := []map[string]bool{{}}
 	remaps := make([][]int, len(sources))
+	matchMarks := make([][]string, len(sources))
+	confidences := make([][]float64, len(sources))
 	profiles := make([][]ColumnProfile, len(sources))
 	templateKeys := map[string]bool{}
 
@@ -306,8 +305,7 @@ func buildMergedDataset(sources []DatasetSheet, overrides []MergeOverride) (Data
 		if action == "" || action == "auto" {
 			continue
 		}
-		key := [2]int{override.SheetIndex, override.ColumnIndex}
-		overrideBySource[key] = override
+		overrideBySource[[2]int{override.SheetIndex, override.ColumnIndex}] = override
 	}
 
 	for sourceIndex, source := range sources {
@@ -318,39 +316,27 @@ func buildMergedDataset(sources []DatasetSheet, overrides []MergeOverride) (Data
 		}
 		profiles[sourceIndex] = columnProfiles
 		remap := make([]int, len(source.Columns))
+		marks := make([]string, len(source.Columns))
+		confs := make([]float64, len(source.Columns))
 		for columnIndex, column := range source.Columns {
 			remap[columnIndex] = -1
-			sourceProfile := ColumnProfile{}
-			if columnIndex < len(columnProfiles) {
-				sourceProfile = columnProfiles[columnIndex]
-			}
-			sourcePlan := MergeSourcePlan{
-				SheetIndex: source.Index, SheetName: source.Name,
-				ColumnIndex: columnIndex, SourceLabel: column.Label, Profile: sourceProfile,
-			}
 			override, hasOverride := overrideBySource[[2]int{source.Index, columnIndex}]
 			if hasOverride && strings.TrimSpace(override.Action) == "ignore" {
-				plan.Ignored = append(plan.Ignored, MergeIgnoredColumn{
-					SheetIndex: source.Index, SheetName: source.Name,
-					ColumnIndex: columnIndex, SourceLabel: column.Label, Reason: "manual",
-				})
+				marks[columnIndex] = "ignored-manual"
 				continue
 			}
 			if hasOverride && strings.TrimSpace(override.Action) == "separate" {
-				display := cleanupMergeHeader(column.Label)
-				display = uniqueMergeLabel(display, usedLabels)
+				display := uniqueMergeLabel(cleanupMergeHeader(column.Label), usedLabels)
 				merged.Columns = append(merged.Columns, xlsx.ImportColumn{
 					Key: fmt.Sprintf("col_%d", len(merged.Columns)), Label: display,
 				})
 				targetIndex := len(merged.Columns) - 1
 				labelIndexByKey[mergeHeaderKey(display)] = targetIndex
 				firstRawLabels = append(firstRawLabels, column.Label)
-				columnSources = append(columnSources, nil)
 				columnWarnings = append(columnWarnings, map[string]bool{})
-				sourcePlan.Match = "manual"
-				sourcePlan.Confidence = 1
-				columnSources[targetIndex] = append(columnSources[targetIndex], sourcePlan)
 				remap[columnIndex] = targetIndex
+				marks[columnIndex] = "manual"
+				confs[columnIndex] = 1
 				continue
 			}
 			if hasOverride && strings.TrimSpace(override.Action) == "map" && strings.TrimSpace(override.TargetLabel) != "" {
@@ -371,31 +357,25 @@ func buildMergedDataset(sources []DatasetSheet, overrides []MergeOverride) (Data
 					targetIndex = len(merged.Columns) - 1
 					labelIndexByKey[targetKey] = targetIndex
 					firstRawLabels = append(firstRawLabels, override.TargetLabel)
-					columnSources = append(columnSources, nil)
 					columnWarnings = append(columnWarnings, map[string]bool{})
 				}
-				sourcePlan.Match = "manual"
-				sourcePlan.Confidence = 1
-				columnSources[targetIndex] = append(columnSources[targetIndex], sourcePlan)
 				remap[columnIndex] = targetIndex
+				marks[columnIndex] = "manual"
+				confs[columnIndex] = 1
 				continue
 			}
-
 			key := mergeHeaderKey(column.Label)
 			if targetIndex, exists := columnIndexByKey[key]; exists {
-				sourcePlan.Match = "header"
-				sourcePlan.Confidence = 1
-				if source.Columns[columnIndex].Label != "" && targetIndex < len(firstRawLabels) &&
-					column.Label != firstRawLabels[targetIndex] {
-					sourcePlan.Match = "header-normalized"
-					sourcePlan.Confidence = 0.95
-				}
-				columnSources[targetIndex] = append(columnSources[targetIndex], sourcePlan)
 				remap[columnIndex] = targetIndex
+				marks[columnIndex] = "header"
+				confs[columnIndex] = 1
+				if targetIndex < len(firstRawLabels) && column.Label != firstRawLabels[targetIndex] {
+					marks[columnIndex] = "header-normalized"
+					confs[columnIndex] = 0.95
+				}
 				continue
 			}
-			display := cleanupMergeHeader(column.Label)
-			display = uniqueMergeLabel(display, usedLabels)
+			display := uniqueMergeLabel(cleanupMergeHeader(column.Label), usedLabels)
 			merged.Columns = append(merged.Columns, xlsx.ImportColumn{
 				Key: fmt.Sprintf("col_%d", len(merged.Columns)), Label: display,
 			})
@@ -403,15 +383,14 @@ func buildMergedDataset(sources []DatasetSheet, overrides []MergeOverride) (Data
 			columnIndexByKey[key] = targetIndex
 			labelIndexByKey[mergeHeaderKey(display)] = targetIndex
 			firstRawLabels = append(firstRawLabels, column.Label)
-			columnSources = append(columnSources, nil)
 			columnWarnings = append(columnWarnings, map[string]bool{})
-			sourcePlan.Match = "header"
-			sourcePlan.Confidence = 1
-			columnSources[targetIndex] = append(columnSources[targetIndex], sourcePlan)
 			remap[columnIndex] = targetIndex
+			marks[columnIndex] = "header"
+			confs[columnIndex] = 1
 		}
 		remaps[sourceIndex] = remap
-		// 同表多列映射到同一字段时给出提示（手动合并常见）。
+		matchMarks[sourceIndex] = marks
+		confidences[sourceIndex] = confs
 		counts := map[int]int{}
 		for _, target := range remap {
 			if target >= 0 {
@@ -427,7 +406,6 @@ func buildMergedDataset(sources []DatasetSheet, overrides []MergeOverride) (Data
 			}
 		}
 	}
-	plan.TemplateCount = len(templateKeys)
 
 	for sourceIndex, source := range sources {
 		remap := remaps[sourceIndex]
@@ -461,14 +439,23 @@ func buildMergedDataset(sources []DatasetSheet, overrides []MergeOverride) (Data
 		}
 	}
 
-	merged, plan = finalizeMergedColumns(merged, plan, columnSources, columnWarnings)
+	plan := MergePlan{
+		Sheets:     make([]MergeSheetPlan, 0, len(sources)),
+		Columns:    []MergeColumnPlan{},
+		SheetCount: len(sources), TemplateCount: len(templateKeys),
+	}
+	merged, plan = finalizeMergedColumns(
+		merged, plan, sources, remaps, matchMarks, confidences, profiles, columnWarnings,
+	)
 	return merged, plan
 }
 
 // finalizeMergedColumns 删除所有行都没有文本/图片值的列（首列子表名称始终保留），
-// 重排列键，并生成每列的画像和来源说明；被忽略的空列会记录到 mergePlan.Ignored。
+// 重排列键，并生成按子表组织的映射方案与每个合并列的画像。
 func finalizeMergedColumns(
-	merged DatasetSheet, plan MergePlan, columnSources [][]MergeSourcePlan, columnWarnings []map[string]bool,
+	merged DatasetSheet, plan MergePlan, sources []DatasetSheet,
+	remaps [][]int, matchMarks [][]string, confidences [][]float64,
+	profiles [][]ColumnProfile, columnWarnings []map[string]bool,
 ) (DatasetSheet, MergePlan) {
 	if len(merged.Columns) == 0 {
 		return merged, plan
@@ -488,20 +475,12 @@ func finalizeMergedColumns(
 	}
 	newColumns := make([]xlsx.ImportColumn, 0, len(merged.Columns))
 	newColumns = append(newColumns, merged.Columns[0])
-	newSources := make([][]MergeSourcePlan, 0, len(merged.Columns))
-	newSources = append(newSources, columnSourcesFor(columnSources, 0))
 	newWarnings := make([]map[string]bool, 0, len(merged.Columns))
-	newWarnings = append(newWarnings, warningAt(columnWarnings, 0))
+	newWarnings = append(newWarnings, columnWarnings[0])
 	indexMap := make([]int, len(merged.Columns))
 	indexMap[0] = 0
 	for col := 1; col < len(merged.Columns); col++ {
 		if !keep[col] {
-			for _, source := range columnSourcesFor(columnSources, col) {
-				plan.Ignored = append(plan.Ignored, MergeIgnoredColumn{
-					SheetIndex: source.SheetIndex, SheetName: source.SheetName,
-					ColumnIndex: source.ColumnIndex, SourceLabel: source.SourceLabel, Reason: "empty",
-				})
-			}
 			indexMap[col] = -1
 			continue
 		}
@@ -509,8 +488,11 @@ func finalizeMergedColumns(
 		column.Key = fmt.Sprintf("col_%d", len(newColumns))
 		indexMap[col] = len(newColumns)
 		newColumns = append(newColumns, column)
-		newSources = append(newSources, columnSourcesFor(columnSources, col))
-		newWarnings = append(newWarnings, warningAt(columnWarnings, col))
+		warnings := map[string]bool{}
+		if col < len(columnWarnings) && columnWarnings[col] != nil {
+			warnings = columnWarnings[col]
+		}
+		newWarnings = append(newWarnings, warnings)
 	}
 	if len(newColumns) != len(merged.Columns) {
 		for rowIndex := range merged.Rows {
@@ -527,6 +509,44 @@ func finalizeMergedColumns(
 		merged.Columns = newColumns
 	}
 	merged.Profiles = BuildColumnProfiles(merged.Columns, merged.Rows)
+
+	sourceCounts := make([]int, len(merged.Columns))
+	for sourceIndex, source := range sources {
+		sheetPlan := MergeSheetPlan{
+			SheetIndex: source.Index, SheetName: source.Name, RowCount: len(source.Rows),
+			Columns: make([]MergeSourcePlan, 0, len(source.Columns)),
+		}
+		for columnIndex, column := range source.Columns {
+			oldTarget := remaps[sourceIndex][columnIndex]
+			newTarget := -1
+			if oldTarget >= 0 && oldTarget < len(indexMap) {
+				newTarget = indexMap[oldTarget]
+			}
+			sourcePlan := MergeSourcePlan{
+				ColumnIndex: columnIndex, SourceLabel: column.Label,
+				Profile: profiles[sourceIndex][columnIndex],
+			}
+			if newTarget < 0 {
+				if matchMarks[sourceIndex][columnIndex] == "ignored-manual" {
+					sourcePlan.Match = "ignored-manual"
+				} else {
+					sourcePlan.Match = "ignored-empty"
+				}
+			} else {
+				sourcePlan.TargetKey = merged.Columns[newTarget].Key
+				sourcePlan.TargetLabel = merged.Columns[newTarget].Label
+				sourcePlan.Match = matchMarks[sourceIndex][columnIndex]
+				sourcePlan.Confidence = confidences[sourceIndex][columnIndex]
+				sourceCounts[newTarget]++
+			}
+			if sourcePlan.TargetKey == "" {
+				plan.IgnoredCount++
+			}
+			sheetPlan.Columns = append(sheetPlan.Columns, sourcePlan)
+		}
+		plan.Sheets = append(plan.Sheets, sheetPlan)
+	}
+
 	plan.Columns = make([]MergeColumnPlan, 0, len(merged.Columns))
 	for col, column := range merged.Columns {
 		profile := ColumnProfile{}
@@ -536,12 +556,13 @@ func finalizeMergedColumns(
 		item := MergeColumnPlan{
 			Key: column.Key, Label: column.Label,
 			FilledRows: profile.NonEmpty, TotalRows: profile.Total,
-			Type: profile.Type, NonEmpty: profile.NonEmpty, Unique: profile.Unique,
-			ImageCount: profile.ImageCount, Samples: append([]string{}, profile.Samples...),
-			Sources: append([]MergeSourcePlan{}, newSources[col]...),
+			Type: profile.Type, Unique: profile.Unique, ImageCount: profile.ImageCount,
+			Samples: append([]string{}, profile.Samples...), SourceCount: sourceCounts[col],
 		}
-		for warning := range newWarnings[col] {
-			item.Warnings = append(item.Warnings, warning)
+		if col < len(newWarnings) {
+			for warning := range newWarnings[col] {
+				item.Warnings = append(item.Warnings, warning)
+			}
 		}
 		if item.Type == "" {
 			item.Type = "empty"
@@ -549,18 +570,4 @@ func finalizeMergedColumns(
 		plan.Columns = append(plan.Columns, item)
 	}
 	return merged, plan
-}
-
-func warningAt(all []map[string]bool, index int) map[string]bool {
-	if index < 0 || index >= len(all) || all[index] == nil {
-		return map[string]bool{}
-	}
-	return all[index]
-}
-
-func columnSourcesFor(all [][]MergeSourcePlan, index int) []MergeSourcePlan {
-	if index < 0 || index >= len(all) {
-		return nil
-	}
-	return all[index]
 }

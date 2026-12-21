@@ -41,12 +41,11 @@ import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import { toApiError } from "#/lib/api/error";
 import {
-	type ImportParseColumnProfile,
-	type ImportParseDatasetSheet,
 	type ImportParseDatasetView,
 	type ImportParseImage,
 	type ImportParseMergeOverride,
 	type ImportParseMergePlan,
+	type ImportParseMergeSource,
 	type ImportParseRow,
 	type ImportParseSheet,
 	type ImportParseSheetSetting,
@@ -369,8 +368,6 @@ export function ImportParsePage() {
 	const report = currentView?.report ?? null;
 	const warnings = report?.warnings ?? [];
 	const mergePlan = currentView?.mergePlan ?? null;
-	const activeDatasetSheetSummary =
-		currentView?.sheets.find((sheet) => sheet.index === (mergeSheets ? 0 : activeSheet)) ?? null;
 	const activeDatasetSheet = currentView?.sheets.find((sheet) => sheet.index === datasetSheet) ?? null;
 	const columns = activeDatasetSheet?.columns ?? [];
 	const rows = rowsReady ? (datasetData?.rows ?? []) : [];
@@ -497,9 +494,6 @@ export function ImportParsePage() {
 
 	const pageActions = parsed ? (
 		<div className="flex flex-wrap items-center gap-2">
-			<Button variant="outline" size="sm" disabled={!canViewPlan} onClick={() => setPlanOpen(true)}>
-				<GitMerge className="size-3.5" /> {mergeSheets ? "合并方案" : "列画像"}
-			</Button>
 			<Button
 				variant="outline"
 				size="sm"
@@ -667,15 +661,26 @@ export function ImportParsePage() {
 									/>
 								) : null}
 								{parsed.sheets.length > 1 ? (
-									<Switch
-										checked={mergeSheets}
-										onCheckedChange={(checked) => {
-											setMergeSheets(checked);
-											setPage(1);
-										}}
-										label={headersAligned ? "合并为一张表 · 表头一致" : "合并为一张表"}
-										title="把所有勾选的工作表合并成一张表，并新增「子表名称」列"
-									/>
+									<>
+										<Switch
+											checked={mergeSheets}
+											onCheckedChange={(checked) => {
+												setMergeSheets(checked);
+												setPage(1);
+											}}
+											label={headersAligned ? "合并为一张表 · 表头一致" : "合并为一张表"}
+											title="把所有勾选的工作表合并成一张表，并新增「子表名称」列"
+										/>
+										<Button
+											variant="outline"
+											size="sm"
+											disabled={!canViewPlan || !mergeSheets}
+											title={mergeSheets ? "查看并调整各子表列到最终列的映射" : "开启合并后可调整合并参数"}
+											onClick={() => setPlanOpen(true)}
+										>
+											<GitMerge className="size-3.5" /> 合并参数
+										</Button>
+									</>
 								) : null}
 							</div>
 						</div>
@@ -869,20 +874,16 @@ export function ImportParsePage() {
 			<Dialog open={planOpen} onOpenChange={setPlanOpen}>
 				<DialogContent className={`${DIALOG_FIT} sm:max-w-5xl`}>
 					<DialogHeader className="shrink-0">
-						<DialogTitle>{mergeSheets ? "合并方案与列画像" : "列画像"}</DialogTitle>
+						<DialogTitle>合并参数</DialogTitle>
 						<DialogDescription>
-							{mergeSheets
-								? "查看各列合并来源、匹配依据、置信度与值画像；可手动把来源列合并到指定字段、独立成列或忽略。"
-								: "查看当前工作表的列类型、非空率、去重值与样例；开启「合并为一张表」后可查看合并方案并手动调整。"}
+							当前合并方案已按现有设置填充；调整某张子表某列的映射后会自动刷新预览。
 						</DialogDescription>
 					</DialogHeader>
 					<DialogBody className="space-y-4 pr-1">
-						{mergeSheets && mergePlan ? (
+						{mergePlan ? (
 							<MergePlanView plan={mergePlan} mergeOverrides={mergeOverrides} onOverride={applyMergeOverride} />
-						) : activeDatasetSheetSummary ? (
-							<SheetProfilesView sheet={activeDatasetSheetSummary} />
 						) : (
-							<p className="text-sm text-muted-foreground">暂无列画像。</p>
+							<p className="text-sm text-muted-foreground">开启「合并为一张表」后会在这里显示合并参数。</p>
 						)}
 					</DialogBody>
 				</DialogContent>
@@ -1132,28 +1133,47 @@ const MERGE_MATCH_LABELS: Record<string, string> = {
 	header: "同名表头",
 	"header-normalized": "清洗后同名",
 	manual: "手动指定",
+	"ignored-empty": "空列忽略",
+	"ignored-manual": "手动忽略",
 };
 
 function profileTypeLabel(type: string): string {
 	return PROFILE_TYPE_LABELS[type] ?? type;
 }
 
-function profileSummary(profile: ImportParseColumnProfile): string {
-	const parts = [
-		`类型 ${profileTypeLabel(profile.type)}`,
-		`非空 ${profile.nonEmpty}/${profile.total}`,
-		`去重 ${profile.unique}`,
-	];
-	if (profile.imageCount > 0) parts.push(`图片 ${profile.imageCount}`);
+function columnLetter(index: number): string {
+	let value = index + 1;
+	let result = "";
+	while (value > 0) {
+		const remainder = (value - 1) % 26;
+		result = String.fromCharCode(65 + remainder) + result;
+		value = Math.floor((value - 1) / 26);
+	}
+	return result;
+}
+
+function profileSummary(
+	profile: { type: string; nonEmpty: number; unique: number; samples: string[] },
+	totalRows?: number,
+): string {
+	const parts = [`类型 ${profileTypeLabel(profile.type)}`];
+	parts.push(totalRows !== undefined ? `非空 ${profile.nonEmpty}/${totalRows}` : `非空 ${profile.nonEmpty}`);
+	parts.push(`去重 ${profile.unique}`);
 	if (profile.samples.length > 0) parts.push(`示例：${profile.samples.join("、")}`);
 	return parts.join(" · ");
 }
 
-function overrideValueOf(overrides: ImportParseMergeOverride[], sheetIndex: number, columnIndex: number): string {
-	const item = overrides.find((entry) => entry.sheetIndex === sheetIndex && entry.columnIndex === columnIndex);
-	if (!item) return "auto";
-	if (item.action === "map") return `map:${item.targetLabel}`;
-	return item.action;
+function sourceOverrideValue(
+	overrides: ImportParseMergeOverride[],
+	sheetIndex: number,
+	source: ImportParseMergeSource,
+): string {
+	const override = overrides.find(
+		(entry) => entry.sheetIndex === sheetIndex && entry.columnIndex === source.columnIndex,
+	);
+	if (override) return override.action === "map" ? `map:${override.targetLabel}` : override.action;
+	if (!source.targetKey) return "ignore";
+	return `map:${source.targetLabel}`;
 }
 
 function MergeOverrideSelect({
@@ -1169,11 +1189,16 @@ function MergeOverrideSelect({
 	value: string;
 	onOverride: (sheetIndex: number, columnIndex: number, value: string) => void;
 }) {
+	const targetItems = plan.columns
+		.map((column, index) => ({ column, index }))
+		.filter(({ column }) => column.key !== "sheet_name")
+		.map(({ column, index }) => ({
+			value: `map:${column.label}`,
+			label: `合并到 ${columnLetter(index)}「${column.label}」`,
+		}));
 	const items = [
 		{ value: "auto", label: "自动匹配" },
-		...plan.columns
-			.filter((column) => column.key !== "sheet_name")
-			.map((column) => ({ value: `map:${column.label}`, label: `合并到「${column.label}」` })),
+		...targetItems,
 		{ value: "separate", label: "独立成列" },
 		{ value: "ignore", label: "忽略此列" },
 	];
@@ -1190,13 +1215,11 @@ function MergeOverrideSelect({
 			</SelectTrigger>
 			<SelectContent>
 				<SelectItem value="auto">自动匹配</SelectItem>
-				{plan.columns
-					.filter((column) => column.key !== "sheet_name")
-					.map((column) => (
-						<SelectItem key={column.key} value={`map:${column.label}`}>
-							合并到「{column.label}」
-						</SelectItem>
-					))}
+				{targetItems.map((item) => (
+					<SelectItem key={item.value} value={item.value}>
+						{item.label}
+					</SelectItem>
+				))}
 				<SelectItem value="separate">独立成列</SelectItem>
 				<SelectItem value="ignore">忽略此列</SelectItem>
 			</SelectContent>
@@ -1213,128 +1236,146 @@ function MergePlanView({
 	mergeOverrides: ImportParseMergeOverride[];
 	onOverride: (sheetIndex: number, columnIndex: number, value: string) => void;
 }) {
+	const [sheetFilter, setSheetFilter] = useState("all");
+	const finalIndexByKey = useMemo(() => {
+		const map = new Map<string, number>();
+		plan.columns.forEach((column, index) => {
+			map.set(column.key, index);
+		});
+		return map;
+	}, [plan.columns]);
+	const selectedSheet =
+		sheetFilter === "all" ? null : (plan.sheets.find((sheet) => String(sheet.sheetIndex) === sheetFilter) ?? null);
+	const sheetFilterItems = useMemo(
+		() => [
+			{ value: "all", label: `全部子表（${plan.sheets.length}）` },
+			...plan.sheets.map((sheet) => ({ value: String(sheet.sheetIndex), label: sheet.sheetName })),
+		],
+		[plan.sheets],
+	);
+
+	function mappingText(source: ImportParseMergeSource): string {
+		const origin = `${columnLetter(source.columnIndex)}列「${source.sourceLabel}」`;
+		if (!source.targetKey) {
+			return `${origin} → 忽略${source.match === "ignored-empty" ? "（空列）" : ""}`;
+		}
+		const finalIndex = finalIndexByKey.get(source.targetKey) ?? 0;
+		return `${origin} → 最终 ${columnLetter(finalIndex)}「${source.targetLabel}」`;
+	}
+
 	return (
 		<div className="space-y-4">
 			<div className="flex flex-wrap items-center gap-2">
 				<Tag variant="outline">{plan.sheetCount} 张子表</Tag>
 				<Tag variant="outline">{plan.templateCount} 种表头模板</Tag>
-				<Tag variant="outline">{plan.columns.length} 个合并列</Tag>
-				{plan.ignored.length > 0 ? <Tag variant="outline">忽略 {plan.ignored.length} 列</Tag> : null}
+				<Tag variant="outline">最终 {plan.columns.length} 列</Tag>
+				{plan.ignoredCount > 0 ? <Tag variant="outline">忽略 {plan.ignoredCount} 列</Tag> : null}
 			</div>
 
-			<div className="space-y-3">
-				{plan.columns.map((column) => (
-					<div key={column.key} className="space-y-2 rounded-md border border-border p-3">
-						<div className="flex flex-wrap items-center gap-2">
-							<span className="text-sm font-medium text-foreground">{column.label}</span>
-							<Tag variant="outline">
-								非空 {column.filledRows}/{column.totalRows}
-							</Tag>
-							<Tag variant="outline">类型 {profileTypeLabel(column.type)}</Tag>
-							<Tag variant="outline">去重 {column.unique}</Tag>
-							{column.imageCount > 0 ? <Tag variant="outline">图片 {column.imageCount}</Tag> : null}
-							{column.sources.length > 0 ? <Tag variant="outline">来源 {column.sources.length} 列</Tag> : null}
+			<section className="space-y-2">
+				<h3 className="text-xs font-medium text-muted-foreground">最终列与行数</h3>
+				<div className="flex flex-wrap gap-1.5">
+					{plan.columns.map((column, index) => (
+						<div
+							key={column.key}
+							className="flex items-baseline gap-1.5 rounded-md border border-border bg-secondary/40 px-2 py-1 text-xs"
+							title={column.warnings.join("；") || undefined}
+						>
+							<span className="font-mono text-[10px] text-muted-foreground">{columnLetter(index)}</span>
+							<span className="font-medium text-foreground">{column.label}</span>
+							<span className="text-muted-foreground tabular-nums">
+								{column.filledRows}/{column.totalRows} 行
+							</span>
+							{column.sourceCount > 0 ? (
+								<span className="text-muted-foreground">· {column.sourceCount} 来源</span>
+							) : null}
 						</div>
-						{column.samples.length > 0 ? (
-							<p className="line-clamp-1 text-xs text-muted-foreground" title={column.samples.join("、")}>
-								示例：{column.samples.join("、")}
-							</p>
-						) : null}
-						{column.warnings.map((warning) => (
-							<p key={warning} className="text-xs text-warn-fg">
-								{warning}
-							</p>
-						))}
-						{column.sources.length > 0 ? (
-							<div className="divide-y divide-border border-t border-border">
-								{column.sources.map((source) => (
-									<div
-										key={`${source.sheetIndex}-${source.columnIndex}`}
-										className="flex flex-wrap items-start gap-3 py-2"
-									>
-										<div className="min-w-0 flex-1 space-y-1">
-											<div className="flex flex-wrap items-center gap-1.5 text-xs">
-												<span className="font-medium text-foreground">{source.sheetName}</span>
-												<span className="text-muted-foreground">原列「{source.sourceLabel}」</span>
-												<Tag variant="outline">{MERGE_MATCH_LABELS[source.match] ?? source.match}</Tag>
-												<span className="tabular-nums text-muted-foreground">
-													置信度 {Math.round(source.confidence * 100)}%
-												</span>
-											</div>
-											<p className="line-clamp-2 text-xs text-muted-foreground" title={profileSummary(source.profile)}>
-												{profileSummary(source.profile)}
-											</p>
-										</div>
-										<MergeOverrideSelect
-											sheetIndex={source.sheetIndex}
-											columnIndex={source.columnIndex}
-											plan={plan}
-											value={overrideValueOf(mergeOverrides, source.sheetIndex, source.columnIndex)}
-											onOverride={onOverride}
-										/>
-									</div>
-								))}
-							</div>
-						) : column.key === "sheet_name" ? (
-							<p className="text-xs text-muted-foreground">固定列：写入每行来源子表的名称。</p>
-						) : null}
-					</div>
-				))}
-			</div>
+					))}
+				</div>
+			</section>
 
-			{plan.ignored.length > 0 ? (
-				<section className="space-y-2">
-					<h3 className="text-sm font-medium text-foreground">已忽略的来源列（{plan.ignored.length}）</h3>
+			<section className="space-y-2">
+				<div className="flex flex-wrap items-center justify-between gap-2">
+					<h3 className="text-xs font-medium text-muted-foreground">子表列映射</h3>
+					<Select
+						items={sheetFilterItems}
+						value={sheetFilter}
+						onValueChange={(next) => {
+							if (typeof next === "string") setSheetFilter(next);
+						}}
+					>
+						<SelectTrigger size="sm" className="w-56">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{sheetFilterItems.map((item) => (
+								<SelectItem key={item.value} value={item.value}>
+									{item.label}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+
+				{selectedSheet ? (
 					<div className="divide-y divide-border rounded-md border border-border">
-						{plan.ignored.map((item) => (
-							<div
-								key={`${item.sheetIndex}-${item.columnIndex}`}
-								className="flex flex-wrap items-center gap-3 px-3 py-2"
-							>
-								<div className="min-w-0 flex-1">
-									<span className="text-xs font-medium text-foreground">{item.sheetName}</span>
-									<span className="ml-1.5 text-xs text-muted-foreground">「{item.sourceLabel}」</span>
-									<span className="ml-1.5 text-xs text-muted-foreground">
-										{item.reason === "manual" ? "手动忽略" : "整列为空"}
-									</span>
+						{selectedSheet.columns.map((source) => (
+							<div key={source.columnIndex} className="flex flex-wrap items-start gap-3 px-3 py-2">
+								<div className="min-w-0 flex-1 space-y-1">
+									<div className="flex flex-wrap items-center gap-1.5 text-xs">
+										<span className="font-mono text-[10px] text-muted-foreground">
+											{columnLetter(source.columnIndex)}列
+										</span>
+										<span className="font-medium text-foreground">{source.sourceLabel}</span>
+										<Tag variant="outline">{MERGE_MATCH_LABELS[source.match] ?? source.match}</Tag>
+										{source.confidence > 0 ? (
+											<span className="tabular-nums text-muted-foreground">
+												置信度 {Math.round(source.confidence * 100)}%
+											</span>
+										) : null}
+									</div>
+									<p
+										className="line-clamp-2 text-xs text-muted-foreground"
+										title={profileSummary(source.profile, selectedSheet.rowCount)}
+									>
+										{profileSummary(source.profile, selectedSheet.rowCount)}
+									</p>
 								</div>
 								<MergeOverrideSelect
-									sheetIndex={item.sheetIndex}
-									columnIndex={item.columnIndex}
+									sheetIndex={selectedSheet.sheetIndex}
+									columnIndex={source.columnIndex}
 									plan={plan}
-									value={overrideValueOf(mergeOverrides, item.sheetIndex, item.columnIndex)}
+									value={sourceOverrideValue(mergeOverrides, selectedSheet.sheetIndex, source)}
 									onOverride={onOverride}
 								/>
 							</div>
 						))}
 					</div>
-				</section>
-			) : null}
-		</div>
-	);
-}
-
-function SheetProfilesView({ sheet }: { sheet: ImportParseDatasetSheet }) {
-	return (
-		<div className="space-y-2">
-			<p className="text-xs text-muted-foreground">
-				工作表「{sheet.name}」共 {sheet.rowCount} 行 · {sheet.columns.length} 列
-			</p>
-			<div className="divide-y divide-border rounded-md border border-border">
-				{sheet.columns.map((column, index) => {
-					const profile = sheet.profiles[index];
-					return (
-						<div key={column.key} className="flex flex-wrap items-start gap-3 px-3 py-2">
-							<span className="min-w-24 text-xs font-medium text-foreground">{column.label}</span>
-							{profile ? (
-								<p className="min-w-0 flex-1 text-xs text-muted-foreground">{profileSummary(profile)}</p>
-							) : (
-								<span className="text-xs text-muted-foreground">暂无画像</span>
-							)}
-						</div>
-					);
-				})}
-			</div>
+				) : (
+					<div className="max-h-[22rem] divide-y divide-border overflow-y-auto rounded-md border border-border">
+						{plan.sheets.map((sheet) => (
+							<div key={sheet.sheetIndex} className="space-y-1 px-3 py-2">
+								<div className="flex items-center justify-between gap-2">
+									<button
+										type="button"
+										className="text-xs font-medium text-foreground hover:text-primary hover:underline"
+										title="只看这张子表的映射"
+										onClick={() => setSheetFilter(String(sheet.sheetIndex))}
+									>
+										{sheet.sheetName}
+									</button>
+									<span className="text-xs text-muted-foreground tabular-nums">
+										{sheet.rowCount} 行 · {sheet.columns.length} 列
+									</span>
+								</div>
+								<p className="text-xs leading-relaxed text-muted-foreground">
+									{sheet.columns.map((source) => mappingText(source)).join(" · ")}
+								</p>
+							</div>
+						))}
+					</div>
+				)}
+			</section>
 		</div>
 	);
 }

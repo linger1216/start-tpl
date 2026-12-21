@@ -621,22 +621,30 @@ func TestPreviewSessionMergePlanProfilesAndOverrides(t *testing.T) {
 	if !slices.Equal(labels, []string{"子表名称", "序号", "姓名", "数量", "备注"}) {
 		t.Fatalf("合并方案列不正确: %+v", labels)
 	}
+	if len(plan.Sheets) != 2 || len(plan.Sheets[0].Columns) != 4 || len(plan.Sheets[1].Columns) != 4 {
+		t.Fatalf("按子表组织的映射方案不正确: %+v", plan.Sheets)
+	}
 	seq := plan.Columns[1]
-	if seq.Label != "序号" || len(seq.Sources) != 2 || seq.FilledRows != 3 || seq.TotalRows != 3 {
+	if seq.Label != "序号" || seq.SourceCount != 2 || seq.FilledRows != 3 || seq.TotalRows != 3 {
 		t.Fatalf("序号列方案不正确: %+v", seq)
 	}
-	if seq.Sources[0].Match != "header" || seq.Sources[1].Match != "header-normalized" ||
-		seq.Sources[1].Confidence >= 1 {
-		t.Fatalf("列头匹配依据不正确: %+v", seq.Sources)
+	sourceA := plan.Sheets[0].Columns[0]
+	sourceB := plan.Sheets[1].Columns[0]
+	if sourceA.TargetKey != "col_1" || sourceA.TargetLabel != "序号" || sourceA.Match != "header" || sourceA.Confidence != 1 {
+		t.Fatalf("一组的序号映射不正确: %+v", sourceA)
 	}
-	if seq.Sources[0].Profile.Total == 0 || seq.Sources[0].Profile.NonEmpty == 0 || seq.Sources[0].Profile.Type == "" {
-		t.Fatalf("来源列画像缺失: %+v", seq.Sources[0].Profile)
+	if sourceB.TargetLabel != "序号" || sourceB.Match != "header-normalized" || sourceB.Confidence >= 1 {
+		t.Fatalf("二组的序号映射不正确: %+v", sourceB)
+	}
+	if sourceA.Profile.Total == 0 || sourceA.Profile.NonEmpty == 0 || sourceA.Profile.Type == "" {
+		t.Fatalf("来源列画像缺失: %+v", sourceA.Profile)
 	}
 	if len(seq.Samples) == 0 || seq.Type != "number" {
 		t.Fatalf("合并列画像不正确: %+v", seq)
 	}
-	if len(plan.Ignored) != 1 || plan.Ignored[0].SourceLabel != "全空列" || plan.Ignored[0].Reason != "empty" {
-		t.Fatalf("空列忽略记录不正确: %+v", plan.Ignored)
+	emptySource := plan.Sheets[0].Columns[3]
+	if plan.IgnoredCount != 1 || emptySource.TargetKey != "" || emptySource.Match != "ignored-empty" {
+		t.Fatalf("空列忽略记录不正确: %+v ignored=%d", emptySource, plan.IgnoredCount)
 	}
 	if len(view.Sheets[0].Profiles) != len(plan.Columns) {
 		t.Fatalf("合并工作表应带列画像: %+v", view.Sheets[0].Profiles)
@@ -677,20 +685,18 @@ func TestPreviewSessionMergePlanProfilesAndOverrides(t *testing.T) {
 	}
 	manualSources := 0
 	ignoredManual := false
-	for _, column := range overridden.MergePlan.Columns {
-		for _, source := range column.Sources {
+	for _, sheet := range overridden.MergePlan.Sheets {
+		for _, source := range sheet.Columns {
 			if source.Match == "manual" {
 				manualSources++
 			}
-		}
-	}
-	for _, item := range overridden.MergePlan.Ignored {
-		if item.SourceLabel == "数量" && item.Reason == "manual" {
-			ignoredManual = true
+			if source.SourceLabel == "数量" && source.Match == "ignored-manual" {
+				ignoredManual = true
+			}
 		}
 	}
 	if manualSources != 2 || !ignoredManual {
-		t.Fatalf("手动覆盖未体现在方案中: sources=%d ignored=%+v", manualSources, overridden.MergePlan.Ignored)
+		t.Fatalf("手动覆盖未体现在方案中: sources=%d plan=%+v", manualSources, overridden.MergePlan.Sheets)
 	}
 	// 二组行的姓名列来自原“备注”值，独立列保留原姓名。
 	var secondRow []string

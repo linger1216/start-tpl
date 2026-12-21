@@ -141,43 +141,49 @@ type ImportParseColumnProfile struct {
 	Samples    []string `json:"samples"`
 }
 
+type ImportParseMergeSourceProfile struct {
+	Type     string   `json:"type"`
+	NonEmpty int      `json:"nonEmpty"`
+	Unique   int      `json:"unique"`
+	Samples  []string `json:"samples"`
+}
+
 type ImportParseMergeSource struct {
-	SheetIndex  int                      `json:"sheetIndex"`
-	SheetName   string                   `json:"sheetName"`
-	ColumnIndex int                      `json:"columnIndex"`
-	SourceLabel string                   `json:"sourceLabel"`
-	Match       string                   `json:"match"`
-	Confidence  float64                  `json:"confidence"`
-	Profile     ImportParseColumnProfile `json:"profile"`
+	ColumnIndex int                           `json:"columnIndex"`
+	SourceLabel string                        `json:"sourceLabel"`
+	TargetKey   string                        `json:"targetKey"`
+	TargetLabel string                        `json:"targetLabel"`
+	Match       string                        `json:"match"`
+	Confidence  float64                       `json:"confidence"`
+	Profile     ImportParseMergeSourceProfile `json:"profile"`
+}
+
+type ImportParseMergeSheet struct {
+	SheetIndex int                      `json:"sheetIndex"`
+	SheetName  string                   `json:"sheetName"`
+	RowCount   int                      `json:"rowCount"`
+	Columns    []ImportParseMergeSource `json:"columns"`
 }
 
 type ImportParseMergeColumn struct {
-	Key        string                   `json:"key"`
-	Label      string                   `json:"label"`
-	Sources    []ImportParseMergeSource `json:"sources"`
-	FilledRows int                      `json:"filledRows"`
-	TotalRows  int                      `json:"totalRows"`
-	Type       string                   `json:"type"`
-	NonEmpty   int                      `json:"nonEmpty"`
-	Unique     int                      `json:"unique"`
-	ImageCount int                      `json:"imageCount"`
-	Samples    []string                 `json:"samples"`
-	Warnings   []string                 `json:"warnings"`
-}
-
-type ImportParseMergeIgnored struct {
-	SheetIndex  int    `json:"sheetIndex"`
-	SheetName   string `json:"sheetName"`
-	ColumnIndex int    `json:"columnIndex"`
-	SourceLabel string `json:"sourceLabel"`
-	Reason      string `json:"reason"`
+	Key         string   `json:"key"`
+	Label       string   `json:"label"`
+	FilledRows  int      `json:"filledRows"`
+	TotalRows   int      `json:"totalRows"`
+	Type        string   `json:"type"`
+	Unique      int      `json:"unique"`
+	ImageCount  int      `json:"imageCount"`
+	Samples     []string `json:"samples"`
+	SourceCount int      `json:"sourceCount"`
+	Warnings    []string `json:"warnings"`
 }
 
 type ImportParseMergePlan struct {
-	Columns       []ImportParseMergeColumn  `json:"columns"`
-	Ignored       []ImportParseMergeIgnored `json:"ignored"`
-	SheetCount    int                       `json:"sheetCount"`
-	TemplateCount int                       `json:"templateCount"`
+	Sheets        []ImportParseMergeSheet  `json:"sheets"`
+	Columns       []ImportParseMergeColumn `json:"columns"`
+	SheetCount    int                      `json:"sheetCount"`
+	TemplateCount int                      `json:"templateCount"`
+	IgnoredCount  int                      `json:"ignoredCount"`
 }
 
 type ImportParseDatasetSheet struct {

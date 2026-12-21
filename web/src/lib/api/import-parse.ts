@@ -34,43 +34,49 @@ export type ImportParseColumnProfile = {
 	samples: string[];
 };
 
+export type ImportParseMergeSourceProfile = {
+	type: string;
+	nonEmpty: number;
+	unique: number;
+	samples: string[];
+};
+
 export type ImportParseMergeSource = {
-	sheetIndex: number;
-	sheetName: string;
 	columnIndex: number;
 	sourceLabel: string;
+	targetKey: string;
+	targetLabel: string;
 	match: string;
 	confidence: number;
-	profile: ImportParseColumnProfile;
+	profile: ImportParseMergeSourceProfile;
+};
+
+export type ImportParseMergeSheet = {
+	sheetIndex: number;
+	sheetName: string;
+	rowCount: number;
+	columns: ImportParseMergeSource[];
 };
 
 export type ImportParseMergeColumn = {
 	key: string;
 	label: string;
-	sources: ImportParseMergeSource[];
 	filledRows: number;
 	totalRows: number;
 	type: string;
-	nonEmpty: number;
 	unique: number;
 	imageCount: number;
 	samples: string[];
+	sourceCount: number;
 	warnings: string[];
 };
 
-export type ImportParseMergeIgnored = {
-	sheetIndex: number;
-	sheetName: string;
-	columnIndex: number;
-	sourceLabel: string;
-	reason: string;
-};
-
 export type ImportParseMergePlan = {
+	sheets: ImportParseMergeSheet[];
 	columns: ImportParseMergeColumn[];
-	ignored: ImportParseMergeIgnored[];
 	sheetCount: number;
 	templateCount: number;
+	ignoredCount: number;
 };
 
 export type ImportParseMergeOverride = {
