@@ -5,6 +5,7 @@ import {
 	Download,
 	FileSpreadsheet,
 	FileText,
+	GitMerge,
 	ImageIcon,
 	TriangleAlert,
 	Upload,
@@ -33,14 +34,19 @@ import {
 } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
 import { Progress } from "#/components/ui/progress";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Switch } from "#/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { Tag } from "#/components/ui/tag";
 import { toApiError } from "#/lib/api/error";
 import {
+	type ImportParseColumnProfile,
+	type ImportParseDatasetSheet,
 	type ImportParseDatasetView,
 	type ImportParseImage,
+	type ImportParseMergeOverride,
+	type ImportParseMergePlan,
 	type ImportParseRow,
 	type ImportParseSheet,
 	type ImportParseSheetSetting,
@@ -92,8 +98,12 @@ function previewInputSignature(
 	settings: ImportParseSheetSetting[],
 	mergeSheets: boolean,
 	excludeSummaryRows: boolean,
+	mergeOverrides: ImportParseMergeOverride[],
 ): string {
-	return JSON.stringify({ sheets: settings, mergeSheets, excludeSummaryRows });
+	const overrides = [...mergeOverrides].sort(
+		(left, right) => left.sheetIndex - right.sheetIndex || left.columnIndex - right.columnIndex,
+	);
+	return JSON.stringify({ sheets: settings, mergeSheets, excludeSummaryRows, mergeOverrides: overrides });
 }
 
 function detectedSheetSetting(sheet: ImportParseSheet): ImportParseSheetSetting {
@@ -163,24 +173,28 @@ export function ImportParsePage() {
 	const [excludeSummaryRows, setExcludeSummaryRows] = useState(true);
 	const [warningsOpen, setWarningsOpen] = useState(false);
 	const [attachmentOpen, setAttachmentOpen] = useState(false);
+	const [planOpen, setPlanOpen] = useState(false);
 	const [previewImage, setPreviewImage] = useState<ImportParseImage | null>(null);
+	const [mergeOverrides, setMergeOverrides] = useState<ImportParseMergeOverride[]>([]);
 
 	const latestPreviewInputRef = useRef<{
 		settings: ImportParseSheetSetting[];
 		mergeSheets: boolean;
 		excludeSummaryRows: boolean;
+		mergeOverrides: ImportParseMergeOverride[];
 	}>({
 		settings: [],
 		mergeSheets: false,
 		excludeSummaryRows: true,
+		mergeOverrides: [],
 	});
 	const lastRequestedSignatureRef = useRef<string | null>(null);
 	const previewStartedRef = useRef(false);
 
-	latestPreviewInputRef.current = { settings, mergeSheets, excludeSummaryRows };
+	latestPreviewInputRef.current = { settings, mergeSheets, excludeSummaryRows, mergeOverrides };
 	const settingsSignature = useMemo(
-		() => previewInputSignature(settings, mergeSheets, excludeSummaryRows),
-		[settings, mergeSheets, excludeSummaryRows],
+		() => previewInputSignature(settings, mergeSheets, excludeSummaryRows, mergeOverrides),
+		[settings, mergeSheets, excludeSummaryRows, mergeOverrides],
 	);
 
 	const parseMutation = useMutation({
@@ -195,6 +209,8 @@ export function ImportParsePage() {
 			lastRequestedSignatureRef.current = null;
 			previewStartedRef.current = false;
 			setExcludeSummaryRows(true);
+			setMergeOverrides([]);
+			setPlanOpen(false);
 			setMergeSheets(shareIdenticalHeaders(result.sheets));
 			setPage(1);
 			setWarningsOpen(false);
@@ -215,10 +231,14 @@ export function ImportParsePage() {
 				variables.sheets,
 				Boolean(variables.mergeSheets),
 				Boolean(variables.excludeSummaryRows),
+				variables.mergeOverrides ?? [],
 			);
 			// 连续改设置时只认最新一次结果,避免旧响应把新预览覆盖掉
 			const latest = latestPreviewInputRef.current;
-			if (signature !== previewInputSignature(latest.settings, latest.mergeSheets, latest.excludeSummaryRows)) {
+			if (
+				signature !==
+				previewInputSignature(latest.settings, latest.mergeSheets, latest.excludeSummaryRows, latest.mergeOverrides)
+			) {
 				return;
 			}
 			setView(result);
@@ -231,9 +251,13 @@ export function ImportParsePage() {
 				variables.sheets,
 				Boolean(variables.mergeSheets),
 				Boolean(variables.excludeSummaryRows),
+				variables.mergeOverrides ?? [],
 			);
 			const latest = latestPreviewInputRef.current;
-			if (signature !== previewInputSignature(latest.settings, latest.mergeSheets, latest.excludeSummaryRows)) {
+			if (
+				signature !==
+				previewInputSignature(latest.settings, latest.mergeSheets, latest.excludeSummaryRows, latest.mergeOverrides)
+			) {
 				return;
 			}
 			lastRequestedSignatureRef.current = null;
@@ -302,17 +326,17 @@ export function ImportParsePage() {
 	// 上传或改设置/合并开关后自动生成/刷新预览(首次立即执行,后续防抖)
 	useEffect(() => {
 		if (!parsed || validationError) return;
-		const signature = previewInputSignature(settings, mergeSheets, excludeSummaryRows);
+		const signature = previewInputSignature(settings, mergeSheets, excludeSummaryRows, mergeOverrides);
 		if (signature === lastRequestedSignatureRef.current) return;
 		const delay = previewStartedRef.current ? PREVIEW_DEBOUNCE_MS : 0;
 		const timer = window.setTimeout(() => {
 			lastRequestedSignatureRef.current = signature;
 			previewStartedRef.current = true;
 			setError(null);
-			previewMutate({ sessionId: parsed.sessionId, sheets: settings, mergeSheets, excludeSummaryRows });
+			previewMutate({ sessionId: parsed.sessionId, sheets: settings, mergeSheets, excludeSummaryRows, mergeOverrides });
 		}, delay);
 		return () => window.clearTimeout(timer);
-	}, [parsed, settings, mergeSheets, excludeSummaryRows, validationError, previewMutate]);
+	}, [parsed, settings, mergeSheets, excludeSummaryRows, mergeOverrides, validationError, previewMutate]);
 
 	const activeIncluded = Boolean(activeSetting?.included);
 	const includedSheetCount = settings.filter((setting) => setting.included).length;
@@ -344,6 +368,9 @@ export function ImportParsePage() {
 	const currentView = datasetData && datasetData.datasetId === view?.datasetId ? datasetData : view;
 	const report = currentView?.report ?? null;
 	const warnings = report?.warnings ?? [];
+	const mergePlan = currentView?.mergePlan ?? null;
+	const activeDatasetSheetSummary =
+		currentView?.sheets.find((sheet) => sheet.index === (mergeSheets ? 0 : activeSheet)) ?? null;
 	const activeDatasetSheet = currentView?.sheets.find((sheet) => sheet.index === datasetSheet) ?? null;
 	const columns = activeDatasetSheet?.columns ?? [];
 	const rows = rowsReady ? (datasetData?.rows ?? []) : [];
@@ -354,6 +381,14 @@ export function ImportParsePage() {
 	const previewLoading = Boolean(parsed) && !previewSynced && !validationError;
 	const tableBusy = datasetQuery.isFetching || previewLoading;
 	const tableSkeleton = previewLoading || ((!rowsReady || datasetQuery.isPending) && tableHasData);
+
+	const canViewPlan =
+		Boolean(currentView) &&
+		Boolean(parsed) &&
+		previewSynced &&
+		!validationError &&
+		!previewMutation.isPending &&
+		includedSheetCount > 0;
 
 	const canExport =
 		Boolean(view) &&
@@ -397,7 +432,9 @@ export function ImportParsePage() {
 		setView(null);
 		setPreviewedSignature(null);
 		setMergeSheets(false);
+		setMergeOverrides([]);
 		setExcludeSummaryRows(true);
+		setPlanOpen(false);
 		setPage(1);
 		setPageSize(DEFAULT_PAGE_SIZE);
 		setWarningsOpen(false);
@@ -409,11 +446,11 @@ export function ImportParsePage() {
 
 	function refreshDatasetPreview() {
 		if (!parsed || validationError) return;
-		const signature = previewInputSignature(settings, mergeSheets, excludeSummaryRows);
+		const signature = previewInputSignature(settings, mergeSheets, excludeSummaryRows, mergeOverrides);
 		lastRequestedSignatureRef.current = signature;
 		previewStartedRef.current = true;
 		setError(null);
-		previewMutate({ sessionId: parsed.sessionId, sheets: settings, mergeSheets, excludeSummaryRows });
+		previewMutate({ sessionId: parsed.sessionId, sheets: settings, mergeSheets, excludeSummaryRows, mergeOverrides });
 	}
 
 	function updateSheetSetting(index: number, patch: Partial<ImportParseSheetSetting>) {
@@ -446,8 +483,23 @@ export function ImportParsePage() {
 		confirmMutation.mutate({ datasetId: view.datasetId, sheetIndex: datasetSheet, page, pageSize });
 	}
 
+	function applyMergeOverride(sheetIndex: number, columnIndex: number, value: string) {
+		setMergeOverrides((previous) => {
+			const next = previous.filter((item) => !(item.sheetIndex === sheetIndex && item.columnIndex === columnIndex));
+			if (value === "ignore" || value === "separate") {
+				next.push({ sheetIndex, columnIndex, action: value, targetLabel: "" });
+			} else if (value.startsWith("map:")) {
+				next.push({ sheetIndex, columnIndex, action: "map", targetLabel: value.slice(4) });
+			}
+			return next.sort((left, right) => left.sheetIndex - right.sheetIndex || left.columnIndex - right.columnIndex);
+		});
+	}
+
 	const pageActions = parsed ? (
 		<div className="flex flex-wrap items-center gap-2">
+			<Button variant="outline" size="sm" disabled={!canViewPlan} onClick={() => setPlanOpen(true)}>
+				<GitMerge className="size-3.5" /> {mergeSheets ? "合并方案" : "列画像"}
+			</Button>
 			<Button
 				variant="outline"
 				size="sm"
@@ -813,6 +865,28 @@ export function ImportParsePage() {
 					</DialogBody>
 				</DialogContent>
 			</Dialog>
+
+			<Dialog open={planOpen} onOpenChange={setPlanOpen}>
+				<DialogContent className={`${DIALOG_FIT} sm:max-w-5xl`}>
+					<DialogHeader className="shrink-0">
+						<DialogTitle>{mergeSheets ? "合并方案与列画像" : "列画像"}</DialogTitle>
+						<DialogDescription>
+							{mergeSheets
+								? "查看各列合并来源、匹配依据、置信度与值画像；可手动把来源列合并到指定字段、独立成列或忽略。"
+								: "查看当前工作表的列类型、非空率、去重值与样例；开启「合并为一张表」后可查看合并方案并手动调整。"}
+						</DialogDescription>
+					</DialogHeader>
+					<DialogBody className="space-y-4 pr-1">
+						{mergeSheets && mergePlan ? (
+							<MergePlanView plan={mergePlan} mergeOverrides={mergeOverrides} onOverride={applyMergeOverride} />
+						) : activeDatasetSheetSummary ? (
+							<SheetProfilesView sheet={activeDatasetSheetSummary} />
+						) : (
+							<p className="text-sm text-muted-foreground">暂无列画像。</p>
+						)}
+					</DialogBody>
+				</DialogContent>
+			</Dialog>
 		</PageFrame>
 	);
 }
@@ -1043,5 +1117,224 @@ function WarningItem({ warning }: { warning: ImportParseWarning }) {
 				{warning.message}
 			</span>
 		</li>
+	);
+}
+
+const PROFILE_TYPE_LABELS: Record<string, string> = {
+	text: "文本",
+	number: "数字",
+	date: "日期",
+	image: "图片",
+	empty: "空列",
+};
+
+const MERGE_MATCH_LABELS: Record<string, string> = {
+	header: "同名表头",
+	"header-normalized": "清洗后同名",
+	manual: "手动指定",
+};
+
+function profileTypeLabel(type: string): string {
+	return PROFILE_TYPE_LABELS[type] ?? type;
+}
+
+function profileSummary(profile: ImportParseColumnProfile): string {
+	const parts = [
+		`类型 ${profileTypeLabel(profile.type)}`,
+		`非空 ${profile.nonEmpty}/${profile.total}`,
+		`去重 ${profile.unique}`,
+	];
+	if (profile.imageCount > 0) parts.push(`图片 ${profile.imageCount}`);
+	if (profile.samples.length > 0) parts.push(`示例：${profile.samples.join("、")}`);
+	return parts.join(" · ");
+}
+
+function overrideValueOf(overrides: ImportParseMergeOverride[], sheetIndex: number, columnIndex: number): string {
+	const item = overrides.find((entry) => entry.sheetIndex === sheetIndex && entry.columnIndex === columnIndex);
+	if (!item) return "auto";
+	if (item.action === "map") return `map:${item.targetLabel}`;
+	return item.action;
+}
+
+function MergeOverrideSelect({
+	sheetIndex,
+	columnIndex,
+	plan,
+	value,
+	onOverride,
+}: {
+	sheetIndex: number;
+	columnIndex: number;
+	plan: ImportParseMergePlan;
+	value: string;
+	onOverride: (sheetIndex: number, columnIndex: number, value: string) => void;
+}) {
+	const items = [
+		{ value: "auto", label: "自动匹配" },
+		...plan.columns
+			.filter((column) => column.key !== "sheet_name")
+			.map((column) => ({ value: `map:${column.label}`, label: `合并到「${column.label}」` })),
+		{ value: "separate", label: "独立成列" },
+		{ value: "ignore", label: "忽略此列" },
+	];
+	return (
+		<Select
+			items={items}
+			value={value}
+			onValueChange={(next) => {
+				if (typeof next === "string") onOverride(sheetIndex, columnIndex, next);
+			}}
+		>
+			<SelectTrigger size="sm" className="w-44 shrink-0">
+				<SelectValue />
+			</SelectTrigger>
+			<SelectContent>
+				<SelectItem value="auto">自动匹配</SelectItem>
+				{plan.columns
+					.filter((column) => column.key !== "sheet_name")
+					.map((column) => (
+						<SelectItem key={column.key} value={`map:${column.label}`}>
+							合并到「{column.label}」
+						</SelectItem>
+					))}
+				<SelectItem value="separate">独立成列</SelectItem>
+				<SelectItem value="ignore">忽略此列</SelectItem>
+			</SelectContent>
+		</Select>
+	);
+}
+
+function MergePlanView({
+	plan,
+	mergeOverrides,
+	onOverride,
+}: {
+	plan: ImportParseMergePlan;
+	mergeOverrides: ImportParseMergeOverride[];
+	onOverride: (sheetIndex: number, columnIndex: number, value: string) => void;
+}) {
+	return (
+		<div className="space-y-4">
+			<div className="flex flex-wrap items-center gap-2">
+				<Tag variant="outline">{plan.sheetCount} 张子表</Tag>
+				<Tag variant="outline">{plan.templateCount} 种表头模板</Tag>
+				<Tag variant="outline">{plan.columns.length} 个合并列</Tag>
+				{plan.ignored.length > 0 ? <Tag variant="outline">忽略 {plan.ignored.length} 列</Tag> : null}
+			</div>
+
+			<div className="space-y-3">
+				{plan.columns.map((column) => (
+					<div key={column.key} className="space-y-2 rounded-md border border-border p-3">
+						<div className="flex flex-wrap items-center gap-2">
+							<span className="text-sm font-medium text-foreground">{column.label}</span>
+							<Tag variant="outline">
+								非空 {column.filledRows}/{column.totalRows}
+							</Tag>
+							<Tag variant="outline">类型 {profileTypeLabel(column.type)}</Tag>
+							<Tag variant="outline">去重 {column.unique}</Tag>
+							{column.imageCount > 0 ? <Tag variant="outline">图片 {column.imageCount}</Tag> : null}
+							{column.sources.length > 0 ? <Tag variant="outline">来源 {column.sources.length} 列</Tag> : null}
+						</div>
+						{column.samples.length > 0 ? (
+							<p className="line-clamp-1 text-xs text-muted-foreground" title={column.samples.join("、")}>
+								示例：{column.samples.join("、")}
+							</p>
+						) : null}
+						{column.warnings.map((warning) => (
+							<p key={warning} className="text-xs text-warn-fg">
+								{warning}
+							</p>
+						))}
+						{column.sources.length > 0 ? (
+							<div className="divide-y divide-border border-t border-border">
+								{column.sources.map((source) => (
+									<div
+										key={`${source.sheetIndex}-${source.columnIndex}`}
+										className="flex flex-wrap items-start gap-3 py-2"
+									>
+										<div className="min-w-0 flex-1 space-y-1">
+											<div className="flex flex-wrap items-center gap-1.5 text-xs">
+												<span className="font-medium text-foreground">{source.sheetName}</span>
+												<span className="text-muted-foreground">原列「{source.sourceLabel}」</span>
+												<Tag variant="outline">{MERGE_MATCH_LABELS[source.match] ?? source.match}</Tag>
+												<span className="tabular-nums text-muted-foreground">
+													置信度 {Math.round(source.confidence * 100)}%
+												</span>
+											</div>
+											<p className="line-clamp-2 text-xs text-muted-foreground" title={profileSummary(source.profile)}>
+												{profileSummary(source.profile)}
+											</p>
+										</div>
+										<MergeOverrideSelect
+											sheetIndex={source.sheetIndex}
+											columnIndex={source.columnIndex}
+											plan={plan}
+											value={overrideValueOf(mergeOverrides, source.sheetIndex, source.columnIndex)}
+											onOverride={onOverride}
+										/>
+									</div>
+								))}
+							</div>
+						) : column.key === "sheet_name" ? (
+							<p className="text-xs text-muted-foreground">固定列：写入每行来源子表的名称。</p>
+						) : null}
+					</div>
+				))}
+			</div>
+
+			{plan.ignored.length > 0 ? (
+				<section className="space-y-2">
+					<h3 className="text-sm font-medium text-foreground">已忽略的来源列（{plan.ignored.length}）</h3>
+					<div className="divide-y divide-border rounded-md border border-border">
+						{plan.ignored.map((item) => (
+							<div
+								key={`${item.sheetIndex}-${item.columnIndex}`}
+								className="flex flex-wrap items-center gap-3 px-3 py-2"
+							>
+								<div className="min-w-0 flex-1">
+									<span className="text-xs font-medium text-foreground">{item.sheetName}</span>
+									<span className="ml-1.5 text-xs text-muted-foreground">「{item.sourceLabel}」</span>
+									<span className="ml-1.5 text-xs text-muted-foreground">
+										{item.reason === "manual" ? "手动忽略" : "整列为空"}
+									</span>
+								</div>
+								<MergeOverrideSelect
+									sheetIndex={item.sheetIndex}
+									columnIndex={item.columnIndex}
+									plan={plan}
+									value={overrideValueOf(mergeOverrides, item.sheetIndex, item.columnIndex)}
+									onOverride={onOverride}
+								/>
+							</div>
+						))}
+					</div>
+				</section>
+			) : null}
+		</div>
+	);
+}
+
+function SheetProfilesView({ sheet }: { sheet: ImportParseDatasetSheet }) {
+	return (
+		<div className="space-y-2">
+			<p className="text-xs text-muted-foreground">
+				工作表「{sheet.name}」共 {sheet.rowCount} 行 · {sheet.columns.length} 列
+			</p>
+			<div className="divide-y divide-border rounded-md border border-border">
+				{sheet.columns.map((column, index) => {
+					const profile = sheet.profiles[index];
+					return (
+						<div key={column.key} className="flex flex-wrap items-start gap-3 px-3 py-2">
+							<span className="min-w-24 text-xs font-medium text-foreground">{column.label}</span>
+							{profile ? (
+								<p className="min-w-0 flex-1 text-xs text-muted-foreground">{profileSummary(profile)}</p>
+							) : (
+								<span className="text-xs text-muted-foreground">暂无画像</span>
+							)}
+						</div>
+					);
+				})}
+			</div>
+		</div>
 	);
 }

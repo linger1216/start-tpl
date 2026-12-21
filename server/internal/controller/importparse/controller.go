@@ -64,8 +64,15 @@ func (c *Controller) PreviewDataset(ctx context.Context, req *v1.PreviewImportDa
 			DataStartRow: sheet.DataStartRow, FillMerged: sheet.FillMerged,
 		})
 	}
+	overrides := make([]importparsesvc.MergeOverride, 0, len(req.MergeOverrides))
+	for _, item := range req.MergeOverrides {
+		overrides = append(overrides, importparsesvc.MergeOverride{
+			SheetIndex: item.SheetIndex, ColumnIndex: item.ColumnIndex,
+			Action: item.Action, TargetLabel: item.TargetLabel,
+		})
+	}
 	view, err := importparsesvc.PreviewSession(
-		ctx, identity.ID, req.SessionID, settings, req.MergeSheets, req.ExcludeSummaryRows,
+		ctx, identity.ID, req.SessionID, settings, req.MergeSheets, req.ExcludeSummaryRows, overrides,
 	)
 	if err != nil {
 		return nil, err

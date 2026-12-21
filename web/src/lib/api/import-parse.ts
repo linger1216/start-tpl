@@ -25,6 +25,61 @@ export type ImportParseRow = {
 	flags: string[];
 };
 
+export type ImportParseColumnProfile = {
+	type: string;
+	nonEmpty: number;
+	total: number;
+	unique: number;
+	imageCount: number;
+	samples: string[];
+};
+
+export type ImportParseMergeSource = {
+	sheetIndex: number;
+	sheetName: string;
+	columnIndex: number;
+	sourceLabel: string;
+	match: string;
+	confidence: number;
+	profile: ImportParseColumnProfile;
+};
+
+export type ImportParseMergeColumn = {
+	key: string;
+	label: string;
+	sources: ImportParseMergeSource[];
+	filledRows: number;
+	totalRows: number;
+	type: string;
+	nonEmpty: number;
+	unique: number;
+	imageCount: number;
+	samples: string[];
+	warnings: string[];
+};
+
+export type ImportParseMergeIgnored = {
+	sheetIndex: number;
+	sheetName: string;
+	columnIndex: number;
+	sourceLabel: string;
+	reason: string;
+};
+
+export type ImportParseMergePlan = {
+	columns: ImportParseMergeColumn[];
+	ignored: ImportParseMergeIgnored[];
+	sheetCount: number;
+	templateCount: number;
+};
+
+export type ImportParseMergeOverride = {
+	sheetIndex: number;
+	columnIndex: number;
+	action: "ignore" | "separate" | "map";
+	targetLabel: string;
+};
+
 export type ImportParseSheet = {
 	index: number;
 	name: string;
@@ -81,6 +136,7 @@ export type ImportParseDatasetSheet = {
 	name: string;
 	rowCount: number;
 	columns: ImportParseColumn[];
+	profiles: ImportParseColumnProfile[];
 };
 
 export type ImportParseDatasetView = {
@@ -93,6 +149,7 @@ export type ImportParseDatasetView = {
 	activeSheetIndex: number;
 	confirmed: boolean;
 	merged: boolean;
+	mergePlan?: ImportParseMergePlan | null;
 	rows: ImportParseRow[];
 	page: number;
 	pageSize: number;
@@ -124,16 +181,18 @@ export const importParseApi = {
 					sheets,
 					mergeSheets,
 					excludeSummaryRows,
+					mergeOverrides,
 				}: {
 					sessionId: string;
 					sheets: ImportParseSheetSetting[];
 					mergeSheets?: boolean;
 					excludeSummaryRows?: boolean;
+					mergeOverrides?: ImportParseMergeOverride[];
 				}) =>
 					apiRequest<ImportParseDatasetView>(
 						"POST",
 						`/import-parse/sessions/${encodeURIComponent(sessionId)}/previews`,
-						{ body: { sheets, mergeSheets, excludeSummaryRows }, timeoutMs: PARSE_TIMEOUT_MS },
+						{ body: { sheets, mergeSheets, excludeSummaryRows, mergeOverrides }, timeoutMs: PARSE_TIMEOUT_MS },
 					),
 			}),
 	},

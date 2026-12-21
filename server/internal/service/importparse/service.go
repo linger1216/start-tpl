@@ -13,10 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	"github.com/gogf/gf/v2/errors/gerror"
-	"golang.org/x/text/unicode/norm"
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/library/ids"
@@ -112,10 +110,11 @@ type DatasetRow struct {
 
 // DatasetSheet 是结构化后的单张工作表。
 type DatasetSheet struct {
-	Index   int
-	Name    string
-	Columns []xlsx.ImportColumn
-	Rows    []DatasetRow
+	Index    int
+	Name     string
+	Columns  []xlsx.ImportColumn
+	Rows     []DatasetRow
+	Profiles []ColumnProfile
 }
 
 // Dataset 是内存中的结构化导入数据集，供业务模块按需读取。
@@ -127,6 +126,7 @@ type Dataset struct {
 	CreatedAt time.Time
 	Confirmed bool
 	Merged    bool
+	MergePlan *MergePlan
 	Report    Report
 	Sheets    []DatasetSheet
 }
@@ -137,6 +137,7 @@ type DatasetSheetSummary struct {
 	Name     string
 	RowCount int
 	Columns  []xlsx.ImportColumn
+	Profiles []ColumnProfile
 }
 
 // DatasetView 是给前端的数据查看视图（当前工作表分页）。
@@ -150,6 +151,7 @@ type DatasetView struct {
 	ActiveSheetIndex int
 	Confirmed        bool
 	Merged           bool
+	MergePlan        *MergePlan
 	Rows             []DatasetRow
 	Page             int
 	PageSize         int
@@ -406,7 +408,8 @@ func classifySummarySheets(sheets []ParseSheet, titles []string) {
 // mergeSheets 为真时把所有选中的工作表合并成一张表，并新增「子表名称」列；
 // 单元格图片会上传到文件服务（MinIO）并登记 sys_file，数据集里只保存文件 ID。
 func PreviewSession(
-	ctx context.Context, actorID, sessionID string, settings []SheetSetting, mergeSheets, excludeSummaryRows bool,
+	ctx context.Context, actorID, sessionID string, settings []SheetSetting,
+	mergeSheets, excludeSummaryRows bool, overrides []MergeOverride,
 ) (*DatasetView, error) {
 	if len(settings) == 0 {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "请至少选择一个工作表")
@@ -510,6 +513,7 @@ func PreviewSession(
 		dataset.Report.Warnings = append(dataset.Report.Warnings, warnings...)
 		sourceSheet := DatasetSheet{
 			Index: index, Name: sheet.Name, Columns: extracted.Columns, Rows: rows,
+			Profiles: BuildColumnProfiles(extracted.Columns, rows),
 		}
 		if mergeSheets {
 			mergedSources = append(mergedSources, sourceSheet)
@@ -521,9 +525,11 @@ func PreviewSession(
 		return nil, gerror.NewCode(consts.CodeBadRequest, "请至少选择一个可导入的工作表")
 	}
 	if mergeSheets {
-		merged := mergeDatasetSheets(mergedSources)
+		merged, mergePlan := buildMergedDataset(mergedSources, overrides)
 		merged.Index = 0
 		merged.Name = "合并数据"
+		merged.Profiles = BuildColumnProfiles(merged.Columns, merged.Rows)
+		dataset.MergePlan = &mergePlan
 		dataset.Sheets = []DatasetSheet{merged}
 	}
 	dataset.Report.SheetIncluded = included
@@ -634,202 +640,6 @@ func storeImportImage(
 	return &ImageRef{FileID: stored.Id, Name: name, ContentType: stored.ContentType}, nil, nil
 }
 
-// cleanupMergeHeader 清洗合并时的列头：全半角归一、去掉零宽字符、
-// 去掉「（下拉选）」这类格式提示后缀、折叠空白；中文/全角标点相邻的空格直接去掉。
-func cleanupMergeHeader(label string) string {
-	text := norm.NFKC.String(label)
-	text = strings.Map(func(r rune) rune {
-		switch r {
-		case '\u200b', '\u200c', '\u200d', '\ufeff':
-			return -1
-		}
-		return r
-	}, text)
-	text = strings.TrimSpace(strings.Join(strings.Fields(text), " "))
-	text = stripHeaderHint(text)
-	runes := []rune(text)
-	var builder strings.Builder
-	for index, r := range runes {
-		if unicode.IsSpace(r) {
-			prevNonASCII := index > 0 && runes[index-1] > 127
-			nextNonASCII := index+1 < len(runes) && runes[index+1] > 127
-			if prevNonASCII || nextNonASCII {
-				continue
-			}
-			builder.WriteRune(' ')
-			continue
-		}
-		builder.WriteRune(r)
-	}
-	return strings.TrimSpace(builder.String())
-}
-
-// stripHeaderHint 去掉表头末尾的格式提示括号，如「访问规模（下拉选）」→「访问规模」；
-// 纯数字括号是重复列名序号（如「编号 (2)」）必须保留。
-func stripHeaderHint(label string) string {
-	cleaned := label
-	for strings.HasSuffix(cleaned, ")") {
-		open := strings.LastIndex(cleaned, "(")
-		if open < 0 {
-			break
-		}
-		inner := strings.TrimSpace(cleaned[open+1 : len(cleaned)-1])
-		if inner == "" || isDigitsOnly(inner) || !containsHeaderHint(inner) {
-			break
-		}
-		cleaned = strings.TrimSpace(cleaned[:open])
-	}
-	return cleaned
-}
-
-func isDigitsOnly(value string) bool {
-	if value == "" {
-		return false
-	}
-	for _, r := range value {
-		if r < '0' || r > '9' {
-			return false
-		}
-	}
-	return true
-}
-
-func containsHeaderHint(inner string) bool {
-	for _, hint := range []string{"下拉", "选填", "必填", "可选", "请选择"} {
-		if strings.Contains(inner, hint) {
-			return true
-		}
-	}
-	return false
-}
-
-// mergeHeaderKey 用于合并匹配：列头清洗后再去掉所有空白，避免仅因空格/换行不同被拆成两列。
-func mergeHeaderKey(label string) string {
-	cleaned := cleanupMergeHeader(label)
-	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) || r == '(' || r == ')' {
-			return -1
-		}
-		return r
-	}, cleaned)
-}
-
-// mergeDatasetSheets 按表头标签对齐多张子表并纵向合并，首列固定为「子表名称」。
-// 列头先清洗空白/全半角再匹配；合并后完全没有文本或图片值的列会被忽略。
-func mergeDatasetSheets(sources []DatasetSheet) DatasetSheet {
-	merged := DatasetSheet{
-		Columns: []xlsx.ImportColumn{{Key: "sheet_name", Label: "子表名称"}},
-		Rows:    []DatasetRow{},
-	}
-	usedLabels := map[string]bool{"子表名称": true}
-	columnIndexByKey := map[string]int{}
-	remaps := make([][]int, len(sources))
-	for sourceIndex, source := range sources {
-		remap := make([]int, len(source.Columns))
-		for columnIndex, column := range source.Columns {
-			key := mergeHeaderKey(column.Label)
-			if mergedIndex, ok := columnIndexByKey[key]; ok {
-				remap[columnIndex] = mergedIndex
-				continue
-			}
-			displayLabel := cleanupMergeHeader(column.Label)
-			if displayLabel == "" {
-				displayLabel = column.Label
-			}
-			if usedLabels[displayLabel] {
-				for suffix := 2; ; suffix++ {
-					candidate := fmt.Sprintf("%s(%d)", displayLabel, suffix)
-					if !usedLabels[candidate] {
-						displayLabel = candidate
-						break
-					}
-				}
-			}
-			usedLabels[displayLabel] = true
-			columnIndexByKey[key] = len(merged.Columns)
-			remap[columnIndex] = len(merged.Columns)
-			merged.Columns = append(merged.Columns, xlsx.ImportColumn{
-				Key: fmt.Sprintf("col_%d", len(merged.Columns)), Label: displayLabel,
-			})
-		}
-		remaps[sourceIndex] = remap
-	}
-	for sourceIndex, source := range sources {
-		remap := remaps[sourceIndex]
-		for _, row := range source.Rows {
-			cells := make([]DatasetCell, len(merged.Columns))
-			cells[0] = DatasetCell{Text: source.Name}
-			for sourceColumnIndex, cell := range row.Cells {
-				if sourceColumnIndex >= len(remap) {
-					continue
-				}
-				targetIndex := remap[sourceColumnIndex]
-				cells[targetIndex].Text = cell.Text
-				if len(cell.Images) > 0 {
-					cells[targetIndex].Images = append(cells[targetIndex].Images, cell.Images...)
-				}
-			}
-			flat := DatasetRow{ExcelRow: row.ExcelRow, Cells: cells}
-			if len(row.Flags) > 0 {
-				flat.Flags = append([]string{}, row.Flags...)
-			}
-			merged.Rows = append(merged.Rows, flat)
-		}
-	}
-	return dropEmptyMergedColumns(merged)
-}
-
-// dropEmptyMergedColumns 删除合并结果中所有行都没有文本/图片值的列（首列子表名称始终保留），
-// 并把列键按最终顺序重置为 col_1、col_2…
-func dropEmptyMergedColumns(merged DatasetSheet) DatasetSheet {
-	if len(merged.Columns) <= 1 {
-		return merged
-	}
-	keep := make([]bool, len(merged.Columns))
-	keep[0] = true
-	for col := 1; col < len(merged.Columns); col++ {
-		for _, row := range merged.Rows {
-			if col >= len(row.Cells) {
-				continue
-			}
-			if strings.TrimSpace(row.Cells[col].Text) != "" || len(row.Cells[col].Images) > 0 {
-				keep[col] = true
-				break
-			}
-		}
-	}
-	newColumns := make([]xlsx.ImportColumn, 0, len(merged.Columns))
-	newColumns = append(newColumns, merged.Columns[0])
-	indexMap := make([]int, len(merged.Columns))
-	indexMap[0] = 0
-	for col := 1; col < len(merged.Columns); col++ {
-		if !keep[col] {
-			indexMap[col] = -1
-			continue
-		}
-		column := merged.Columns[col]
-		column.Key = fmt.Sprintf("col_%d", len(newColumns))
-		indexMap[col] = len(newColumns)
-		newColumns = append(newColumns, column)
-	}
-	if len(newColumns) == len(merged.Columns) {
-		return merged
-	}
-	for rowIndex := range merged.Rows {
-		oldCells := merged.Rows[rowIndex].Cells
-		newCells := make([]DatasetCell, len(newColumns))
-		for col, target := range indexMap {
-			if target < 0 || col >= len(oldCells) {
-				continue
-			}
-			newCells[target] = oldCells[col]
-		}
-		merged.Rows[rowIndex].Cells = newCells
-	}
-	merged.Columns = newColumns
-	return merged
-}
-
 // ConfirmDataset 确认将预览数据集作为本次导入结果；确认后业务模块才能通过 ReadDataset 读取。
 func ConfirmDataset(datasetID string, sheetIndex, page, pageSize int) (*DatasetView, error) {
 	now := time.Now()
@@ -890,14 +700,16 @@ func buildDatasetView(dataset *Dataset, sheetIndex, page, pageSize int) *Dataset
 	view := &DatasetView{
 		ID: dataset.ID, FileName: dataset.FileName, FileSize: dataset.FileSize,
 		CreatedAt: dataset.CreatedAt, Confirmed: dataset.Confirmed, Merged: dataset.Merged,
-		Report: dataset.Report,
+		MergePlan: dataset.MergePlan,
+		Report:    dataset.Report,
 		Sheets: make([]DatasetSheetSummary, 0, len(dataset.Sheets)),
 		Rows:   []DatasetRow{},
 		Page:   page, PageSize: pageSize, ActiveSheetIndex: sheetIndex,
 	}
 	for _, sheet := range dataset.Sheets {
 		view.Sheets = append(view.Sheets, DatasetSheetSummary{
-			Index: sheet.Index, Name: sheet.Name, RowCount: len(sheet.Rows), Columns: sheet.Columns,
+			Index: sheet.Index, Name: sheet.Name, RowCount: len(sheet.Rows),
+			Columns: sheet.Columns, Profiles: sheet.Profiles,
 		})
 	}
 	if page <= 0 {

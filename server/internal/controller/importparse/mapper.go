@@ -10,6 +10,58 @@ import (
 	importparsesvc "stacktpl/server/internal/service/importparse"
 )
 
+func toImportParseColumnProfile(profile importparsesvc.ColumnProfile) v1.ImportParseColumnProfile {
+	return v1.ImportParseColumnProfile{
+		Type: profile.Type, NonEmpty: profile.NonEmpty, Total: profile.Total,
+		Unique: profile.Unique, ImageCount: profile.ImageCount,
+		Samples: append([]string{}, profile.Samples...),
+	}
+}
+
+func toImportParseColumnProfiles(profiles []importparsesvc.ColumnProfile) []v1.ImportParseColumnProfile {
+	items := make([]v1.ImportParseColumnProfile, 0, len(profiles))
+	for _, profile := range profiles {
+		items = append(items, toImportParseColumnProfile(profile))
+	}
+	return items
+}
+
+func toImportParseMergePlan(plan *importparsesvc.MergePlan) *v1.ImportParseMergePlan {
+	if plan == nil {
+		return nil
+	}
+	columns := make([]v1.ImportParseMergeColumn, 0, len(plan.Columns))
+	for _, column := range plan.Columns {
+		sources := make([]v1.ImportParseMergeSource, 0, len(column.Sources))
+		for _, source := range column.Sources {
+			sources = append(sources, v1.ImportParseMergeSource{
+				SheetIndex: source.SheetIndex, SheetName: source.SheetName,
+				ColumnIndex: source.ColumnIndex, SourceLabel: source.SourceLabel,
+				Match: source.Match, Confidence: source.Confidence,
+				Profile: toImportParseColumnProfile(source.Profile),
+			})
+		}
+		columns = append(columns, v1.ImportParseMergeColumn{
+			Key: column.Key, Label: column.Label, Sources: sources,
+			FilledRows: column.FilledRows, TotalRows: column.TotalRows,
+			Type: column.Type, NonEmpty: column.NonEmpty, Unique: column.Unique,
+			ImageCount: column.ImageCount, Samples: append([]string{}, column.Samples...),
+			Warnings: append([]string{}, column.Warnings...),
+		})
+	}
+	ignored := make([]v1.ImportParseMergeIgnored, 0, len(plan.Ignored))
+	for _, item := range plan.Ignored {
+		ignored = append(ignored, v1.ImportParseMergeIgnored{
+			SheetIndex: item.SheetIndex, SheetName: item.SheetName,
+			ColumnIndex: item.ColumnIndex, SourceLabel: item.SourceLabel, Reason: item.Reason,
+		})
+	}
+	return &v1.ImportParseMergePlan{
+		Columns: columns, Ignored: ignored,
+		SheetCount: plan.SheetCount, TemplateCount: plan.TemplateCount,
+	}
+}
+
 func toImportParseColumns(columns []xlsx.ImportColumn) []v1.ImportParseColumn {
 	items := make([]v1.ImportParseColumn, 0, len(columns))
 	for _, column := range columns {
@@ -101,7 +153,8 @@ func toImportParseDatasetView(ctx context.Context, view *importparsesvc.DatasetV
 	for _, sheet := range view.Sheets {
 		sheets = append(sheets, v1.ImportParseDatasetSheet{
 			Index: sheet.Index, Name: sheet.Name, RowCount: sheet.RowCount,
-			Columns: toImportParseColumns(sheet.Columns),
+			Columns:  toImportParseColumns(sheet.Columns),
+			Profiles: toImportParseColumnProfiles(sheet.Profiles),
 		})
 	}
 	return &v1.ImportParseDatasetView{
@@ -109,7 +162,8 @@ func toImportParseDatasetView(ctx context.Context, view *importparsesvc.DatasetV
 		CreatedAt: view.CreatedAt.UTC().Format(time.RFC3339),
 		Report:    toImportParseReport(view.Report), Sheets: sheets,
 		ActiveSheetIndex: view.ActiveSheetIndex, Confirmed: view.Confirmed, Merged: view.Merged,
-		Rows: toImportParseRows(ctx, view.Rows),
-		Page: view.Page, PageSize: view.PageSize, TotalRows: view.TotalRows,
+		MergePlan: toImportParseMergePlan(view.MergePlan),
+		Rows:      toImportParseRows(ctx, view.Rows),
+		Page:      view.Page, PageSize: view.PageSize, TotalRows: view.TotalRows,
 	}
 }

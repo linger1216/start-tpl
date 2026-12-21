@@ -66,12 +66,20 @@ type ImportParseSheetSetting struct {
 	FillMerged     bool `json:"fillMerged" p:"合并单元格填充"`
 }
 
+type ImportParseMergeOverride struct {
+	SheetIndex  int    `json:"sheetIndex" p:"工作表序号" v:"min:0|max:99999"`
+	ColumnIndex int    `json:"columnIndex" p:"列序号" v:"min:0|max:100000"`
+	Action      string `json:"action" p:"操作" v:"in:ignore,separate,map"`
+	TargetLabel string `json:"targetLabel" p:"目标列名" v:"max-length:255"`
+}
+
 type PreviewImportDatasetReq struct {
 	g.Meta             `path:"/import-parse/sessions/{sessionId}/previews" method:"post" tags:"ImportParse" summary:"按设置生成可查看的结构化数据预览"`
-	SessionID          string                    `json:"sessionId" in:"path" p:"解析会话 ID" v:"required|max-length:64"`
-	Sheets             []ImportParseSheetSetting `json:"sheets" p:"工作表设置" v:"required"`
-	MergeSheets        bool                      `json:"mergeSheets" p:"合并工作表"`
-	ExcludeSummaryRows bool                      `json:"excludeSummaryRows" p:"排除合计行"`
+	SessionID          string                     `json:"sessionId" in:"path" p:"解析会话 ID" v:"required|max-length:64"`
+	Sheets             []ImportParseSheetSetting  `json:"sheets" p:"工作表设置" v:"required"`
+	MergeSheets        bool                       `json:"mergeSheets" p:"合并工作表"`
+	ExcludeSummaryRows bool                       `json:"excludeSummaryRows" p:"排除合计行"`
+	MergeOverrides     []ImportParseMergeOverride `json:"mergeOverrides" p:"合并列覆盖"`
 }
 
 type PreviewImportDatasetRes = ImportParseDatasetView
@@ -124,11 +132,60 @@ type ImportParseReport struct {
 	Warnings      []ImportParseWarning `json:"warnings"`
 }
 
+type ImportParseColumnProfile struct {
+	Type       string   `json:"type"`
+	NonEmpty   int      `json:"nonEmpty"`
+	Total      int      `json:"total"`
+	Unique     int      `json:"unique"`
+	ImageCount int      `json:"imageCount"`
+	Samples    []string `json:"samples"`
+}
+
+type ImportParseMergeSource struct {
+	SheetIndex  int                      `json:"sheetIndex"`
+	SheetName   string                   `json:"sheetName"`
+	ColumnIndex int                      `json:"columnIndex"`
+	SourceLabel string                   `json:"sourceLabel"`
+	Match       string                   `json:"match"`
+	Confidence  float64                  `json:"confidence"`
+	Profile     ImportParseColumnProfile `json:"profile"`
+}
+
+type ImportParseMergeColumn struct {
+	Key        string                   `json:"key"`
+	Label      string                   `json:"label"`
+	Sources    []ImportParseMergeSource `json:"sources"`
+	FilledRows int                      `json:"filledRows"`
+	TotalRows  int                      `json:"totalRows"`
+	Type       string                   `json:"type"`
+	NonEmpty   int                      `json:"nonEmpty"`
+	Unique     int                      `json:"unique"`
+	ImageCount int                      `json:"imageCount"`
+	Samples    []string                 `json:"samples"`
+	Warnings   []string                 `json:"warnings"`
+}
+
+type ImportParseMergeIgnored struct {
+	SheetIndex  int    `json:"sheetIndex"`
+	SheetName   string `json:"sheetName"`
+	ColumnIndex int    `json:"columnIndex"`
+	SourceLabel string `json:"sourceLabel"`
+	Reason      string `json:"reason"`
+}
+
+type ImportParseMergePlan struct {
+	Columns       []ImportParseMergeColumn  `json:"columns"`
+	Ignored       []ImportParseMergeIgnored `json:"ignored"`
+	SheetCount    int                       `json:"sheetCount"`
+	TemplateCount int                       `json:"templateCount"`
+}
+
 type ImportParseDatasetSheet struct {
-	Index    int                 `json:"index"`
-	Name     string              `json:"name"`
-	RowCount int                 `json:"rowCount"`
-	Columns  []ImportParseColumn `json:"columns"`
+	Index    int                        `json:"index"`
+	Name     string                     `json:"name"`
+	RowCount int                        `json:"rowCount"`
+	Columns  []ImportParseColumn        `json:"columns"`
+	Profiles []ImportParseColumnProfile `json:"profiles"`
 }
 
 type ImportParseDatasetView struct {
@@ -141,6 +198,7 @@ type ImportParseDatasetView struct {
 	ActiveSheetIndex int                       `json:"activeSheetIndex"`
 	Confirmed        bool                      `json:"confirmed"`
 	Merged           bool                      `json:"merged"`
+	MergePlan        *ImportParseMergePlan     `json:"mergePlan,omitempty"`
 	Rows             []ImportParseRow          `json:"rows"`
 	Page             int                       `json:"page"`
 	PageSize         int                       `json:"pageSize"`

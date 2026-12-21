@@ -75,7 +75,7 @@ func TestParseImportSessionAndDataset(t *testing.T) {
 
 	view, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, []SheetSetting{{
 		Index: 0, Included: true, HeaderStartRow: 2, HeaderEndRow: 2, DataStartRow: 3, FillMerged: true,
-	}}, false, false)
+	}}, false, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestParseImportSessionAndDataset(t *testing.T) {
 		t.Fatalf("业务模块读取数据集失败: %v %+v", ok, dataset)
 	}
 
-	if _, err = PreviewSession(context.Background(), "actor-test", parsed.SessionID, []SheetSetting{{Index: 0, Included: false}}, false, false); err == nil {
+	if _, err = PreviewSession(context.Background(), "actor-test", parsed.SessionID, []SheetSetting{{Index: 0, Included: false}}, false, false, nil); err == nil {
 		t.Fatal("没有任何选中工作表时应报错")
 	}
 	if _, err = ParseUpload("样例.csv", workbook); err == nil {
@@ -177,7 +177,7 @@ func TestPreviewSessionMergeSheets(t *testing.T) {
 		{Index: 0, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
 		{Index: 1, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
 	}
-	view, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, settings, true, false)
+	view, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, settings, true, false, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestSummarySheetAndSummaryRows(t *testing.T) {
 		{Index: 1, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
 		{Index: 2, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
 	}
-	view, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, settings, true, true)
+	view, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, settings, true, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,13 +294,13 @@ func TestSummarySheetAndSummaryRows(t *testing.T) {
 	if _, err = PreviewSession(context.Background(), "actor-test", parsed.SessionID, []SheetSetting{
 		{Index: 0, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
 		{Index: 1, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
-	}, true, true); err == nil {
+	}, true, true, nil); err == nil {
 		t.Fatal("汇总表随合并导入时应报错")
 	}
 	// 关闭合并后可以单独导入汇总表
 	summaryView, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, []SheetSetting{
 		{Index: 0, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
-	}, false, false)
+	}, false, false, nil)
 	if err != nil || summaryView.Sheets[0].Name != "汇总" || len(summaryView.Rows) != 1 {
 		t.Fatalf("汇总表应支持单独导入: %v %+v", err, summaryView)
 	}
@@ -441,7 +441,7 @@ func TestExportDatasetWorkbook(t *testing.T) {
 	}
 	view, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, []SheetSetting{{
 		Index: 0, Included: true, HeaderStartRow: 2, HeaderEndRow: 2, DataStartRow: 3, FillMerged: true,
-	}}, true, true)
+	}}, true, true, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -555,5 +555,152 @@ func TestMergeSheetsCleansHeaderHintsAndParens(t *testing.T) {
 	if merged.Rows[1].Cells[1].Text != "乙村" || merged.Rows[1].Cells[2].Text != "群访" ||
 		merged.Rows[1].Cells[3].Text != "2" || merged.Rows[1].Cells[4].Text != "B2" {
 		t.Fatalf("清洗后列数据未对齐: %+v", merged.Rows[1])
+	}
+}
+
+func buildMergePlanWorkbook(t *testing.T) []byte {
+	t.Helper()
+	book := excelize.NewFile()
+	defer book.Close()
+	if err := book.SetSheetName("Sheet1", "一组"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := book.NewSheet("二组"); err != nil {
+		t.Fatal(err)
+	}
+	write := func(sheet, cell string, value any) { _ = book.SetCellValue(sheet, cell, value) }
+	write("一组", "A1", "序号")
+	write("一组", "B1", "姓 名")
+	write("一组", "C1", "数\n量")
+	write("一组", "D1", "全空列")
+	write("一组", "A2", 1)
+	write("一组", "B2", "张三")
+	write("一组", "C2", "10")
+	write("一组", "A3", 2)
+	write("一组", "B3", "李四")
+	write("一组", "C3", "20")
+	write("二组", "A1", "序 号")
+	write("二组", "B1", "姓名")
+	write("二组", "C1", "数量")
+	write("二组", "D1", "备注")
+	write("二组", "A2", 3)
+	write("二组", "B2", "王五")
+	write("二组", "C2", "30")
+	write("二组", "D2", "已复核")
+	var buffer bytes.Buffer
+	if err := book.Write(&buffer); err != nil {
+		t.Fatal(err)
+	}
+	return buffer.Bytes()
+}
+
+func TestPreviewSessionMergePlanProfilesAndOverrides(t *testing.T) {
+	parsed, err := ParseUpload("计划样例.xlsx", buildMergePlanWorkbook(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := []SheetSetting{
+		{Index: 0, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
+		{Index: 1, Included: true, HeaderStartRow: 1, HeaderEndRow: 1, DataStartRow: 2, FillMerged: true},
+	}
+	view, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, settings, true, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if view.MergePlan == nil {
+		t.Fatal("合并预览应返回合并方案")
+	}
+	plan := view.MergePlan
+	if plan.SheetCount != 2 || plan.TemplateCount != 2 {
+		t.Fatalf("合并方案统计不正确: %+v", plan)
+	}
+	labels := make([]string, 0, len(plan.Columns))
+	for _, column := range plan.Columns {
+		labels = append(labels, column.Label)
+	}
+	if !slices.Equal(labels, []string{"子表名称", "序号", "姓名", "数量", "备注"}) {
+		t.Fatalf("合并方案列不正确: %+v", labels)
+	}
+	seq := plan.Columns[1]
+	if seq.Label != "序号" || len(seq.Sources) != 2 || seq.FilledRows != 3 || seq.TotalRows != 3 {
+		t.Fatalf("序号列方案不正确: %+v", seq)
+	}
+	if seq.Sources[0].Match != "header" || seq.Sources[1].Match != "header-normalized" ||
+		seq.Sources[1].Confidence >= 1 {
+		t.Fatalf("列头匹配依据不正确: %+v", seq.Sources)
+	}
+	if seq.Sources[0].Profile.Total == 0 || seq.Sources[0].Profile.NonEmpty == 0 || seq.Sources[0].Profile.Type == "" {
+		t.Fatalf("来源列画像缺失: %+v", seq.Sources[0].Profile)
+	}
+	if len(seq.Samples) == 0 || seq.Type != "number" {
+		t.Fatalf("合并列画像不正确: %+v", seq)
+	}
+	if len(plan.Ignored) != 1 || plan.Ignored[0].SourceLabel != "全空列" || plan.Ignored[0].Reason != "empty" {
+		t.Fatalf("空列忽略记录不正确: %+v", plan.Ignored)
+	}
+	if len(view.Sheets[0].Profiles) != len(plan.Columns) {
+		t.Fatalf("合并工作表应带列画像: %+v", view.Sheets[0].Profiles)
+	}
+
+	// 关闭合并时，工作表摘要仍然带列画像，但不返回合并方案。
+	plain, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, settings, false, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain.MergePlan != nil {
+		t.Fatal("非合并预览不应返回合并方案")
+	}
+	if len(plain.Sheets) != 2 || len(plain.Sheets[0].Profiles) != 4 ||
+		plain.Sheets[0].Profiles[3].Type != "empty" {
+		t.Fatalf("非合并工作表列画像不正确: %+v", plain.Sheets[0].Profiles)
+	}
+
+	// 手动覆盖：二组“姓名”独立成列，二组“数量”忽略，二组“备注”手工合并到“姓名”。
+	overrides := []MergeOverride{
+		{SheetIndex: 1, ColumnIndex: 1, Action: "separate"},
+		{SheetIndex: 1, ColumnIndex: 2, Action: "ignore"},
+		{SheetIndex: 1, ColumnIndex: 3, Action: "map", TargetLabel: "姓名"},
+	}
+	overridden, err := PreviewSession(context.Background(), "actor-test", parsed.SessionID, settings, true, true, overrides)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if overridden.MergePlan == nil {
+		t.Fatal("覆盖后应返回合并方案")
+	}
+	overrideLabels := make([]string, 0, len(overridden.MergePlan.Columns))
+	for _, column := range overridden.MergePlan.Columns {
+		overrideLabels = append(overrideLabels, column.Label)
+	}
+	if !slices.Equal(overrideLabels, []string{"子表名称", "序号", "姓名", "数量", "姓名(2)"}) {
+		t.Fatalf("手动覆盖后的列不正确: %+v", overrideLabels)
+	}
+	manualSources := 0
+	ignoredManual := false
+	for _, column := range overridden.MergePlan.Columns {
+		for _, source := range column.Sources {
+			if source.Match == "manual" {
+				manualSources++
+			}
+		}
+	}
+	for _, item := range overridden.MergePlan.Ignored {
+		if item.SourceLabel == "数量" && item.Reason == "manual" {
+			ignoredManual = true
+		}
+	}
+	if manualSources != 2 || !ignoredManual {
+		t.Fatalf("手动覆盖未体现在方案中: sources=%d ignored=%+v", manualSources, overridden.MergePlan.Ignored)
+	}
+	// 二组行的姓名列来自原“备注”值，独立列保留原姓名。
+	var secondRow []string
+	for _, row := range overridden.Rows {
+		if len(row.Cells) > 4 && row.Cells[0].Text == "二组" {
+			secondRow = []string{row.Cells[2].Text, row.Cells[3].Text, row.Cells[4].Text}
+			break
+		}
+	}
+	if !slices.Equal(secondRow, []string{"已复核", "", "王五"}) {
+		t.Fatalf("手动映射后的行数据不正确: %+v", secondRow)
 	}
 }
