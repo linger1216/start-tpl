@@ -534,3 +534,26 @@ func TestMergeSheetsCleansHeadersAndDropsEmptyColumns(t *testing.T) {
 		t.Fatalf("图片列未保留: %+v", rows[1].Cells[5])
 	}
 }
+
+func TestMergeSheetsCleansHeaderHintsAndParens(t *testing.T) {
+	first := DatasetSheet{Index: 1, Name: "一组", Columns: []xlsx.ImportColumn{
+		{Key: "col_1", Label: "所属村(居)委"}, {Key: "col_2", Label: "访问规模 （下拉选）"},
+		{Key: "col_3", Label: "编号"}, {Key: "col_4", Label: "编号 (2)"},
+	}, Rows: []DatasetRow{{ExcelRow: 2, Cells: []DatasetCell{{Text: "甲村"}, {Text: "个访"}, {Text: "1"}, {Text: "A1"}}}}}
+	second := DatasetSheet{Index: 2, Name: "二组", Columns: []xlsx.ImportColumn{
+		{Key: "col_1", Label: "所属村居委"}, {Key: "col_2", Label: "访问规模"},
+		{Key: "col_3", Label: "编号"}, {Key: "col_4", Label: "编号 (2)"},
+	}, Rows: []DatasetRow{{ExcelRow: 2, Cells: []DatasetCell{{Text: "乙村"}, {Text: "群访"}, {Text: "2"}, {Text: "B2"}}}}}
+	merged := mergeDatasetSheets([]DatasetSheet{first, second})
+	labels := make([]string, 0, len(merged.Columns))
+	for _, column := range merged.Columns {
+		labels = append(labels, column.Label)
+	}
+	if !slices.Equal(labels, []string{"子表名称", "所属村(居)委", "访问规模", "编号", "编号(2)"}) {
+		t.Fatalf("列头提示/括号清洗不正确: %+v", labels)
+	}
+	if merged.Rows[1].Cells[1].Text != "乙村" || merged.Rows[1].Cells[2].Text != "群访" ||
+		merged.Rows[1].Cells[3].Text != "2" || merged.Rows[1].Cells[4].Text != "B2" {
+		t.Fatalf("清洗后列数据未对齐: %+v", merged.Rows[1])
+	}
+}

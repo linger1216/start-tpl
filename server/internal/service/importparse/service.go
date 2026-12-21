@@ -635,7 +635,7 @@ func storeImportImage(
 }
 
 // cleanupMergeHeader 清洗合并时的列头：全半角归一、去掉零宽字符、
-// 折叠空白；中文/全角标点相邻的空格直接去掉（如「性 质」→「性质」）。
+// 去掉「（下拉选）」这类格式提示后缀、折叠空白；中文/全角标点相邻的空格直接去掉。
 func cleanupMergeHeader(label string) string {
 	text := norm.NFKC.String(label)
 	text = strings.Map(func(r rune) rune {
@@ -646,6 +646,7 @@ func cleanupMergeHeader(label string) string {
 		return r
 	}, text)
 	text = strings.TrimSpace(strings.Join(strings.Fields(text), " "))
+	text = stripHeaderHint(text)
 	runes := []rune(text)
 	var builder strings.Builder
 	for index, r := range runes {
@@ -663,11 +664,50 @@ func cleanupMergeHeader(label string) string {
 	return strings.TrimSpace(builder.String())
 }
 
+// stripHeaderHint 去掉表头末尾的格式提示括号，如「访问规模（下拉选）」→「访问规模」；
+// 纯数字括号是重复列名序号（如「编号 (2)」）必须保留。
+func stripHeaderHint(label string) string {
+	cleaned := label
+	for strings.HasSuffix(cleaned, ")") {
+		open := strings.LastIndex(cleaned, "(")
+		if open < 0 {
+			break
+		}
+		inner := strings.TrimSpace(cleaned[open+1 : len(cleaned)-1])
+		if inner == "" || isDigitsOnly(inner) || !containsHeaderHint(inner) {
+			break
+		}
+		cleaned = strings.TrimSpace(cleaned[:open])
+	}
+	return cleaned
+}
+
+func isDigitsOnly(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, r := range value {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func containsHeaderHint(inner string) bool {
+	for _, hint := range []string{"下拉", "选填", "必填", "可选", "请选择"} {
+		if strings.Contains(inner, hint) {
+			return true
+		}
+	}
+	return false
+}
+
 // mergeHeaderKey 用于合并匹配：列头清洗后再去掉所有空白，避免仅因空格/换行不同被拆成两列。
 func mergeHeaderKey(label string) string {
 	cleaned := cleanupMergeHeader(label)
 	return strings.Map(func(r rune) rune {
-		if unicode.IsSpace(r) {
+		if unicode.IsSpace(r) || r == '(' || r == ')' {
 			return -1
 		}
 		return r
