@@ -14,6 +14,7 @@ import (
 
 	"stacktpl/server/internal/config"
 	authctl "stacktpl/server/internal/controller/auth"
+	bictl "stacktpl/server/internal/controller/bi"
 	databureauctl "stacktpl/server/internal/controller/databureau"
 	datascopectl "stacktpl/server/internal/controller/datascope"
 	datasystemctl "stacktpl/server/internal/controller/datasystem"
@@ -112,7 +113,7 @@ func (c *mainCmd) Run(ctx context.Context) {
 	webui.Register(s)
 	s.Group("/api/v1", func(group *ghttp.RouterGroup) {
 		group.Middleware(middleware.Response, middleware.Origin(cfg.PublicOrigins))
-		group.Bind(authctl.New(), menu.New(), department.New(), role.New(), user.New(), dict.New(), para.New(), tagctl.New(), logctl.New(), datascopectl.New(), democtl.New(), importparsectl.New(), schedulerctl.New(), filectl.New(), noticectl.New(), globaleyectl.New(), databureauctl.New(), taskctl.New(), datasystemctl.New())
+		group.Bind(authctl.New(), bictl.New(), menu.New(), department.New(), role.New(), user.New(), dict.New(), para.New(), tagctl.New(), logctl.New(), datascopectl.New(), democtl.New(), importparsectl.New(), schedulerctl.New(), filectl.New(), noticectl.New(), globaleyectl.New(), databureauctl.New(), taskctl.New(), datasystemctl.New())
 	})
 	s.Run()
 }
