@@ -12,6 +12,7 @@ import { Button } from "#/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "#/components/ui/card";
 import { RefreshButton } from "#/components/ui/refresh-button";
 import { SkeletonTree } from "#/components/ui/skeleton";
+import { useHasPerm } from "#/hooks/use-perms";
 import { toastApiError } from "#/lib/api/error";
 import { useTRPC } from "#/lib/api/trpc-compat";
 import { newId } from "#/lib/ids";
@@ -47,6 +48,12 @@ export function SettingsMenusPage() {
 	const [selectedId, setSelectedId] = useState<string | null>(null);
 	const [values, setValues] = useState<MenuFormValues | null>(null);
 	const [deleteOpen, setDeleteOpen] = useState(false);
+
+	/** 按钮级可见性:权限体系未启用时 `useHasPerm` 恒为 true */
+	const canAdd = useHasPerm("sys:menu:add");
+	const canEdit = useHasPerm("sys:menu:edit");
+	const canRemove = useHasPerm("sys:menu:remove");
+	const canSort = useHasPerm("sys:menu:sort");
 
 	const selected = selectedId ? (byId.get(selectedId) ?? null) : null;
 	const dirty = Boolean(selected && values && JSON.stringify(values) !== JSON.stringify(menuFormValues(selected)));
@@ -131,6 +138,10 @@ export function SettingsMenusPage() {
 	 * 只在这一层的 id 数组里做插入,所以**天然不可能跨级**。
 	 */
 	function handleReorder(draggedId: string, targetId: string, position: "before" | "after") {
+		if (!canSort) {
+			toast.error("当前账号没有菜单排序权限");
+			return;
+		}
 		if (dirty) {
 			toast.warning("有未保存的修改,先保存再调序");
 			return;
@@ -146,20 +157,23 @@ export function SettingsMenusPage() {
 		const siblings = rows
 			.filter((row) => (row.parentId ?? null) === parentId)
 			.sort((left, right) => left.sort - right.sort || left.name.localeCompare(right.name, "zh-Hans-CN"));
-		const ordered = siblings.map((row) => row.id).filter((id) => id !== draggedId);
-		const anchorIndex = ordered.indexOf(targetId);
-		if (anchorIndex < 0) return;
-		let insertAt = position === "before" ? anchorIndex : anchorIndex + 1;
+		const siblingIds = siblings.map((row) => row.id);
+		const ordered = siblingIds.filter((id) => id !== draggedId);
 		if (targetId === draggedId) {
-			// 键盘上下移:找它当前的兄弟位置,再往前往后挪一格
+			// 键盘上下移:targetId 就是自己(不在 ordered 里),不能用 indexOf(targetId) 定位,
+			// 要按自己当前的兄弟位置往前往后挪一格。
 			const currentIndex = siblings.findIndex((row) => row.id === draggedId);
-			insertAt =
+			if (currentIndex < 0) return;
+			const insertAt =
 				position === "before" ? Math.max(0, currentIndex - 1) : Math.min(siblings.length - 1, currentIndex + 1);
 			ordered.splice(insertAt, 0, draggedId);
 		} else {
+			const anchorIndex = ordered.indexOf(targetId);
+			if (anchorIndex < 0) return;
+			const insertAt = position === "before" ? anchorIndex : anchorIndex + 1;
 			ordered.splice(insertAt, 0, draggedId);
 		}
-		if (ordered.join() === siblings.map((row) => row.id).join()) return; // 没变
+		if (ordered.join() === siblingIds.join()) return; // 没变
 		reorderMutation.mutate({ parentId, orderedIds: ordered });
 	}
 
@@ -171,10 +185,12 @@ export function SettingsMenusPage() {
 				actions={
 					<div className="flex flex-wrap items-center gap-2">
 						<RefreshButton busy={listQuery.isFetching} onClick={() => void listQuery.refetch()} />
-						<Button size="sm" disabled={createMutation.isPending} onClick={() => createMenu(null)}>
-							<Plus className="size-3.5" />
-							新增一级菜单
-						</Button>
+						{canAdd ? (
+							<Button size="sm" disabled={createMutation.isPending} onClick={() => createMenu(null)}>
+								<Plus className="size-3.5" />
+								新增一级菜单
+							</Button>
+						) : null}
 					</div>
 				}
 			/>
@@ -189,8 +205,9 @@ export function SettingsMenusPage() {
 					</CardHeader>
 					<CardContent className="flex min-h-0 flex-1 flex-col gap-2">
 						<p className="text-xs text-muted-foreground">
-							拖拽行可调序(仅限同级:上半插入到目标前,下半插入到目标后);拖到别的层级会显示禁止态。选中某行后也可用 ↑ / ↓
-							键在同级内移动。
+							{canSort
+								? "拖拽行可调序(仅限同级:上半插入到目标前,下半插入到目标后);拖到别的层级会显示禁止态。选中某行后也可用 ↑ / ↓ 键在同级内移动。"
+								: "当前账号没有菜单排序权限,不能拖拽或使用 ↑ / ↓ 键调整顺序。"}
 						</p>
 						{/* 限高与内部滚动由 `shared/sortable-tree.tsx` 统一提供 */}
 						{listQuery.isPending ? (
@@ -199,14 +216,19 @@ export function SettingsMenusPage() {
 							<SettingsMenusTree
 								tree={tree}
 								selectedId={selectedId}
-								dragDisabled={dirty || reorderMutation.isPending}
+								draggable={canSort}
+								dragDisabled={!canSort || dirty || reorderMutation.isPending}
 								onSelect={selectNode}
 								onReorder={handleReorder}
-								onAddChild={(node) => createMenu(node.id)}
-								onDelete={(node) => {
-									selectNode(node);
-									setDeleteOpen(true);
-								}}
+								onAddChild={canAdd ? (node) => createMenu(node.id) : undefined}
+								onDelete={
+									canRemove
+										? (node) => {
+												selectNode(node);
+												setDeleteOpen(true);
+											}
+										: undefined
+								}
 							/>
 						)}
 					</CardContent>
@@ -223,9 +245,12 @@ export function SettingsMenusPage() {
 							values={values ?? { name: "", path: "", icon: null, visible: true, type: MENU_TYPE.MENU, perm: "" }}
 							dirty={dirty}
 							pending={updateMutation.isPending}
+							canEdit={canEdit}
+							canAdd={canAdd}
+							canRemove={canRemove}
 							onChange={setValues}
 							onSave={() => {
-								if (!selected || !values) return;
+								if (!selected || !values || !canEdit) return;
 								updateMutation.mutate({
 									id: selected.id,
 									name: values.name,

@@ -4,6 +4,7 @@ package menu
 import (
 	"context"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/gogf/gf/v2/errors/gerror"
 	"github.com/gogf/gf/v2/os/gtime"
@@ -12,10 +13,17 @@ import (
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/ids"
+	permlib "stacktpl/server/internal/library/perm"
 	"stacktpl/server/internal/library/softdelete"
 	"stacktpl/server/internal/model/do"
 	"stacktpl/server/internal/model/entity"
 	"stacktpl/server/internal/service/permission"
+)
+
+const (
+	menuTypeDirectory = 1
+	menuTypePage      = 2
+	menuTypeButton    = 3
 )
 
 // List 返回全部存活菜单,按 sort / name 排序。
@@ -51,20 +59,20 @@ func Create(
 	menuType int,
 	perm *string,
 ) (*entity.SysMenu, error) {
-	name = strings.TrimSpace(name)
-	path = strings.TrimSpace(path)
-	if name == "" {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "菜单名不能为空")
-	}
-	if path == "" {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "路径不能为空(表定义要求 path 非空)")
+	normalizedName, normalizedPath, normalizedPerm, err := validateMenuFields(name, path, menuType, perm)
+	if err != nil {
+		return nil, err
 	}
 	if parentID != nil && *parentID != "" {
-		if _, err := getAliveMenu(ctx, *parentID); err != nil {
+		parent, err := getAliveMenu(ctx, *parentID)
+		if err != nil {
 			return nil, err
 		}
+		if parent.Type == menuTypeButton {
+			return nil, gerror.NewCode(consts.CodeBadRequest, "按钮下不能新增子菜单")
+		}
 	}
-	if err := assertPathFree(ctx, path, ""); err != nil {
+	if err := assertPathFree(ctx, normalizedPath, ""); err != nil {
 		return nil, err
 	}
 
@@ -76,13 +84,13 @@ func Create(
 	_, err = dao.SysMenu.Ctx(ctx).Data(do.SysMenu{
 		Id:        id,
 		ParentId:  convert.Nullable(parentID),
-		Name:      name,
-		Path:      path,
+		Name:      normalizedName,
+		Path:      normalizedPath,
 		Icon:      convert.Nullable(icon),
 		Sort:      sortValue,
 		Visible:   boolToInt(visible),
 		Type:      menuType,
-		Perm:      convert.Nullable(perm),
+		Perm:      convert.Nullable(normalizedPerm),
 		CreatedBy: convert.NullableActor(actorID),
 		UpdatedBy: convert.NullableActor(actorID),
 	}).Insert()
@@ -104,24 +112,29 @@ func Update(
 	if _, err := getAliveMenu(ctx, id); err != nil {
 		return nil, err
 	}
-	name = strings.TrimSpace(name)
-	path = strings.TrimSpace(path)
-	if name == "" {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "菜单名不能为空")
-	}
-	if path == "" {
-		return nil, gerror.NewCode(consts.CodeBadRequest, "路径不能为空(表定义要求 path 非空)")
-	}
-	if err := assertPathFree(ctx, path, id); err != nil {
+	normalizedName, normalizedPath, normalizedPerm, err := validateMenuFields(name, path, menuType, perm)
+	if err != nil {
 		return nil, err
 	}
-	_, err := dao.SysMenu.Ctx(ctx).Where(dao.SysMenu.Columns().Id, id).Data(do.SysMenu{
-		Name:      name,
-		Path:      path,
+	if menuType == menuTypeButton {
+		children, err := countAliveChildMenus(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if children > 0 {
+			return nil, gerror.NewCode(consts.CodeBadRequest, "有子菜单的菜单不能改为按钮")
+		}
+	}
+	if err := assertPathFree(ctx, normalizedPath, id); err != nil {
+		return nil, err
+	}
+	_, err = dao.SysMenu.Ctx(ctx).Where(dao.SysMenu.Columns().Id, id).Data(do.SysMenu{
+		Name:      normalizedName,
+		Path:      normalizedPath,
 		Icon:      convert.NullableString(icon),
 		Visible:   boolToInt(visible),
 		Type:      menuType,
-		Perm:      convert.NullableString(perm),
+		Perm:      convert.NullableString(normalizedPerm),
 		UpdatedBy: convert.NullableActor(actorID),
 	}).Update()
 	if err != nil {
@@ -204,6 +217,62 @@ func Reorder(ctx context.Context, parentID *string, orderedIDs []string) (int, [
 	permission.InvalidateCache()
 	rows, err := List(ctx)
 	return len(orderedIDs), rows, err
+}
+
+// validateMenuFields 校验菜单公共字段并返回 trim 后的名称、路径与权限标识。
+func validateMenuFields(name, path string, menuType int, rawPerm *string) (string, string, *string, error) {
+	name = strings.TrimSpace(name)
+	path = strings.TrimSpace(path)
+	if name == "" {
+		return "", "", nil, gerror.NewCode(consts.CodeBadRequest, "菜单名不能为空")
+	}
+	if utf8.RuneCountInString(name) > 128 {
+		return "", "", nil, gerror.NewCode(consts.CodeBadRequest, "菜单名不能超过 128 个字符")
+	}
+	if path == "" {
+		return "", "", nil, gerror.NewCode(consts.CodeBadRequest, "路径不能为空(表定义要求 path 非空)")
+	}
+	if utf8.RuneCountInString(path) > 255 {
+		return "", "", nil, gerror.NewCode(consts.CodeBadRequest, "路径不能超过 255 个字符")
+	}
+	if menuType != menuTypeDirectory && menuType != menuTypePage && menuType != menuTypeButton {
+		return "", "", nil, gerror.NewCode(consts.CodeBadRequest, "菜单类型无效,只能是 1(目录)/2(菜单)/3(按钮)")
+	}
+	normalizedPerm, err := normalizeMenuPerm(rawPerm)
+	if err != nil {
+		return "", "", nil, err
+	}
+	if menuType == menuTypeButton && normalizedPerm == nil {
+		return "", "", nil, gerror.NewCode(consts.CodeBadRequest, "按钮必须填写权限标识")
+	}
+	return name, path, normalizedPerm, nil
+}
+
+// normalizeMenuPerm 校验权限标识长度与形状,空白值归一为 nil。
+func normalizeMenuPerm(rawPerm *string) (*string, error) {
+	if rawPerm == nil {
+		return nil, nil
+	}
+	value := strings.TrimSpace(*rawPerm)
+	if value == "" {
+		return nil, nil
+	}
+	if utf8.RuneCountInString(value) > 64 {
+		return nil, gerror.NewCode(consts.CodeBadRequest, "权限标识不能超过 64 个字符")
+	}
+	if !permlib.Format.MatchString(value) {
+		return nil, gerror.NewCode(consts.CodeBadRequest, "权限标识格式不正确,应为 域:资源:动作(如 sys:menu:add)")
+	}
+	return &value, nil
+}
+
+// countAliveChildMenus 统计节点下仍存活的直接子菜单数量。
+func countAliveChildMenus(ctx context.Context, id string) (int, error) {
+	cols := dao.SysMenu.Columns()
+	return dao.SysMenu.Ctx(ctx).
+		Where(cols.ParentId, id).
+		WhereNull(cols.DeletedAt).
+		Count()
 }
 
 func getAliveMenu(ctx context.Context, id string) (*entity.SysMenu, error) {

@@ -39,7 +39,7 @@ type CreateMenuReq struct {
 	Icon     *string `json:"icon"`
 	Visible  *bool   `json:"visible"`
 	Type     *int    `json:"type" p:"类型" v:"in:1,2,3"`
-	Perm     *string `json:"perm"`
+	Perm     *string `json:"perm" p:"权限标识" v:"max-length:64"`
 }
 
 type MenuRes = MenuItem
@@ -52,7 +52,7 @@ type UpdateMenuReq struct {
 	Icon    *string `json:"icon"`
 	Visible bool    `json:"visible"`
 	Type    int     `json:"type" p:"类型" v:"required|in:1,2,3"`
-	Perm    *string `json:"perm"`
+	Perm    *string `json:"perm" p:"权限标识" v:"max-length:64"`
 }
 
 type RemoveMenuReq struct {

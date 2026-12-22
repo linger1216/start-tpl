@@ -29,11 +29,14 @@ export function IconPicker({
 	onChange,
 	placeholder = "选择图标",
 	className,
+	disabled = false,
 }: {
 	value: string | null;
 	onChange: (next: string | null) => void;
 	placeholder?: string;
 	className?: string;
+	/** 只读 / 无编辑权限时禁用触发器、清空按钮与浮层 */
+	disabled?: boolean;
 }) {
 	const [open, setOpen] = React.useState(false);
 	const [query, setQuery] = React.useState("");
@@ -57,6 +60,7 @@ export function IconPicker({
 	const resolvedCurrent = React.useMemo(() => resolveLucideIconKey(value), [value]);
 
 	function pick(name: string) {
+		if (disabled) return;
 		// 按项目约定(见 icons-list 注释)持久化 kebab-case 名
 		onChange(toKebabCase(name));
 		setOpen(false);
@@ -65,8 +69,9 @@ export function IconPicker({
 
 	return (
 		<Popover
-			open={open}
+			open={disabled ? false : open}
 			onOpenChange={(next) => {
+				if (disabled) return;
 				setOpen(next);
 				if (!next) setQuery("");
 			}}
@@ -74,9 +79,11 @@ export function IconPicker({
 			{/* 清空按钮**不能**放进触发器里(button 套 button 是非法结构),所以用相对定位贴在右侧 */}
 			<div className={cn("relative", className)}>
 				<PopoverTrigger
+					disabled={disabled}
 					className={cn(
 						"flex h-9 w-full items-center justify-between gap-2 rounded-md border border-input bg-background px-3 hover:border-border-strong text-sm",
 						"transition-colors hover:bg-accent/30",
+						"disabled:cursor-not-allowed disabled:border-input disabled:bg-background disabled:opacity-50 disabled:hover:border-input disabled:hover:bg-background",
 						value && "pr-12",
 					)}
 				>
@@ -95,8 +102,12 @@ export function IconPicker({
 				{value ? (
 					<button
 						type="button"
-						onClick={() => onChange(null)}
-						className="absolute top-1/2 right-7 -translate-y-1/2 text-muted-foreground hover:text-danger"
+						disabled={disabled}
+						onClick={() => {
+							if (disabled) return;
+							onChange(null);
+						}}
+						className="absolute top-1/2 right-7 -translate-y-1/2 text-muted-foreground hover:text-danger disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:text-muted-foreground"
 						aria-label="清空图标"
 						title="清空图标"
 					>

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { RoleRow } from "#/components/modules/settings/roles/table";
 import { type CheckboxTreeNode, CheckboxTreeSelect } from "#/components/modules/shared/checkbox-tree-select";
 import { DetailMeta } from "#/components/modules/shared/detail-dialog";
+import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
 import {
@@ -23,6 +24,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { TagList } from "#/components/ui/tag-list";
 import { Textarea } from "#/components/ui/textarea";
 import { writeSuccess } from "#/hooks/use-ledger-write";
+import { useHasPerm } from "#/hooks/use-perms";
 import { toastApiError } from "#/lib/api/error";
 import { useTRPC } from "#/lib/api/trpc-compat";
 // 真源在 `lib/menu-spec.ts`(client-safe) —— 不能从 server-only 的 `#/lib/casbin` 拉(见 menu-spec.ts 注释)。
@@ -100,6 +102,11 @@ export function SettingsRolesForm({
 }) {
 	const trpc = useTRPC();
 	const queryClient = useQueryClient();
+	/** 按钮级可见性:权限体系未启用时 `useHasPerm` 恒为 true */
+	const canAdd = useHasPerm("sys:role:add");
+	const canEdit = useHasPerm("sys:role:edit");
+	const canManageUsers = useHasPerm("sys:role:user");
+	const canManageMenus = useHasPerm("sys:role:perm");
 	const [name, setName] = useState("");
 	const [remark, setRemark] = useState("");
 	const [sort, setSort] = useState("0");
@@ -153,6 +160,10 @@ export function SettingsRolesForm({
 	const invalid = name.trim().length === 0;
 	// 新增时还没有角色 id,谈不上"谁有这个角色" / "授了哪些菜单" —— 后两个 tab 只在编辑时出现
 	const editing = Boolean(role) && !creating;
+	/** 新增走 `sys:role:add`,编辑走 `sys:role:edit` */
+	const basicEditable = creating ? canAdd : canEdit;
+	/** 系统管理员角色:后端禁止改名 / 停用 / 删改授权,前端提前锁住输入 */
+	const isAdminRole = editing && role?.name === ADMIN_ROLE_NAME;
 
 	/** 每个 tab 底部的动作行:左「取消」、右该 tab 自己的动作 */
 	const actions = (right: React.ReactNode) => (
@@ -200,10 +211,13 @@ export function SettingsRolesForm({
 					<TabsContent value="basic" className="flex min-h-0 flex-1 flex-col">
 						{/* 字段区自己滚(DialogBody):弹窗本体不出滚动条,高度随内容长、封顶 85vh */}
 						<DialogBody className="flex flex-col pr-1">
+							{!basicEditable ? <Alert variant="info">当前账号只有查看权限,不能修改角色信息。</Alert> : null}
+							{isAdminRole ? <Alert variant="info">系统管理员角色不可改名或停用。</Alert> : null}
 							<DetailRow label="角色名" htmlFor="role-name">
 								<Input
 									id="role-name"
 									value={name}
+									disabled={!basicEditable || isAdminRole}
 									placeholder="如:部门主管"
 									className="h-8 text-sm"
 									onChange={(event) => setName(event.target.value)}
@@ -214,6 +228,7 @@ export function SettingsRolesForm({
 									id="role-remark"
 									value={remark}
 									rows={2}
+									disabled={!basicEditable}
 									placeholder="给人看的说明"
 									className="text-xs"
 									onChange={(event) => setRemark(event.target.value)}
@@ -224,30 +239,38 @@ export function SettingsRolesForm({
 									id="role-sort"
 									type="number"
 									value={sort}
+									disabled={!basicEditable}
 									placeholder="0"
 									className="h-8 text-sm"
 									onChange={(event) => setSort(event.target.value)}
 								/>
 							</DetailRow>
 							<DetailRow label="启用">
-								<Switch aria-label="启用" checked={status} onCheckedChange={setStatus} />
+								<Switch
+									aria-label="启用"
+									checked={status}
+									disabled={!basicEditable || isAdminRole}
+									onCheckedChange={setStatus}
+								/>
 							</DetailRow>
 						</DialogBody>
 						{actions(
-							<Button
-								disabled={pending || invalid}
-								onClick={() =>
-									onSubmit({
-										name: name.trim(),
-										sort: sort.trim() === "" ? undefined : Number(sort),
-										status,
-										remark: remark.trim() || null,
-									})
-								}
-							>
-								<Save className="size-3.5" />
-								{pending ? "保存中…" : creating ? "创建" : "保存"}
-							</Button>,
+							basicEditable ? (
+								<Button
+									disabled={pending || invalid}
+									onClick={() =>
+										onSubmit({
+											name: name.trim(),
+											sort: sort.trim() === "" ? undefined : Number(sort),
+											status,
+											remark: remark.trim() || null,
+										})
+									}
+								>
+									<Save className="size-3.5" />
+									{pending ? "保存中…" : creating ? "创建" : "保存"}
+								</Button>
+							) : null,
 						)}
 					</TabsContent>
 
@@ -257,9 +280,12 @@ export function SettingsRolesForm({
 							<div className="flex min-h-0 flex-1 flex-col gap-3">
 								<p className="text-xs text-muted-foreground">
 									已有 <span className="font-medium text-foreground">{members.length}</span> 人持此角色。
-									搜索点选加入,点胶囊的 × 移出 —— 即时生效,不用保存。
+									{canManageUsers ? "搜索点选加入,点胶囊的 × 移出 —— 即时生效,不用保存。" : null}
 								</p>
-								<RoleUserAdder options={addableOptions} pending={membersPending} onAdd={onAddMembers} />
+								{!canManageUsers ? <Alert variant="info">当前账号只有查看权限,不能调整角色成员。</Alert> : null}
+								{canManageUsers ? (
+									<RoleUserAdder options={addableOptions} pending={membersPending} onAdd={onAddMembers} />
+								) : null}
 								{membersLoading ? (
 									<SkeletonList rows={3} />
 								) : members.length === 0 ? (
@@ -271,10 +297,14 @@ export function SettingsRolesForm({
 										values={members.map(memberChip)}
 										layout="wrap"
 										justify="start"
-										onRemove={(index) => {
-											const member = members[index];
-											if (member) onRemoveMember(member.userId);
-										}}
+										onRemove={
+											canManageUsers
+												? (index) => {
+														const member = members[index];
+														if (member) onRemoveMember(member.userId);
+													}
+												: undefined
+										}
 									/>
 								)}
 							</div>
@@ -290,12 +320,15 @@ export function SettingsRolesForm({
 									勾中的菜单会出现在侧边栏;勾中的「按钮」决定页里那些操作按钮是否可见(前端 `useHasPerm` 认它)。
 									保存时服务端会自动补全上级菜单。
 								</p>
+								{!canManageMenus ? <Alert variant="info">当前账号只有查看权限,不能修改角色权限。</Alert> : null}
 								<CheckboxTreeSelect
 									nodes={permTree}
 									selected={effectiveMenuIds}
 									title="菜单与按钮"
 									placeholder="搜索菜单 / 按钮,如 角色 / 导出…"
+									disabled={!canManageMenus}
 									onToggle={(ids, on) => {
+										if (!canManageMenus) return;
 										const next = new Set(effectiveMenuIds);
 										for (const id of ids) {
 											if (on) next.add(id);
@@ -306,12 +339,14 @@ export function SettingsRolesForm({
 								/>
 							</div>
 							{actions(
-								<Button
-									disabled={saveMenusMutation.isPending}
-									onClick={() => role && saveMenusMutation.mutate({ roleId: role.id, menuIds: effectiveMenuIds })}
-								>
-									{saveMenusMutation.isPending ? "保存中…" : "保存权限"}
-								</Button>,
+								canManageMenus ? (
+									<Button
+										disabled={saveMenusMutation.isPending}
+										onClick={() => role && saveMenusMutation.mutate({ roleId: role.id, menuIds: effectiveMenuIds })}
+									>
+										{saveMenusMutation.isPending ? "保存中…" : "保存权限"}
+									</Button>
+								) : null,
 							)}
 						</TabsContent>
 					) : null}

@@ -8,6 +8,9 @@ import { NAV_ICON_MAP, type NavIcon, type NavNode } from "./nav-config";
  * 输入是 `menu` 表的一行行平铺记录(`parentId` 自关联),输出就是侧边栏 / 面包屑 /
  * 模块概览已经在用的 `NavNode[]` —— 所以渲染层一行不用改,换的是数据来源。
  *
+ * 菜单表是导航的**唯一真源**:某枝菜单下不下线、显不显示,全由库里的
+ * `visible` / `type` 决定,前端**不再硬编码隐藏任何路径或名称**(旧模板清理走迁移)。
+ *
  * 三条容错(菜单是**人手工在库里维护**的,不能假设数据永远干净):
  *  0. **按钮(`type = 3`)不进导航** —— 它是权限点,不是页面(授权树里才看得见它);
  *  1. `visible = 0` 的节点**连同其子树**一起不出现(下线一个分组 = 整块下线);
@@ -69,19 +72,9 @@ export function buildNavTree(rows: readonly MenuRow[]): NavNode[] {
 		return node;
 	};
 
-	// 一级菜单由 `groupByParent` 给出(含"父被删 → 子升为一级",免得整枝消失)
-	// 旧数据库可能仍保留已移除的「框架能力」整枝与旧 /demo/grid 页面；过滤失效链接。
-	// Demo 菜单组保留：导入解析等测试能力挂在这里，管理员应按菜单表正常看到。
-	const removed = new Set(["#group/框架能力", "/demo/grid"]);
-	const prune = (node: NavNode): NavNode | null => {
-		if ((node.path && removed.has(node.path)) || (!node.path && node.name === "框架能力")) return null;
-		if (node.children) node.children = node.children.map(prune).filter((child): child is NavNode => child !== null);
-		return node;
-	};
-	return roots
-		.map(toNode)
-		.map(prune)
-		.filter((node): node is NavNode => node !== null);
+	// 一级菜单由 `groupByParent` 给出(含"父被删 → 子升为一级",免得整枝消失)。
+	// 菜单表是唯一真源:清理旧模板菜单由迁移完成,这里不再按 path / name 硬编码过滤。
+	return roots.map(toNode);
 }
 
 /**

@@ -40,12 +40,14 @@ function CheckboxTreeItem({
 	keyword,
 	selected,
 	onToggle,
+	disabled = false,
 	depth = 0,
 }: {
 	node: CheckboxTreeNode;
 	keyword: string;
 	selected: readonly string[];
 	onToggle: (ids: string[], on: boolean) => void;
+	disabled?: boolean;
 	depth?: number;
 }) {
 	const ids = visibleIdsInNode(node, keyword);
@@ -59,9 +61,13 @@ function CheckboxTreeItem({
 				<Checkbox
 					aria-label={`选择${node.name}`}
 					checked={on}
+					disabled={disabled}
 					// 只勾了一部分 ⇒ **半选**:以前父节点看着像完全没勾,折叠时最容易误判「怎么全没勾」
 					indeterminate={hit > 0 && !on}
-					onCheckedChange={(checked) => onToggle(ids, checked === true)}
+					onCheckedChange={(checked) => {
+						if (disabled) return;
+						onToggle(ids, checked === true);
+					}}
 				/>
 				<span className={depth === 0 ? "text-sm font-medium text-foreground" : "text-xs text-foreground"}>
 					{node.name}
@@ -84,6 +90,7 @@ function CheckboxTreeItem({
 							keyword={keyword}
 							selected={selected}
 							onToggle={onToggle}
+							disabled={disabled}
 							depth={depth + 1}
 						/>
 					))}
@@ -102,17 +109,26 @@ function CheckboxTree({
 	keyword,
 	selected,
 	onToggle,
+	disabled = false,
 }: {
 	nodes: readonly CheckboxTreeNode[];
 	keyword: string;
 	selected: readonly string[];
 	onToggle: (ids: string[], on: boolean) => void;
+	disabled?: boolean;
 }) {
 	const visible = visibleIdsInTree(nodes, keyword);
 	return (
 		<>
 			{nodes.map((node) => (
-				<CheckboxTreeItem key={node.id} node={node} keyword={keyword} selected={selected} onToggle={onToggle} />
+				<CheckboxTreeItem
+					key={node.id}
+					node={node}
+					keyword={keyword}
+					selected={selected}
+					onToggle={onToggle}
+					disabled={disabled}
+				/>
 			))}
 			{visible.length === 0 ? <p className="text-xs text-muted-foreground">没有匹配的选项</p> : null}
 		</>
@@ -128,6 +144,7 @@ export function CheckboxTreeSelect({
 	placeholder = "搜索选项…",
 	maxHeight = 288,
 	className,
+	disabled = false,
 }: {
 	nodes: readonly CheckboxTreeNode[];
 	selected: readonly string[];
@@ -137,6 +154,8 @@ export function CheckboxTreeSelect({
 	/** 滚动区最大高度(px) */
 	maxHeight?: number;
 	className?: string;
+	/** 只读:禁用全部勾选、全选/清空与搜索,保留当前选择展示 */
+	disabled?: boolean;
 }) {
 	const [keyword, setKeyword] = useState("");
 	const visibleIds = useMemo(() => visibleIdsInTree(nodes, keyword), [nodes, keyword]);
@@ -150,15 +169,32 @@ export function CheckboxTreeSelect({
 				</span>
 				<Input
 					value={keyword}
+					disabled={disabled}
 					onChange={(event) => setKeyword(event.target.value)}
 					placeholder={placeholder}
 					className="h-7 w-56"
 				/>
-				<ActionButton onClick={() => onToggle(visibleIds, true)}>全选当前</ActionButton>
-				<ActionButton onClick={() => onToggle(visibleIds, false)}>清空当前</ActionButton>
+				<ActionButton
+					disabled={disabled}
+					onClick={() => {
+						if (disabled) return;
+						onToggle(visibleIds, true);
+					}}
+				>
+					全选当前
+				</ActionButton>
+				<ActionButton
+					disabled={disabled}
+					onClick={() => {
+						if (disabled) return;
+						onToggle(visibleIds, false);
+					}}
+				>
+					清空当前
+				</ActionButton>
 			</div>
 			<div className="mt-2 space-y-3 overflow-y-auto rounded-xl border border-border p-3" style={{ maxHeight }}>
-				<CheckboxTree nodes={nodes} keyword={keyword} selected={selected} onToggle={onToggle} />
+				<CheckboxTree nodes={nodes} keyword={keyword} selected={selected} onToggle={onToggle} disabled={disabled} />
 			</div>
 		</div>
 	);

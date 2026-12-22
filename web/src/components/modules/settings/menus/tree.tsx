@@ -12,7 +12,8 @@ import { MENU_TYPE } from "#/lib/menu-spec";
 /**
  * 菜单树 —— 交互(拖拽 / 折叠 / 选中 / 键盘)全在 `shared/sortable-tree.tsx`,
  * 这里只负责**这一行长什么样**:图标 + 名称 + 参数化/隐藏徽章 + 路径;
- * 行尾操作(新增子菜单 / 编辑 / 删除)交给 `SortableTree` 的 `renderActions`,悬停才显形。
+ * 行尾操作(新增子菜单 / 删除)交给 `SortableTree` 的 `renderActions`,悬停才显形。
+ * 两个回调都是可选的 —— 没有权限就不传,对应动作不渲染;按钮节点不显示「新增子菜单」。
  *
  * 隐藏项(`visible = 0`)照常显示,只是带一个「隐藏」徽标 —— 管理页要能看见它们。
  */
@@ -20,6 +21,7 @@ export function SettingsMenusTree({
 	tree,
 	selectedId,
 	dragDisabled,
+	draggable = true,
 	onSelect,
 	onReorder,
 	onAddChild,
@@ -29,15 +31,18 @@ export function SettingsMenusTree({
 	selectedId: string | null;
 	/** 有未保存的修改时禁止重排(否则顺序与详情对不上) */
 	dragDisabled?: boolean;
+	/** 无排序权限时关闭拖拽把手与键盘换序 */
+	draggable?: boolean;
 	onSelect: (node: MenuTreeNode) => void;
 	/** 把"拖动的节点"落到"目标节点"的前 / 后 */
 	onReorder: (draggedId: string, targetId: string, position: "before" | "after") => void;
 	/**
 	 * 行尾快捷操作(悬停显形、不会顺带选中该行 —— 由 `SortableTree` 统一处理)。
 	 * **只有新增 / 删除**:点节点右侧就是编辑面板,行上再放一个「编辑」是冗余的。
+	 * 可选:无 `sys:menu:add` / `sys:menu:remove` 时调用方不传。
 	 */
-	onAddChild: (node: MenuTreeNode) => void;
-	onDelete: (node: MenuTreeNode) => void;
+	onAddChild?: (node: MenuTreeNode) => void;
+	onDelete?: (node: MenuTreeNode) => void;
 }) {
 	/** 展开态记在参数管理的 `page.tree` 里,下次打开还是这套 */
 	const { initialExpandedIds, persist: persistTree } = useTreePrefs("settings.menus");
@@ -49,6 +54,7 @@ export function SettingsMenusTree({
 			nodes={tree}
 			selectedId={selectedId}
 			dragDisabled={dragDisabled}
+			draggable={draggable}
 			ariaLabel="菜单树"
 			searchPlaceholder="搜索菜单名 / 路径 / 权限…"
 			searchText={(node) => `${node.name} ${node.path ?? ""} ${node.perm ?? ""}`}
@@ -93,16 +99,28 @@ export function SettingsMenusTree({
 					</>
 				);
 			}}
-			renderActions={(node) => (
-				<>
-					<ActionIconButton label={`在「${node.name}」下新增子菜单`} onClick={() => onAddChild(node)}>
-						<Plus className="size-3.5" />
-					</ActionIconButton>
-					<ActionIconButton tone="danger" label={`删除「${node.name}」`} onClick={() => onDelete(node)}>
-						<Trash2 className="size-3.5" />
-					</ActionIconButton>
-				</>
-			)}
+			renderActions={
+				onAddChild || onDelete
+					? (node) => {
+							const canAddChild = Boolean(onAddChild) && Number(node.type) !== MENU_TYPE.BUTTON;
+							if (!canAddChild && !onDelete) return null;
+							return (
+								<>
+									{canAddChild && onAddChild ? (
+										<ActionIconButton label={`在「${node.name}」下新增子菜单`} onClick={() => onAddChild(node)}>
+											<Plus className="size-3.5" />
+										</ActionIconButton>
+									) : null}
+									{onDelete ? (
+										<ActionIconButton tone="danger" label={`删除「${node.name}」`} onClick={() => onDelete(node)}>
+											<Trash2 className="size-3.5" />
+										</ActionIconButton>
+									) : null}
+								</>
+							);
+						}
+					: undefined
+			}
 		/>
 	);
 }

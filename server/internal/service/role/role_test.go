@@ -7,13 +7,16 @@ import (
 	"testing"
 
 	"github.com/gogf/gf/v2/errors/gerror"
+	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gctx"
+	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/config"
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/model/do"
+	"stacktpl/server/internal/model/entity"
 	rolesvc "stacktpl/server/internal/service/role"
 )
 
@@ -264,4 +267,128 @@ func randomHex(n int) string {
 	buf := make([]byte, n)
 	_, _ = rand.Read(buf)
 	return hex.EncodeToString(buf)
+}
+
+func TestRoleSetMenusValidationAndAdminGuards(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil || cfg.DatabaseURL == "" {
+		t.Skip("未配置 DATABASE_URL,跳过角色集成测试")
+	}
+	if err = config.ApplyDB(cfg.DatabaseURL); err != nil {
+		t.Fatalf("ApplyDB: %v", err)
+	}
+	ctx := gctx.New()
+	suffix := randomHex(4)
+
+	parentMenuID := ids.New()
+	childMenuID := ids.New()
+	deletedMenuID := ids.New()
+	cycleMenuA := ids.New()
+	cycleMenuB := ids.New()
+	roleID := ids.New()
+	roleName := "授权校验角色" + suffix
+
+	menuRows := []do.SysMenu{
+		{Id: parentMenuID, Name: "授权校验父菜单" + suffix, Path: "/role-check-parent-" + suffix, Sort: 1, Visible: 1, Type: 1, Status: 1},
+		{Id: childMenuID, ParentId: parentMenuID, Name: "授权校验子菜单" + suffix, Path: "/role-check-child-" + suffix, Sort: 1, Visible: 1, Type: 2, Status: 1},
+		{Id: deletedMenuID, Name: "已删菜单" + suffix, Path: "/role-check-deleted-" + suffix, Sort: 2, Visible: 1, Type: 2, Status: 1, DeletedAt: gtime.Now()},
+		// 异常环:自动补全祖先不能死循环
+		{Id: cycleMenuA, ParentId: cycleMenuB, Name: "环节点A" + suffix, Path: "/role-cycle-a-" + suffix, Sort: 3, Visible: 1, Type: 2, Status: 1},
+		{Id: cycleMenuB, ParentId: cycleMenuA, Name: "环节点B" + suffix, Path: "/role-cycle-b-" + suffix, Sort: 4, Visible: 1, Type: 2, Status: 1},
+	}
+	for _, row := range menuRows {
+		if _, err = dao.SysMenu.Ctx(ctx).Data(row).Insert(); err != nil {
+			t.Fatalf("插入菜单: %v", err)
+		}
+	}
+	if _, err = dao.SysRole.Ctx(ctx).Data(do.SysRole{
+		Id: roleID, Name: roleName, Sort: 90, Status: 1,
+	}).Insert(); err != nil {
+		t.Fatalf("插入角色: %v", err)
+	}
+	t.Cleanup(func() {
+		ruleCols := dao.SysCasbinRule.Columns()
+		_, _ = dao.SysCasbinRule.Ctx(ctx).Where(ruleCols.V0, "role:"+roleID).Unscoped().Delete()
+		_, _ = dao.SysRole.Ctx(ctx).Where(dao.SysRole.Columns().Id, roleID).Unscoped().Delete()
+		_, _ = dao.SysMenu.Ctx(ctx).WhereIn(dao.SysMenu.Columns().Id, []string{parentMenuID, childMenuID, deletedMenuID, cycleMenuA, cycleMenuB}).Unscoped().Delete()
+	})
+
+	// 不存在的菜单 id 拒绝
+	if _, err = rolesvc.SetMenus(ctx, roleID, []string{ids.New()}, ""); gerror.Code(err).Code() != consts.CodeBadRequest.Code() || !strings.Contains(err.Error(), "菜单不存在") {
+		t.Fatalf("未知菜单应 400 菜单不存在,得到 %v", err)
+	}
+	// 已软删菜单 id 拒绝
+	if _, err = rolesvc.SetMenus(ctx, roleID, []string{deletedMenuID}, ""); gerror.Code(err).Code() != consts.CodeBadRequest.Code() || !strings.Contains(err.Error(), "菜单不存在") {
+		t.Fatalf("已删菜单应 400 菜单不存在,得到 %v", err)
+	}
+	// 合法子菜单自动补全父菜单
+	count, err := rolesvc.SetMenus(ctx, roleID, []string{childMenuID}, "")
+	if err != nil || count != 2 {
+		t.Fatalf("授权子菜单应补全父菜单: count=%d err=%v", count, err)
+	}
+	granted, err := rolesvc.MenuIDs(ctx, roleID)
+	if err != nil || !contains(granted, childMenuID) || !contains(granted, parentMenuID) {
+		t.Fatalf("授权应含父子菜单: %v %v", granted, err)
+	}
+	// 环状父链不崩溃
+	if _, err = rolesvc.SetMenus(ctx, roleID, []string{cycleMenuA}, ""); err != nil {
+		t.Fatalf("环状父链授权不应失败: %v", err)
+	}
+	granted, err = rolesvc.MenuIDs(ctx, roleID)
+	if err != nil || !contains(granted, cycleMenuA) || !contains(granted, cycleMenuB) {
+		t.Fatalf("环状父链应被记录且不重复: %v %v", granted, err)
+	}
+
+	// 系统管理员角色保护:改名/停用/删除/改菜单授权都拒绝
+	adminCols := dao.SysRole.Columns()
+	record, err := dao.SysRole.Ctx(ctx).Where(adminCols.Name, "系统管理员").WhereNull(adminCols.DeletedAt).One()
+	if err != nil || record.IsEmpty() {
+		t.Fatalf("读取管理员角色: %v", err)
+	}
+	var adminRole entity.SysRole
+	if err = record.Struct(&adminRole); err != nil {
+		t.Fatalf("解析管理员角色: %v", err)
+	}
+	originalSort := adminRole.Sort
+	originalRemark := adminRole.Remark
+	originalStatus := adminRole.Status
+	t.Cleanup(func() {
+		_, _ = dao.SysRole.Ctx(ctx).Where(adminCols.Id, adminRole.Id).Data(do.SysRole{
+			Sort: originalSort, Remark: originalRemark, Status: originalStatus,
+		}).Update()
+	})
+
+	if _, err = rolesvc.Update(ctx, adminRole.Id, "改名管理员"+suffix, nil, true, nil, ""); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+		t.Fatalf("管理员角色改名应 400,得到 %v", err)
+	}
+	if _, err = rolesvc.Update(ctx, adminRole.Id, adminRole.Name, nil, false, nil, ""); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+		t.Fatalf("管理员角色停用应 400,得到 %v", err)
+	}
+	if _, err = rolesvc.Update(ctx, adminRole.Id, adminRole.Name, nil, true, nil, ""); err != nil {
+		// 角色本身已启用时保持启用不应报错
+		t.Fatalf("管理员角色保持启用不应失败: %v", err)
+	}
+	newSort := originalSort + 7
+	remark := "管理员排序备注" + suffix
+	updatedAdmin, err := rolesvc.Update(ctx, adminRole.Id, adminRole.Name, &newSort, true, &remark, "")
+	if err != nil || updatedAdmin.Sort != newSort || updatedAdmin.Remark != remark {
+		t.Fatalf("管理员角色允许改排序/备注: %+v %v", updatedAdmin, err)
+	}
+	if _, err = rolesvc.Remove(ctx, []string{adminRole.Id}, ""); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+		t.Fatalf("删除管理员角色应 400,得到 %v", err)
+	}
+	if _, err = rolesvc.SetMenus(ctx, adminRole.Id, []string{childMenuID}, ""); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+		t.Fatalf("编辑管理员角色菜单授权应 400,得到 %v", err)
+	}
+	// 管理员的菜单授权未被改动
+	adminMenus, err := rolesvc.MenuIDs(ctx, adminRole.Id)
+	if err != nil || contains(adminMenus, childMenuID) {
+		t.Fatalf("管理员角色授权不应被写入: %v %v", adminMenus, err)
+	}
+
+	// 清理 g/p 临时环境同时验证事务回滚后角色仍存活
+	exists, err := g.DB().GetValue(ctx, "SELECT COUNT(*) FROM sys_role WHERE id = ? AND deleted_at IS NULL", roleID)
+	if err != nil || exists.Int() != 1 {
+		t.Fatalf("临时角色应仍存活: %v %v", exists, err)
+	}
 }

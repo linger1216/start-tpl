@@ -97,7 +97,11 @@ func Update(ctx context.Context, id, name string, sortValue *int, status bool, r
 	if name == "" {
 		return nil, gerror.NewCode(consts.CodeBadRequest, "角色名不能为空")
 	}
-	if _, err := getRoleIncludingDeleted(ctx, id); err != nil {
+	existing, err := getRoleIncludingDeleted(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := assertAdminRoleUpdateAllowed(ctx, id, existing, name, status); err != nil {
 		return nil, err
 	}
 	if err := assertRoleNameFree(ctx, name, id); err != nil {
@@ -125,6 +129,12 @@ func Remove(ctx context.Context, roleIDs []string, actorID string) (int, error) 
 	// 固定加锁顺序,降低并发删除时的死锁概率。
 	roleIDs = dedupeStrings(roleIDs)
 	sort.Strings(roleIDs)
+	// 系统管理员角色是权限旁路入口,不允许删除(包括已停用状态)。
+	for _, roleID := range roleIDs {
+		if err := assertAdminRoleRemovable(ctx, roleID); err != nil {
+			return 0, err
+		}
+	}
 	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
 		// 逐项处理角色标识。
 		for _, roleID := range roleIDs {
@@ -297,8 +307,15 @@ func SetMenus(ctx context.Context, roleID string, menuIDs []string, actorID stri
 	if _, err := getRoleIncludingDeleted(ctx, roleID); err != nil {
 		return 0, err
 	}
+	if err := assertAdminRoleMenusEditable(ctx, roleID); err != nil {
+		return 0, err
+	}
+	requested := dedupeStrings(menuIDs)
+	if err := assertMenusAlive(ctx, requested); err != nil {
+		return 0, err
+	}
 	// 父菜单通常用于导航分组。勾选子菜单时补齐祖先，避免已有页面但看不到入口。
-	completed, err := menuIDsWithAncestors(ctx, menuIDs)
+	completed, err := menuIDsWithAncestors(ctx, requested)
 	if err != nil {
 		return 0, err
 	}
@@ -472,6 +489,7 @@ func removeRolePoliciesTx(ctx context.Context, tx gdb.TX, roleID string) error {
 }
 
 // menuIDsWithAncestors 沿 ParentId 向上补齐菜单，seen 也防止异常环形关系反复遍历。
+// 父链断开到已删/不存在的节点时停止，避免把失效菜单写进授权。
 func menuIDsWithAncestors(ctx context.Context, menuIDs []string) ([]string, error) {
 	cols := dao.SysMenu.Columns()
 	records, err := dao.SysMenu.Ctx(ctx).WhereNull(cols.DeletedAt).Fields(cols.Id, cols.ParentId).All()
@@ -489,12 +507,68 @@ func menuIDsWithAncestors(ctx context.Context, menuIDs []string) ([]string, erro
 	for _, id := range menuIDs {
 		cursor := id
 		for cursor != "" && !seen[cursor] {
+			parent, alive := parentOf[cursor]
+			if !alive {
+				break
+			}
 			seen[cursor] = true
 			out = append(out, cursor)
-			cursor = parentOf[cursor]
+			cursor = parent
 		}
 	}
 	return out, nil
+}
+
+// assertMenusAlive 校验请求授权的菜单 id 都是未删除的真实菜单。
+func assertMenusAlive(ctx context.Context, menuIDs []string) error {
+	if len(menuIDs) == 0 {
+		return nil
+	}
+	cols := dao.SysMenu.Columns()
+	count, err := dao.SysMenu.Ctx(ctx).
+		WhereIn(cols.Id, menuIDs).
+		WhereNull(cols.DeletedAt).
+		Count()
+	if err != nil {
+		return err
+	}
+	if count != len(menuIDs) {
+		return gerror.NewCode(consts.CodeBadRequest, "菜单不存在")
+	}
+	return nil
+}
+
+// assertAdminRoleUpdateAllowed 保护系统管理员角色不被改名或停用。
+func assertAdminRoleUpdateAllowed(ctx context.Context, roleID string, existing *entity.SysRole, name string, status bool) error {
+	isAdmin, err := permission.IsAdminRole(ctx, roleID)
+	if err != nil || !isAdmin {
+		return err
+	}
+	if name != existing.Name {
+		return gerror.NewCode(consts.CodeBadRequest, "不能修改系统管理员角色的名称")
+	}
+	if !status {
+		return gerror.NewCode(consts.CodeBadRequest, "不能停用系统管理员角色")
+	}
+	return nil
+}
+
+// assertAdminRoleRemovable 保护系统管理员角色不被删除。
+func assertAdminRoleRemovable(ctx context.Context, roleID string) error {
+	isAdmin, err := permission.IsAdminRole(ctx, roleID)
+	if err != nil || !isAdmin {
+		return err
+	}
+	return gerror.NewCode(consts.CodeBadRequest, "不能删除系统管理员角色")
+}
+
+// assertAdminRoleMenusEditable 保护系统管理员角色不被编辑菜单授权。
+func assertAdminRoleMenusEditable(ctx context.Context, roleID string) error {
+	isAdmin, err := permission.IsAdminRole(ctx, roleID)
+	if err != nil || !isAdmin {
+		return err
+	}
+	return gerror.NewCode(consts.CodeBadRequest, "不能修改系统管理员角色的菜单授权")
 }
 
 func roleWildcardMenuIDs(ctx context.Context, roleID string) ([]string, error) {
