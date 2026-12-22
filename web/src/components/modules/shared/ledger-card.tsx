@@ -60,8 +60,8 @@ export function LedgerCard<TRow extends TableRowData>({
 	const tone = navToneOf(pathname);
 
 	return (
-		<Card className="flex min-h-104 flex-1 flex-col gap-4">
-			<CardHeader className="flex-row items-center justify-between gap-3">
+		<Card className="flex min-h-104 flex-1 flex-col gap-3 border-0 bg-transparent shadow-none">
+			<CardHeader className="flex-row items-center justify-between gap-3 px-0 pt-0">
 				<h2 className="flex items-center gap-2 font-heading text-[15px] leading-snug font-semibold text-foreground">
 					<Icon className={`size-4 ${tone.fg}`} aria-hidden />
 					{title}
@@ -70,7 +70,7 @@ export function LedgerCard<TRow extends TableRowData>({
 					匹配 {count} 条
 				</Tag>
 			</CardHeader>
-			<CardContent className="flex min-h-0 flex-1 flex-col gap-3">
+			<CardContent className="flex min-h-0 flex-1 flex-col gap-3 px-0 pb-0">
 				{children}
 				<TableLoadingShell fill busy={busy} showSkeleton={showSkeleton} minHeight={240}>
 					<DataTable

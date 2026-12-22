@@ -16,6 +16,14 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as mainIndexRouteImport } from './routes/(main)/index'
 import { Route as mainGlobalEyeRouteImport } from './routes/(main)/global-eye'
 import { Route as mainNoticesRouteImport } from './routes/(main)/notices'
+import { Route as mainBiIndexRouteImport } from './routes/(main)/bi/index'
+import { Route as mainBiFiltersRouteImport } from './routes/(main)/bi/filters'
+import { Route as mainBiMappingsRouteImport } from './routes/(main)/bi/mappings'
+import { Route as mainBiMetricsRouteImport } from './routes/(main)/bi/metrics'
+import { Route as mainBiReportsRouteImport } from './routes/(main)/bi/reports'
+import { Route as mainBiSharesRouteImport } from './routes/(main)/bi/shares'
+import { Route as mainBiSheetsRouteImport } from './routes/(main)/bi/sheets'
+import { Route as mainBiSourcesRouteImport } from './routes/(main)/bi/sources'
 import { Route as mainDataSystemIndexRouteImport } from './routes/(main)/data-system/index'
 import { Route as mainDataSystemFlowRouteImport } from './routes/(main)/data-system/flow'
 import { Route as mainDataSystemMappingsRouteImport } from './routes/(main)/data-system/mappings'
@@ -42,6 +50,8 @@ import { Route as mainSettingsUsersRouteImport } from './routes/(main)/settings/
 import { Route as mainTaskCloseIndexRouteImport } from './routes/(main)/task-close/index'
 import { Route as mainTaskCloseReportTemplatesRouteImport } from './routes/(main)/task-close/report-templates'
 import { Route as mainTaskCloseWorkflowsRouteImport } from './routes/(main)/task-close/workflows'
+import { Route as mainBiReportsReportIdRouteImport } from './routes/(main)/bi/reports.$reportId'
+import { Route as mainBiSheetsSheetIdRouteImport } from './routes/(main)/bi/sheets.$sheetId'
 import { Route as mainDataSystemSubjectsIndexRouteImport } from './routes/(main)/data-system/subjects.index'
 import { Route as mainDataSystemSubjectsIdRouteImport } from './routes/(main)/data-system/subjects.$id'
 import { Route as mainTaskCloseTaskIdIndexRouteImport } from './routes/(main)/task-close/$taskId/index'
@@ -78,6 +88,46 @@ const mainGlobalEyeRoute = mainGlobalEyeRouteImport.update({
 const mainNoticesRoute = mainNoticesRouteImport.update({
   id: '/notices',
   path: '/notices',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainBiIndexRoute = mainBiIndexRouteImport.update({
+  id: '/bi/',
+  path: '/bi/',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainBiFiltersRoute = mainBiFiltersRouteImport.update({
+  id: '/bi/filters',
+  path: '/bi/filters',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainBiMappingsRoute = mainBiMappingsRouteImport.update({
+  id: '/bi/mappings',
+  path: '/bi/mappings',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainBiMetricsRoute = mainBiMetricsRouteImport.update({
+  id: '/bi/metrics',
+  path: '/bi/metrics',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainBiReportsRoute = mainBiReportsRouteImport.update({
+  id: '/bi/reports',
+  path: '/bi/reports',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainBiSharesRoute = mainBiSharesRouteImport.update({
+  id: '/bi/shares',
+  path: '/bi/shares',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainBiSheetsRoute = mainBiSheetsRouteImport.update({
+  id: '/bi/sheets',
+  path: '/bi/sheets',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainBiSourcesRoute = mainBiSourcesRouteImport.update({
+  id: '/bi/sources',
+  path: '/bi/sources',
   getParentRoute: () => mainRouteRoute,
 } as any)
 const mainDataSystemIndexRoute = mainDataSystemIndexRouteImport.update({
@@ -211,6 +261,16 @@ const mainTaskCloseWorkflowsRoute = mainTaskCloseWorkflowsRouteImport.update({
   path: '/task-close/workflows',
   getParentRoute: () => mainRouteRoute,
 } as any)
+const mainBiReportsReportIdRoute = mainBiReportsReportIdRouteImport.update({
+  id: '/$reportId',
+  path: '/$reportId',
+  getParentRoute: () => mainBiReportsRoute,
+} as any)
+const mainBiSheetsSheetIdRoute = mainBiSheetsSheetIdRouteImport.update({
+  id: '/$sheetId',
+  path: '/$sheetId',
+  getParentRoute: () => mainBiSheetsRoute,
+} as any)
 const mainDataSystemSubjectsIndexRoute =
   mainDataSystemSubjectsIndexRouteImport.update({
     id: '/data-system/subjects/',
@@ -237,6 +297,13 @@ export interface FileRoutesByFullPath {
   '/reset-password': typeof ResetPasswordRoute
   '/global-eye': typeof mainGlobalEyeRoute
   '/notices': typeof mainNoticesRoute
+  '/bi/filters': typeof mainBiFiltersRoute
+  '/bi/mappings': typeof mainBiMappingsRoute
+  '/bi/metrics': typeof mainBiMetricsRoute
+  '/bi/reports': typeof mainBiReportsRouteWithChildren
+  '/bi/shares': typeof mainBiSharesRoute
+  '/bi/sheets': typeof mainBiSheetsRouteWithChildren
+  '/bi/sources': typeof mainBiSourcesRoute
   '/data-system/flow': typeof mainDataSystemFlowRoute
   '/data-system/mappings': typeof mainDataSystemMappingsRoute
   '/data-system/operators': typeof mainDataSystemOperatorsRoute
@@ -260,9 +327,12 @@ export interface FileRoutesByFullPath {
   '/settings/users': typeof mainSettingsUsersRoute
   '/task-close/report-templates': typeof mainTaskCloseReportTemplatesRoute
   '/task-close/workflows': typeof mainTaskCloseWorkflowsRoute
+  '/bi/': typeof mainBiIndexRoute
   '/data-system/': typeof mainDataSystemIndexRoute
   '/settings/': typeof mainSettingsIndexRoute
   '/task-close/': typeof mainTaskCloseIndexRoute
+  '/bi/reports/$reportId': typeof mainBiReportsReportIdRoute
+  '/bi/sheets/$sheetId': typeof mainBiSheetsSheetIdRoute
   '/data-system/subjects/$id': typeof mainDataSystemSubjectsIdRoute
   '/data-system/subjects/': typeof mainDataSystemSubjectsIndexRoute
   '/task-close/$taskId/': typeof mainTaskCloseTaskIdIndexRoute
@@ -274,6 +344,13 @@ export interface FileRoutesByTo {
   '/global-eye': typeof mainGlobalEyeRoute
   '/notices': typeof mainNoticesRoute
   '/': typeof mainIndexRoute
+  '/bi/filters': typeof mainBiFiltersRoute
+  '/bi/mappings': typeof mainBiMappingsRoute
+  '/bi/metrics': typeof mainBiMetricsRoute
+  '/bi/reports': typeof mainBiReportsRouteWithChildren
+  '/bi/shares': typeof mainBiSharesRoute
+  '/bi/sheets': typeof mainBiSheetsRouteWithChildren
+  '/bi/sources': typeof mainBiSourcesRoute
   '/data-system/flow': typeof mainDataSystemFlowRoute
   '/data-system/mappings': typeof mainDataSystemMappingsRoute
   '/data-system/operators': typeof mainDataSystemOperatorsRoute
@@ -297,9 +374,12 @@ export interface FileRoutesByTo {
   '/settings/users': typeof mainSettingsUsersRoute
   '/task-close/report-templates': typeof mainTaskCloseReportTemplatesRoute
   '/task-close/workflows': typeof mainTaskCloseWorkflowsRoute
+  '/bi': typeof mainBiIndexRoute
   '/data-system': typeof mainDataSystemIndexRoute
   '/settings': typeof mainSettingsIndexRoute
   '/task-close': typeof mainTaskCloseIndexRoute
+  '/bi/reports/$reportId': typeof mainBiReportsReportIdRoute
+  '/bi/sheets/$sheetId': typeof mainBiSheetsSheetIdRoute
   '/data-system/subjects/$id': typeof mainDataSystemSubjectsIdRoute
   '/data-system/subjects': typeof mainDataSystemSubjectsIndexRoute
   '/task-close/$taskId': typeof mainTaskCloseTaskIdIndexRoute
@@ -313,6 +393,13 @@ export interface FileRoutesById {
   '/(main)/global-eye': typeof mainGlobalEyeRoute
   '/(main)/notices': typeof mainNoticesRoute
   '/(main)/': typeof mainIndexRoute
+  '/(main)/bi/filters': typeof mainBiFiltersRoute
+  '/(main)/bi/mappings': typeof mainBiMappingsRoute
+  '/(main)/bi/metrics': typeof mainBiMetricsRoute
+  '/(main)/bi/reports': typeof mainBiReportsRouteWithChildren
+  '/(main)/bi/shares': typeof mainBiSharesRoute
+  '/(main)/bi/sheets': typeof mainBiSheetsRouteWithChildren
+  '/(main)/bi/sources': typeof mainBiSourcesRoute
   '/(main)/data-system/flow': typeof mainDataSystemFlowRoute
   '/(main)/data-system/mappings': typeof mainDataSystemMappingsRoute
   '/(main)/data-system/operators': typeof mainDataSystemOperatorsRoute
@@ -336,9 +423,12 @@ export interface FileRoutesById {
   '/(main)/settings/users': typeof mainSettingsUsersRoute
   '/(main)/task-close/report-templates': typeof mainTaskCloseReportTemplatesRoute
   '/(main)/task-close/workflows': typeof mainTaskCloseWorkflowsRoute
+  '/(main)/bi/': typeof mainBiIndexRoute
   '/(main)/data-system/': typeof mainDataSystemIndexRoute
   '/(main)/settings/': typeof mainSettingsIndexRoute
   '/(main)/task-close/': typeof mainTaskCloseIndexRoute
+  '/(main)/bi/reports/$reportId': typeof mainBiReportsReportIdRoute
+  '/(main)/bi/sheets/$sheetId': typeof mainBiSheetsSheetIdRoute
   '/(main)/data-system/subjects/$id': typeof mainDataSystemSubjectsIdRoute
   '/(main)/data-system/subjects/': typeof mainDataSystemSubjectsIndexRoute
   '/(main)/task-close/$taskId/': typeof mainTaskCloseTaskIdIndexRoute
@@ -352,6 +442,13 @@ export interface FileRouteTypes {
     | '/reset-password'
     | '/global-eye'
     | '/notices'
+    | '/bi/filters'
+    | '/bi/mappings'
+    | '/bi/metrics'
+    | '/bi/reports'
+    | '/bi/shares'
+    | '/bi/sheets'
+    | '/bi/sources'
     | '/data-system/flow'
     | '/data-system/mappings'
     | '/data-system/operators'
@@ -375,9 +472,12 @@ export interface FileRouteTypes {
     | '/settings/users'
     | '/task-close/report-templates'
     | '/task-close/workflows'
+    | '/bi/'
     | '/data-system/'
     | '/settings/'
     | '/task-close/'
+    | '/bi/reports/$reportId'
+    | '/bi/sheets/$sheetId'
     | '/data-system/subjects/$id'
     | '/data-system/subjects/'
     | '/task-close/$taskId/'
@@ -389,6 +489,13 @@ export interface FileRouteTypes {
     | '/global-eye'
     | '/notices'
     | '/'
+    | '/bi/filters'
+    | '/bi/mappings'
+    | '/bi/metrics'
+    | '/bi/reports'
+    | '/bi/shares'
+    | '/bi/sheets'
+    | '/bi/sources'
     | '/data-system/flow'
     | '/data-system/mappings'
     | '/data-system/operators'
@@ -412,9 +519,12 @@ export interface FileRouteTypes {
     | '/settings/users'
     | '/task-close/report-templates'
     | '/task-close/workflows'
+    | '/bi'
     | '/data-system'
     | '/settings'
     | '/task-close'
+    | '/bi/reports/$reportId'
+    | '/bi/sheets/$sheetId'
     | '/data-system/subjects/$id'
     | '/data-system/subjects'
     | '/task-close/$taskId'
@@ -427,6 +537,13 @@ export interface FileRouteTypes {
     | '/(main)/global-eye'
     | '/(main)/notices'
     | '/(main)/'
+    | '/(main)/bi/filters'
+    | '/(main)/bi/mappings'
+    | '/(main)/bi/metrics'
+    | '/(main)/bi/reports'
+    | '/(main)/bi/shares'
+    | '/(main)/bi/sheets'
+    | '/(main)/bi/sources'
     | '/(main)/data-system/flow'
     | '/(main)/data-system/mappings'
     | '/(main)/data-system/operators'
@@ -450,9 +567,12 @@ export interface FileRouteTypes {
     | '/(main)/settings/users'
     | '/(main)/task-close/report-templates'
     | '/(main)/task-close/workflows'
+    | '/(main)/bi/'
     | '/(main)/data-system/'
     | '/(main)/settings/'
     | '/(main)/task-close/'
+    | '/(main)/bi/reports/$reportId'
+    | '/(main)/bi/sheets/$sheetId'
     | '/(main)/data-system/subjects/$id'
     | '/(main)/data-system/subjects/'
     | '/(main)/task-close/$taskId/'
@@ -514,6 +634,62 @@ declare module '@tanstack/react-router' {
       path: '/notices'
       fullPath: '/notices'
       preLoaderRoute: typeof mainNoticesRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/bi/': {
+      id: '/(main)/bi/'
+      path: '/bi'
+      fullPath: '/bi/'
+      preLoaderRoute: typeof mainBiIndexRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/bi/filters': {
+      id: '/(main)/bi/filters'
+      path: '/bi/filters'
+      fullPath: '/bi/filters'
+      preLoaderRoute: typeof mainBiFiltersRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/bi/mappings': {
+      id: '/(main)/bi/mappings'
+      path: '/bi/mappings'
+      fullPath: '/bi/mappings'
+      preLoaderRoute: typeof mainBiMappingsRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/bi/metrics': {
+      id: '/(main)/bi/metrics'
+      path: '/bi/metrics'
+      fullPath: '/bi/metrics'
+      preLoaderRoute: typeof mainBiMetricsRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/bi/reports': {
+      id: '/(main)/bi/reports'
+      path: '/bi/reports'
+      fullPath: '/bi/reports'
+      preLoaderRoute: typeof mainBiReportsRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/bi/shares': {
+      id: '/(main)/bi/shares'
+      path: '/bi/shares'
+      fullPath: '/bi/shares'
+      preLoaderRoute: typeof mainBiSharesRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/bi/sheets': {
+      id: '/(main)/bi/sheets'
+      path: '/bi/sheets'
+      fullPath: '/bi/sheets'
+      preLoaderRoute: typeof mainBiSheetsRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/bi/sources': {
+      id: '/(main)/bi/sources'
+      path: '/bi/sources'
+      fullPath: '/bi/sources'
+      preLoaderRoute: typeof mainBiSourcesRouteImport
       parentRoute: typeof mainRouteRoute
     }
     '/(main)/data-system/': {
@@ -698,6 +874,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof mainTaskCloseWorkflowsRouteImport
       parentRoute: typeof mainRouteRoute
     }
+    '/(main)/bi/reports/$reportId': {
+      id: '/(main)/bi/reports/$reportId'
+      path: '/$reportId'
+      fullPath: '/bi/reports/$reportId'
+      preLoaderRoute: typeof mainBiReportsReportIdRouteImport
+      parentRoute: typeof mainBiReportsRoute
+    }
+    '/(main)/bi/sheets/$sheetId': {
+      id: '/(main)/bi/sheets/$sheetId'
+      path: '/$sheetId'
+      fullPath: '/bi/sheets/$sheetId'
+      preLoaderRoute: typeof mainBiSheetsSheetIdRouteImport
+      parentRoute: typeof mainBiSheetsRoute
+    }
     '/(main)/data-system/subjects/': {
       id: '/(main)/data-system/subjects/'
       path: '/data-system/subjects'
@@ -722,10 +912,41 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface mainBiReportsRouteChildren {
+  mainBiReportsReportIdRoute: typeof mainBiReportsReportIdRoute
+}
+
+const mainBiReportsRouteChildren: mainBiReportsRouteChildren = {
+  mainBiReportsReportIdRoute: mainBiReportsReportIdRoute,
+}
+
+const mainBiReportsRouteWithChildren = mainBiReportsRoute._addFileChildren(
+  mainBiReportsRouteChildren,
+)
+
+interface mainBiSheetsRouteChildren {
+  mainBiSheetsSheetIdRoute: typeof mainBiSheetsSheetIdRoute
+}
+
+const mainBiSheetsRouteChildren: mainBiSheetsRouteChildren = {
+  mainBiSheetsSheetIdRoute: mainBiSheetsSheetIdRoute,
+}
+
+const mainBiSheetsRouteWithChildren = mainBiSheetsRoute._addFileChildren(
+  mainBiSheetsRouteChildren,
+)
+
 interface mainRouteRouteChildren {
   mainGlobalEyeRoute: typeof mainGlobalEyeRoute
   mainNoticesRoute: typeof mainNoticesRoute
   mainIndexRoute: typeof mainIndexRoute
+  mainBiFiltersRoute: typeof mainBiFiltersRoute
+  mainBiMappingsRoute: typeof mainBiMappingsRoute
+  mainBiMetricsRoute: typeof mainBiMetricsRoute
+  mainBiReportsRoute: typeof mainBiReportsRouteWithChildren
+  mainBiSharesRoute: typeof mainBiSharesRoute
+  mainBiSheetsRoute: typeof mainBiSheetsRouteWithChildren
+  mainBiSourcesRoute: typeof mainBiSourcesRoute
   mainDataSystemFlowRoute: typeof mainDataSystemFlowRoute
   mainDataSystemMappingsRoute: typeof mainDataSystemMappingsRoute
   mainDataSystemOperatorsRoute: typeof mainDataSystemOperatorsRoute
@@ -749,6 +970,7 @@ interface mainRouteRouteChildren {
   mainSettingsUsersRoute: typeof mainSettingsUsersRoute
   mainTaskCloseReportTemplatesRoute: typeof mainTaskCloseReportTemplatesRoute
   mainTaskCloseWorkflowsRoute: typeof mainTaskCloseWorkflowsRoute
+  mainBiIndexRoute: typeof mainBiIndexRoute
   mainDataSystemIndexRoute: typeof mainDataSystemIndexRoute
   mainSettingsIndexRoute: typeof mainSettingsIndexRoute
   mainTaskCloseIndexRoute: typeof mainTaskCloseIndexRoute
@@ -761,6 +983,13 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainGlobalEyeRoute: mainGlobalEyeRoute,
   mainNoticesRoute: mainNoticesRoute,
   mainIndexRoute: mainIndexRoute,
+  mainBiFiltersRoute: mainBiFiltersRoute,
+  mainBiMappingsRoute: mainBiMappingsRoute,
+  mainBiMetricsRoute: mainBiMetricsRoute,
+  mainBiReportsRoute: mainBiReportsRouteWithChildren,
+  mainBiSharesRoute: mainBiSharesRoute,
+  mainBiSheetsRoute: mainBiSheetsRouteWithChildren,
+  mainBiSourcesRoute: mainBiSourcesRoute,
   mainDataSystemFlowRoute: mainDataSystemFlowRoute,
   mainDataSystemMappingsRoute: mainDataSystemMappingsRoute,
   mainDataSystemOperatorsRoute: mainDataSystemOperatorsRoute,
@@ -784,6 +1013,7 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainSettingsUsersRoute: mainSettingsUsersRoute,
   mainTaskCloseReportTemplatesRoute: mainTaskCloseReportTemplatesRoute,
   mainTaskCloseWorkflowsRoute: mainTaskCloseWorkflowsRoute,
+  mainBiIndexRoute: mainBiIndexRoute,
   mainDataSystemIndexRoute: mainDataSystemIndexRoute,
   mainSettingsIndexRoute: mainSettingsIndexRoute,
   mainTaskCloseIndexRoute: mainTaskCloseIndexRoute,
