@@ -8,7 +8,6 @@ import (
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
 
-	"stacktpl/server/internal/library/dbtx"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/model/bi"
 )
@@ -78,6 +77,21 @@ func normalizeShareCandidates(actorID string, toUserIDs []string) []string {
 	return result
 }
 
+// normalizeShareRootIDs 去除空白与重复的分享根 ID,保留传入顺序。
+func normalizeShareRootIDs(rootIDs []string) []string {
+	result := make([]string, 0, len(rootIDs))
+	seen := map[string]bool{}
+	for _, id := range rootIDs {
+		id = strings.TrimSpace(id)
+		if id == "" || seen[id] {
+			continue
+		}
+		seen[id] = true
+		result = append(result, id)
+	}
+	return result
+}
+
 // canManageShare 判断调用方能否撤销某条分享:发起人或管理员。
 func canManageShare(actor Actor, fromUserID string) bool {
 	return actor.Admin || (actor.ID != "" && actor.ID == fromUserID)
@@ -108,7 +122,7 @@ func loadShareTarget(ctx context.Context, targetType, targetID string) (shareTar
 	if err != nil {
 		return shareTarget{}, err
 	}
-	record, err := g.DB().Model(kind.table).
+	record, err := resourceKindModel(ctx, kind).
 		WhereNull("deleted_at").
 		Where("status", 1).
 		Where("id", targetID).
@@ -128,15 +142,13 @@ func loadShareTarget(ctx context.Context, targetType, targetID string) (shareTar
 	}, nil
 }
 
-// loadActiveShareParent 读取启用且允许转发的父分享。
+// loadActiveShareParent 读取可转发的父分享;硬删关系表存在即活跃。
 func loadActiveShareParent(ctx context.Context, parentShareID, actorID string) (*shareParent, error) {
 	parentShareID = strings.TrimSpace(parentShareID)
 	if parentShareID == "" {
 		return nil, nil
 	}
-	record, err := g.DB().Model("bi_share").
-		WhereNull("deleted_at").
-		Where("status", 1).
+	record, err := g.DB().Model("bi_share").Ctx(ctx).
 		Where("id", parentShareID).
 		Where("to_user_id", actorID).
 		Fields("id", "to_user_id", "target_type", "target_id", "permission").
@@ -172,7 +184,7 @@ func loadUserBriefs(ctx context.Context, userIDs []string) (map[string]UserBrief
 	if len(unique) == 0 {
 		return result, nil
 	}
-	records, err := g.DB().Model("sys_user").
+	records, err := g.DB().Model("sys_user").Ctx(ctx).
 		WhereIn("id", unique).
 		Fields("id", "name", "email").
 		All()
@@ -206,7 +218,7 @@ func loadShareTargetNames(ctx context.Context, records gdb.Result) (map[string]s
 		if err != nil {
 			continue
 		}
-		targetRecords, queryErr := g.DB().Model(kind.table).
+		targetRecords, queryErr := resourceKindModel(ctx, kind).
 			WhereIn("id", ids).
 			Fields("id", "name").
 			All()
@@ -240,9 +252,7 @@ func shareRowsFromRecords(ctx context.Context, records gdb.Result) ([]Share, err
 		return nil, err
 	}
 	childCounts := map[string]int{}
-	childRecords, err := g.DB().Model("bi_share").
-		WhereNull("deleted_at").
-		Where("status", 1).
+	childRecords, err := g.DB().Model("bi_share").Ctx(ctx).
 		WhereIn("parent_share_id", shareIDs).
 		Fields("parent_share_id").
 		All()
@@ -251,6 +261,15 @@ func shareRowsFromRecords(ctx context.Context, records gdb.Result) ([]Share, err
 	}
 	for _, record := range childRecords {
 		childCounts[recordString(record, "parent_share_id")]++
+	}
+	userBrief := func(id string) *UserBrief {
+		if id == "" {
+			return nil
+		}
+		if brief, ok := users[id]; ok {
+			return &brief
+		}
+		return &UserBrief{ID: id}
 	}
 	items := make([]Share, 0, len(records))
 	for _, record := range records {
@@ -262,24 +281,10 @@ func shareRowsFromRecords(ctx context.Context, records gdb.Result) ([]Share, err
 			Permission:    recordString(record, "permission"),
 			ParentShareID: recordString(record, "parent_share_id"),
 			CreatedAt:     recordTime(record, "created_at"),
+			FromUser:      userBrief(recordString(record, "from_user_id")),
+			ToUser:        userBrief(recordString(record, "to_user_id")),
 		}
 		item.ChildCount = childCounts[item.ID]
-		if fromID := recordString(record, "from_user_id"); fromID != "" {
-			if brief, ok := users[fromID]; ok {
-				copied := brief
-				item.FromUser = &copied
-			} else {
-				item.FromUser = &UserBrief{ID: fromID}
-			}
-		}
-		if toID := recordString(record, "to_user_id"); toID != "" {
-			if brief, ok := users[toID]; ok {
-				copied := brief
-				item.ToUser = &copied
-			} else {
-				item.ToUser = &UserBrief{ID: toID}
-			}
-		}
 		items = append(items, item)
 	}
 	return items, nil
@@ -290,8 +295,7 @@ func loadSharesByIDs(ctx context.Context, idsValue []string) ([]Share, error) {
 	if len(idsValue) == 0 {
 		return []Share{}, nil
 	}
-	records, err := g.DB().Model("bi_share").
-		WhereNull("deleted_at").
+	records, err := g.DB().Model("bi_share").Ctx(ctx).
 		WhereIn("id", idsValue).
 		All()
 	if err != nil {
@@ -316,7 +320,7 @@ func ListShares(ctx context.Context, actor Actor, direction string) ([]Share, er
 	if direction == "" {
 		direction = "from"
 	}
-	model := g.DB().Model("bi_share").WhereNull("deleted_at").Where("status", 1)
+	model := g.DB().Model("bi_share").Ctx(ctx)
 	switch direction {
 	case "from":
 		model = model.Where("from_user_id", actor.ID)
@@ -332,7 +336,8 @@ func ListShares(ctx context.Context, actor Actor, direction string) ([]Share, er
 	return shareRowsFromRecords(ctx, records)
 }
 
-// CreateShares 批量创建分享:校验目标/权限,去重接收人,跳过已存在的有效分享。
+// CreateShares 批量创建分享:校验目标/权限,去重接收人,跳过已存在的分享。
+// 并发重复分享由 uk_bi_share_grant 唯一键兜底,INSERT IGNORE 保证幂等。
 func CreateShares(ctx context.Context, actor Actor, input ShareInput) ([]Share, error) {
 	targetType, err := normalizeShareTargetType(input.TargetType)
 	if err != nil {
@@ -365,9 +370,7 @@ func CreateShares(ctx context.Context, actor Actor, input ShareInput) ([]Share, 
 	if len(candidates) > 50 {
 		return nil, badRequestError("一次最多分享给 50 个用户")
 	}
-	existingRecords, err := g.DB().Model("bi_share").
-		WhereNull("deleted_at").
-		Where("status", 1).
+	existingRecords, err := g.DB().Model("bi_share").Ctx(ctx).
 		Where("from_user_id", actor.ID).
 		Where("target_type", targetType).
 		Where("target_id", targetID).
@@ -391,39 +394,36 @@ func CreateShares(ctx context.Context, actor Actor, input ShareInput) ([]Share, 
 		return []Share{}, nil
 	}
 
-	createdIDs := make([]string, 0, len(finalRecipients))
-	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-		now := gtime.Now()
-		for _, toUserID := range finalRecipients {
-			shareID := ids.New()
-			data := g.Map{
-				"id":              shareID,
-				"target_type":     targetType,
-				"target_id":       targetID,
-				"from_user_id":    actor.ID,
-				"to_user_id":      toUserID,
-				"permission":      permission,
-				"parent_share_id": nil,
-				"status":          1,
-				"created_at":      now,
-				"updated_at":      now,
-				"created_by":      actor.ID,
-				"updated_by":      actor.ID,
-			}
-			if parentShareID != "" {
-				data["parent_share_id"] = parentShareID
-			}
-			if _, insertErr := g.DB().Model("bi_share").TX(tx).Data(data).Insert(); insertErr != nil {
-				return insertErr
-			}
-			createdIDs = append(createdIDs, shareID)
-		}
-		return nil
-	})
-	if err != nil {
+	now := gtime.Now()
+	parentValue := any(nil)
+	if parentShareID != "" {
+		parentValue = parentShareID
+	}
+	shareIDs := make([]string, 0, len(finalRecipients))
+	rows := make([]g.Map, 0, len(finalRecipients))
+	for _, toUserID := range finalRecipients {
+		shareID := ids.New()
+		shareIDs = append(shareIDs, shareID)
+		rows = append(rows, g.Map{
+			"id":              shareID,
+			"target_type":     targetType,
+			"target_id":       targetID,
+			"from_user_id":    actor.ID,
+			"to_user_id":      toUserID,
+			"permission":      permission,
+			"parent_share_id": parentValue,
+			"status":          1,
+			"created_at":      now,
+			"updated_at":      now,
+			"created_by":      actor.ID,
+			"updated_by":      actor.ID,
+		})
+	}
+	// 唯一键冲突(含并发重复)由 INSERT IGNORE 忽略,按预生成 ID 回查只会命中实际插入的行。
+	if _, err = g.DB().Model("bi_share").Ctx(ctx).Data(rows).InsertIgnore(); err != nil {
 		return nil, err
 	}
-	created, err := loadSharesByIDs(ctx, createdIDs)
+	created, err := loadSharesByIDs(ctx, shareIDs)
 	if err != nil {
 		return nil, err
 	}
@@ -431,67 +431,45 @@ func CreateShares(ctx context.Context, actor Actor, input ShareInput) ([]Share, 
 	return created, nil
 }
 
-// revokeShareTree 事务内 BFS 把根分享及全部子链置为失效并软删。
-func revokeShareTree(ctx context.Context, rootIDs []string, actorID string) (int, error) {
-	revoked := make([]string, 0)
-	err := dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-		seen := map[string]bool{}
-		frontier := make([]string, 0)
-		for _, id := range rootIDs {
-			id = strings.TrimSpace(id)
-			if id != "" && !seen[id] {
-				seen[id] = true
-				revoked = append(revoked, id)
-				frontier = append(frontier, id)
-			}
-		}
-		for len(frontier) > 0 {
-			records, queryErr := g.DB().Model("bi_share").TX(tx).
-				WhereNull("deleted_at").
-				Where("status", 1).
-				WhereIn("parent_share_id", frontier).
-				Fields("id").
-				All()
-			if queryErr != nil {
-				return queryErr
-			}
-			next := make([]string, 0)
-			for _, record := range records {
-				id := recordString(record, "id")
-				if id == "" || seen[id] {
-					continue
-				}
-				seen[id] = true
-				revoked = append(revoked, id)
-				next = append(next, id)
-			}
-			frontier = next
-		}
-		if len(revoked) == 0 {
-			return nil
-		}
-		now := gtime.Now()
-		_, updateErr := g.DB().Model("bi_share").TX(tx).
-			WhereIn("id", revoked).
-			Data(g.Map{
-				"status":     0,
-				"deleted_at": now,
-				"updated_at": now,
-				"updated_by": actorID,
-			}).Update()
-		return updateErr
-	})
+// encodeShareTreeDeleteSQL 生成按根 ID 递归删除整棵分享树的参数化 SQL。
+func encodeShareTreeDeleteSQL(rootIDs []string) (string, []any) {
+	placeholders := make([]string, len(rootIDs))
+	args := make([]any, len(rootIDs))
+	for index, id := range rootIDs {
+		placeholders[index] = "?"
+		args[index] = id
+	}
+	sql := `WITH RECURSIVE share_tree (id) AS (
+	SELECT id FROM bi_share WHERE id IN (` + strings.Join(placeholders, ",") + `)
+	UNION
+	SELECT child.id FROM bi_share child
+	JOIN share_tree parent ON child.parent_share_id = parent.id
+)
+DELETE FROM bi_share WHERE id IN (SELECT id FROM share_tree)`
+	return sql, args
+}
+
+// revokeShareTree 用一条递归 CTE 硬删根分享及其全部后代,返回实际删除条数。
+func revokeShareTree(ctx context.Context, rootIDs []string) (int, error) {
+	rootIDs = normalizeShareRootIDs(rootIDs)
+	if len(rootIDs) == 0 {
+		return 0, nil
+	}
+	sql, args := encodeShareTreeDeleteSQL(rootIDs)
+	result, err := g.DB().Exec(ctx, sql, args...)
 	if err != nil {
 		return 0, err
 	}
-	return len(revoked), nil
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return int(affected), nil
 }
 
 // RevokeShare 撤销一条分享:仅发起人或管理员,连带失效其后代分享。
 func RevokeShare(ctx context.Context, actor Actor, id string) (int, error) {
-	record, err := g.DB().Model("bi_share").
-		WhereNull("deleted_at").
-		Where("status", 1).
+	record, err := g.DB().Model("bi_share").Ctx(ctx).
 		Where("id", id).
 		Fields("id", "from_user_id").
 		One()
@@ -504,7 +482,7 @@ func RevokeShare(ctx context.Context, actor Actor, id string) (int, error) {
 	if !canManageShare(actor, recordString(record, "from_user_id")) {
 		return 0, forbiddenError("只有分享发起人或管理员可以撤销分享")
 	}
-	return revokeShareTree(ctx, []string{id}, actor.ID)
+	return revokeShareTree(ctx, []string{id})
 }
 
 // RevokeShareGrant 按目标+接收人失效分享(含转发子链)。
@@ -522,9 +500,7 @@ func RevokeShareGrant(ctx context.Context, actor Actor, targetType, targetID, to
 	if target, targetErr := loadShareTarget(ctx, normalizedType, targetID); targetErr == nil {
 		canManageTarget = canManageResource(actor, target.OwnerID)
 	}
-	model := g.DB().Model("bi_share").
-		WhereNull("deleted_at").
-		Where("status", 1).
+	model := g.DB().Model("bi_share").Ctx(ctx).
 		Where("target_type", normalizedType).
 		Where("target_id", targetID).
 		Where("to_user_id", toUserID)
@@ -542,7 +518,7 @@ func RevokeShareGrant(ctx context.Context, actor Actor, targetType, targetID, to
 	for _, record := range records {
 		rootIDs = append(rootIDs, recordString(record, "id"))
 	}
-	return revokeShareTree(ctx, rootIDs, actor.ID)
+	return revokeShareTree(ctx, rootIDs)
 }
 
 // ListShareGrantees 返回目标资源的直接接收人列表;目标 owner 或管理员可读。
@@ -562,12 +538,10 @@ func ListShareGrantees(ctx context.Context, actor Actor, targetType, targetID st
 	if !canManageResource(actor, target.OwnerID) {
 		return nil, forbiddenError("只有资源所有者或管理员可以查看接收人")
 	}
-	records, err := g.DB().Model("bi_share").
-		WhereNull("deleted_at").
-		Where("status", 1).
+	records, err := g.DB().Model("bi_share").Ctx(ctx).
 		Where("target_type", normalizedType).
 		Where("target_id", targetID).
-		Where("(parent_share_id IS NULL OR parent_share_id = '')").
+		WhereNull("parent_share_id").
 		Where("to_user_id IS NOT NULL AND to_user_id <> ''").
 		OrderDesc("created_at").
 		OrderAsc("id").
@@ -602,19 +576,12 @@ func ListShareGrantees(ctx context.Context, actor Actor, targetType, targetID st
 	return items, nil
 }
 
-// invalidateTargetShares 失效某目标资源下的全部有效分享(资源删除时调用)。
-func invalidateTargetShares(ctx context.Context, targetType, targetID, actorID string) error {
-	now := gtime.Now()
-	_, err := g.DB().Model("bi_share").
-		WhereNull("deleted_at").
-		Where("status", 1).
+// invalidateTargetShares 硬删某目标资源下的全部分享(资源删除时调用)。
+func invalidateTargetShares(ctx context.Context, targetType, targetID string) error {
+	_, err := g.DB().Model("bi_share").Ctx(ctx).
 		Where("target_type", targetType).
 		Where("target_id", targetID).
-		Data(g.Map{
-			"status":     0,
-			"deleted_at": now,
-			"updated_at": now,
-			"updated_by": actorID,
-		}).Update()
+		Unscoped().
+		Delete()
 	return err
 }

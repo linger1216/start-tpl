@@ -8,6 +8,7 @@ import (
 // datasetDialect 抽象内置数据集查询所需的最小数据库方言能力。
 // 当前实现 MySQL 与 PostgreSQL;达梦等后续数据库通过新增实现接入。
 type datasetDialect interface {
+	EngineName() string
 	QuoteIdentifier(name string) string
 	Placeholder(index int) string
 	RawTextExpression(key string) (string, error)
@@ -107,6 +108,10 @@ func wrapMySQLJSONPath(path string) string {
 
 type mysqlDatasetDialect struct{}
 
+func (mysqlDatasetDialect) EngineName() string {
+	return SourceTypeMySQL
+}
+
 func (mysqlDatasetDialect) QuoteIdentifier(name string) string {
 	return quoteDatasetIdentifier(SourceTypeMySQL, name)
 }
@@ -147,6 +152,10 @@ func (mysqlDatasetDialect) LimitClause(limit int) string {
 }
 
 type postgresDatasetDialect struct{}
+
+func (postgresDatasetDialect) EngineName() string {
+	return SourceTypePostgreSQL
+}
 
 func (postgresDatasetDialect) QuoteIdentifier(name string) string {
 	return quoteDatasetIdentifier(SourceTypePostgreSQL, name)

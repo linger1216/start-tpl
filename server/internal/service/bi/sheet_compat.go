@@ -5,8 +5,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gogf/gf/v2/frame/g"
-
 	"stacktpl/server/internal/model/bi"
 )
 
@@ -55,26 +53,6 @@ func sheetColumnMetricID(column bi.SheetColumnConfig) string {
 		return strings.TrimSpace(data["id"])
 	}
 	return ""
-}
-
-// collectSheetColumnMetricIDs 递归收集列树中 metric 列引用的指标 ID(去重保序)。
-func collectSheetColumnMetricIDs(columns []bi.SheetColumnConfig) []string {
-	result := make([]string, 0)
-	seen := map[string]bool{}
-	var visit func(list []bi.SheetColumnConfig)
-	visit = func(list []bi.SheetColumnConfig) {
-		for _, column := range list {
-			if column.Mode == "metric" {
-				if id := sheetColumnMetricID(column); id != "" && !seen[id] {
-					seen[id] = true
-					result = append(result, id)
-				}
-			}
-			visit(column.Children)
-		}
-	}
-	visit(columns)
-	return result
 }
 
 // getCompatDisplayValues 取 metric 在某字段上的展示值集合:mapping target 优先,否则 raw。
@@ -138,55 +116,50 @@ func describeCompatMappingImpact(aMapped, bMapped bool, existingName, newName st
 	return ""
 }
 
-// checkMetricCompat 检查新指标能否加入已有报表列树(规则与归档 metric-compat 一致)。
-func checkMetricCompat(newMetric Metric, existingColumns []bi.SheetColumnConfig, metricsMap map[string]Metric, context CompatContext) bi.SheetCompatResult {
-	var existingMetric *Metric
-	for _, column := range existingColumns {
-		if column.Mode != "metric" {
-			continue
-		}
-		metricID := sheetColumnMetricID(column)
-		if metricID == "" {
-			continue
-		}
-		if candidate, ok := metricsMap[metricID]; ok {
-			copied := candidate
-			existingMetric = &copied
-			break
-		}
+// checkMetricCompatShape 只按指标定义判定分组形状是否兼容;decided 为 false 表示需继续比对值集合。
+func checkMetricCompatShape(newMetric, existingMetric Metric) (RowKeyGroup, RowKeyGroup, bi.SheetCompatResult, bool) {
+	existingRowKey, existingGrouped := getRowKeyGroup(existingMetric)
+	newRowKey, newGrouped := getRowKeyGroup(newMetric)
+	if existingGrouped && !newGrouped {
+		return RowKeyGroup{}, RowKeyGroup{}, bi.SheetCompatResult{OK: false, Reason: "标量指标不能与分组指标混合在同一表格中"}, true
 	}
+	if !existingGrouped && newGrouped {
+		return RowKeyGroup{}, RowKeyGroup{}, bi.SheetCompatResult{OK: false, Reason: "分组指标不能与标量指标混合在同一表格中"}, true
+	}
+	if !existingGrouped && !newGrouped {
+		return RowKeyGroup{}, RowKeyGroup{}, bi.SheetCompatResult{OK: true}, true
+	}
+	if existingRowKey.Field != newRowKey.Field && existingRowKey.GroupMappingID == "" && newRowKey.GroupMappingID == "" {
+		return existingRowKey, newRowKey, bi.SheetCompatResult{
+			OK:     false,
+			Reason: `分组字段 "` + existingRowKey.Field + `" 和 "` + newRowKey.Field + `" 都未配置映射, 值无法对齐`,
+		}, true
+	}
+	return existingRowKey, newRowKey, bi.SheetCompatResult{}, false
+}
+
+// checkMetricCompat 检查新指标能否加入已有报表列树(规则与归档 metric-compat 一致)。
+func checkMetricCompat(newMetric Metric, existingMetric *Metric, context CompatContext) bi.SheetCompatResult {
 	if existingMetric == nil {
 		return bi.SheetCompatResult{OK: true}
 	}
 
-	existingRowKey, existingGrouped := getRowKeyGroup(*existingMetric)
-	newRowKey, newGrouped := getRowKeyGroup(newMetric)
-	if existingGrouped && !newGrouped {
-		return bi.SheetCompatResult{OK: false, Reason: "标量指标不能与分组指标混合在同一表格中"}
-	}
-	if !existingGrouped && newGrouped {
-		return bi.SheetCompatResult{OK: false, Reason: "分组指标不能与标量指标混合在同一表格中"}
-	}
-	if !existingGrouped && !newGrouped {
-		return bi.SheetCompatResult{OK: true}
+	existingRowKey, newRowKey, result, decided := checkMetricCompatShape(newMetric, *existingMetric)
+	if decided {
+		return result
 	}
 
 	sameField := existingRowKey.Field == newRowKey.Field
 	aMapped := existingRowKey.GroupMappingID != ""
 	bMapped := newRowKey.GroupMappingID != ""
 
+	aValues, aOK := getCompatDisplayValues(*existingMetric, context, existingRowKey.Field)
+	bValues, bOK := getCompatDisplayValues(newMetric, context, newRowKey.Field)
+	if !aOK || !bOK {
+		return bi.SheetCompatResult{OK: true}
+	}
+
 	if !sameField {
-		if !aMapped && !bMapped {
-			return bi.SheetCompatResult{
-				OK:     false,
-				Reason: `分组字段 "` + existingRowKey.Field + `" 和 "` + newRowKey.Field + `" 都未配置映射, 值无法对齐`,
-			}
-		}
-		aValues, aOK := getCompatDisplayValues(*existingMetric, context, existingRowKey.Field)
-		bValues, bOK := getCompatDisplayValues(newMetric, context, newRowKey.Field)
-		if !aOK || !bOK {
-			return bi.SheetCompatResult{OK: true}
-		}
 		switch {
 		case aMapped && !bMapped:
 			if !compatSubsetOrEqual(bValues, aValues) {
@@ -212,11 +185,6 @@ func checkMetricCompat(newMetric Metric, existingColumns []bi.SheetColumnConfig,
 		}
 	}
 
-	aValues, aOK := getCompatDisplayValues(*existingMetric, context, existingRowKey.Field)
-	bValues, bOK := getCompatDisplayValues(newMetric, context, newRowKey.Field)
-	if !aOK || !bOK {
-		return bi.SheetCompatResult{OK: true}
-	}
 	missing := make([]string, 0)
 	for value := range bValues {
 		if !aValues[value] {
@@ -247,24 +215,45 @@ func checkMetricCompat(newMetric Metric, existingColumns []bi.SheetColumnConfig,
 	return bi.SheetCompatResult{OK: true}
 }
 
-// loadCompatMetrics 查询现有列引用指标与新指标定义,不可见/不存在跳过。
-func loadCompatMetrics(ctx context.Context, actor Actor, columns []bi.SheetColumnConfig, newMetric Metric) map[string]Metric {
-	metrics := map[string]Metric{newMetric.ID: newMetric}
-	for _, metricID := range collectSheetColumnMetricIDs(columns) {
-		if _, exists := metrics[metricID]; exists {
+// loadCompatExistingMetric 读取现有列树中第一个可用的 metric 指标定义;不可见/不存在跳过。
+func loadCompatExistingMetric(
+	ctx context.Context,
+	actor Actor,
+	columns []bi.SheetColumnConfig,
+	newMetric Metric,
+	getMetric func(context.Context, Actor, string) (Metric, error),
+) (Metric, bool) {
+	for _, column := range columns {
+		if column.Mode != "metric" {
 			continue
 		}
-		metric, err := GetMetric(ctx, actor, metricID)
+		metricID := sheetColumnMetricID(column)
+		if metricID == "" {
+			continue
+		}
+		if metricID == newMetric.ID {
+			return newMetric, true
+		}
+		metric, err := getMetric(ctx, actor, metricID)
 		if err != nil {
 			continue
 		}
-		metrics[metricID] = metric
+		return metric, true
+	}
+	return Metric{}, false
+}
+
+// collectCompatMetrics 返回兼容检查需要的指标:新指标与首个现有指标(去重)。
+func collectCompatMetrics(newMetric Metric, existingMetric *Metric) []Metric {
+	metrics := []Metric{newMetric}
+	if existingMetric != nil && existingMetric.ID != newMetric.ID {
+		metrics = append(metrics, *existingMetric)
 	}
 	return metrics
 }
 
 // loadCompatMappingTargets 读取相关分组映射的 target 去重集合。
-func loadCompatMappingTargets(ctx context.Context, metrics map[string]Metric) (map[string][]string, error) {
+func loadCompatMappingTargets(ctx context.Context, metrics []Metric) (map[string][]string, error) {
 	mappingIDs := make([]string, 0)
 	seen := map[string]bool{}
 	for _, metric := range metrics {
@@ -280,7 +269,7 @@ func loadCompatMappingTargets(ctx context.Context, metrics map[string]Metric) (m
 	if len(mappingIDs) == 0 {
 		return targets, nil
 	}
-	records, err := g.DB().Model("bi_group_mapping").
+	records, err := resourceKindModel(ctx, groupMappingKind).
 		WhereNull("deleted_at").
 		WhereIn("id", mappingIDs).
 		Fields("id", "config_json").
@@ -308,15 +297,25 @@ func loadCompatMappingTargets(ctx context.Context, metrics map[string]Metric) (m
 	return targets, nil
 }
 
-// loadCompatRawValues 现查每个分组指标的 row key distinct 值;失败跳过不阻塞。
-func loadCompatRawValues(ctx context.Context, actor Actor, metrics map[string]Metric) map[string]map[string][]string {
+// loadCompatRawValues 现查必要分组指标的 row key distinct 值;失败跳过不阻塞。
+func loadCompatRawValues(
+	ctx context.Context,
+	actor Actor,
+	metrics []Metric,
+	queryMetric func(context.Context, Actor, string, MetricView) (bi.PreviewResult, error),
+) map[string]map[string][]string {
 	raw := map[string]map[string][]string{}
-	for id, metric := range metrics {
+	seenMetric := map[string]bool{}
+	for _, metric := range metrics {
+		if seenMetric[metric.ID] {
+			continue
+		}
+		seenMetric[metric.ID] = true
 		rowKey := getRowKeyField(metric)
 		if rowKey == "" {
 			continue
 		}
-		result, err := QueryMetric(ctx, actor, id, MetricView{})
+		result, err := queryMetric(ctx, actor, metric.ID, MetricView{})
 		if err != nil {
 			continue
 		}
@@ -331,7 +330,7 @@ func loadCompatRawValues(ctx context.Context, actor Actor, metrics map[string]Me
 			seen[value] = true
 			values = append(values, value)
 		}
-		raw[id] = map[string][]string{rowKey: values}
+		raw[metric.ID] = map[string][]string{rowKey: values}
 	}
 	return raw
 }
@@ -347,7 +346,7 @@ func CheckSheetCompat(ctx context.Context, actor Actor, sheetID, newMetricID str
 	if newMetricID == "" {
 		return bi.SheetCompatResult{OK: true}, nil
 	}
-	record, err := g.DB().Model(sheetKind.table).
+	record, err := resourceKindModel(ctx, sheetKind).
 		WhereNull("deleted_at").
 		Where("id", sheetID).
 		Fields("id", "config_json").
@@ -366,13 +365,20 @@ func CheckSheetCompat(ctx context.Context, actor Actor, sheetID, newMetricID str
 	if err != nil {
 		return bi.SheetCompatResult{OK: true}, nil
 	}
-	metrics := loadCompatMetrics(ctx, actor, config.Columns, newMetric)
+	existingMetric, hasExisting := loadCompatExistingMetric(ctx, actor, config.Columns, newMetric, GetMetric)
+	if !hasExisting {
+		return bi.SheetCompatResult{OK: true}, nil
+	}
+	if _, _, result, decided := checkMetricCompatShape(newMetric, existingMetric); decided {
+		return result, nil
+	}
+	metrics := collectCompatMetrics(newMetric, &existingMetric)
 	mappingTargets, err := loadCompatMappingTargets(ctx, metrics)
 	if err != nil {
 		return bi.SheetCompatResult{}, err
 	}
-	rawValues := loadCompatRawValues(ctx, actor, metrics)
-	return checkMetricCompat(newMetric, config.Columns, metrics, CompatContext{
+	rawValues := loadCompatRawValues(ctx, actor, metrics, QueryMetric)
+	return checkMetricCompat(newMetric, &existingMetric, CompatContext{
 		MappingTargets:    mappingTargets,
 		RawValuesByMetric: rawValues,
 	}), nil

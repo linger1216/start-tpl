@@ -249,8 +249,13 @@ func TestValidateMetricConfig(t *testing.T) {
 	}
 	invalid := valid
 	invalid.Aggregation = nil
-	if err := validateMetricConfig(invalid); err == nil {
+	if err := validateMetricConfig(invalid); err == nil || !strings.Contains(err.Error(), "只支持一个主聚合") {
 		t.Fatal("缺少聚合应报错")
+	}
+	invalid = valid
+	invalid.Aggregation = []bi.Aggregation{{Type: "SUM", Field: "amount"}, {Type: "COUNT"}}
+	if err := validateMetricConfig(invalid); err == nil || !strings.Contains(err.Error(), "只支持一个主聚合") {
+		t.Fatal("多聚合应报错")
 	}
 	invalid = valid
 	invalid.Aggregation = []bi.Aggregation{{Type: "SUM"}}

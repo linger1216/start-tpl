@@ -40,13 +40,7 @@ func assertSelectOnly(sqlText string) error {
 }
 
 func normalizeSourceType(value string) string {
-	normalized := strings.ToLower(strings.TrimSpace(value))
-	switch normalized {
-	case bi.SourceTypeMySQL, bi.SourceTypePostgreSQL, bi.SourceTypeInternalRaw, bi.SourceTypeInternalSubject:
-		return normalized
-	default:
-		return normalized
-	}
+	return strings.ToLower(strings.TrimSpace(value))
 }
 
 func normalizeDataSourceConnection(connection bi.Connection) bi.Connection {

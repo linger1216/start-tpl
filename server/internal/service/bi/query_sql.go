@@ -238,10 +238,7 @@ type sqlArgumentBuilder struct {
 
 func (b *sqlArgumentBuilder) add(value any) string {
 	b.args = append(b.args, value)
-	if b.dialect == bi.SourceTypePostgreSQL {
-		return "$" + strconv.Itoa(len(b.args))
-	}
-	return "?"
+	return datasetPlaceholder(b.dialect, len(b.args))
 }
 
 func (b *sqlArgumentBuilder) resolveConditionField(field, operator string) (string, error) {
@@ -315,24 +312,27 @@ func (b *sqlArgumentBuilder) buildConditionSQL(node *bi.ConditionNode) (string, 
 	}
 }
 
-// buildAggregationExpression 生成聚合表达式(含引用后的字段)。
-func buildAggregationExpression(dialect string, aggregation bi.Aggregation) (string, error) {
+// aggregationFieldResolver 把字段名解析为聚合可用的 SQL 表达式;numeric 表示 SUM/AVG/MAX/MIN 需要数值语义。
+type aggregationFieldResolver func(field string, numeric bool) (string, error)
+
+// buildAggregationSQL 统一聚合类型/字段校验与表达式生成。
+func buildAggregationSQL(aggregation bi.Aggregation, resolve aggregationFieldResolver) (string, error) {
 	kind := strings.ToUpper(strings.TrimSpace(aggregation.Type))
 	switch kind {
 	case bi.AggregationCount:
-		if strings.TrimSpace(aggregation.Field) != "" {
-			field, err := quoteMetricField(dialect, aggregation.Field)
-			if err != nil {
-				return "", err
-			}
-			return "COUNT(" + field + ")", nil
+		if strings.TrimSpace(aggregation.Field) == "" {
+			return "COUNT(*)", nil
 		}
-		return "COUNT(*)", nil
+		field, err := resolve(aggregation.Field, false)
+		if err != nil {
+			return "", err
+		}
+		return "COUNT(" + field + ")", nil
 	case bi.AggregationSum, bi.AggregationAvg, bi.AggregationMax, bi.AggregationMin:
 		if strings.TrimSpace(aggregation.Field) == "" {
 			return "", badRequestError(kind + " 聚合必须配置字段")
 		}
-		field, err := quoteMetricField(dialect, aggregation.Field)
+		field, err := resolve(aggregation.Field, true)
 		if err != nil {
 			return "", err
 		}
@@ -340,6 +340,13 @@ func buildAggregationExpression(dialect string, aggregation bi.Aggregation) (str
 	default:
 		return "", badRequestError("不支持的聚合类型: " + aggregation.Type)
 	}
+}
+
+// buildAggregationExpression 生成外部数据源聚合表达式(含引用后的字段)。
+func buildAggregationExpression(dialect string, aggregation bi.Aggregation) (string, error) {
+	return buildAggregationSQL(aggregation, func(field string, _ bool) (string, error) {
+		return quoteMetricField(dialect, field)
+	})
 }
 
 // metricFieldAccessor 按数据源类型解析分组/时间/筛选/聚合字段表达式。

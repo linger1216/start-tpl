@@ -1,6 +1,7 @@
 package bi
 
 import (
+	"strings"
 	"testing"
 
 	"stacktpl/server/internal/model/bi"
@@ -39,6 +40,26 @@ func TestNormalizeShareCandidates(t *testing.T) {
 	}
 }
 
+func TestNormalizeShareRootIDs(t *testing.T) {
+	got := normalizeShareRootIDs([]string{" r1 ", "", "r2", "r1", "  ", "r3"})
+	if len(got) != 3 || got[0] != "r1" || got[1] != "r2" || got[2] != "r3" {
+		t.Fatalf("根 ID 应去空去重并保留顺序: %v", got)
+	}
+}
+
+func TestEncodeShareTreeDeleteSQL(t *testing.T) {
+	sql, args := encodeShareTreeDeleteSQL([]string{"root-one", "root-two"})
+	if !strings.Contains(sql, "WITH RECURSIVE") || !strings.Contains(sql, "DELETE FROM bi_share") {
+		t.Fatalf("删除 SQL 应使用递归 CTE: %s", sql)
+	}
+	if strings.Count(sql, "?") != 2 || len(args) != 2 || args[0] != "root-one" || args[1] != "root-two" {
+		t.Fatalf("根 ID 应通过占位符参数传递: sql=%s args=%v", sql, args)
+	}
+	if strings.Contains(sql, "root-one") || strings.Contains(sql, "root-two") {
+		t.Fatalf("SQL 不应拼接根 ID: %s", sql)
+	}
+}
+
 func TestCanManageShare(t *testing.T) {
 	if !canManageShare(Actor{ID: "u1", Admin: true}, "u2") {
 		t.Fatal("管理员应可管理任何分享")
@@ -48,6 +69,19 @@ func TestCanManageShare(t *testing.T) {
 	}
 	if canManageShare(Actor{ID: "u1"}, "u2") {
 		t.Fatal("非发起人不应可撤销")
+	}
+}
+
+func TestShareTargetKindAndInvalidInputs(t *testing.T) {
+	kind, label, err := shareTargetKind(bi.TargetTypeSheet)
+	if err != nil || kind.table != "bi_resource" || kind.kind != "sheet" || label != "报表" {
+		t.Fatalf("SHEET 目标描述不符: kind=%+v label=%q err=%v", kind, label, err)
+	}
+	if _, _, err = shareTargetKind("UNKNOWN"); err == nil {
+		t.Fatal("未知目标类型应报错")
+	}
+	if got := normalizeShareCandidates("", []string{"  ", "", "u1", "u1"}); len(got) != 1 || got[0] != "u1" {
+		t.Fatalf("空分享人时仍应去空去重: %v", got)
 	}
 }
 

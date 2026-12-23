@@ -10,6 +10,9 @@ func TestDatasetDialectForSupportedEngines(t *testing.T) {
 	if err != nil {
 		t.Fatalf("mysql 方言应可用: %v", err)
 	}
+	if got := mysqlDialect.EngineName(); got != SourceTypeMySQL {
+		t.Fatalf("MySQL 引擎名不符: %q", got)
+	}
 	if got := mysqlDialect.QuoteIdentifier("a`b"); got != "`a``b`" {
 		t.Fatalf("MySQL 标识符引用不符: %q", got)
 	}
@@ -19,6 +22,15 @@ func TestDatasetDialectForSupportedEngines(t *testing.T) {
 	pgDialect, err := datasetDialectFor("PostgreSQL")
 	if err != nil {
 		t.Fatalf("postgresql 方言应可用: %v", err)
+	}
+	if got := pgDialect.EngineName(); got != SourceTypePostgreSQL {
+		t.Fatalf("PostgreSQL 引擎名不符: %q", got)
+	}
+	for _, alias := range []string{"postgres", "pgsql"} {
+		aliasDialect, aliasErr := datasetDialectFor(alias)
+		if aliasErr != nil || aliasDialect.EngineName() != SourceTypePostgreSQL {
+			t.Fatalf("别名 %q 应归一到 PostgreSQL: %v", alias, aliasErr)
+		}
 	}
 	if got := pgDialect.QuoteIdentifier(`a"b`); got != `"a""b"` {
 		t.Fatalf("PG 标识符引用不符: %q", got)

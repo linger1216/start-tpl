@@ -13,6 +13,15 @@ import (
 	"stacktpl/server/internal/consts"
 )
 
+// internalDatasetDialect 按应用主库配置解析内置数据集方言。
+func internalDatasetDialect() (datasetDialect, error) {
+	engine := ""
+	if config := g.DB().GetConfig(); config != nil {
+		engine = config.Type
+	}
+	return datasetDialectFor(engine)
+}
+
 // PageBounds 把请求页码收敛到服务端分页范围。
 func PageBounds(page, size int) (int, int) {
 	if size <= 0 {
@@ -127,7 +136,7 @@ func userNamesByIDs(ctx context.Context, ids []string) (map[string]string, error
 	if len(unique) == 0 {
 		return result, nil
 	}
-	records, err := g.DB().Model("sys_user").
+	records, err := g.DB().Model("sys_user").Ctx(ctx).
 		WhereIn("id", unique).
 		Fields("id", "name").
 		All()
@@ -140,10 +149,10 @@ func userNamesByIDs(ctx context.Context, ids []string) (map[string]string, error
 	return result, nil
 }
 
-// softDeleteResource 软删一行:写 deleted_at 与 updated_at。
-func softDeleteResource(ctx context.Context, table, id, actorID string) (int, error) {
+// softDeleteResource 软删一行:写 deleted_at 与 updated_at,按资源 kind 收敛范围。
+func softDeleteResource(ctx context.Context, kind resourceKind, id, actorID string) (int, error) {
 	now := gtime.Now()
-	result, err := g.DB().Model(table).
+	result, err := resourceKindModel(ctx, kind).
 		Where("id", id).
 		WhereNull("deleted_at").
 		Data(g.Map{

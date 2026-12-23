@@ -6,9 +6,7 @@ import (
 
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/frame/g"
-	"github.com/gogf/gf/v2/os/gtime"
 
-	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/model/bi"
 )
 
@@ -29,15 +27,7 @@ var sheetTotalVariantOrder = []string{
 
 func decodeSheetRecord(record gdb.Record) (Sheet, error) {
 	item := Sheet{
-		ID:          recordString(record, "id"),
-		Name:        recordString(record, "name"),
-		Description: recordString(record, "description"),
-		Share:       recordInt(record, "share"),
-		Status:      recordInt(record, "status"),
-		CreatedBy:   recordString(record, "created_by"),
-		UpdatedBy:   recordString(record, "updated_by"),
-		CreatedAt:   recordTime(record, "created_at"),
-		UpdatedAt:   recordTime(record, "updated_at"),
+		ResourceMeta: resourceMetaFromRecord(record),
 	}
 	if err := decodeJSONDocument(recordString(record, "config_json"), "报表配置", &item.Config); err != nil {
 		return Sheet{}, err
@@ -74,59 +64,16 @@ func validateSheetConfig(config bi.SheetConfig) error {
 
 // ListSheets 返回当前用户可见报表分页列表。
 func ListSheets(ctx context.Context, actor Actor, filter ListFilter) ([]Sheet, int, error) {
-	base := g.DB().Model(sheetKind.table).WhereNull("deleted_at")
-	model, err := applyResourceScope(ctx, base, sheetKind, actor, filter.Scope)
-	if err != nil {
-		return nil, 0, err
-	}
-	model = listFilterModel(model, filter)
-	total, err := model.Count()
-	if err != nil {
-		return nil, 0, err
-	}
-	page, size := PageBounds(filter.Page, filter.PageSize)
-	records, err := model.OrderDesc("created_at").OrderAsc("id").Page(page, size).All()
-	if err != nil {
-		return nil, 0, err
-	}
-	items := make([]Sheet, 0, len(records))
-	creatorIDs := make([]string, 0, len(records))
-	for _, record := range records {
-		item, decodeErr := decodeSheetRecord(record)
-		if decodeErr != nil {
-			return nil, 0, decodeErr
-		}
-		items = append(items, item)
-		creatorIDs = append(creatorIDs, item.CreatedBy)
-	}
-	names, err := userNamesByIDs(ctx, creatorIDs)
-	if err != nil {
-		return nil, 0, err
-	}
-	for index := range items {
-		items[index].CreatedByName = names[items[index].CreatedBy]
-		items[index].CanManage = canManageResource(actor, items[index].CreatedBy)
-	}
-	return items, total, nil
+	return listResourceItems(ctx, sheetKind, actor, filter, decodeSheetRecord, func(item *Sheet) *ResourceMeta {
+		return &item.ResourceMeta
+	})
 }
 
 // GetSheet 读取一条可见报表。
 func GetSheet(ctx context.Context, actor Actor, id string) (Sheet, error) {
-	record, err := visibleResourceRecord(ctx, sheetKind, actor, id, "报表")
-	if err != nil {
-		return Sheet{}, err
-	}
-	item, err := decodeSheetRecord(record)
-	if err != nil {
-		return Sheet{}, err
-	}
-	names, err := userNamesByIDs(ctx, []string{item.CreatedBy})
-	if err != nil {
-		return Sheet{}, err
-	}
-	item.CreatedByName = names[item.CreatedBy]
-	item.CanManage = canManageResource(actor, item.CreatedBy)
-	return item, nil
+	return getResourceItem(ctx, sheetKind, actor, id, "报表", decodeSheetRecord, func(item *Sheet) *ResourceMeta {
+		return &item.ResourceMeta
+	})
 }
 
 // CreateSheet 新建报表。
@@ -147,20 +94,14 @@ func CreateSheet(ctx context.Context, actor Actor, input SheetInput) (Sheet, err
 	if err != nil {
 		return Sheet{}, err
 	}
-	id := ids.New()
-	now := gtime.Now()
-	if _, err = g.DB().Model(sheetKind.table).Data(g.Map{
-		"id":          id,
+	id, err := insertResourceRow(ctx, sheetKind, actor, g.Map{
 		"name":        name,
 		"description": strings.TrimSpace(input.Description),
 		"config_json": document,
 		"share":       normalizeResourceShare(input.Share),
 		"status":      status,
-		"created_at":  now,
-		"updated_at":  now,
-		"created_by":  actor.ID,
-		"updated_by":  actor.ID,
-	}).Insert(); err != nil {
+	})
+	if err != nil {
 		return Sheet{}, err
 	}
 	return GetSheet(ctx, actor, id)
@@ -168,11 +109,8 @@ func CreateSheet(ctx context.Context, actor Actor, input SheetInput) (Sheet, err
 
 // UpdateSheet 更新报表。
 func UpdateSheet(ctx context.Context, actor Actor, id string, input SheetInput) (Sheet, error) {
-	record, err := visibleResourceRecord(ctx, sheetKind, actor, id, "报表")
+	previous, err := getManagedResource(ctx, sheetKind, actor, id, "报表", decodeSheetRecord)
 	if err != nil {
-		return Sheet{}, err
-	}
-	if err = requireResourceManager(actor, recordString(record, "created_by"), "报表"); err != nil {
 		return Sheet{}, err
 	}
 	name := strings.TrimSpace(input.Name)
@@ -183,7 +121,7 @@ func UpdateSheet(ctx context.Context, actor Actor, id string, input SheetInput) 
 	if err = validateSheetConfig(config); err != nil {
 		return Sheet{}, err
 	}
-	status, err := normalizeResourceStatus(resolveResourceStatus(input.Status, recordInt(record, "status")))
+	status, err := normalizeResourceStatus(resolveResourceStatus(input.Status, previous.Status))
 	if err != nil {
 		return Sheet{}, err
 	}
@@ -191,18 +129,13 @@ func UpdateSheet(ctx context.Context, actor Actor, id string, input SheetInput) 
 	if err != nil {
 		return Sheet{}, err
 	}
-	if _, err = g.DB().Model(sheetKind.table).
-		Where("id", id).
-		WhereNull("deleted_at").
-		Data(g.Map{
-			"name":        name,
-			"description": strings.TrimSpace(input.Description),
-			"config_json": document,
-			"share":       normalizeResourceShare(input.Share),
-			"status":      status,
-			"updated_at":  gtime.Now(),
-			"updated_by":  actor.ID,
-		}).Update(); err != nil {
+	if err = updateResourceRow(ctx, sheetKind, actor, id, g.Map{
+		"name":        name,
+		"description": strings.TrimSpace(input.Description),
+		"config_json": document,
+		"share":       normalizeResourceShare(input.Share),
+		"status":      status,
+	}); err != nil {
 		return Sheet{}, err
 	}
 	return GetSheet(ctx, actor, id)
@@ -210,24 +143,9 @@ func UpdateSheet(ctx context.Context, actor Actor, id string, input SheetInput) 
 
 // RemoveSheet 软删报表,并连带失效关联分享。
 func RemoveSheet(ctx context.Context, actor Actor, id string) error {
-	record, err := visibleResourceRecord(ctx, sheetKind, actor, id, "报表")
-	if err != nil {
-		return err
-	}
-	if err = requireResourceManager(actor, recordString(record, "created_by"), "报表"); err != nil {
-		return err
-	}
-	if err = invalidateTargetShares(ctx, bi.TargetTypeSheet, id, actor.ID); err != nil {
-		return err
-	}
-	removed, err := softDeleteResource(ctx, sheetKind.table, id, actor.ID)
-	if err != nil {
-		return err
-	}
-	if removed == 0 {
-		return notFoundError("报表")
-	}
-	return nil
+	return removeManagedResource(ctx, sheetKind, actor, id, "报表", func() error {
+		return invalidateTargetShares(ctx, bi.TargetTypeSheet, id)
+	})
 }
 
 // strategiesToTotalConfigs 把报表 total.strategies 转成合计策略列表,过滤 NONE。

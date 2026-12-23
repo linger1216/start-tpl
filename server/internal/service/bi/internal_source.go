@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/frame/g"
 
 	"stacktpl/server/internal/library/dbconn"
@@ -129,30 +130,20 @@ func referencedDatabaseConnection(config internalDataSourceConfig) (string, bi.C
 	return engine, connection, nil
 }
 
-func loadDataSourceConfigRecord(ctx context.Context, id string) (dataSourceConfigSnapshot, bool, error) {
-	record, err := g.DB().Model("data_source").
-		WhereNull("deleted_at").
-		Where("id", id).
-		Fields("id", "name", "source_type", "config_json").
-		One()
-	if err != nil {
-		return dataSourceConfigSnapshot{}, false, err
-	}
-	if record.IsEmpty() {
-		return dataSourceConfigSnapshot{}, false, nil
-	}
+func dataSourceConfigSnapshotFromRecord(record gdb.Record) dataSourceConfigSnapshot {
 	return dataSourceConfigSnapshot{
 		ID:         recordString(record, "id"),
 		Name:       recordString(record, "name"),
 		SourceType: recordString(record, "source_type"),
 		ConfigRaw:  recordString(record, "config_json"),
-	}, true, nil
+	}
 }
 
-func loadVisibleDataSourceConfigRecord(ctx context.Context, actor Actor, id string) (dataSourceConfigSnapshot, bool, error) {
-	model := g.DB().Model("data_source").WhereNull("deleted_at").Where("id", id)
-	if !actor.Admin {
-		model = model.Where("(created_by = ? OR share = 1)", actor.ID)
+// loadDataSourceSnapshot 读取数据系统数据源快照;visibleActor 非空时附加可见性过滤。
+func loadDataSourceSnapshot(ctx context.Context, id string, visibleActor *Actor) (dataSourceConfigSnapshot, bool, error) {
+	model := g.DB().Model("data_source").Ctx(ctx).WhereNull("deleted_at").Where("id", id)
+	if visibleActor != nil && !visibleActor.Admin {
+		model = model.Where("(created_by = ? OR share = 1)", visibleActor.ID)
 	}
 	record, err := model.Fields("id", "name", "source_type", "config_json").One()
 	if err != nil {
@@ -161,29 +152,40 @@ func loadVisibleDataSourceConfigRecord(ctx context.Context, actor Actor, id stri
 	if record.IsEmpty() {
 		return dataSourceConfigSnapshot{}, false, nil
 	}
-	return dataSourceConfigSnapshot{
-		ID:         recordString(record, "id"),
-		Name:       recordString(record, "name"),
-		SourceType: recordString(record, "source_type"),
-		ConfigRaw:  recordString(record, "config_json"),
-	}, true, nil
+	return dataSourceConfigSnapshotFromRecord(record), true, nil
+}
+
+func loadReferencedDataSourceSnapshot(ctx context.Context, refID string) (dataSourceConfigSnapshot, error) {
+	snapshot, found, err := loadDataSourceSnapshot(ctx, refID, nil)
+	if err != nil {
+		return dataSourceConfigSnapshot{}, err
+	}
+	if !found {
+		return dataSourceConfigSnapshot{}, notFoundError("引用的数据源")
+	}
+	return snapshot, nil
+}
+
+func decodeReferencedDataSourceConfig(snapshot dataSourceConfigSnapshot) (internalDataSourceConfig, error) {
+	config, err := decodeInternalDataSourceConfig(snapshot.ConfigRaw)
+	if err != nil {
+		return internalDataSourceConfig{}, badRequestError("引用的数据源配置格式无效")
+	}
+	return config, nil
 }
 
 // resolveReferencedDatabaseSource 实时解析引用数据系统 database 数据源的连接。
 func resolveReferencedDatabaseSource(ctx context.Context, item DataSource) (resolvedSource, error) {
-	snapshot, found, err := loadDataSourceConfigRecord(ctx, item.RefID)
+	snapshot, err := loadReferencedDataSourceSnapshot(ctx, item.RefID)
 	if err != nil {
 		return resolvedSource{}, err
-	}
-	if !found {
-		return resolvedSource{}, notFoundError("引用的数据源")
 	}
 	if snapshot.SourceType != "" && snapshot.SourceType != "database" {
 		return resolvedSource{}, badRequestError("引用的数据源不是数据库类型")
 	}
-	config, err := decodeInternalDataSourceConfig(snapshot.ConfigRaw)
+	config, err := decodeReferencedDataSourceConfig(snapshot)
 	if err != nil {
-		return resolvedSource{}, badRequestError("引用的数据源配置格式无效")
+		return resolvedSource{}, err
 	}
 	engine, connection, err := referencedDatabaseConnection(config)
 	if err != nil {
@@ -204,16 +206,13 @@ func resolveInternalRawSource(ctx context.Context, item DataSource) (resolvedSou
 	if refID == "" {
 		return resolvedSource{}, badRequestError("内置原始数据未指定引用数据源")
 	}
-	snapshot, found, err := loadDataSourceConfigRecord(ctx, refID)
+	snapshot, err := loadReferencedDataSourceSnapshot(ctx, refID)
 	if err != nil {
 		return resolvedSource{}, err
 	}
-	if !found {
-		return resolvedSource{}, notFoundError("引用的数据源")
-	}
-	config, err := decodeInternalDataSourceConfig(snapshot.ConfigRaw)
+	config, err := decodeReferencedDataSourceConfig(snapshot)
 	if err != nil {
-		return resolvedSource{}, badRequestError("引用的数据源配置格式无效")
+		return resolvedSource{}, err
 	}
 	fields := make([]resolvedField, 0, len(config.Fields))
 	for _, field := range config.Fields {
@@ -239,7 +238,7 @@ func resolveInternalSubjectSource(ctx context.Context, item DataSource) (resolve
 	if code == "" {
 		return resolvedSource{}, badRequestError("主体档案未指定引用主体类型")
 	}
-	record, err := g.DB().Model("data_subject_type").
+	record, err := g.DB().Model("data_subject_type").Ctx(ctx).
 		WhereNull("deleted_at").
 		Where("code", code).
 		Fields("code", "name", "fields_json").
@@ -304,7 +303,7 @@ func resolveDataSourceItem(ctx context.Context, item DataSource) (resolvedSource
 
 // loadResolvedDataSource 读取数据源并解析引用(内部查询用,不做可见性过滤)。
 func loadResolvedDataSource(ctx context.Context, id string) (resolvedSource, error) {
-	record, err := g.DB().Model(dataSourceKind.table).WhereNull("deleted_at").Where("id", id).One()
+	record, err := g.DB().Model(dataSourceKind.table).Ctx(ctx).WhereNull("deleted_at").Where("id", id).One()
 	if err != nil {
 		return resolvedSource{}, err
 	}
@@ -356,7 +355,7 @@ func attachDataSourceRefNames(ctx context.Context, items []DataSource) error {
 	}
 	sourceSnapshots := map[string]dataSourceConfigSnapshot{}
 	if len(sourceIDs) > 0 {
-		records, err := g.DB().Model("data_source").
+		records, err := g.DB().Model("data_source").Ctx(ctx).
 			WhereNull("deleted_at").
 			WhereIn("id", sourceIDs).
 			Fields("id", "name", "source_type", "config_json").
@@ -365,18 +364,13 @@ func attachDataSourceRefNames(ctx context.Context, items []DataSource) error {
 			return err
 		}
 		for _, record := range records {
-			snapshot := dataSourceConfigSnapshot{
-				ID:         recordString(record, "id"),
-				Name:       recordString(record, "name"),
-				SourceType: recordString(record, "source_type"),
-				ConfigRaw:  recordString(record, "config_json"),
-			}
+			snapshot := dataSourceConfigSnapshotFromRecord(record)
 			sourceSnapshots[snapshot.ID] = snapshot
 		}
 	}
 	subjectNames := map[string]string{}
 	if len(subjectCodes) > 0 {
-		records, err := g.DB().Model("data_subject_type").
+		records, err := g.DB().Model("data_subject_type").Ctx(ctx).
 			WhereNull("deleted_at").
 			WhereIn("code", subjectCodes).
 			Fields("code", "name").

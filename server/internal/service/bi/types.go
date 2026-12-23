@@ -27,14 +27,11 @@ type ListFilter struct {
 	Scope    string
 }
 
-// DataSource 是数据源的一行业务数据。
-type DataSource struct {
+// ResourceMeta 是各 BI 资源共有的标识、展示、共享与审计字段,嵌入到具体资源结构体。
+type ResourceMeta struct {
 	ID            string
 	Name          string
-	SourceType    string
-	RefID         string
-	RefName       string
-	Connection    bi.Connection
+	Description   string
 	Share         int
 	Status        int
 	CreatedBy     string
@@ -43,6 +40,15 @@ type DataSource struct {
 	UpdatedAt     *gtime.Time
 	CreatedByName string
 	CanManage     bool
+}
+
+// DataSource 是数据源的一行业务数据。
+type DataSource struct {
+	ResourceMeta
+	SourceType string
+	RefID      string
+	RefName    string
+	Connection bi.Connection
 }
 
 // DataSourceInput 是数据源创建/更新入参。
@@ -81,17 +87,8 @@ type ImportDataSourcesResult struct {
 
 // GroupMapping 是分组映射的一行业务数据。
 type GroupMapping struct {
-	ID            string
-	Name          string
-	Config        []bi.GroupMappingRow
-	Share         int
-	Status        int
-	CreatedBy     string
-	UpdatedBy     string
-	CreatedAt     *gtime.Time
-	UpdatedAt     *gtime.Time
-	CreatedByName string
-	CanManage     bool
+	ResourceMeta
+	Config []bi.GroupMappingRow
 }
 
 // GroupMappingInput 是分组映射创建/更新入参。
@@ -104,18 +101,8 @@ type GroupMappingInput struct {
 
 // Filter 是筛选条件的一行业务数据。
 type Filter struct {
-	ID            string
-	Name          string
-	Description   string
-	Config        bi.FilterConfig
-	Share         int
-	Status        int
-	CreatedBy     string
-	UpdatedBy     string
-	CreatedAt     *gtime.Time
-	UpdatedAt     *gtime.Time
-	CreatedByName string
-	CanManage     bool
+	ResourceMeta
+	Config bi.FilterConfig
 }
 
 // FilterInput 是筛选条件创建/更新入参。
@@ -129,18 +116,8 @@ type FilterInput struct {
 
 // Metric 是指标的一行业务数据。
 type Metric struct {
-	ID            string
-	Name          string
-	Description   string
-	Config        bi.MetricConfig
-	Share         int
-	Status        int
-	CreatedBy     string
-	UpdatedBy     string
-	CreatedAt     *gtime.Time
-	UpdatedAt     *gtime.Time
-	CreatedByName string
-	CanManage     bool
+	ResourceMeta
+	Config bi.MetricConfig
 }
 
 // MetricInput 是指标创建/更新入参。
@@ -162,18 +139,8 @@ type MetricView struct {
 
 // Sheet 是报表的一行业务数据。
 type Sheet struct {
-	ID            string
-	Name          string
-	Description   string
-	Config        bi.SheetConfig
-	Share         int
-	Status        int
-	CreatedBy     string
-	UpdatedBy     string
-	CreatedAt     *gtime.Time
-	UpdatedAt     *gtime.Time
-	CreatedByName string
-	CanManage     bool
+	ResourceMeta
+	Config bi.SheetConfig
 }
 
 // SheetInput 是报表创建/更新入参。
@@ -187,18 +154,8 @@ type SheetInput struct {
 
 // Report 是报告的一行业务数据。
 type Report struct {
-	ID            string
-	Name          string
-	Description   string
-	Config        bi.ReportConfig
-	Share         int
-	Status        int
-	CreatedBy     string
-	UpdatedBy     string
-	CreatedAt     *gtime.Time
-	UpdatedAt     *gtime.Time
-	CreatedByName string
-	CanManage     bool
+	ResourceMeta
+	Config bi.ReportConfig
 }
 
 // ReportInput 是报告创建/更新入参。

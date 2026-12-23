@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/gogf/gf/v2/errors/gerror"
-	"github.com/gogf/gf/v2/frame/g"
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/model/bi"
@@ -98,10 +97,10 @@ func listExternalFieldValues(ctx context.Context, resolved resolvedSource, table
 		castType = "TEXT"
 	}
 	textExpression := "CAST(" + quotedColumn + " AS " + castType + ")"
-	sqlText := fmt.Sprintf(
-		"SELECT %s AS %s, COUNT(*) AS %s\nFROM %s\nWHERE %s IS NOT NULL AND %s <> ''\nGROUP BY %s\nORDER BY COUNT(*) DESC\nLIMIT %d",
-		textExpression, fieldValuesValueAlias, fieldValuesCountAlias,
-		quotedTable, textExpression, textExpression, textExpression, limit+1,
+	sqlText := fieldValuesSQL(
+		textExpression, quotedTable,
+		textExpression+" IS NOT NULL AND "+textExpression+" <> ''",
+		limit,
 	)
 	executor, err := openSourceExecutor(dialect, resolved.Connection)
 	if err != nil {
@@ -121,7 +120,7 @@ func listInternalFieldValues(ctx context.Context, resolved resolvedSource, table
 	if err != nil {
 		return bi.FieldValuesResult{}, err
 	}
-	dialect, dialectName, err := internalDatasetDialect()
+	dialect, err := internalDatasetDialect()
 	if err != nil {
 		return bi.FieldValuesResult{}, err
 	}
@@ -142,38 +141,29 @@ func listInternalFieldValues(ctx context.Context, resolved resolvedSource, table
 	if err != nil {
 		return bi.FieldValuesResult{}, err
 	}
-	builder := &sqlArgumentBuilder{dialect: dialectName}
+	builder := &sqlArgumentBuilder{dialect: dialect.EngineName()}
 	conditions := schema.baseConditions(builder)
 	conditions = append(conditions, textExpression+" IS NOT NULL", textExpression+" <> ''")
-	sqlText := fmt.Sprintf(
-		"SELECT %s AS %s, COUNT(*) AS %s\nFROM %s AS main\nWHERE %s\nGROUP BY %s\nORDER BY COUNT(*) DESC\nLIMIT %d",
-		textExpression, fieldValuesValueAlias, fieldValuesCountAlias,
-		dialect.QuoteIdentifier(schema.tableName), strings.Join(conditions, " AND "),
-		textExpression, limit+1,
+	sqlText := fieldValuesSQL(
+		textExpression,
+		dialect.QuoteIdentifier(schema.tableName)+" AS main",
+		strings.Join(conditions, " AND "),
+		limit,
 	)
-	executor := &internalDatasetExecutor{engine: dialectName, dialect: dialect}
-	columns, rows, err := executor.queryRows(ctx, sqlText, builder.args)
+	columns, rows, err := queryInternalDatasetRows(ctx, sqlText, builder.args)
 	if err != nil {
 		return bi.FieldValuesResult{}, err
 	}
 	return fieldValuesFromQueryRows(columns, rows, limit), nil
 }
 
-// internalDatasetDialect 按应用主库配置解析内置数据集方言与引擎名。
-func internalDatasetDialect() (datasetDialect, string, error) {
-	engine := ""
-	if config := g.DB().GetConfig(); config != nil {
-		engine = config.Type
-	}
-	dialect, err := datasetDialectFor(engine)
-	if err != nil {
-		return nil, "", err
-	}
-	dialectName := SourceTypeMySQL
-	if _, isPostgres := dialect.(postgresDatasetDialect); isPostgres {
-		dialectName = SourceTypePostgreSQL
-	}
-	return dialect, dialectName, nil
+// fieldValuesSQL 组装字段值聚合查询,外部与内置数据集共用同一行结构。
+func fieldValuesSQL(textExpression, fromClause, whereClause string, limit int) string {
+	return fmt.Sprintf(
+		"SELECT %s AS %s, COUNT(*) AS %s\nFROM %s\nWHERE %s\nGROUP BY %s\nORDER BY COUNT(*) DESC\nLIMIT %d",
+		textExpression, fieldValuesValueAlias, fieldValuesCountAlias,
+		fromClause, whereClause, textExpression, limit+1,
+	)
 }
 
 // fieldValuesFromQueryRows 把查询行转成结果并按 limit 截断,空结果返回空数组。

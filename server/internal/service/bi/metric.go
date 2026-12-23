@@ -7,9 +7,7 @@ import (
 
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/frame/g"
-	"github.com/gogf/gf/v2/os/gtime"
 
-	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/model/bi"
 )
 
@@ -25,15 +23,7 @@ var supportedTotalStrategies = map[string]bool{
 
 func decodeMetricRecord(record gdb.Record) (Metric, error) {
 	item := Metric{
-		ID:          recordString(record, "id"),
-		Name:        recordString(record, "name"),
-		Description: recordString(record, "description"),
-		Share:       recordInt(record, "share"),
-		Status:      recordInt(record, "status"),
-		CreatedBy:   recordString(record, "created_by"),
-		UpdatedBy:   recordString(record, "updated_by"),
-		CreatedAt:   recordTime(record, "created_at"),
-		UpdatedAt:   recordTime(record, "updated_at"),
+		ResourceMeta: resourceMetaFromRecord(record),
 	}
 	if err := decodeJSONDocument(recordString(record, "config_json"), "指标配置", &item.Config); err != nil {
 		return Metric{}, err
@@ -48,6 +38,25 @@ func decodeMetricRecord(record gdb.Record) (Metric, error) {
 		item.Config.Filter.Joins = []bi.FilterJoin{}
 	}
 	return item, nil
+}
+
+// validateMetricAggregation 校验主聚合类型与字段;checkField 按数据源类型校验字段合法性。
+func validateMetricAggregation(aggregation bi.Aggregation, checkField func(field, label string) error) error {
+	kind := strings.ToUpper(strings.TrimSpace(aggregation.Type))
+	switch kind {
+	case bi.AggregationCount:
+		if strings.TrimSpace(aggregation.Field) != "" {
+			return checkField(aggregation.Field, "聚合字段")
+		}
+	case bi.AggregationSum, bi.AggregationAvg, bi.AggregationMax, bi.AggregationMin:
+		if strings.TrimSpace(aggregation.Field) == "" {
+			return badRequestError("主聚合必须配置字段")
+		}
+		return checkField(aggregation.Field, "聚合字段")
+	default:
+		return badRequestError("不支持的聚合类型: " + aggregation.Type)
+	}
+	return nil
 }
 
 // validateMetricConfig 校验指标配置的字段、聚合与合计策略。
@@ -75,28 +84,11 @@ func validateMetricConfig(config bi.MetricConfig) error {
 			return badRequestError("分组映射 ID 长度不能超过 36")
 		}
 	}
-	if len(config.Aggregation) == 0 {
-		return badRequestError("至少需要一个聚合配置")
+	if len(config.Aggregation) != 1 {
+		return badRequestError("指标只支持一个主聚合")
 	}
-	for index, aggregation := range config.Aggregation {
-		kind := strings.ToUpper(strings.TrimSpace(aggregation.Type))
-		switch kind {
-		case bi.AggregationCount:
-			if strings.TrimSpace(aggregation.Field) != "" {
-				if err := validateFieldIdentifier(aggregation.Field, "聚合字段"); err != nil {
-					return err
-				}
-			}
-		case bi.AggregationSum, bi.AggregationAvg, bi.AggregationMax, bi.AggregationMin:
-			if strings.TrimSpace(aggregation.Field) == "" {
-				return badRequestError("第 " + strconv.Itoa(index+1) + " 个聚合必须配置字段")
-			}
-			if err := validateFieldIdentifier(aggregation.Field, "聚合字段"); err != nil {
-				return err
-			}
-		default:
-			return badRequestError("不支持的聚合类型: " + aggregation.Type)
-		}
+	if err := validateMetricAggregation(config.Aggregation[0], validateFieldIdentifier); err != nil {
+		return err
 	}
 	if err := validateFilterJoins(config.Filter.Joins); err != nil {
 		return err
@@ -112,59 +104,16 @@ func validateMetricConfig(config bi.MetricConfig) error {
 
 // ListMetrics 返回当前用户可见指标分页列表,支持 scope 范围筛选。
 func ListMetrics(ctx context.Context, actor Actor, filter ListFilter) ([]Metric, int, error) {
-	base := g.DB().Model(metricKind.table).WhereNull("deleted_at")
-	model, err := applyResourceScope(ctx, base, metricKind, actor, filter.Scope)
-	if err != nil {
-		return nil, 0, err
-	}
-	model = listFilterModel(model, filter)
-	total, err := model.Count()
-	if err != nil {
-		return nil, 0, err
-	}
-	page, size := PageBounds(filter.Page, filter.PageSize)
-	records, err := model.OrderDesc("created_at").OrderAsc("id").Page(page, size).All()
-	if err != nil {
-		return nil, 0, err
-	}
-	items := make([]Metric, 0, len(records))
-	creatorIDs := make([]string, 0, len(records))
-	for _, record := range records {
-		item, decodeErr := decodeMetricRecord(record)
-		if decodeErr != nil {
-			return nil, 0, decodeErr
-		}
-		item.CanManage = canManageResource(actor, item.CreatedBy)
-		items = append(items, item)
-		creatorIDs = append(creatorIDs, item.CreatedBy)
-	}
-	names, err := userNamesByIDs(ctx, creatorIDs)
-	if err != nil {
-		return nil, 0, err
-	}
-	for index := range items {
-		items[index].CreatedByName = names[items[index].CreatedBy]
-	}
-	return items, total, nil
+	return listResourceItems(ctx, metricKind, actor, filter, decodeMetricRecord, func(item *Metric) *ResourceMeta {
+		return &item.ResourceMeta
+	})
 }
 
 // GetMetric 读取一条可见指标。
 func GetMetric(ctx context.Context, actor Actor, id string) (Metric, error) {
-	record, err := visibleResourceRecord(ctx, metricKind, actor, id, "指标")
-	if err != nil {
-		return Metric{}, err
-	}
-	item, err := decodeMetricRecord(record)
-	if err != nil {
-		return Metric{}, err
-	}
-	names, err := userNamesByIDs(ctx, []string{item.CreatedBy})
-	if err != nil {
-		return Metric{}, err
-	}
-	item.CreatedByName = names[item.CreatedBy]
-	item.CanManage = canManageResource(actor, item.CreatedBy)
-	return item, nil
+	return getResourceItem(ctx, metricKind, actor, id, "指标", decodeMetricRecord, func(item *Metric) *ResourceMeta {
+		return &item.ResourceMeta
+	})
 }
 
 // CreateMetric 新建指标。
@@ -184,20 +133,14 @@ func CreateMetric(ctx context.Context, actor Actor, input MetricInput) (Metric, 
 	if err != nil {
 		return Metric{}, err
 	}
-	id := ids.New()
-	now := gtime.Now()
-	if _, err = g.DB().Model(metricKind.table).Data(g.Map{
-		"id":          id,
+	id, err := insertResourceRow(ctx, metricKind, actor, g.Map{
 		"name":        name,
 		"description": strings.TrimSpace(input.Description),
 		"config_json": document,
 		"share":       normalizeResourceShare(input.Share),
 		"status":      status,
-		"created_at":  now,
-		"updated_at":  now,
-		"created_by":  actor.ID,
-		"updated_by":  actor.ID,
-	}).Insert(); err != nil {
+	})
+	if err != nil {
 		return Metric{}, err
 	}
 	return GetMetric(ctx, actor, id)
@@ -205,11 +148,8 @@ func CreateMetric(ctx context.Context, actor Actor, input MetricInput) (Metric, 
 
 // UpdateMetric 更新指标。
 func UpdateMetric(ctx context.Context, actor Actor, id string, input MetricInput) (Metric, error) {
-	record, err := visibleResourceRecord(ctx, metricKind, actor, id, "指标")
+	previous, err := getManagedResource(ctx, metricKind, actor, id, "指标", decodeMetricRecord)
 	if err != nil {
-		return Metric{}, err
-	}
-	if err = requireResourceManager(actor, recordString(record, "created_by"), "指标"); err != nil {
 		return Metric{}, err
 	}
 	name := strings.TrimSpace(input.Name)
@@ -219,7 +159,7 @@ func UpdateMetric(ctx context.Context, actor Actor, id string, input MetricInput
 	if err = validateMetricConfigForDataSource(ctx, input.Config); err != nil {
 		return Metric{}, err
 	}
-	status, err := normalizeResourceStatus(resolveResourceStatus(input.Status, recordInt(record, "status")))
+	status, err := normalizeResourceStatus(resolveResourceStatus(input.Status, previous.Status))
 	if err != nil {
 		return Metric{}, err
 	}
@@ -227,18 +167,13 @@ func UpdateMetric(ctx context.Context, actor Actor, id string, input MetricInput
 	if err != nil {
 		return Metric{}, err
 	}
-	if _, err = g.DB().Model(metricKind.table).
-		Where("id", id).
-		WhereNull("deleted_at").
-		Data(g.Map{
-			"name":        name,
-			"description": strings.TrimSpace(input.Description),
-			"config_json": document,
-			"share":       normalizeResourceShare(input.Share),
-			"status":      status,
-			"updated_at":  gtime.Now(),
-			"updated_by":  actor.ID,
-		}).Update(); err != nil {
+	if err = updateResourceRow(ctx, metricKind, actor, id, g.Map{
+		"name":        name,
+		"description": strings.TrimSpace(input.Description),
+		"config_json": document,
+		"share":       normalizeResourceShare(input.Share),
+		"status":      status,
+	}); err != nil {
 		return Metric{}, err
 	}
 	return GetMetric(ctx, actor, id)
@@ -246,21 +181,7 @@ func UpdateMetric(ctx context.Context, actor Actor, id string, input MetricInput
 
 // RemoveMetric 软删指标。
 func RemoveMetric(ctx context.Context, actor Actor, id string) error {
-	record, err := visibleResourceRecord(ctx, metricKind, actor, id, "指标")
-	if err != nil {
-		return err
-	}
-	if err = requireResourceManager(actor, recordString(record, "created_by"), "指标"); err != nil {
-		return err
-	}
-	removed, err := softDeleteResource(ctx, metricKind.table, id, actor.ID)
-	if err != nil {
-		return err
-	}
-	if removed == 0 {
-		return notFoundError("指标")
-	}
-	return nil
+	return removeManagedResource(ctx, metricKind, actor, id, "指标", nil)
 }
 
 // PreviewMetricConfig 直接执行传入的指标配置,用于编辑器实时预览(不落库)。
@@ -270,9 +191,6 @@ func PreviewMetricConfig(ctx context.Context, actor Actor, config bi.MetricConfi
 	}
 	resolved, err := loadVisibleResolvedDataSource(ctx, actor, config.DataSourceID)
 	if err != nil {
-		return bi.PreviewResult{}, err
-	}
-	if err = validateMetricConfigWithResolvedSource(config, resolved); err != nil {
 		return bi.PreviewResult{}, err
 	}
 	return executeMetricQueryWithResolvedSource(ctx, resolved, config, view)
@@ -292,13 +210,13 @@ func QueryMetric(ctx context.Context, actor Actor, metricID string, view MetricV
 	if err != nil {
 		return bi.PreviewResult{}, err
 	}
-	if err = validateMetricConfigWithResolvedSource(metric.Config, resolved); err != nil {
-		return bi.PreviewResult{}, err
-	}
 	return executeMetricQueryWithResolvedSource(ctx, resolved, metric.Config, view)
 }
 
 func executeMetricQueryWithResolvedSource(ctx context.Context, resolved resolvedSource, config bi.MetricConfig, view MetricView) (bi.PreviewResult, error) {
+	if err := validateMetricConfigWithResolvedSource(config, resolved); err != nil {
+		return bi.PreviewResult{}, err
+	}
 	if isInternalSourceType(resolved.SourceType) {
 		plan, err := buildInternalMetricQueryPlan(resolved)
 		if err != nil {
@@ -315,7 +233,6 @@ func executeMetricQueryWithResolvedSource(ctx context.Context, resolved resolved
 		dialect:   executor.dialect,
 		queryRows: executor.queryRows,
 		accessor:  externalMetricFieldAccessor{dialect: executor.dialect},
-		validate:  validateMetricConfig,
 	}
 	return executeMetricQuery(ctx, plan, config, view)
 }

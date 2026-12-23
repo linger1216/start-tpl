@@ -244,7 +244,7 @@ func TestInternalRawDatasetMetricQuery(t *testing.T) {
 		t.Fatalf("创建分组映射: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = g.DB().Model("bi_group_mapping").Where("id", mapping.ID).Unscoped().Delete()
+		_, _ = g.DB().Model("bi_resource").Where("id", mapping.ID).Unscoped().Delete()
 	})
 	mappingConfig := baseConfig
 	mappingConfig.Groups = []bi.MetricGroup{{Field: "小区", GroupMappingID: mapping.ID, ForceFill: true}}
@@ -290,7 +290,7 @@ func TestInternalRawDatasetMetricQuery(t *testing.T) {
 		t.Fatalf("创建内置原始指标: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = g.DB().Model("bi_metric").Where("id", created.ID).Unscoped().Delete()
+		_, _ = g.DB().Model("bi_resource").Where("id", created.ID).Unscoped().Delete()
 	})
 	queried, err := QueryMetric(ctx, actor, created.ID, MetricView{})
 	if err != nil {
@@ -443,7 +443,7 @@ func TestInternalSubjectDatasetMetricQuery(t *testing.T) {
 		t.Fatalf("创建内置主体指标: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = g.DB().Model("bi_metric").Where("id", created.ID).Unscoped().Delete()
+		_, _ = g.DB().Model("bi_resource").Where("id", created.ID).Unscoped().Delete()
 	})
 	queried, err := QueryMetric(ctx, actor, created.ID, MetricView{})
 	if err != nil {

@@ -13,12 +13,6 @@ import (
 	"stacktpl/server/internal/model/bi"
 )
 
-// internalSystemColumn 描述内置数据集虚拟表里的真实系统列。
-type internalSystemColumn struct {
-	name     string
-	typeName string
-}
-
 // internalDatasetField 是一次字段白名单解析的结果。
 type internalDatasetField struct {
 	system   bool
@@ -36,7 +30,7 @@ type internalDatasetSchema struct {
 	refID      string
 	dialect    datasetDialect
 	fields     map[string]resolvedField
-	system     map[string]internalSystemColumn
+	system     map[string]string // 系统列名(小写) -> 类型名
 }
 
 func newInternalDatasetSchema(resolved resolvedSource) (*internalDatasetSchema, error) {
@@ -45,7 +39,7 @@ func newInternalDatasetSchema(resolved resolvedSource) (*internalDatasetSchema, 
 		sourceType: sourceType,
 		refID:      strings.TrimSpace(resolved.RefID),
 		fields:     map[string]resolvedField{},
-		system:     map[string]internalSystemColumn{},
+		system:     map[string]string{},
 	}
 	switch sourceType {
 	case SourceTypeInternalRaw:
@@ -57,11 +51,11 @@ func newInternalDatasetSchema(resolved resolvedSource) (*internalDatasetSchema, 
 			return nil, badRequestError("内置原始数据集主表应为 " + virtualRawTableName + ": " + resolved.TableName)
 		}
 		schema.refColumn = "source_id"
-		schema.system["source_time"] = internalSystemColumn{name: "source_time", typeName: "date"}
-		schema.system["source_key"] = internalSystemColumn{name: "source_key", typeName: "text"}
-		schema.system["created_at"] = internalSystemColumn{name: "created_at", typeName: "date"}
-		schema.system["updated_at"] = internalSystemColumn{name: "updated_at", typeName: "date"}
-		schema.system["id"] = internalSystemColumn{name: "id", typeName: "text"}
+		schema.system["source_time"] = "date"
+		schema.system["source_key"] = "text"
+		schema.system["created_at"] = "date"
+		schema.system["updated_at"] = "date"
+		schema.system["id"] = "text"
 	case SourceTypeInternalSubject:
 		schema.tableName = strings.TrimSpace(resolved.TableName)
 		if schema.tableName == "" {
@@ -71,9 +65,9 @@ func newInternalDatasetSchema(resolved resolvedSource) (*internalDatasetSchema, 
 			return nil, badRequestError("内置主体数据集主表应为 " + virtualSubjectTable + ": " + resolved.TableName)
 		}
 		schema.refColumn = "subject_type"
-		schema.system["updated_at"] = internalSystemColumn{name: "updated_at", typeName: "date"}
-		schema.system["created_at"] = internalSystemColumn{name: "created_at", typeName: "date"}
-		schema.system["id"] = internalSystemColumn{name: "id", typeName: "text"}
+		schema.system["updated_at"] = "date"
+		schema.system["created_at"] = "date"
+		schema.system["id"] = "text"
 	default:
 		return nil, badRequestError("不是内置数据集数据源: " + resolved.SourceType)
 	}
@@ -110,17 +104,14 @@ func (s *internalDatasetSchema) lookupField(rawField string) (internalDatasetFie
 	if strings.Contains(field, ".") {
 		return internalDatasetField{}, badRequestError("内置数据集字段不能包含别名或路径: " + rawField)
 	}
-	if column, found := s.system[strings.ToLower(field)]; found {
-		return internalDatasetField{system: true, column: column.name, typeName: column.typeName}, nil
+	lowerField := strings.ToLower(field)
+	if typeName, found := s.system[lowerField]; found {
+		return internalDatasetField{system: true, column: lowerField, typeName: typeName}, nil
 	}
 	if businessField, found := s.fields[field]; found {
-		typeName := normalizeInternalFieldType(businessField.Type)
-		if s.sourceType == SourceTypeInternalRaw {
-			typeName = normalizeInternalFieldType(businessField.Type)
-		}
 		return internalDatasetField{
 			jsonKey:  businessField.Key,
-			typeName: typeName,
+			typeName: normalizeInternalFieldType(businessField.Type),
 		}, nil
 	}
 	return internalDatasetField{}, badRequestError("字段不存在或不允许查询: " + rawField)
@@ -175,77 +166,56 @@ func (s *internalDatasetSchema) baseConditions(builder *sqlArgumentBuilder) []st
 	}
 }
 
-// internalDatasetFieldAccessor 为 built-in 数据源提供字段表达式解析。
-type internalDatasetFieldAccessor struct {
-	schema *internalDatasetSchema
-}
-
-func (a internalDatasetFieldAccessor) aggregationExpression(aggregation bi.Aggregation) (string, error) {
-	kind := strings.ToUpper(strings.TrimSpace(aggregation.Type))
-	switch kind {
-	case bi.AggregationCount:
-		if strings.TrimSpace(aggregation.Field) == "" {
-			return "COUNT(*)", nil
-		}
-		field, err := a.schema.lookupField(aggregation.Field)
-		if err != nil {
-			return "", err
-		}
-		expression, err := a.schema.textExpression(field)
-		if err != nil {
-			return "", err
-		}
-		return "COUNT(" + expression + ")", nil
-	case bi.AggregationSum, bi.AggregationAvg, bi.AggregationMax, bi.AggregationMin:
-		if strings.TrimSpace(aggregation.Field) == "" {
-			return "", badRequestError(kind + " 聚合必须配置字段")
-		}
-		field, err := a.schema.lookupField(aggregation.Field)
+// built-in 数据源由 internalDatasetSchema 自身实现 metricFieldAccessor 的字段表达式解析。
+func (s *internalDatasetSchema) aggregationExpression(aggregation bi.Aggregation) (string, error) {
+	return buildAggregationSQL(aggregation, func(fieldName string, numeric bool) (string, error) {
+		field, err := s.lookupField(fieldName)
 		if err != nil {
 			return "", err
 		}
 		if field.system {
-			return kind + "(" + a.schema.columnExpression(field.column) + ")", nil
+			return s.columnExpression(field.column), nil
 		}
-		textExpression, err := a.schema.textExpression(field)
+		expression, err := s.textExpression(field)
 		if err != nil {
 			return "", err
 		}
-		return kind + "(" + a.schema.dialect.NumericExpression(textExpression) + ")", nil
-	default:
-		return "", badRequestError("不支持的聚合类型: " + aggregation.Type)
-	}
+		if !numeric {
+			return expression, nil
+		}
+		return s.dialect.NumericExpression(expression), nil
+	})
 }
 
-func (a internalDatasetFieldAccessor) groupExpression(fieldName string) (string, error) {
-	field, err := a.schema.lookupField(fieldName)
+func (s *internalDatasetSchema) groupExpression(fieldName string) (string, error) {
+	field, err := s.lookupField(fieldName)
 	if err != nil {
 		return "", err
 	}
-	return a.schema.textExpression(field)
+	return s.textExpression(field)
 }
 
-func (a internalDatasetFieldAccessor) timeExpression(fieldName string) (string, error) {
-	field, err := a.schema.lookupField(fieldName)
+func (s *internalDatasetSchema) timeExpression(fieldName string) (string, error) {
+	field, err := s.lookupField(fieldName)
 	if err != nil {
 		return "", err
 	}
 	if field.system {
-		return a.schema.columnExpression(field.column), nil
+		return s.columnExpression(field.column), nil
 	}
-	textExpression, err := a.schema.textExpression(field)
+	textExpression, err := s.textExpression(field)
 	if err != nil {
 		return "", err
 	}
-	return a.schema.dialect.DateTimeExpression(textExpression), nil
+	return s.dialect.DateTimeExpression(textExpression), nil
 }
 
-func (a internalDatasetFieldAccessor) conditionExpression(fieldName, operator string) (string, error) {
-	field, err := a.schema.lookupField(fieldName)
+func (s *internalDatasetSchema) conditionExpression(fieldName, operator string) (string, error) {
+	field, err := s.lookupField(fieldName)
 	if err != nil {
 		return "", err
 	}
-	return a.schema.typedJSONExpression(field, operator)
+	return s.typedJSONExpression(field, operator)
 }
 
 // validateInternalMetricConfig 按内置数据集白名单校验指标配置。
@@ -274,28 +244,14 @@ func validateInternalMetricConfig(config bi.MetricConfig, schema *internalDatase
 			return badRequestError("分组映射 ID 长度不能超过 36")
 		}
 	}
-	if len(config.Aggregation) == 0 {
-		return badRequestError("至少需要一个聚合配置")
+	if len(config.Aggregation) != 1 {
+		return badRequestError("指标只支持一个主聚合")
 	}
-	for index, aggregation := range config.Aggregation {
-		kind := strings.ToUpper(strings.TrimSpace(aggregation.Type))
-		switch kind {
-		case bi.AggregationCount:
-			if strings.TrimSpace(aggregation.Field) != "" {
-				if _, err := schema.lookupField(aggregation.Field); err != nil {
-					return err
-				}
-			}
-		case bi.AggregationSum, bi.AggregationAvg, bi.AggregationMax, bi.AggregationMin:
-			if strings.TrimSpace(aggregation.Field) == "" {
-				return badRequestError("第 " + strconv.Itoa(index+1) + " 个聚合必须配置字段")
-			}
-			if _, err := schema.lookupField(aggregation.Field); err != nil {
-				return err
-			}
-		default:
-			return badRequestError("不支持的聚合类型: " + aggregation.Type)
-		}
+	if err := validateMetricAggregation(config.Aggregation[0], func(field, _ string) error {
+		_, lookupErr := schema.lookupField(field)
+		return lookupErr
+	}); err != nil {
+		return err
 	}
 	if len(config.Filter.Joins) > 0 {
 		return badRequestError("内置数据集不支持跨表关联")
@@ -371,13 +327,8 @@ func validateMetricConfigForDataSource(ctx context.Context, config bi.MetricConf
 	return validateMetricConfigWithResolvedSource(config, resolved)
 }
 
-// internalDatasetExecutor 在应用主库执行内置数据集查询。
-type internalDatasetExecutor struct {
-	engine  string
-	dialect datasetDialect
-}
-
-func (e *internalDatasetExecutor) queryRows(ctx context.Context, sqlText string, args []any) ([]string, [][]any, error) {
+// queryInternalDatasetRows 在应用主库执行内置数据集查询。
+func queryInternalDatasetRows(ctx context.Context, sqlText string, args []any) ([]string, [][]any, error) {
 	if err := assertSelectOnly(sqlText); err != nil {
 		return nil, nil, err
 	}
@@ -461,35 +412,21 @@ func metricRowsFromRecords(records gdb.Result) ([]string, [][]any) {
 
 // buildInternalMetricQueryPlan 构造内置数据集的查询计划并解析应用主库方言。
 func buildInternalMetricQueryPlan(resolved resolvedSource) (*metricQueryPlan, error) {
-	engine := ""
-	if config := g.DB().GetConfig(); config != nil {
-		engine = config.Type
-	}
-	dialect, err := datasetDialectFor(engine)
+	dialect, err := internalDatasetDialect()
 	if err != nil {
 		return nil, err
-	}
-	dialectName := SourceTypeMySQL
-	if _, isPostgres := dialect.(postgresDatasetDialect); isPostgres {
-		dialectName = SourceTypePostgreSQL
 	}
 	schema, err := newInternalDatasetSchema(resolved)
 	if err != nil {
 		return nil, err
 	}
 	schema.dialect = dialect
-	executor := &internalDatasetExecutor{engine: dialectName, dialect: dialect}
 	return &metricQueryPlan{
-		dialect:   dialectName,
-		tableName: schema.tableName,
-		queryRows: executor.queryRows,
-		accessor:  internalDatasetFieldAccessor{schema: schema},
-		baseConditions: func(builder *sqlArgumentBuilder) []string {
-			return schema.baseConditions(builder)
-		},
-		limitClause: dialect.LimitClause,
-		validate: func(config bi.MetricConfig) error {
-			return validateInternalMetricConfig(config, schema)
-		},
+		dialect:        dialect.EngineName(),
+		tableName:      schema.tableName,
+		queryRows:      queryInternalDatasetRows,
+		accessor:       schema,
+		baseConditions: schema.baseConditions,
+		limitClause:    dialect.LimitClause,
 	}, nil
 }

@@ -379,6 +379,36 @@ func TestInternalSourceImportableAndImport(t *testing.T) {
 	if !probeDatabase.OK {
 		t.Fatalf("引用数据库应探测成功: %+v", probeDatabase)
 	}
+	plainDatabase, err := CreateDataSource(ctx, owner, DataSourceInput{
+		Name:       "集成测试普通库-" + stamp,
+		SourceType: SourceTypeMySQL,
+		Connection: bi.Connection{
+			Host: dbConfig.Host, Port: dbConfig.Port, Database: dbConfig.Database,
+			Username: dbConfig.Username, Password: dbConfig.Password,
+		},
+	})
+	if err != nil {
+		t.Fatalf("创建普通数据库数据源: %v", err)
+	}
+	if probe := ProbeDataSource(ctx, owner, ProbeInput{
+		ID:         plainDatabase.ID,
+		SourceType: SourceTypeMySQL,
+		Connection: bi.Connection{
+			Host: dbConfig.Host, Port: dbConfig.Port, Database: dbConfig.Database, Username: dbConfig.Username,
+		},
+	}); !probe.OK {
+		t.Fatalf("密码留空应沿用已存密码: %+v", probe)
+	}
+	if probe := ProbeDataSource(ctx, owner, ProbeInput{
+		ID:         plainDatabase.ID,
+		SourceType: SourceTypeMySQL,
+		Connection: bi.Connection{
+			Host: dbConfig.Host, Port: dbConfig.Port, Database: dbConfig.Database,
+			Username: dbConfig.Username, Password: "wrong-" + stamp,
+		},
+	}); probe.OK {
+		t.Fatalf("显式输入密码应覆盖已存密码: %+v", probe)
+	}
 
 	rawSchema, err := SchemaDataSource(ctx, owner, updatedRaw.ID)
 	if err != nil {

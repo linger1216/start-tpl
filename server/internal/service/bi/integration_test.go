@@ -45,7 +45,7 @@ func TestGroupMappingCRUDRoundTrip(t *testing.T) {
 		t.Fatalf("创建分组映射: %v", err)
 	}
 	t.Cleanup(func() {
-		_, _ = g.DB().Model("bi_group_mapping").Where("id", created.ID).Unscoped().Delete()
+		_, _ = g.DB().Model("bi_resource").Where("id", created.ID).Unscoped().Delete()
 	})
 	if created.Name != name || len(created.Config) != 1 ||
 		created.Config[0].Source != "华东区" || created.Config[0].Target != "华东" {

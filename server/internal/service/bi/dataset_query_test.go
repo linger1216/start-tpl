@@ -67,7 +67,7 @@ func TestInternalDatasetFieldWhitelist(t *testing.T) {
 	if err != nil || !sourceTimeField.system || sourceTimeField.column != "source_time" {
 		t.Fatalf("系统列 source_time 应优先: %+v %v", sourceTimeField, err)
 	}
-	if groupExpr, err := (internalDatasetFieldAccessor{schema: schema}).groupExpression("id"); err != nil || groupExpr != "main.`id`" {
+	if groupExpr, err := (schema).groupExpression("id"); err != nil || groupExpr != "main.`id`" {
 		t.Fatalf("系统列分组表达式应直接使用列: %q %v", groupExpr, err)
 	}
 	for _, invalid := range []string{
@@ -85,7 +85,7 @@ func TestInternalDatasetFieldWhitelist(t *testing.T) {
 
 func TestInternalAggregationExpressionsCastJSONToNumeric(t *testing.T) {
 	mysqlDialect, _ := datasetDialectFor("mysql")
-	rawAccessor := internalDatasetFieldAccessor{schema: mustInternalSchema(t, sampleInternalRawResolved(), mysqlDialect)}
+	rawAccessor := mustInternalSchema(t, sampleInternalRawResolved(), mysqlDialect)
 	expression, err := rawAccessor.aggregationExpression(bi.Aggregation{Type: "SUM", Field: "销售额"})
 	if err != nil {
 		t.Fatal(err)
@@ -110,7 +110,7 @@ func TestInternalAggregationExpressionsCastJSONToNumeric(t *testing.T) {
 	}
 
 	pgDialect, _ := datasetDialectFor("postgresql")
-	subjectAccessor := internalDatasetFieldAccessor{schema: mustInternalSchema(t, sampleInternalSubjectResolved(), pgDialect)}
+	subjectAccessor := mustInternalSchema(t, sampleInternalSubjectResolved(), pgDialect)
 	pgAvg, err := subjectAccessor.aggregationExpression(bi.Aggregation{Type: "AVG", Field: "面积"})
 	if err != nil {
 		t.Fatal(err)
@@ -123,7 +123,7 @@ func TestInternalAggregationExpressionsCastJSONToNumeric(t *testing.T) {
 func TestBuildInternalRawMetricSQLMySQL(t *testing.T) {
 	dialect, _ := datasetDialectFor("mysql")
 	schema := mustInternalSchema(t, sampleInternalRawResolved(), dialect)
-	accessor := internalDatasetFieldAccessor{schema: schema}
+	accessor := schema
 	aggregation, err := accessor.aggregationExpression(bi.Aggregation{Type: "SUM", Field: "销售额"})
 	if err != nil {
 		t.Fatal(err)
@@ -214,7 +214,7 @@ func TestBuildInternalSubjectMetricSQLMySQLAndPostgres(t *testing.T) {
 	} {
 		dialect, _ := datasetDialectFor(testCase.engine)
 		schema := mustInternalSchema(t, sampleInternalSubjectResolved(), dialect)
-		accessor := internalDatasetFieldAccessor{schema: schema}
+		accessor := schema
 		aggregation, err := accessor.aggregationExpression(bi.Aggregation{Type: "AVG", Field: "面积"})
 		if err != nil {
 			t.Fatal(err)
@@ -300,6 +300,10 @@ func TestValidateInternalMetricConfig(t *testing.T) {
 		{"非法聚合", func(config *bi.MetricConfig) {
 			config.Aggregation = []bi.Aggregation{{Type: "MEDIAN", Field: "销售额"}}
 		}},
+		{"缺少聚合", func(config *bi.MetricConfig) { config.Aggregation = nil }},
+		{"多个聚合", func(config *bi.MetricConfig) {
+			config.Aggregation = []bi.Aggregation{{Type: "SUM", Field: "销售额"}, {Type: "COUNT"}}
+		}},
 	}
 	for _, testCase := range invalidCases {
 		config := valid
@@ -307,6 +311,11 @@ func TestValidateInternalMetricConfig(t *testing.T) {
 		if err := validateInternalMetricConfig(config, schema); err == nil {
 			t.Fatalf("%s 应报错", testCase.name)
 		}
+	}
+	multiAggregation := valid
+	multiAggregation.Aggregation = []bi.Aggregation{{Type: "SUM", Field: "销售额"}, {Type: "COUNT"}}
+	if err := validateInternalMetricConfig(multiAggregation, schema); err == nil || !strings.Contains(err.Error(), "只支持一个主聚合") {
+		t.Fatalf("多聚合应返回明确错误: %v", err)
 	}
 	joinsConfig := valid
 	joinsConfig.Filter.Joins = []bi.FilterJoin{{Type: "INNER JOIN", Table: "sys_user", Alias: "u", On: "main.id = u.id"}}

@@ -7,7 +7,7 @@
 
 - 主键 `id` varchar(36)（`ids.New()`）。
 - 归属人 = `created_by`；`share` 0/1 公开；`status` 0/1。
-- 可见范围：本人 / `share=1` / 收到有效 `bi_share`（`to_user_id = 当前用户` 且 `status=1`）/ 管理员。
+- 可见范围：本人 / `share=1` / 收到 `bi_share` 授权（`to_user_id = 当前用户` 且 `permission=ALLOW`；关系表硬删，无软删/停用行）/ 管理员。
 - 管理权：管理员或本人。列表/详情返回 `canManage`。
 - 时间字段 ISO 字符串：`createdAt` / `updatedAt`。
 - 列表返回 `{rows,total}`；分页可选 `page/pageSize/keyword`。
@@ -89,7 +89,7 @@
   "defaultTimeRange": {"startTime":"2026-01-01","endTime":"2026-01-31"}
 }
 ```
-聚合类型 `SUM|AVG|COUNT|MAX|MIN`（COUNT 无 field）。变体 `current|ly|lp|yoy|mom|share`；合计策略再加 `NONE`。
+聚合类型 `SUM|AVG|COUNT|MAX|MIN`（COUNT 无 field）。`aggregation` 字段为数组但**仅支持恰好一个主聚合**（数组长度必须为 1；0 条或多条都会被后端校验拒绝），查询引擎只使用该主聚合。变体 `current|ly|lp|yoy|mom|share`；合计策略再加 `NONE`。
 
 `PreviewResult`：
 ```json

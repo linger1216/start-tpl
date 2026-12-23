@@ -10,129 +10,120 @@ import (
 	"stacktpl/server/internal/model/bi"
 )
 
-// resourceKind 描述一张资源表的名称与对应分享目标类型。
+// shareGrantAllow 是 bi_share.permission 中唯一可放行可见性的取值。
+const shareGrantAllow = "ALLOW"
+
+// resourceKind 描述资源所在表、合并表 bi_resource 中的 kind 值与对应分享目标类型。
+// data_source 独立成表,table=bi_data_source 且 kind 为空;其余五种资源共享 bi_resource。
 type resourceKind struct {
 	table      string
+	kind       string
 	targetType string
 }
 
 var (
 	dataSourceKind   = resourceKind{table: "bi_data_source"}
-	groupMappingKind = resourceKind{table: "bi_group_mapping"}
-	filterKind       = resourceKind{table: "bi_filter"}
-	metricKind       = resourceKind{table: "bi_metric", targetType: bi.TargetTypeMetric}
-	sheetKind        = resourceKind{table: "bi_sheet", targetType: bi.TargetTypeSheet}
-	reportKind       = resourceKind{table: "bi_report", targetType: bi.TargetTypeReport}
+	groupMappingKind = resourceKind{table: "bi_resource", kind: "group_mapping"}
+	filterKind       = resourceKind{table: "bi_resource", kind: "filter"}
+	metricKind       = resourceKind{table: "bi_resource", kind: "metric", targetType: bi.TargetTypeMetric}
+	sheetKind        = resourceKind{table: "bi_resource", kind: "sheet", targetType: bi.TargetTypeSheet}
+	reportKind       = resourceKind{table: "bi_resource", kind: "report", targetType: bi.TargetTypeReport}
 )
 
-// visibleResourceCondition 生成可见性 SQL 条件与参数:
-// 管理员不过滤;普通用户可见本人创建、share=1 或收到有效分享的记录。
-func visibleResourceCondition(actor Actor, sharedTargetIDs []string) (string, []any) {
-	if actor.Admin {
-		return "", nil
+// resourceKindModel 返回按资源表与 kind 收敛的基础查询;data_source 无 kind 不追加条件。
+func resourceKindModel(ctx context.Context, kind resourceKind) *gdb.Model {
+	model := g.DB().Model(kind.table).Ctx(ctx)
+	if kind.kind != "" {
+		model = model.Where("kind", kind.kind)
 	}
-	condition := "(created_by = ? OR share = 1"
-	args := []any{actor.ID}
-	if len(sharedTargetIDs) > 0 {
-		placeholders := strings.TrimSuffix(strings.Repeat("?,", len(sharedTargetIDs)), ",")
-		condition += " OR id IN (" + placeholders + ")"
-		for _, id := range sharedTargetIDs {
-			args = append(args, id)
-		}
+	return model
+}
+
+// shareExistsCondition 生成 bi_share 关联存在性 SQL 片段与参数。
+// 无分享目标类型的资源(hash/owner/share 类)不参与分享可见性,固定返回 1 = 0。
+// bi_share 是硬删活跃关系表,无需 status/deleted_at 过滤。
+func shareExistsCondition(kind resourceKind, shareFilter string, filterArgs ...any) (string, []any) {
+	if kind.targetType == "" {
+		return "1 = 0", nil
+	}
+	condition := "EXISTS (SELECT 1 FROM bi_share WHERE bi_share.target_type = ?" +
+		" AND bi_share.target_id = " + kind.table + ".id"
+	args := make([]any, 0, len(filterArgs)+2)
+	args = append(args, kind.targetType)
+	if kind.kind != "" {
+		condition += " AND " + kind.table + ".kind = ?"
+		args = append(args, kind.kind)
+	}
+	if shareFilter != "" {
+		condition += " AND " + shareFilter
 	}
 	condition += ")"
+	args = append(args, filterArgs...)
 	return condition, args
 }
 
-// shareTargetIDs 查询 bi_share 中用户相关的目标 ID。
-// incoming=true 时查「分享给我」的有效授权;false 时查「我分享出去」的记录。
-func shareTargetIDs(ctx context.Context, targetType, userID string, incoming bool) ([]string, error) {
-	if targetType == "" || strings.TrimSpace(userID) == "" {
-		return nil, nil
+// visibleResourceCondition 生成当前调用方的资源可见性 SQL 条件与参数:
+// 管理员不过滤;普通用户可见本人创建、share=1 或收到有效 ALLOW 分享的记录。
+// 无 targetType 的资源只保留 owner/share 条件。
+func visibleResourceCondition(actor Actor, kind resourceKind) (string, []any) {
+	if actor.Admin {
+		return "", nil
 	}
-	model := g.DB().Model("bi_share").
-		WhereNull("deleted_at").
-		Where("status", 1).
-		Where("target_type", targetType)
-	if incoming {
-		model = model.Where("to_user_id", userID).Where("permission", "ALLOW")
-	} else {
-		model = model.Where("from_user_id", userID)
+	condition := "created_by = ? OR share = 1"
+	args := []any{actor.ID}
+	if kind.targetType != "" {
+		shared, sharedArgs := shareExistsCondition(
+			kind,
+			"bi_share.to_user_id = ? AND bi_share.permission = ?",
+			actor.ID, shareGrantAllow,
+		)
+		condition += " OR " + shared
+		args = append(args, sharedArgs...)
 	}
-	records, err := model.Fields("target_id").OrderAsc("created_at").All()
-	if err != nil {
-		return nil, err
-	}
-	ids := make([]string, 0, len(records))
-	seen := map[string]bool{}
-	for _, record := range records {
-		id := recordString(record, "target_id")
-		if id == "" || seen[id] {
-			continue
-		}
-		seen[id] = true
-		ids = append(ids, id)
-	}
-	return ids, nil
+	return "(" + condition + ")", args
 }
 
 // visibleResourceModel 返回当前调用方可见的资源查询。
-func visibleResourceModel(ctx context.Context, kind resourceKind, actor Actor) (*gdb.Model, error) {
-	model := g.DB().Model(kind.table).WhereNull("deleted_at")
-	if actor.Admin {
-		return model, nil
+func visibleResourceModel(ctx context.Context, kind resourceKind, actor Actor) *gdb.Model {
+	model := resourceKindModel(ctx, kind).WhereNull("deleted_at")
+	condition, args := visibleResourceCondition(actor, kind)
+	if condition == "" {
+		return model
 	}
-	sharedIDs, err := shareTargetIDs(ctx, kind.targetType, actor.ID, true)
-	if err != nil {
-		return nil, err
+	return model.Where(condition, args...)
+}
+
+// resourceScopeCondition 生成指定 scope 的列表收敛条件与参数。
+func resourceScopeCondition(kind resourceKind, actor Actor, scope string) (string, []any) {
+	switch strings.TrimSpace(scope) {
+	case bi.ScopeOwned:
+		return "created_by = ?", []any{actor.ID}
+	case bi.ScopeSharedByMe:
+		return shareExistsCondition(kind, "bi_share.from_user_id = ?", actor.ID)
+	case bi.ScopeSharedToMe:
+		return shareExistsCondition(
+			kind,
+			"bi_share.to_user_id = ? AND bi_share.permission = ?",
+			actor.ID, shareGrantAllow,
+		)
+	default:
+		return visibleResourceCondition(actor, kind)
 	}
-	condition, args := visibleResourceCondition(actor, sharedIDs)
-	return model.Where(condition, args...), nil
 }
 
 // applyResourceScope 按 all/owned/sharedByMe/sharedToMe 收敛列表查询。
-func applyResourceScope(ctx context.Context, model *gdb.Model, kind resourceKind, actor Actor, scope string) (*gdb.Model, error) {
-	switch strings.TrimSpace(scope) {
-	case bi.ScopeOwned:
-		return model.Where("created_by", actor.ID), nil
-	case bi.ScopeSharedByMe:
-		ids, err := shareTargetIDs(ctx, kind.targetType, actor.ID, false)
-		if err != nil {
-			return nil, err
-		}
-		if len(ids) == 0 {
-			return model.Where("1 = 0"), nil
-		}
-		return model.WhereIn("id", ids), nil
-	case bi.ScopeSharedToMe:
-		ids, err := shareTargetIDs(ctx, kind.targetType, actor.ID, true)
-		if err != nil {
-			return nil, err
-		}
-		if len(ids) == 0 {
-			return model.Where("1 = 0"), nil
-		}
-		return model.WhereIn("id", ids), nil
-	default:
-		if actor.Admin {
-			return model, nil
-		}
-		sharedIDs, err := shareTargetIDs(ctx, kind.targetType, actor.ID, true)
-		if err != nil {
-			return nil, err
-		}
-		condition, args := visibleResourceCondition(actor, sharedIDs)
-		return model.Where(condition, args...), nil
+// 调用方已附加 deleted_at 过滤;未知 scope 按 all 处理。
+func applyResourceScope(model *gdb.Model, kind resourceKind, actor Actor, scope string) *gdb.Model {
+	condition, args := resourceScopeCondition(kind, actor, scope)
+	if condition == "" {
+		return model
 	}
+	return model.Where(condition, args...)
 }
 
 // visibleResourceRecord 读取一条可见资源记录,不存在或不可见时返回 404。
 func visibleResourceRecord(ctx context.Context, kind resourceKind, actor Actor, id, label string) (gdb.Record, error) {
-	model, err := visibleResourceModel(ctx, kind, actor)
-	if err != nil {
-		return nil, err
-	}
-	record, err := model.Where("id", id).One()
+	record, err := visibleResourceModel(ctx, kind, actor).Where("id", id).One()
 	if err != nil {
 		return nil, err
 	}

@@ -8,8 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gogf/gf/v2/frame/g"
-
 	"stacktpl/server/internal/model/bi"
 )
 
@@ -313,7 +311,7 @@ func loadGroupMappingRules(ctx context.Context, groups []bi.MetricGroup) (map[st
 	if len(ids) == 0 {
 		return result, nil
 	}
-	records, err := g.DB().Model(groupMappingKind.table).
+	records, err := resourceKindModel(ctx, groupMappingKind).
 		WhereNull("deleted_at").
 		WhereIn("id", ids).
 		Fields("id", "config_json").
@@ -537,7 +535,6 @@ type metricQueryPlan struct {
 	accessor       metricFieldAccessor
 	baseConditions func(*sqlArgumentBuilder) []string
 	limitClause    func(int) string
-	validate       func(bi.MetricConfig) error
 }
 
 // ensureMetricQueryColumns 在空结果集时补齐分组列与聚合值列,保证分组映射 fill 正常。
@@ -559,13 +556,6 @@ func executeMetricQuery(ctx context.Context, plan *metricQueryPlan, config bi.Me
 	if plan == nil || plan.queryRows == nil {
 		return bi.PreviewResult{}, badRequestError("指标查询执行器未初始化")
 	}
-	if plan.validate != nil {
-		if err := plan.validate(config); err != nil {
-			return bi.PreviewResult{}, err
-		}
-	} else if err := validateMetricConfig(config); err != nil {
-		return bi.PreviewResult{}, err
-	}
 	rangeInput := view.TimeRange
 	if rangeInput == nil || strings.TrimSpace(rangeInput.StartTime) == "" || strings.TrimSpace(rangeInput.EndTime) == "" {
 		rangeInput = config.DefaultTimeRange
@@ -584,7 +574,7 @@ func executeMetricQuery(ctx context.Context, plan *metricQueryPlan, config bi.Me
 	if startDate.After(endDate) {
 		return bi.PreviewResult{}, badRequestError("开始时间不能晚于结束时间")
 	}
-	aggregation, err := resolveMetricAggregationExpression(plan, config.Aggregation[0])
+	aggregation, err := plan.accessor.aggregationExpression(config.Aggregation[0])
 	if err != nil {
 		return bi.PreviewResult{}, err
 	}
@@ -693,13 +683,6 @@ func executeMetricQuery(ctx context.Context, plan *metricQueryPlan, config bi.Me
 		Meta:    meta,
 	}
 	return applyMetricView(result, view), nil
-}
-
-func resolveMetricAggregationExpression(plan *metricQueryPlan, aggregation bi.Aggregation) (string, error) {
-	if plan.accessor != nil {
-		return plan.accessor.aggregationExpression(aggregation)
-	}
-	return buildAggregationExpression(plan.dialect, aggregation)
 }
 
 func scalarAggregateValue(rows [][]any) float64 {

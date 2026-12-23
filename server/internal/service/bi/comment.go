@@ -2,6 +2,7 @@ package bi
 
 import (
 	"context"
+	"encoding/json"
 	"sort"
 	"strings"
 
@@ -9,41 +10,35 @@ import (
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gtime"
 
-	"stacktpl/server/internal/library/dbtx"
 	"stacktpl/server/internal/library/ids"
 )
 
 // commentRow 是评论表的一行原始数据,便于纯逻辑组装测试。
 type commentRow struct {
-	ID         string
-	TargetType string
-	TargetID   string
-	UserID     string
-	Content    string
-	ParentID   string
-	Status     int
-	CreatedAt  *gtime.Time
-	UpdatedAt  *gtime.Time
-}
-
-// commentMentionRow 是评论提及表的一行原始数据。
-type commentMentionRow struct {
-	ID        string
-	CommentID string
-	UserID    string
+	ID           string
+	TargetType   string
+	TargetID     string
+	UserID       string
+	Content      string
+	ParentID     string
+	MentionsJSON string
+	Status       int
+	CreatedAt    *gtime.Time
+	UpdatedAt    *gtime.Time
 }
 
 func decodeCommentRow(record gdb.Record) commentRow {
 	return commentRow{
-		ID:         recordString(record, "id"),
-		TargetType: recordString(record, "target_type"),
-		TargetID:   recordString(record, "target_id"),
-		UserID:     recordString(record, "user_id"),
-		Content:    recordString(record, "content"),
-		ParentID:   recordString(record, "parent_id"),
-		Status:     recordInt(record, "status"),
-		CreatedAt:  recordTime(record, "created_at"),
-		UpdatedAt:  recordTime(record, "updated_at"),
+		ID:           recordString(record, "id"),
+		TargetType:   recordString(record, "target_type"),
+		TargetID:     recordString(record, "target_id"),
+		UserID:       recordString(record, "user_id"),
+		Content:      recordString(record, "content"),
+		ParentID:     recordString(record, "parent_id"),
+		MentionsJSON: recordString(record, "mentions_json"),
+		Status:       recordInt(record, "status"),
+		CreatedAt:    recordTime(record, "created_at"),
+		UpdatedAt:    recordTime(record, "updated_at"),
 	}
 }
 
@@ -67,8 +62,51 @@ func commentBriefFor(userID string, users map[string]UserBrief) UserBrief {
 	return UserBrief{ID: userID, Name: "未知"}
 }
 
+// decodeCommentMentionIDs 解析 mentions_json 为去重后的用户 ID;无效或空值按空数组处理。
+func decodeCommentMentionIDs(raw string) []string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return []string{}
+	}
+	var values []string
+	if err := json.Unmarshal([]byte(raw), &values); err != nil {
+		return []string{}
+	}
+	return normalizeMentionUserIDs(values)
+}
+
+// encodeCommentMentionIDs 把提及用户 ID 编码为 mentions_json 列取值;无提及写 NULL。
+func encodeCommentMentionIDs(mentionIDs []string) (any, error) {
+	if len(mentionIDs) == 0 {
+		return nil, nil
+	}
+	encoded, err := json.Marshal(mentionIDs)
+	if err != nil {
+		return nil, err
+	}
+	return string(encoded), nil
+}
+
+// commentMentionID 合成提及的确定性 ID(原提及表 ID 已不再存储)。
+func commentMentionID(commentID, userID string) string {
+	return commentID + ":" + userID
+}
+
+// assembleCommentMentions 把评论的提及用户 ID 组装成带用户信息的提及列表。
+func assembleCommentMentions(commentID string, mentionIDs []string, users map[string]UserBrief) []CommentMention {
+	items := make([]CommentMention, 0, len(mentionIDs))
+	for _, userID := range mentionIDs {
+		items = append(items, CommentMention{
+			ID:     commentMentionID(commentID, userID),
+			UserID: userID,
+			User:   commentBriefFor(userID, users),
+		})
+	}
+	return items
+}
+
 // assembleCommentTree 把评论与提及组装成根评论+回复的两层结构,按 createdAt 升序。
-func assembleCommentTree(rows []commentRow, mentions []commentMentionRow, users map[string]UserBrief) []Comment {
+func assembleCommentTree(rows []commentRow, users map[string]UserBrief) []Comment {
 	sorted := make([]commentRow, len(rows))
 	copy(sorted, rows)
 	sort.SliceStable(sorted, func(left, right int) bool {
@@ -78,14 +116,6 @@ func assembleCommentTree(rows []commentRow, mentions []commentMentionRow, users 
 		}
 		return sorted[left].ID < sorted[right].ID
 	})
-	mentionsByComment := map[string][]CommentMention{}
-	for _, mention := range mentions {
-		mentionsByComment[mention.CommentID] = append(mentionsByComment[mention.CommentID], CommentMention{
-			ID:     mention.ID,
-			UserID: mention.UserID,
-			User:   commentBriefFor(mention.UserID, users),
-		})
-	}
 	rootIDs := map[string]bool{}
 	for _, row := range sorted {
 		if row.ParentID == "" {
@@ -100,47 +130,36 @@ func assembleCommentTree(rows []commentRow, mentions []commentMentionRow, users 
 		if !rootIDs[row.ParentID] {
 			continue
 		}
-		repliesByParent[row.ParentID] = append(repliesByParent[row.ParentID], Comment{
-			ID:         row.ID,
-			TargetType: row.TargetType,
-			TargetID:   row.TargetID,
-			UserID:     row.UserID,
-			Content:    row.Content,
-			ParentID:   row.ParentID,
-			Status:     row.Status,
-			CreatedAt:  row.CreatedAt,
-			UpdatedAt:  row.UpdatedAt,
-			User:       commentBriefFor(row.UserID, users),
-			Mentions:   nonNilCommentMentions(mentionsByComment[row.ID]),
-		})
+		repliesByParent[row.ParentID] = append(repliesByParent[row.ParentID], commentFromRow(row, users))
 	}
 	roots := make([]Comment, 0)
 	for _, row := range sorted {
 		if row.ParentID != "" {
 			continue
 		}
-		roots = append(roots, Comment{
-			ID:         row.ID,
-			TargetType: row.TargetType,
-			TargetID:   row.TargetID,
-			UserID:     row.UserID,
-			Content:    row.Content,
-			Status:     row.Status,
-			CreatedAt:  row.CreatedAt,
-			UpdatedAt:  row.UpdatedAt,
-			User:       commentBriefFor(row.UserID, users),
-			Mentions:   nonNilCommentMentions(mentionsByComment[row.ID]),
-			Replies:    nonNilComments(repliesByParent[row.ID]),
-		})
+		root := commentFromRow(row, users)
+		root.Replies = nonNilComments(repliesByParent[row.ID])
+		roots = append(roots, root)
 	}
 	return roots
 }
 
-func nonNilCommentMentions(items []CommentMention) []CommentMention {
-	if items == nil {
-		return []CommentMention{}
+// commentFromRow 把一行评论转成 Comment(不含回复,提及从 mentions_json 解析)。
+func commentFromRow(row commentRow, users map[string]UserBrief) Comment {
+	return Comment{
+		ID:         row.ID,
+		TargetType: row.TargetType,
+		TargetID:   row.TargetID,
+		UserID:     row.UserID,
+		Content:    row.Content,
+		ParentID:   row.ParentID,
+		Status:     row.Status,
+		CreatedAt:  row.CreatedAt,
+		UpdatedAt:  row.UpdatedAt,
+		User:       commentBriefFor(row.UserID, users),
+		Mentions:   assembleCommentMentions(row.ID, decodeCommentMentionIDs(row.MentionsJSON), users),
+		Replies:    []Comment{},
 	}
-	return items
 }
 
 func nonNilComments(items []Comment) []Comment {
@@ -174,7 +193,7 @@ func ListComments(ctx context.Context, actor Actor, targetType, targetID string)
 	}
 	normalized, _ := normalizeShareTargetType(targetType)
 	targetID = strings.TrimSpace(targetID)
-	records, err := g.DB().Model("bi_comment").
+	records, err := g.DB().Model("bi_comment").Ctx(ctx).
 		WhereNull("deleted_at").
 		Where("status", 1).
 		Where("target_type", normalized).
@@ -186,41 +205,18 @@ func ListComments(ctx context.Context, actor Actor, targetType, targetID string)
 		return nil, err
 	}
 	rows := make([]commentRow, 0, len(records))
-	commentIDs := make([]string, 0, len(records))
 	userIDs := make([]string, 0, len(records))
 	for _, record := range records {
 		row := decodeCommentRow(record)
 		rows = append(rows, row)
-		commentIDs = append(commentIDs, row.ID)
 		userIDs = append(userIDs, row.UserID)
-	}
-	mentionRows := make([]commentMentionRow, 0)
-	if len(commentIDs) > 0 {
-		mentionRecords, queryErr := g.DB().Model("bi_comment_mention").
-			WhereNull("deleted_at").
-			Where("status", 1).
-			WhereIn("comment_id", commentIDs).
-			OrderAsc("created_at").
-			OrderAsc("id").
-			All()
-		if queryErr != nil {
-			return nil, queryErr
-		}
-		for _, record := range mentionRecords {
-			mention := commentMentionRow{
-				ID:        recordString(record, "id"),
-				CommentID: recordString(record, "comment_id"),
-				UserID:    recordString(record, "user_id"),
-			}
-			mentionRows = append(mentionRows, mention)
-			userIDs = append(userIDs, mention.UserID)
-		}
+		userIDs = append(userIDs, decodeCommentMentionIDs(row.MentionsJSON)...)
 	}
 	users, err := loadUserBriefs(ctx, userIDs)
 	if err != nil {
 		return nil, err
 	}
-	return assembleCommentTree(rows, mentionRows, users), nil
+	return assembleCommentTree(rows, users), nil
 }
 
 // CreateComment 创建评论或回复,写入提及并触发站内通知。
@@ -242,7 +238,7 @@ func CreateComment(ctx context.Context, actor Actor, input CommentInput) (Commen
 	parentID := strings.TrimSpace(input.ParentID)
 	parentUserID := ""
 	if parentID != "" {
-		parentRecord, queryErr := g.DB().Model("bi_comment").
+		parentRecord, queryErr := g.DB().Model("bi_comment").Ctx(ctx).
 			WhereNull("deleted_at").
 			Where("status", 1).
 			Where("id", parentID).
@@ -262,50 +258,30 @@ func CreateComment(ctx context.Context, actor Actor, input CommentInput) (Commen
 	if len(mentionIDs) > 50 {
 		return Comment{}, badRequestError("一次最多提及 50 个用户")
 	}
+	mentionsJSON, err := encodeCommentMentionIDs(mentionIDs)
+	if err != nil {
+		return Comment{}, err
+	}
 	commentID := ids.New()
 	now := gtime.Now()
-	mentionRows := make([]commentMentionRow, 0, len(mentionIDs))
-	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
-		data := g.Map{
-			"id":          commentID,
-			"target_type": normalized,
-			"target_id":   targetID,
-			"user_id":     actor.ID,
-			"content":     content,
-			"parent_id":   nil,
-			"status":      1,
-			"created_at":  now,
-			"updated_at":  now,
-			"created_by":  actor.ID,
-			"updated_by":  actor.ID,
-		}
-		if parentID != "" {
-			data["parent_id"] = parentID
-		}
-		if _, insertErr := g.DB().Model("bi_comment").TX(tx).Data(data).Insert(); insertErr != nil {
-			return insertErr
-		}
-		for _, userID := range mentionIDs {
-			mentionID := ids.New()
-			if _, insertErr := g.DB().Model("bi_comment_mention").TX(tx).Data(g.Map{
-				"id":         mentionID,
-				"comment_id": commentID,
-				"user_id":    userID,
-				"status":     1,
-				"created_at": now,
-				"updated_at": now,
-				"created_by": actor.ID,
-				"updated_by": actor.ID,
-			}).Insert(); insertErr != nil {
-				return insertErr
-			}
-			mentionRows = append(mentionRows, commentMentionRow{
-				ID: mentionID, CommentID: commentID, UserID: userID,
-			})
-		}
-		return nil
-	})
-	if err != nil {
+	data := g.Map{
+		"id":            commentID,
+		"target_type":   normalized,
+		"target_id":     targetID,
+		"user_id":       actor.ID,
+		"content":       content,
+		"parent_id":     nil,
+		"mentions_json": mentionsJSON,
+		"status":        1,
+		"created_at":    now,
+		"updated_at":    now,
+		"created_by":    actor.ID,
+		"updated_by":    actor.ID,
+	}
+	if parentID != "" {
+		data["parent_id"] = parentID
+	}
+	if _, err = g.DB().Model("bi_comment").Ctx(ctx).Data(data).Insert(); err != nil {
 		return Comment{}, err
 	}
 	userIDs := append([]string{actor.ID}, mentionIDs...)
@@ -324,7 +300,7 @@ func CreateComment(ctx context.Context, actor Actor, input CommentInput) (Commen
 		CreatedAt:  now,
 		UpdatedAt:  now,
 		User:       commentBriefFor(actor.ID, users),
-		Mentions:   assembleMentions(mentionRows, users),
+		Mentions:   assembleCommentMentions(commentID, mentionIDs, users),
 		Replies:    []Comment{},
 	}
 	notifyCommentCreated(ctx, actor.ID, comment, mentionIDs, parentUserID, targetOwnerID)
@@ -345,21 +321,9 @@ func normalizeMentionUserIDs(values []string) []string {
 	return result
 }
 
-func assembleMentions(rows []commentMentionRow, users map[string]UserBrief) []CommentMention {
-	items := make([]CommentMention, 0, len(rows))
-	for _, row := range rows {
-		items = append(items, CommentMention{
-			ID:     row.ID,
-			UserID: row.UserID,
-			User:   commentBriefFor(row.UserID, users),
-		})
-	}
-	return items
-}
-
 // DeleteComment 软删评论;本人或管理员可删。
 func DeleteComment(ctx context.Context, actor Actor, id string) error {
-	record, err := g.DB().Model("bi_comment").
+	record, err := g.DB().Model("bi_comment").Ctx(ctx).
 		WhereNull("deleted_at").
 		Where("status", 1).
 		Where("id", id).
@@ -376,7 +340,7 @@ func DeleteComment(ctx context.Context, actor Actor, id string) error {
 		return forbiddenError("只有评论作者或管理员可以删除评论")
 	}
 	now := gtime.Now()
-	_, err = g.DB().Model("bi_comment").
+	_, err = g.DB().Model("bi_comment").Ctx(ctx).
 		Where("id", id).
 		WhereNull("deleted_at").
 		Data(g.Map{
