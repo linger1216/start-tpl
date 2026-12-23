@@ -7,6 +7,7 @@ package xlsx
 import (
 	"archive/zip"
 	"bytes"
+	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
@@ -70,7 +71,8 @@ var DefaultLimit = Limit{FileBytes: MaxFileBytes, UnpackedBytes: MaxUnpackedByte
 
 // ImportLimit 是数据管理「原始数据」导入的限制。
 // 原始数据导入不设行列上限:文件本身可能很大,行数由文件大小与解压体积兜住。
-var ImportLimit = Limit{FileBytes: ImportFileBytes, UnpackedBytes: ImportUnpackedBytes, Entries: MaxEntries}
+// 业务台账常含公式,这里允许公式(只读缓存值,不执行公式),宏/外链/嵌入对象仍拒绝。
+var ImportLimit = Limit{FileBytes: ImportFileBytes, UnpackedBytes: ImportUnpackedBytes, Entries: MaxEntries, AllowFormulas: true}
 
 // ImportParseLimit 是「导入解析」的限制:允许公式与内嵌图片、放宽体积与条目数,
 // 仍拒绝宏、外链、嵌入对象与压缩炸弹。
@@ -82,6 +84,35 @@ var ImportParseLimit = Limit{
 }
 
 var formulaPattern = regexp.MustCompile(`(?i)<(?:[a-z]+:)?f(?:\s|/?>)`)
+
+// relationship 是 OOXML .rels 中的一条关系。
+// 超链接(hyperlink)是惰性属性:解析只读单元格文本/缓存值,不跟随也不执行链接;
+// 除此之外的 External 关系(外部工作簿/图片/OLE 等)仍视为危险内容拒绝。
+type relationship struct {
+	Type       string `xml:"Type,attr"`
+	TargetMode string `xml:"TargetMode,attr"`
+}
+
+// validateRelationships 只放行内部关系与 External hyperlink,拒绝其他外部引用。
+func validateRelationships(content []byte) error {
+	var rels struct {
+		Items []relationship `xml:"Relationship"`
+	}
+	if err := xml.Unmarshal(content, &rels); err != nil {
+		return errors.New("无法读取 XLSX 内容")
+	}
+	for _, rel := range rels.Items {
+		mode := strings.TrimSpace(rel.TargetMode)
+		if mode == "" || strings.EqualFold(mode, "Internal") {
+			continue
+		}
+		if strings.EqualFold(mode, "External") && strings.HasSuffix(strings.TrimSpace(rel.Type), "/hyperlink") {
+			continue
+		}
+		return errors.New("不支持外部链接、宏或嵌入对象")
+	}
+	return nil
+}
 
 // inspectArchive 先逐项解压并累计实际字节,防止伪造尺寸的压缩炸弹。
 func inspectArchive(buffer []byte, limit Limit) error {
@@ -123,10 +154,16 @@ func inspectArchive(buffer []byte, limit Limit) error {
 			lower := strings.ToLower(xml)
 			if strings.Contains(lower, "<!doctype") ||
 				strings.Contains(lower, "<!entity") ||
-				strings.Contains(lower, "targetmode=") ||
-				(name != "[content_types].xml" && strings.Contains(lower, "vbaproject")) ||
-				(!limit.AllowFormulas && strings.HasPrefix(name, "xl/worksheets/") && formulaPattern.MatchString(xml)) {
-				return errors.New("不支持公式、宏或外部链接")
+				(name != "[content_types].xml" && strings.Contains(lower, "vbaproject")) {
+				return errors.New("文件中包含不允许的 XML 声明")
+			}
+			if strings.HasSuffix(name, ".rels") {
+				if err = validateRelationships(content); err != nil {
+					return err
+				}
+			}
+			if !limit.AllowFormulas && strings.HasPrefix(name, "xl/worksheets/") && formulaPattern.MatchString(xml) {
+				return errors.New("工作表包含公式，当前功能不支持公式")
 			}
 		}
 	}

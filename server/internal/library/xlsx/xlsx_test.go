@@ -279,6 +279,55 @@ func TestImportLimitAllowsBiggerFiles(t *testing.T) {
 	}
 }
 
+func TestImportAllowsHyperlinksAndFormulas(t *testing.T) {
+	book := excelize.NewFile()
+	if err := book.SetCellFormula("Sheet1", "A2", "=1+1"); err != nil {
+		t.Fatalf("写公式: %v", err)
+	}
+	if err := book.SetCellValue("Sheet1", "B2", "官网"); err != nil {
+		t.Fatalf("写单元格: %v", err)
+	}
+	if err := book.SetCellHyperLink("Sheet1", "B2", "https://example.com", "External"); err != nil {
+		t.Fatalf("写外链超链接: %v", err)
+	}
+	if err := book.SetCellValue("Sheet1", "C2", "详情"); err != nil {
+		t.Fatalf("写单元格: %v", err)
+	}
+	if err := book.SetCellHyperLink("Sheet1", "C2", "javascript:openDetail('1')", "External"); err != nil {
+		t.Fatalf("写脚本超链接: %v", err)
+	}
+	buffer, err := book.WriteToBuffer()
+	_ = book.Close()
+	if err != nil {
+		t.Fatalf("保存工作簿: %v", err)
+	}
+	data := buffer.Bytes()
+
+	// 业务台账常见：公式 + Excel 超链接（惰性属性，不跟随也不执行）。
+	if err = inspectArchive(data, ImportParseLimit); err != nil {
+		t.Fatalf("导入解析应允许公式与超链接: %v", err)
+	}
+	if err = inspectArchive(data, ImportLimit); err != nil {
+		t.Fatalf("原始数据导入应允许公式与超链接: %v", err)
+	}
+	if err = inspectArchive(data, DefaultLimit); err == nil || !strings.Contains(err.Error(), "公式") {
+		t.Fatalf("默认限制仍应拒绝公式: %v", err)
+	}
+	if _, err = OpenWorkbookForImport(data, excelize.Options{RawCellValue: true}, ImportParseLimit); err != nil {
+		t.Fatalf("打开含超链接/公式的工作簿失败: %v", err)
+	}
+}
+
+func TestRejectsNonHyperlinkExternalRelationship(t *testing.T) {
+	buffer := zipWithTextFiles(t, map[string]string{
+		"xl/worksheets/_rels/sheet1.xml.rels": `<?xml version="1.0" encoding="UTF-8"?>
+<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="https://evil.example/a.png" TargetMode="External"/></Relationships>`,
+	})
+	if err := inspectArchive(buffer, ImportParseLimit); err == nil || !strings.Contains(err.Error(), "外部链接") {
+		t.Fatalf("非超链接外部关系应被拒绝: %v", err)
+	}
+}
+
 func TestRejectsUnsafeWorkbooks(t *testing.T) {
 	formulaBook := excelize.NewFile()
 	if err := formulaBook.SetSheetName("Sheet1", "Sheet1"); err != nil {
@@ -549,6 +598,25 @@ func unsafeZipWithEntries(t *testing.T, count, size int) []byte {
 			t.Fatalf("创建条目: %v", err)
 		}
 		if _, err = entry.Write(bytes.Repeat([]byte("a"), size)); err != nil {
+			t.Fatalf("写条目: %v", err)
+		}
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatalf("关闭 zip: %v", err)
+	}
+	return buffer.Bytes()
+}
+
+func zipWithTextFiles(t *testing.T, files map[string]string) []byte {
+	t.Helper()
+	var buffer bytes.Buffer
+	writer := zip.NewWriter(&buffer)
+	for name, content := range files {
+		entry, err := writer.Create(name)
+		if err != nil {
+			t.Fatalf("创建条目: %v", err)
+		}
+		if _, err = entry.Write([]byte(content)); err != nil {
 			t.Fatalf("写条目: %v", err)
 		}
 	}
