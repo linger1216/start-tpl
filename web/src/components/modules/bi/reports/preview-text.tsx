@@ -1,8 +1,8 @@
 import type { CSSProperties } from "react";
-
 import type { PreviewRow } from "#/lib/api/bi";
-import { toTextCssStyle } from "../sheets/model";
-import { signColor, type TextAppearance, type TextData } from "./model";
+import { signColor, type TextAppearance, toTextCssStyle } from "../shared/model";
+
+import type { TextData } from "./model";
 import { evalExpr } from "./text-template";
 
 export type MetricSource = {

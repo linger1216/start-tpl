@@ -12,7 +12,6 @@ import {
 	Table2,
 	X,
 } from "lucide-react";
-
 import { buttonVariants } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
 import { InputNumber } from "#/components/ui/input-number";
@@ -20,25 +19,28 @@ import { SearchSelect } from "#/components/ui/search-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import type { MetricRow, SheetRow, TimeRange } from "#/lib/api/bi";
 import { cn } from "#/lib/utils";
+import {
+	type BorderStyle,
+	createDefaultTableAppearance,
+	DRILLABLE_FIELDS,
+	REPORT_APPEARANCE_READ_OPTIONS,
+	readBiColumnAppearance,
+	readBiSheetAppearance,
+	type SheetAppearanceConfig,
+	type TextAppearance,
+} from "../../shared/model";
 import { ColumnWidthBar } from "../../sheets/column-width-bar";
 import { CustomTimeRangeSwitch } from "../../sheets/custom-time-range";
 import { SHEET_BORDER_STYLE_OPTIONS } from "../../sheets/model";
 import { RankColorBar } from "../../sheets/rank-color-bar";
 import { TextAppearanceBar } from "../../sheets/text-appearance-bar";
 import {
-	type BorderStyle,
 	createDefaultFields,
-	createDefaultTableAppearance,
-	DRILLABLE_FIELDS,
 	type PreviewFieldConfig,
 	type ReportComponent,
-	readColumnAppearance,
-	readSheetAppearance,
-	type SheetAppearanceConfig,
 	type SheetData,
 	type SheetMetricData,
 	type SheetSheetData,
-	type TextAppearance,
 } from "../model";
 import { MetricSelectField, PropsSection, SwitchRow } from "./shared";
 
@@ -81,14 +83,14 @@ function FieldRow({
 	field: PreviewFieldConfig;
 	onPatch: (recipe: (draft: PreviewFieldConfig) => void) => void;
 }) {
-	const appearance = readColumnAppearance(field.appearance);
+	const appearance = readBiColumnAppearance(field.appearance, REPORT_APPEARANCE_READ_OPTIONS);
 	const visible = field.visible !== false;
 	const sort = field.sort ?? "none";
 	const drillableField = DRILLABLE_FIELDS.includes(field.field);
 	const SortIcon = sort === "asc" ? ArrowUp : sort === "desc" ? ArrowDown : ArrowUpDown;
 	const patchAppearance = (recipe: (draft: NonNullable<PreviewFieldConfig["appearance"]>) => void) =>
 		onPatch((draft) => {
-			const next = { ...readColumnAppearance(draft.appearance) };
+			const next = { ...readBiColumnAppearance(draft.appearance, REPORT_APPEARANCE_READ_OPTIONS) };
 			recipe(next);
 			draft.appearance = next;
 		});
@@ -237,7 +239,11 @@ export function SheetConfig({
 	const sheetData = rawData as SheetSheetData;
 	const fields =
 		Array.isArray(metricData.fields) && metricData.fields.length > 0 ? metricData.fields : createDefaultFields();
-	const appearance = readSheetAppearance(metricData.appearance);
+	const appearance = readBiSheetAppearance(
+		metricData.appearance,
+		createDefaultTableAppearance(),
+		REPORT_APPEARANCE_READ_OPTIONS,
+	);
 
 	const patchMetricData = (recipe: (draft: SheetMetricData) => void) =>
 		onUpdateData((draft) => {
@@ -253,7 +259,7 @@ export function SheetConfig({
 				if (field.field !== fieldKey) return field;
 				const next: PreviewFieldConfig = {
 					...field,
-					appearance: readColumnAppearance(field.appearance),
+					appearance: readBiColumnAppearance(field.appearance, REPORT_APPEARANCE_READ_OPTIONS),
 				};
 				recipe(next);
 				return next;
@@ -262,7 +268,11 @@ export function SheetConfig({
 
 	const patchAppearance = (recipe: (draft: SheetAppearanceConfig) => void) =>
 		patchMetricData((draft) => {
-			const next = readSheetAppearance(draft.appearance);
+			const next = readBiSheetAppearance(
+				draft.appearance,
+				createDefaultTableAppearance(),
+				REPORT_APPEARANCE_READ_OPTIONS,
+			);
 			recipe(next);
 			draft.appearance = next;
 		});

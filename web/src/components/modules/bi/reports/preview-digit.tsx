@@ -1,6 +1,7 @@
 import type { PreviewRow } from "#/lib/api/bi";
-import { toTextCssStyle } from "../sheets/model";
-import { type DigitData, formatReportDigitValue, readPreviewVariant, reportGroupLabel, VARIANT_META } from "./model";
+import { readPreviewVariantValue as readPreviewVariant, toTextCssStyle, VARIANT_META } from "../shared/model";
+
+import { type DigitData, formatReportDigitValue, reportGroupLabel } from "./model";
 
 function slotAppearance(appearance: DigitData["digit1"]["appearance"], defaults: { fontSize: number; bold: boolean }) {
 	return toTextCssStyle({

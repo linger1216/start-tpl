@@ -29,7 +29,7 @@ import {
 	sourceTypeLabel,
 } from "../shared";
 
-export type DataSourceFormValues = {
+type DataSourceFormValues = {
 	name: string;
 	sourceType: ExternalDataSourceType;
 	host: string;

@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { type FormEvent, useId, useState } from "react";
 
-import { ActionButton } from "#/components/ui/action-button";
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { DetailRow } from "#/components/ui/detail-row";
@@ -19,7 +18,6 @@ import { Input } from "#/components/ui/input";
 import { Label } from "#/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Switch } from "#/components/ui/switch";
-import { useStableKeys } from "#/hooks/use-stable-keys";
 import {
 	biApi,
 	type ConditionGroup,
@@ -36,6 +34,7 @@ import {
 	normalizeConditionRoot,
 	validateConditionTree,
 } from "../condition-editor";
+import { JoinEditor } from "../join-editor";
 import { sourceTypeLabel } from "../shared";
 
 type FilterFormValues = {
@@ -48,12 +47,6 @@ type FilterFormValues = {
 	share: boolean;
 	status: boolean;
 };
-
-const JOIN_TYPES: Array<{ value: FilterJoin["type"]; label: string }> = [
-	{ value: "INNER JOIN", label: "INNER JOIN" },
-	{ value: "LEFT JOIN", label: "LEFT JOIN" },
-	{ value: "RIGHT JOIN", label: "RIGHT JOIN" },
-];
 
 function emptyFilterForm(): FilterFormValues {
 	return {
@@ -81,11 +74,6 @@ function filterToForm(row: FilterRow): FilterFormValues {
 	};
 }
 
-function nextJoinType(value: string | null): FilterJoin["type"] {
-	if (value === "INNER JOIN" || value === "RIGHT JOIN") return value;
-	return "LEFT JOIN";
-}
-
 /** 筛选条件新建 / 编辑弹窗:数据源 + 主表 + JOIN 列表 + 条件树编辑器。 */
 export function BiFilterForm({
 	editing,
@@ -102,7 +90,6 @@ export function BiFilterForm({
 }) {
 	const [values, setValues] = useState<FilterFormValues>(() => (editing ? filterToForm(editing) : emptyFilterForm()));
 	const [localError, setLocalError] = useState<string | null>(null);
-	const joinKeys = useStableKeys(values.joins.length, "bi-filter-join");
 	const tableListId = useId();
 
 	const dataSourceQuery = useQuery(biApi.dataSources.all.queryOptions());
@@ -318,81 +305,15 @@ export function BiFilterForm({
 						</DetailRow>
 
 						<section className="space-y-2">
-							<div className="flex flex-wrap items-center justify-between gap-2">
-								<Label className="text-xs">JOIN 关联表（可选）</Label>
-								<ActionButton onClick={addJoin}>新增 JOIN</ActionButton>
-							</div>
-							{values.joins.length === 0 ? (
-								<p className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
-									未配置关联表时只查询主表。
-								</p>
-							) : (
-								<div className="space-y-1.5">
-									{values.joins.map((join, index) => (
-										<div
-											key={joinKeys[index]}
-											className="grid gap-1.5 rounded-md border border-border bg-card p-2 sm:grid-cols-[8.5rem_minmax(0,1fr)_7rem_minmax(0,1.3fr)_auto] sm:items-center"
-										>
-											<Select
-												value={String(join.type || "LEFT JOIN")}
-												onValueChange={(next) => updateJoin(index, { type: nextJoinType(next) })}
-											>
-												<SelectTrigger
-													aria-label={`第 ${index + 1} 个 JOIN 的类型`}
-													className="h-8 w-full min-w-0 text-xs"
-												>
-													<SelectValue>{String(join.type || "LEFT JOIN")}</SelectValue>
-												</SelectTrigger>
-												<SelectContent alignItemWithTrigger={false} align="start">
-													{JOIN_TYPES.map((option) => (
-														<SelectItem key={option.value} value={option.value}>
-															{option.label}
-														</SelectItem>
-													))}
-												</SelectContent>
-											</Select>
-											<Input
-												aria-label={`第 ${index + 1} 个 JOIN 的表名`}
-												value={join.table}
-												list={tableListId}
-												placeholder="关联表名"
-												className="h-8 min-w-0 font-mono text-xs"
-												autoComplete="off"
-												translate="no"
-												spellCheck={false}
-												onChange={(event) => updateJoin(index, { table: event.target.value })}
-											/>
-											<Input
-												aria-label={`第 ${index + 1} 个 JOIN 的别名`}
-												value={join.alias}
-												placeholder="别名"
-												className="h-8 min-w-0 font-mono text-xs"
-												autoComplete="off"
-												translate="no"
-												spellCheck={false}
-												onChange={(event) => updateJoin(index, { alias: event.target.value })}
-											/>
-											<Input
-												aria-label={`第 ${index + 1} 个 JOIN 的连接条件`}
-												value={join.on}
-												placeholder="连接条件,如 u.id = main.user_id"
-												className="h-8 min-w-0 font-mono text-xs"
-												autoComplete="off"
-												translate="no"
-												spellCheck={false}
-												onChange={(event) => updateJoin(index, { on: event.target.value })}
-											/>
-											<ActionButton
-												tone="danger"
-												aria-label={`删除第 ${index + 1} 个 JOIN`}
-												onClick={() => removeJoin(index)}
-											>
-												删除
-											</ActionButton>
-										</div>
-									))}
-								</div>
-							)}
+							<JoinEditor
+								joins={values.joins}
+								keysPrefix="bi-filter-join"
+								tableListId={tableListId}
+								emptyHint="未配置关联表时只查询主表。"
+								onPatchJoin={updateJoin}
+								onAddJoin={addJoin}
+								onRemoveJoin={removeJoin}
+							/>
 						</section>
 
 						<section className="space-y-2">

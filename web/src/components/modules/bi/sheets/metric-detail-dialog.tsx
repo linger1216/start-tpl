@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-
 import { Button } from "#/components/ui/button";
 import {
 	DIALOG_FIT,
@@ -14,7 +13,8 @@ import {
 import { biApi, type TimeRange } from "#/lib/api/bi";
 import { toApiError } from "#/lib/api/error";
 import { MetricPreviewTable } from "../metrics/preview";
-import { SHEET_VARIANT_META, type SheetMetricVariant } from "./model";
+import { SHEET_VARIANT_META } from "../shared/model";
+import type { SheetMetricVariant } from "./model";
 import { displaySheetRowKey } from "./sheet-view";
 
 export function MetricDetailDialog({

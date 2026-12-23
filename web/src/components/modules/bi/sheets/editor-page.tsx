@@ -3,7 +3,6 @@ import { useNavigate } from "@tanstack/react-router";
 import { ArrowLeft, Copy, Download, MoreHorizontal, PanelLeft, PanelRight, Plus, Save, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-
 import { PageFrame } from "#/components/layout/page-frame";
 import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
 import { Alert } from "#/components/ui/alert";
@@ -23,13 +22,13 @@ import { useHasPerm } from "#/hooks/use-perms";
 import { biApi, type MetricRow, type SheetInput, type SheetRow, type TimeRange } from "#/lib/api/bi";
 import { toApiError } from "#/lib/api/error";
 import { cn } from "#/lib/utils";
+import { defaultBiTimeRange as defaultSheetTimeRange } from "../shared/model";
 import { exportSheetExcel } from "./excel";
 import { MetricLibraryPanel } from "./metric-library-panel";
 import {
 	collectLeafColumns,
 	countLeaves,
 	createEditableSheet,
-	defaultSheetTimeRange,
 	type EditableSheet,
 	findColumn,
 	isGroupColumn,

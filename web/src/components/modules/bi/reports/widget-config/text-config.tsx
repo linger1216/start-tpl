@@ -15,7 +15,6 @@ import {
 	Type,
 } from "lucide-react";
 import { useState } from "react";
-
 import { ActionIconButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { Checkbox } from "#/components/ui/checkbox";
@@ -25,8 +24,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#
 import { Textarea } from "#/components/ui/textarea";
 import type { MetricRow } from "#/lib/api/bi";
 import { cn } from "#/lib/utils";
+import { SHEET_FONT_OPTIONS, type TextAppearance } from "../../shared/model";
 import { CustomTimeRangeSwitch } from "../../sheets/custom-time-range";
-import { SHEET_FONT_OPTIONS } from "../../sheets/model";
+
 import { TextAppearanceBar } from "../../sheets/text-appearance-bar";
 import {
 	COLUMN_OPTIONS,
@@ -38,7 +38,6 @@ import {
 	TEXT_ALIGN_OPTIONS,
 	type TemplateExpr,
 	type TemplateFilter,
-	type TextAppearance,
 	type TextData,
 	type TextSegment,
 } from "../model";

@@ -6,20 +6,28 @@
  *  - group 叶子通常用于显示行键;user 即归档里的「指定/手工数据列」;
  *  - 所有 appearance / total / searchTime 都做容错读取,兼容旧配置与空值。
  */
-import type { CSSProperties } from "react";
-
 import type { SheetColumnConfig, SheetColumnFormat, SheetConfig, SheetTotalConfig, TimeRange } from "#/lib/api/bi";
 import { newId } from "#/lib/ids";
-import { formatLocalDate } from "#/lib/time";
+import {
+	type BorderStyle,
+	createDefaultSheetAppearance,
+	formatBiNumber,
+	isRecord,
+	isVariantKey,
+	readBiColumnAppearance,
+	readBiSheetAppearance,
+	SHEET_APPEARANCE_READ_OPTIONS,
+	SHEET_VARIANT_META,
+	type SheetAppearanceConfig,
+	type VariantKey,
+} from "../shared/model";
 
 export const DEFAULT_COLUMN_WIDTH = 220;
-export const MIN_COLUMN_WIDTH = 60;
-export const MAX_COLUMN_WIDTH = 640;
 export const SHEET_ROWKEY_COLUMN_ID = "__rowkey__";
 
 export type SheetColumnMode = "group" | "metric" | "user" | "formula";
-export type SheetMetricVariant = "current" | "ly" | "lp" | "yoy" | "mom" | "share";
-export type SheetTotalStrategy = "SUM" | "AVG" | "COUNT" | "MAX" | "MIN" | "NONE";
+export type SheetMetricVariant = VariantKey;
+type SheetTotalStrategy = "SUM" | "AVG" | "COUNT" | "MAX" | "MIN" | "NONE";
 export type SheetSortValue = "asc" | "desc";
 
 export type SheetFormulaToken =
@@ -38,53 +46,7 @@ export type SheetUserData = {
 	groupMappingId?: string;
 };
 
-export type TextAppearance = {
-	bg?: string;
-	bold?: boolean;
-	italic?: boolean;
-	underline?: boolean;
-	align?: "left" | "center" | "right";
-	color?: string;
-	fontSize?: number;
-	font?: string;
-};
-
-export type DataAppearance = TextAppearance & {
-	zebra?: boolean;
-};
-
-export type BorderStyle = "solid" | "none" | "dashed" | "dotted";
-
-export type BorderAppearance = {
-	style?: BorderStyle;
-	color?: string;
-	size?: number;
-};
-
-export type SheetAppearanceConfig = {
-	border: BorderAppearance;
-	header: TextAppearance;
-	data: DataAppearance;
-	total: TextAppearance;
-};
-
-export type ColumnRankColor = {
-	topN: number;
-	bgColor?: string;
-	textColor?: string;
-};
-
-export type ColumnRankConfig = {
-	asc?: ColumnRankColor;
-	desc?: ColumnRankColor;
-};
-
-export type ColumnAppearance = {
-	width?: number;
-	rankColor?: ColumnRankConfig;
-};
-
-export type SheetEditableConfig = {
+type SheetEditableConfig = {
 	columns: SheetColumnConfig[];
 	total: SheetTotalConfig;
 	appearance: SheetAppearanceConfig;
@@ -97,32 +59,6 @@ export type EditableSheet = {
 	share: boolean;
 	status: boolean;
 	config: SheetEditableConfig;
-};
-
-export const SHEET_VARIANT_OPTIONS: Array<{
-	value: SheetMetricVariant;
-	label: string;
-	description: string;
-	isPercent: boolean;
-}> = [
-	{ value: "current", label: "本期", description: "当前周期数值", isPercent: false },
-	{ value: "ly", label: "去年同期", description: "去年同周期", isPercent: false },
-	{ value: "lp", label: "上期", description: "上一周期", isPercent: false },
-	{ value: "yoy", label: "同比", description: "同比变化率", isPercent: true },
-	{ value: "mom", label: "环比", description: "环比变化率", isPercent: true },
-	{ value: "share", label: "占比", description: "分组占比", isPercent: true },
-];
-
-export const SHEET_VARIANT_META: Record<
-	SheetMetricVariant,
-	{ label: string; description: string; isPercent: boolean }
-> = {
-	current: { label: "本期", description: "当前周期数值", isPercent: false },
-	ly: { label: "去年同期", description: "去年同周期", isPercent: false },
-	lp: { label: "上期", description: "上一周期", isPercent: false },
-	yoy: { label: "同比", description: "同比变化率", isPercent: true },
-	mom: { label: "环比", description: "环比变化率", isPercent: true },
-	share: { label: "占比", description: "分组占比", isPercent: true },
 };
 
 export const SHEET_TOTAL_STRATEGY_OPTIONS: Array<{ value: SheetTotalStrategy; label: string }> = [
@@ -162,29 +98,7 @@ export const SHEET_BORDER_STYLE_OPTIONS: Array<{ value: BorderStyle; label: stri
 	{ value: "dotted", label: "点线" },
 ];
 
-export const SHEET_FONT_OPTIONS: Array<{ value: string; label: string }> = [
-	{ value: "", label: "默认字体" },
-	{ value: "system-ui, sans-serif", label: "系统无衬线" },
-	{ value: "serif", label: "衬线" },
-	{ value: "monospace", label: "等宽" },
-	{ value: '"PingFang SC", "Microsoft YaHei", sans-serif', label: "苹方 / 雅黑" },
-	{ value: '"SimSun", "Songti SC", serif', label: "宋体" },
-	{ value: '"KaiTi", "STKaiti", serif', label: "楷体" },
-];
-
-export const DEFAULT_RANK_DESC: ColumnRankColor = { topN: 3, bgColor: "#22c55e", textColor: "#ffffff" };
-export const DEFAULT_RANK_ASC: ColumnRankColor = { topN: 3, bgColor: "#ef4444", textColor: "#ffffff" };
-
-export function createDefaultSheetAppearance(): SheetAppearanceConfig {
-	return {
-		border: { style: "none", color: "#e4e7ec", size: 1 },
-		header: { bg: "#f5f5f5", bold: true, align: "center", color: "#000000", fontSize: 12 },
-		data: { bg: "#fafafa", bold: false, align: "center", color: "#000000", fontSize: 12, zebra: true },
-		total: { bg: "transparent", bold: true, align: "center", color: "#000000", fontSize: 12 },
-	};
-}
-
-export function createEmptySheetConfig(): SheetEditableConfig {
+function createEmptySheetConfig(): SheetEditableConfig {
 	return {
 		columns: [
 			{
@@ -235,25 +149,17 @@ export function createMetricColumnFromMetric(
 	};
 }
 
-export function defaultSheetTimeRange(): TimeRange {
-	const today = new Date();
-	const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-	return { startTime: formatLocalDate(monthStart), endTime: formatLocalDate(today) };
-}
-
 // ─── 类型判定 ──────────────────────────────────────────────────────────
 
-export function isSheetColumnMode(value: unknown): value is SheetColumnMode {
+function isSheetColumnMode(value: unknown): value is SheetColumnMode {
 	return value === "group" || value === "metric" || value === "user" || value === "formula";
 }
 
-export function isSheetMetricVariant(value: unknown): value is SheetMetricVariant {
-	return (
-		value === "current" || value === "ly" || value === "lp" || value === "yoy" || value === "mom" || value === "share"
-	);
+function isSheetMetricVariant(value: unknown): value is SheetMetricVariant {
+	return isVariantKey(value);
 }
 
-export function isSheetTotalStrategy(value: unknown): value is SheetTotalStrategy {
+function isSheetTotalStrategy(value: unknown): value is SheetTotalStrategy {
 	return (
 		value === "SUM" || value === "AVG" || value === "COUNT" || value === "MAX" || value === "MIN" || value === "NONE"
 	);
@@ -264,37 +170,14 @@ export function isGroupColumn(column: SheetColumnConfig): boolean {
 	return Array.isArray(column.children) && column.children.length > 0;
 }
 
-export function isGroupLeafColumn(column: SheetColumnConfig): boolean {
-	return !isGroupColumn(column) && column.mode === "group";
-}
-
 // ─── 容错读取 ──────────────────────────────────────────────────────────
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-const LEGACY_VARIANT_MAP: Record<string, SheetMetricVariant> = {
-	value: "current",
-	current: "current",
-	ly: "ly",
-	lp: "lp",
-	yoy: "yoy",
-	mom: "mom",
-	share: "share",
-	yoy_value: "yoy",
-	mom_value: "mom",
-	yoy_rate: "yoy",
-	mom_rate: "mom",
-};
-
 export function readMetricData(data: unknown): SheetMetricData {
-	if (typeof data === "string") return { id: data, variant: "current" };
 	if (!isRecord(data)) return { id: "", variant: "current" };
-	const id = typeof data.id === "string" ? data.id : typeof data.metricId === "string" ? data.metricId : "";
-	const rawVariant = typeof data.variant === "string" ? data.variant : "current";
-	const variant = LEGACY_VARIANT_MAP[rawVariant] ?? (isSheetMetricVariant(rawVariant) ? rawVariant : "current");
-	return { id, variant };
+	return {
+		id: typeof data.id === "string" ? data.id : "",
+		variant: isVariantKey(data.variant) ? data.variant : "current",
+	};
 }
 
 export function readUserData(data: unknown): SheetUserData {
@@ -354,88 +237,10 @@ export function readColumnFormat(raw: unknown): SheetColumnFormat | undefined {
 
 export function readSearchTime(raw: unknown): TimeRange | undefined {
 	if (!isRecord(raw)) return undefined;
-	if (raw.mode === "user") return undefined;
 	const startTime = typeof raw.startTime === "string" ? raw.startTime : "";
 	const endTime = typeof raw.endTime === "string" ? raw.endTime : "";
 	if (!startTime || !endTime) return undefined;
 	return { startTime, endTime };
-}
-
-function readTextAppearance(raw: unknown, fallback: TextAppearance): TextAppearance {
-	if (!isRecord(raw)) return { ...fallback };
-	const next: TextAppearance = { ...fallback };
-	if (typeof raw.bg === "string") next.bg = raw.bg;
-	if (typeof raw.color === "string") next.color = raw.color;
-	if (typeof raw.font === "string") next.font = raw.font;
-	if (typeof raw.bold === "boolean") next.bold = raw.bold;
-	if (typeof raw.italic === "boolean") next.italic = raw.italic;
-	if (typeof raw.underline === "boolean") next.underline = raw.underline;
-	if (raw.align === "left" || raw.align === "center" || raw.align === "right") next.align = raw.align;
-	if (typeof raw.fontSize === "number" && Number.isFinite(raw.fontSize) && raw.fontSize > 0) {
-		next.fontSize = raw.fontSize;
-	}
-	return next;
-}
-
-export function readSheetAppearance(raw: unknown): SheetAppearanceConfig {
-	const defaults = createDefaultSheetAppearance();
-	if (!isRecord(raw)) return defaults;
-	const borderRaw = isRecord(raw.border) ? raw.border : {};
-	const border: BorderAppearance = { ...defaults.border };
-	if (
-		borderRaw.style === "solid" ||
-		borderRaw.style === "none" ||
-		borderRaw.style === "dashed" ||
-		borderRaw.style === "dotted"
-	) {
-		border.style = borderRaw.style;
-	}
-	if (typeof borderRaw.color === "string") border.color = borderRaw.color;
-	if (typeof borderRaw.size === "number" && Number.isFinite(borderRaw.size) && borderRaw.size > 0) {
-		border.size = borderRaw.size;
-	}
-	const dataRaw = readTextAppearance(raw.data, defaults.data);
-	const data: DataAppearance = {
-		...dataRaw,
-		zebra: isRecord(raw.data) && typeof raw.data.zebra === "boolean" ? raw.data.zebra : defaults.data.zebra,
-	};
-	return {
-		border,
-		header: readTextAppearance(raw.header, defaults.header),
-		data,
-		total: readTextAppearance(raw.total, defaults.total),
-	};
-}
-
-function readRankColor(raw: unknown): ColumnRankColor | undefined {
-	if (!isRecord(raw)) return undefined;
-	const topN = typeof raw.topN === "number" && Number.isFinite(raw.topN) ? Math.max(1, Math.round(raw.topN)) : 3;
-	const bgColor = typeof raw.bgColor === "string" ? raw.bgColor : undefined;
-	const textColor = typeof raw.textColor === "string" ? raw.textColor : undefined;
-	return {
-		topN,
-		...(bgColor ? { bgColor } : {}),
-		...(textColor ? { textColor } : {}),
-	};
-}
-
-export function readColumnAppearance(raw: unknown): ColumnAppearance {
-	if (!isRecord(raw)) return {};
-	const appearance: ColumnAppearance = {};
-	if (typeof raw.width === "number" && Number.isFinite(raw.width) && raw.width > 0) {
-		appearance.width = Math.max(MIN_COLUMN_WIDTH, Math.min(MAX_COLUMN_WIDTH, Math.round(raw.width)));
-	}
-	if (isRecord(raw.rankColor)) {
-		const asc = readRankColor(raw.rankColor.asc);
-		const desc = readRankColor(raw.rankColor.desc);
-		if (asc || desc) {
-			appearance.rankColor = {
-				...(asc ? { asc } : {}),
-				...(desc ? { desc } : {}),
-			};
-		}
-	}
-	return appearance;
 }
 
 export function readTotalConfig(raw: unknown): SheetTotalConfig {
@@ -461,7 +266,7 @@ function normalizeColumnConfig(raw: unknown): SheetColumnConfig | null {
 	const childList = hadChildrenKey
 		? ((raw.children as unknown[]).map(normalizeColumnConfig).filter(Boolean) as SheetColumnConfig[])
 		: [];
-	const appearance = readColumnAppearance(raw.appearance);
+	const appearance = readBiColumnAppearance(raw.appearance);
 	const searchTime = readSearchTime(raw.searchTime);
 
 	if (childList.length > 0) {
@@ -475,8 +280,7 @@ function normalizeColumnConfig(raw: unknown): SheetColumnConfig | null {
 	}
 	if (hadChildrenKey && !raw.mode) return null;
 
-	const rawMode = raw.mode;
-	const mode: SheetColumnMode = rawMode === "specified" ? "user" : isSheetColumnMode(rawMode) ? rawMode : "metric";
+	const mode: SheetColumnMode = isSheetColumnMode(raw.mode) ? raw.mode : "metric";
 	const base: SheetColumnConfig = {
 		id,
 		label,
@@ -489,13 +293,13 @@ function normalizeColumnConfig(raw: unknown): SheetColumnConfig | null {
 	if (raw.sort === "asc" || raw.sort === "desc") base.sort = raw.sort;
 	switch (mode) {
 		case "metric":
-			base.data = readMetricData(raw.data ?? { metricId: raw.metricId, variant: raw.variant });
+			base.data = readMetricData(raw.data);
 			break;
 		case "user":
-			base.data = readUserData(raw.data ?? { values: raw.values });
+			base.data = readUserData(raw.data);
 			break;
 		case "formula":
-			base.data = readFormulaTokens(raw.data ?? raw.expression);
+			base.data = readFormulaTokens(raw.data);
 			break;
 		case "group":
 			base.data = {};
@@ -513,7 +317,7 @@ export function normalizeSheetConfig(raw: unknown): SheetEditableConfig {
 	return {
 		columns,
 		total: readTotalConfig(raw.total),
-		appearance: readSheetAppearance(raw.appearance),
+		appearance: readBiSheetAppearance(raw.appearance, createDefaultSheetAppearance(), SHEET_APPEARANCE_READ_OPTIONS),
 	};
 }
 
@@ -523,17 +327,16 @@ export function formatSheetCellValue(
 	variant: SheetMetricVariant,
 	format: SheetColumnFormat | undefined,
 ): string {
-	if (value === null || value === undefined || Number.isNaN(value)) return "-";
 	const meta = SHEET_VARIANT_META[variant] ?? SHEET_VARIANT_META.current;
 	const decimal = meta.isPercent ? 2 : 0;
-	const displayValue = meta.isPercent ? value * 100 : value;
-	const formatted = displayValue.toLocaleString("zh-CN", {
+	return formatBiNumber(value, {
+		empty: "-",
+		percent: meta.isPercent,
 		minimumFractionDigits: decimal,
 		maximumFractionDigits: decimal,
+		prefix: format?.prefix,
+		suffix: format?.suffix,
 	});
-	const prefix = format?.prefix ?? "";
-	const suffix = format?.suffix ?? (meta.isPercent ? "%" : "");
-	return `${prefix}${formatted}${suffix}`;
 }
 
 /** 编辑态配置 → 接口入参形状(只挑服务端约定的字段,保持外观对象完整)。 */
@@ -578,7 +381,7 @@ export function countLeaves(columns: SheetColumnConfig[]): number {
 	return total;
 }
 
-export function maxDepth(columns: SheetColumnConfig[]): number {
+function maxDepth(columns: SheetColumnConfig[]): number {
 	let depth = 0;
 	for (const column of columns) {
 		if (isGroupColumn(column)) depth = Math.max(depth, 1 + maxDepth(column.children ?? []));
@@ -594,21 +397,6 @@ export function countSheetLeafColumns(columns: SheetColumnConfig[]): number {
 /** 表头层数(单层 = 1)。 */
 export function sheetHeaderDepth(columns: SheetColumnConfig[]): number {
 	return Math.max(1, maxDepth(columns) + 1);
-}
-
-export function findColumnParent(
-	columnId: string,
-	columns: SheetColumnConfig[],
-	parent: SheetColumnConfig | null = null,
-): SheetColumnConfig | null | undefined {
-	for (const column of columns) {
-		if (column.id === columnId) return parent;
-		if (isGroupColumn(column)) {
-			const found = findColumnParent(columnId, column.children ?? [], column);
-			if (found !== undefined) return found;
-		}
-	}
-	return undefined;
 }
 
 /** 删除节点;父级分组因删除子列变空时一并剪掉,避免出现空容器。 */
@@ -646,7 +434,7 @@ export function createColumnModeData(prev: SheetColumnConfig, mode: Exclude<Shee
 
 // ─── 公式校验 / 求值 ───────────────────────────────────────────────────
 
-export type FormulaValidation = { ok: boolean; error?: string };
+type FormulaValidation = { ok: boolean; error?: string };
 
 export function validateFormulaTokens(
 	tokens: SheetFormulaToken[],
@@ -734,35 +522,4 @@ export function describeFormulaTokens(tokens: SheetFormulaToken[], labelOf: (col
 			return labels[token.operator] ?? token.operator;
 		})
 		.join(" ");
-}
-
-// ─── 外观样式 ──────────────────────────────────────────────────────────
-
-export const ALIGN_CLASS: Record<string, string> = {
-	left: "text-left",
-	center: "text-center",
-	right: "text-right",
-};
-
-export function toTextCssStyle(appearance: TextAppearance | undefined): CSSProperties {
-	if (!appearance) return {};
-	const style: CSSProperties = {};
-	if (appearance.bg) style.backgroundColor = appearance.bg;
-	if (appearance.color) style.color = appearance.color;
-	if (appearance.bold !== undefined) style.fontWeight = appearance.bold ? 700 : 400;
-	if (appearance.italic) style.fontStyle = "italic";
-	if (appearance.underline) style.textDecoration = "underline";
-	if (appearance.align) style.textAlign = appearance.align;
-	if (appearance.fontSize !== undefined) style.fontSize = `${appearance.fontSize}px`;
-	if (appearance.font) style.fontFamily = appearance.font;
-	return style;
-}
-
-export function toBorderCssStyle(border: BorderAppearance | undefined): CSSProperties {
-	if (!border || !border.style || border.style === "none") return { borderWidth: 0 };
-	return {
-		borderStyle: border.style,
-		borderWidth: `${border.size ?? 1}px`,
-		borderColor: border.color ?? "#e4e7ec",
-	};
 }

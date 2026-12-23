@@ -1,5 +1,6 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { produce } from "immer";
 import { ChevronRight } from "lucide-react";
 import { type FormEvent, useEffect, useId, useMemo, useState } from "react";
 
@@ -48,6 +49,7 @@ import {
 	normalizeConditionRoot,
 	validateConditionTree,
 } from "../condition-editor";
+import { JoinEditor } from "../join-editor";
 import { isInternalDataSourceType, sourceTypeLabel } from "../shared";
 import { FieldSamplePopover } from "./field-sample-popover";
 import { MetricPreviewTable } from "./preview";
@@ -67,7 +69,7 @@ type MetricFormValues = {
 	dataSourceId: string;
 	mainTableName: string;
 	searchTimeField: string;
-	aggregation: AggregationDraft[];
+	aggregation: AggregationDraft;
 	groups: MetricGroup[];
 	joins: FilterJoin[];
 	conditions: ConditionGroup;
@@ -116,12 +118,6 @@ const DEFAULT_TOTAL_STRATEGIES: Record<TotalVariant, TotalStrategyDraft> = {
 	share: "NONE",
 };
 
-const JOIN_TYPE_OPTIONS: Array<{ value: FilterJoin["type"]; label: string }> = [
-	{ value: "INNER JOIN", label: "INNER JOIN" },
-	{ value: "LEFT JOIN", label: "LEFT JOIN" },
-	{ value: "RIGHT JOIN", label: "RIGHT JOIN" },
-];
-
 const TIME_RANGE_PRESET_OPTIONS: Array<{ value: TimeRangePresetSelection; label: string }> = [
 	{ value: "ytd", label: "今年至今" },
 	{ value: "last30d", label: "最近 30 天" },
@@ -141,6 +137,9 @@ const NUMERIC_FIELD_TYPE_PATTERN =
 type TimeRangePresetKey = (typeof TIME_RANGE_PRESET_KEYS)[number];
 type TimeRangePresetSelection = TimeRangePresetKey | "custom";
 
+/** JSX 里直接改的标量字段(嵌套结构仍用 patchMetricForm 里的 draft 写法)。 */
+type MetricScalarField = "name" | "description" | "share" | "status" | "mainTableName" | "searchTimeField";
+
 type TimeRangePair = {
 	startTime: string;
 	endTime: string;
@@ -155,9 +154,9 @@ function defaultTotalStrategies(): Record<TotalVariant, TotalStrategyDraft> {
 }
 
 function hasCustomTotalStrategies(total: Record<TotalVariant, TotalStrategyDraft>): boolean {
-	const anySet = TOTAL_VARIANT_OPTIONS.some((option) => total[option.value] !== "unset");
-	if (!anySet) return false;
-	return TOTAL_VARIANT_OPTIONS.some((option) => total[option.value] !== DEFAULT_TOTAL_STRATEGIES[option.value]);
+	return TOTAL_VARIANT_OPTIONS.some(
+		(option) => total[option.value] !== "unset" && total[option.value] !== DEFAULT_TOTAL_STRATEGIES[option.value],
+	);
 }
 
 function buildTimeRangePresetValues(today: Date): Record<TimeRangePresetKey, TimeRangePair> {
@@ -189,7 +188,7 @@ function emptyMetricFormValues(): MetricFormValues {
 		dataSourceId: "",
 		mainTableName: "",
 		searchTimeField: "",
-		aggregation: [{ type: "COUNT", field: "" }],
+		aggregation: { type: "COUNT", field: "" },
 		groups: [],
 		joins: [],
 		conditions: { logic: "AND", items: [] },
@@ -213,10 +212,9 @@ function metricToFormValues(row: MetricRow): MetricFormValues {
 		dataSourceId: config.dataSourceId,
 		mainTableName: config.mainTableName,
 		searchTimeField: config.searchTimeField,
-		aggregation:
-			config.aggregation && config.aggregation.length > 0
-				? config.aggregation.map((item) => ({ type: item.type, field: item.field ?? "" }))
-				: [{ type: "COUNT", field: "" }],
+		aggregation: config.aggregation?.[0]
+			? { type: config.aggregation[0].type, field: config.aggregation[0].field ?? "" }
+			: { type: "COUNT", field: "" },
 		groups: (config.groups ?? []).map((group) => ({
 			field: group.field,
 			groupMappingId: group.groupMappingId ?? "",
@@ -244,11 +242,6 @@ function nextTotalStrategy(value: unknown): TotalStrategyDraft {
 
 function totalStrategyLabel(value: TotalStrategyDraft): string {
 	return TOTAL_STRATEGY_OPTIONS.find((option) => option.value === value)?.label ?? value;
-}
-
-function nextJoinType(value: unknown): FilterJoin["type"] {
-	if (value === "INNER JOIN" || value === "RIGHT JOIN") return value;
-	return "LEFT JOIN";
 }
 
 function isTimeTypeColumn(column: ColumnInfo): boolean {
@@ -358,12 +351,9 @@ function updateManualKeySet(
 	});
 }
 
-function validateMetricAggregationDraft(aggregation: AggregationDraft[]): string | null {
-	if (aggregation.length === 0) return "至少需要配置一个聚合";
-	for (const [index, item] of aggregation.entries()) {
-		if (item.type !== "COUNT" && !item.field.trim()) {
-			return `第 ${index + 1} 个聚合（${item.type}）需要填写字段`;
-		}
+function validateMetricAggregationDraft(aggregation: AggregationDraft): string | null {
+	if (aggregation.type !== "COUNT" && !aggregation.field.trim()) {
+		return `主聚合（${aggregation.type}）需要填写字段`;
 	}
 	return null;
 }
@@ -397,9 +387,10 @@ function validateMetricFormValues(values: MetricFormValues): string | null {
 }
 
 function buildMetricConfigFromForm(values: MetricFormValues): MetricConfig {
-	const aggregation: Aggregation[] = values.aggregation.map((item) =>
-		item.type === "COUNT" ? { type: item.type } : { type: item.type, field: item.field.trim() },
-	);
+	const aggregation: Aggregation =
+		values.aggregation.type === "COUNT"
+			? { type: values.aggregation.type }
+			: { type: values.aggregation.type, field: values.aggregation.field.trim() };
 	const conditions = compactConditionNode(values.conditions);
 	const total: TotalConfig[] = TOTAL_VARIANT_OPTIONS.flatMap((option) => {
 		const strategy = values.total[option.value];
@@ -414,7 +405,7 @@ function buildMetricConfigFromForm(values: MetricFormValues): MetricConfig {
 			groupMappingId: group.groupMappingId,
 			forceFill: group.forceFill,
 		})),
-		aggregation,
+		aggregation: [aggregation],
 		filter: {
 			joins: values.joins.map((join) => ({
 				type: join.type,
@@ -437,7 +428,7 @@ function buildMetricConfigFromForm(values: MetricFormValues): MetricConfig {
  * 指标新建 / 编辑弹窗。
  *
  * 数据源、主表、时间字段与聚合字段会在仅有唯一候选或仍是空值时自动预选(schema 可读时);
- * 字段控件优先可搜索下拉,仍保留手动输入兜底。聚合、分组、JOIN、条件树全部可增删;
+ * 字段控件优先可搜索下拉,仍保留手动输入兜底。主聚合仅支持单个;分组、JOIN、条件树可增删;
  * 「预览」按当前表单配置试跑,只在手动点击时请求,保存前不落库。
  */
 export function BiMetricForm({
@@ -460,14 +451,12 @@ export function BiMetricForm({
 	const [previewInputError, setPreviewInputError] = useState<string | null>(null);
 	const [tableInputMode, setTableInputMode] = useState(false);
 	const [timeFieldInputMode, setTimeFieldInputMode] = useState(false);
-	const [manualAggregationKeys, setManualAggregationKeys] = useState<Set<string>>(() => new Set());
+	const [aggregationInputMode, setAggregationInputMode] = useState(false);
 	const [manualGroupKeys, setManualGroupKeys] = useState<Set<string>>(() => new Set());
 	const [joinsOpen, setJoinsOpen] = useState(() => (editing?.config.filter?.joins?.length ?? 0) > 0);
 	const [totalCustomOpen, setTotalCustomOpen] = useState(() => hasCustomTotalStrategies(values.total));
 	const [customTimeRangeMode, setCustomTimeRangeMode] = useState(false);
-	const aggregationKeys = useStableKeys(values.aggregation.length, "bi-metric-aggregation");
 	const groupKeys = useStableKeys(values.groups.length, "bi-metric-group");
-	const joinKeys = useStableKeys(values.joins.length, "bi-metric-join");
 	const tableListId = useId();
 	const columnListId = useId();
 
@@ -564,171 +553,157 @@ export function BiMetricForm({
 		if (!dataSourceQuery.isSuccess) return;
 		if (dataSources.length !== 1) return;
 		const onlyId = dataSources[0].id;
-		setValues((previous) => (previous.dataSourceId ? previous : { ...previous, dataSourceId: onlyId }));
+		setValues((previous) =>
+			produce(previous, (draft) => {
+				if (!draft.dataSourceId) draft.dataSourceId = onlyId;
+			}),
+		);
 	}, [editing, dataSourceQuery.isSuccess, dataSources]);
 
 	useEffect(() => {
 		if (!schemaQuery.isSuccess) return;
 		if (tables.length !== 1) return;
 		const onlyName = tables[0].name;
-		setValues((previous) => (previous.mainTableName.trim() ? previous : { ...previous, mainTableName: onlyName }));
+		setValues((previous) =>
+			produce(previous, (draft) => {
+				if (!draft.mainTableName.trim()) draft.mainTableName = onlyName;
+			}),
+		);
 	}, [schemaQuery.isSuccess, tables]);
 
 	useEffect(() => {
 		if (!selectedSource || mainColumns.length === 0) return;
 		const autoField = pickAutoTimeField(mainColumns, isInternalDataset);
 		if (!autoField) return;
-		setValues((previous) => (previous.searchTimeField.trim() ? previous : { ...previous, searchTimeField: autoField }));
+		setValues((previous) =>
+			produce(previous, (draft) => {
+				if (!draft.searchTimeField.trim()) draft.searchTimeField = autoField;
+			}),
+		);
 	}, [selectedSource, mainColumns, isInternalDataset]);
 
 	useEffect(() => {
 		if (!selectedSource || mainColumns.length === 0) return;
 		const autoField = pickAutoNumericField(mainColumns, isInternalDataset);
 		if (!autoField) return;
-		setValues((previous) => {
-			let changed = false;
-			const aggregation = previous.aggregation.map((item) => {
-				if (item.type === "COUNT" || item.field.trim()) return item;
-				changed = true;
-				return { ...item, field: autoField };
-			});
-			return changed ? { ...previous, aggregation } : previous;
-		});
+		setValues((previous) =>
+			produce(previous, (draft) => {
+				if (draft.aggregation.type === "COUNT" || draft.aggregation.field.trim()) return;
+				draft.aggregation.field = autoField;
+			}),
+		);
 	}, [selectedSource, mainColumns, isInternalDataset]);
 
 	useEffect(() => {
 		if (values.joins.length > 0) setJoinsOpen(true);
 	}, [values.joins.length]);
 
-	function patchMetricFormValues(updater: (previous: MetricFormValues) => MetricFormValues) {
+	/** 所有表单编辑统一入口:清错误与旧预览,再用 immer draft 更新。 */
+	function patchMetricForm(recipe: (draft: MetricFormValues) => void) {
 		setLocalError(null);
 		setPreviewInputError(null);
 		previewMutation.reset();
-		setValues(updater);
+		// 包一层块体,避免 recipe 的返回值被 immer 当成新状态。
+		setValues((previous) =>
+			produce(previous, (draft) => {
+				recipe(draft);
+			}),
+		);
 	}
 
-	function changeMetricField(patch: Partial<MetricFormValues>) {
-		patchMetricFormValues((previous) => ({ ...previous, ...patch }));
+	/** 单个标量字段的快捷写法(JSX 里 6+ 处复用,避免内联 recipe 被格式化器拆成多行)。 */
+	function changeMetricField<K extends MetricScalarField>(field: K, value: MetricFormValues[K]) {
+		patchMetricForm((draft) => {
+			(draft as MetricFormValues)[field] = value;
+		});
 	}
 
 	function changeMetricDataSource(nextId: string) {
 		if (nextId === values.dataSourceId) return;
 		setTableInputMode(false);
 		setTimeFieldInputMode(false);
-		setManualAggregationKeys(new Set());
+		setAggregationInputMode(false);
 		setManualGroupKeys(new Set());
 		setJoinsOpen(false);
-		patchMetricFormValues((previous) => ({
-			...previous,
-			dataSourceId: nextId,
-			mainTableName: "",
-			searchTimeField: "",
-			joins: [],
-		}));
+		patchMetricForm((draft) => {
+			draft.dataSourceId = nextId;
+			draft.mainTableName = "";
+			draft.searchTimeField = "";
+			draft.joins = [];
+		});
 	}
 
 	function changeMetricMainTable(nextName: string) {
 		if (nextName === values.mainTableName) return;
-		const nextTable = tables.find((table) => table.name === nextName);
-		const nextColumns = nextTable?.columns ?? [];
-		patchMetricFormValues((previous) => ({
-			...previous,
-			mainTableName: nextName,
-			searchTimeField: "",
-			aggregation: previous.aggregation.map((item) =>
-				item.type === "COUNT"
-					? item
-					: { ...item, field: fieldBelongsToColumns(item.field, nextColumns) ? item.field : "" },
-			),
-		}));
-	}
-
-	function changeMetricAggregation(index: number, patch: Partial<AggregationDraft>) {
-		const autoField = pickAutoNumericField(mainColumns, isInternalDataset);
-		patchMetricFormValues((previous) => {
-			const current = previous.aggregation[index];
-			if (!current) return previous;
-			const nextItem = { ...current, ...patch };
-			if (patch.type && patch.type !== "COUNT" && !nextItem.field.trim() && autoField) {
-				nextItem.field = autoField;
+		const nextColumns = tables.find((table) => table.name === nextName)?.columns ?? [];
+		patchMetricForm((draft) => {
+			draft.mainTableName = nextName;
+			draft.searchTimeField = "";
+			if (draft.aggregation.type !== "COUNT" && !fieldBelongsToColumns(draft.aggregation.field, nextColumns)) {
+				draft.aggregation.field = "";
 			}
-			return {
-				...previous,
-				aggregation: previous.aggregation.map((item, itemIndex) => (itemIndex === index ? nextItem : item)),
-			};
 		});
 	}
 
-	function addMetricAggregation() {
+	function changeMetricAggregation(patch: Partial<AggregationDraft>) {
 		const autoField = pickAutoNumericField(mainColumns, isInternalDataset);
-		patchMetricFormValues((previous) => ({
-			...previous,
-			aggregation: [...previous.aggregation, { type: "SUM", field: autoField }],
-		}));
-	}
-
-	function removeMetricAggregation(index: number) {
-		patchMetricFormValues((previous) => ({
-			...previous,
-			aggregation: previous.aggregation.filter((_, itemIndex) => itemIndex !== index),
-		}));
+		patchMetricForm((draft) => {
+			Object.assign(draft.aggregation, patch);
+			if (patch.type && patch.type !== "COUNT" && !draft.aggregation.field.trim() && autoField) {
+				draft.aggregation.field = autoField;
+			}
+		});
 	}
 
 	function changeMetricGroup(index: number, patch: Partial<MetricGroup>) {
-		patchMetricFormValues((previous) => ({
-			...previous,
-			groups: previous.groups.map((group, groupIndex) => (groupIndex === index ? { ...group, ...patch } : group)),
-		}));
+		patchMetricForm((draft) => {
+			const group = draft.groups[index];
+			if (group) Object.assign(group, patch);
+		});
 	}
 
 	function addMetricGroup() {
-		patchMetricFormValues((previous) => ({
-			...previous,
-			groups: [...previous.groups, { field: "", groupMappingId: "", forceFill: false }],
-		}));
+		patchMetricForm((draft) => {
+			draft.groups.push({ field: "", groupMappingId: "", forceFill: false });
+		});
 	}
 
 	function removeMetricGroup(index: number) {
-		patchMetricFormValues((previous) => ({
-			...previous,
-			groups: previous.groups.filter((_, groupIndex) => groupIndex !== index),
-		}));
+		patchMetricForm((draft) => {
+			draft.groups.splice(index, 1);
+		});
 	}
 
 	function changeMetricJoin(index: number, patch: Partial<FilterJoin>) {
-		patchMetricFormValues((previous) => ({
-			...previous,
-			joins: previous.joins.map((join, joinIndex) => (joinIndex === index ? { ...join, ...patch } : join)),
-		}));
+		patchMetricForm((draft) => {
+			const join = draft.joins[index];
+			if (join) Object.assign(join, patch);
+		});
 	}
 
 	function addMetricJoin() {
 		if (isInternalDataset) return;
-		patchMetricFormValues((previous) => ({
-			...previous,
-			joins: [...previous.joins, { type: "LEFT JOIN", table: "", alias: "", on: "" }],
-		}));
+		patchMetricForm((draft) => {
+			draft.joins.push({ type: "LEFT JOIN", table: "", alias: "", on: "" });
+		});
 	}
 
 	function removeMetricJoin(index: number) {
-		patchMetricFormValues((previous) => ({
-			...previous,
-			joins: previous.joins.filter((_, joinIndex) => joinIndex !== index),
-		}));
+		patchMetricForm((draft) => {
+			draft.joins.splice(index, 1);
+		});
 	}
 
 	function changeMetricTotalEnabled(enabled: boolean) {
-		patchMetricFormValues((previous) => ({
-			...previous,
-			total: enabled ? defaultTotalStrategies() : emptyTotalStrategies(),
-		}));
+		patchMetricForm((draft) => {
+			draft.total = enabled ? defaultTotalStrategies() : emptyTotalStrategies();
+		});
 	}
 
 	function changeMetricTotalStrategy(variant: TotalVariant, strategy: TotalStrategyDraft) {
-		patchMetricFormValues((previous) => ({
-			...previous,
-			total: { ...previous.total, [variant]: strategy },
-		}));
+		patchMetricForm((draft) => {
+			draft.total[variant] = strategy;
+		});
 	}
 
 	function changeMetricTimeRangePreset(next: string) {
@@ -736,9 +711,11 @@ export function BiMetricForm({
 			setCustomTimeRangeMode(true);
 			if (!values.timeRangeStart.trim() || !values.timeRangeEnd.trim()) {
 				const today = formatLocalDate(new Date());
-				changeMetricField({
-					timeRangeStart: values.timeRangeStart.trim() || today,
-					timeRangeEnd: values.timeRangeEnd.trim() || today,
+				const timeRangeStart = values.timeRangeStart.trim() || today;
+				const timeRangeEnd = values.timeRangeEnd.trim() || today;
+				patchMetricForm((draft) => {
+					draft.timeRangeStart = timeRangeStart;
+					draft.timeRangeEnd = timeRangeEnd;
 				});
 			}
 			return;
@@ -746,7 +723,10 @@ export function BiMetricForm({
 		if (!TIME_RANGE_PRESET_KEYS.includes(next as TimeRangePresetKey)) return;
 		setCustomTimeRangeMode(false);
 		const range = presetRanges[next as TimeRangePresetKey];
-		changeMetricField({ timeRangeStart: range.startTime, timeRangeEnd: range.endTime });
+		patchMetricForm((draft) => {
+			draft.timeRangeStart = range.startTime;
+			draft.timeRangeEnd = range.endTime;
+		});
 	}
 
 	function runMetricPreview() {
@@ -853,6 +833,7 @@ export function BiMetricForm({
 		previewInputError ?? (previewMutation.isError ? toApiError(previewMutation.error).message : null);
 	const tableSelectAvailable = tables.length > 0 && !tableInputMode;
 	const timeFieldSelectAvailable = mainColumns.length > 0 && !timeFieldInputMode;
+	const aggregationSelectAvailable = fieldOptions.length > 0 && !aggregationInputMode;
 	const dataSourceEmpty = dataSourceQuery.isSuccess && dataSources.length === 0;
 	const totalEnabled = TOTAL_VARIANT_OPTIONS.some((option) => values.total[option.value] !== "unset");
 	const timeRangeInvalid =
@@ -898,7 +879,7 @@ export function BiMetricForm({
 									placeholder="如 华东销售额…"
 									autoComplete="off"
 									maxLength={128}
-									onChange={(event) => changeMetricField({ name: event.target.value })}
+									onChange={(event) => changeMetricField("name", event.target.value)}
 								/>
 							</DetailRow>
 							<DetailRow label="说明" htmlFor="bi-metric-description" align="center">
@@ -909,7 +890,7 @@ export function BiMetricForm({
 									placeholder="这个指标统计什么…"
 									autoComplete="off"
 									maxLength={2000}
-									onChange={(event) => changeMetricField({ description: event.target.value })}
+									onChange={(event) => changeMetricField("description", event.target.value)}
 								/>
 							</DetailRow>
 							<DetailRow label="共享" align="center" hint="共享后其他有权限的用户可以查看并引用该指标。">
@@ -917,7 +898,7 @@ export function BiMetricForm({
 									aria-label="共享指标"
 									checked={values.share}
 									label={values.share ? "已共享" : "私有"}
-									onCheckedChange={(next) => changeMetricField({ share: next })}
+									onCheckedChange={(next) => changeMetricField("share", next)}
 								/>
 							</DetailRow>
 							<DetailRow label="状态" align="center" hint="停用后不再作为新报表与报告的候选。">
@@ -925,7 +906,7 @@ export function BiMetricForm({
 									aria-label="启用指标"
 									checked={values.status}
 									label={values.status ? "启用" : "停用"}
-									onCheckedChange={(next) => changeMetricField({ status: next })}
+									onCheckedChange={(next) => changeMetricField("status", next)}
 								/>
 							</DetailRow>
 						</section>
@@ -972,7 +953,7 @@ export function BiMetricForm({
 											autoComplete="off"
 											translate="no"
 											spellCheck={false}
-											onChange={(event) => changeMetricField({ mainTableName: event.target.value })}
+											onChange={(event) => changeMetricField("mainTableName", event.target.value)}
 										/>
 										{tables.length > 0 ? (
 											<ActionButton onClick={() => setTableInputMode(false)}>从列表选择</ActionButton>
@@ -1002,7 +983,7 @@ export function BiMetricForm({
 											<SearchSelect
 												label="时间字段"
 												value={values.searchTimeField.trim() || undefined}
-												onValueChange={(next) => changeMetricField({ searchTimeField: next })}
+												onValueChange={(next) => changeMetricField("searchTimeField", next)}
 												options={ensureSearchOption(timeFieldOptions, values.searchTimeField)}
 												placeholder="选择时间字段"
 												emptyText="无匹配字段"
@@ -1021,7 +1002,7 @@ export function BiMetricForm({
 											autoComplete="off"
 											translate="no"
 											spellCheck={false}
-											onChange={(event) => changeMetricField({ searchTimeField: event.target.value })}
+											onChange={(event) => changeMetricField("searchTimeField", event.target.value)}
 										/>
 										{mainColumns.length > 0 ? (
 											<ActionButton onClick={() => setTimeFieldInputMode(false)}>从列表选择</ActionButton>
@@ -1040,100 +1021,66 @@ export function BiMetricForm({
 							</div>
 
 							<div className="space-y-2">
-								<div className="flex flex-wrap items-center justify-between gap-2">
-									<div className="space-y-0.5">
-										<h4 className="text-xs font-medium text-muted-foreground">聚合</h4>
-										<p className="text-xs text-muted-foreground">
-											至少保留 1 条；查询以第 1 条聚合作为指标值，COUNT 不需要字段。
-										</p>
-									</div>
-									<ActionButton onClick={addMetricAggregation}>添加聚合</ActionButton>
+								<div className="space-y-0.5">
+									<h4 className="text-xs font-medium text-muted-foreground">主聚合</h4>
+									<p className="text-xs text-muted-foreground">指标仅支持一个主聚合；COUNT 不需要字段。</p>
 								</div>
-								<div className="space-y-1.5">
-									{values.aggregation.map((item, index) => {
-										const key = aggregationKeys[index];
-										const manual = manualAggregationKeys.has(key);
-										const selectAvailable = fieldOptions.length > 0 && !manual;
-										return (
-											<div
-												key={key}
-												className="grid gap-1.5 rounded-md border border-border bg-card p-2 sm:grid-cols-[7.5rem_minmax(0,1fr)_auto] sm:items-center"
-											>
-												<Select
-													value={item.type}
-													onValueChange={(next) => changeMetricAggregation(index, { type: nextAggregationType(next) })}
-												>
-													<SelectTrigger
-														aria-label={`第 ${index + 1} 个聚合的类型`}
-														className="h-8 w-full min-w-0 text-xs"
-													>
-														<SelectValue>{aggregationTypeLabel(item.type)}</SelectValue>
-													</SelectTrigger>
-													<SelectContent alignItemWithTrigger={false} align="start">
-														{AGGREGATION_TYPE_OPTIONS.map((option) => (
-															<SelectItem key={option.value} value={option.value}>
-																{option.label}
-															</SelectItem>
-														))}
-													</SelectContent>
-												</Select>
-												{item.type === "COUNT" ? (
-													<span className="flex h-8 items-center px-1 text-xs text-muted-foreground">
-														统计行数，不需要字段
-													</span>
-												) : (
-													<div className="flex min-w-0 items-center gap-1.5">
-														{selectAvailable ? (
-															<>
-																<div className="min-w-0 flex-1">
-																	<SearchSelect
-																		label={`第 ${index + 1} 个聚合的字段`}
-																		value={item.field.trim() || undefined}
-																		onValueChange={(next) => changeMetricAggregation(index, { field: next })}
-																		options={ensureSearchOption(fieldOptions, item.field)}
-																		placeholder="选择聚合字段"
-																		emptyText="无匹配字段"
-																	/>
-																</div>
-																<ActionButton onClick={() => updateManualKeySet(setManualAggregationKeys, key, true)}>
-																	手动输入
-																</ActionButton>
-															</>
-														) : (
-															<>
-																<Input
-																	aria-label={`第 ${index + 1} 个聚合的字段`}
-																	value={item.field}
-																	list={columnListId}
-																	placeholder={isInternalDataset ? "字段，如 amount" : "字段，如 main.amount"}
-																	className="h-8 min-w-0 flex-1 font-mono text-xs"
-																	autoComplete="off"
-																	translate="no"
-																	spellCheck={false}
-																	onChange={(event) => changeMetricAggregation(index, { field: event.target.value })}
-																/>
-																{fieldOptions.length > 0 ? (
-																	<ActionButton
-																		onClick={() => updateManualKeySet(setManualAggregationKeys, key, false)}
-																	>
-																		从列表选择
-																	</ActionButton>
-																) : null}
-															</>
-														)}
+								<div className="grid gap-1.5 rounded-md border border-border bg-card p-2 sm:grid-cols-[7.5rem_minmax(0,1fr)] sm:items-center">
+									<Select
+										value={values.aggregation.type}
+										onValueChange={(next) => changeMetricAggregation({ type: nextAggregationType(next) })}
+									>
+										<SelectTrigger aria-label="主聚合类型" className="h-8 w-full min-w-0 text-xs">
+											<SelectValue>{aggregationTypeLabel(values.aggregation.type)}</SelectValue>
+										</SelectTrigger>
+										<SelectContent alignItemWithTrigger={false} align="start">
+											{AGGREGATION_TYPE_OPTIONS.map((option) => (
+												<SelectItem key={option.value} value={option.value}>
+													{option.label}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+									{values.aggregation.type === "COUNT" ? (
+										<span className="flex h-8 items-center px-1 text-xs text-muted-foreground">
+											统计行数，不需要字段
+										</span>
+									) : (
+										<div className="flex min-w-0 items-center gap-1.5">
+											{aggregationSelectAvailable ? (
+												<>
+													<div className="min-w-0 flex-1">
+														<SearchSelect
+															label="主聚合字段"
+															value={values.aggregation.field.trim() || undefined}
+															onValueChange={(next) => changeMetricAggregation({ field: next })}
+															options={ensureSearchOption(fieldOptions, values.aggregation.field)}
+															placeholder="选择聚合字段"
+															emptyText="无匹配字段"
+														/>
 													</div>
-												)}
-												<ActionButton
-													tone="danger"
-													disabled={values.aggregation.length <= 1}
-													aria-label={`删除第 ${index + 1} 个聚合`}
-													onClick={() => removeMetricAggregation(index)}
-												>
-													删除
-												</ActionButton>
-											</div>
-										);
-									})}
+													<ActionButton onClick={() => setAggregationInputMode(true)}>手动输入</ActionButton>
+												</>
+											) : (
+												<>
+													<Input
+														aria-label="主聚合字段"
+														value={values.aggregation.field}
+														list={columnListId}
+														placeholder={isInternalDataset ? "字段，如 amount" : "字段，如 main.amount"}
+														className="h-8 min-w-0 flex-1 font-mono text-xs"
+														autoComplete="off"
+														translate="no"
+														spellCheck={false}
+														onChange={(event) => changeMetricAggregation({ field: event.target.value })}
+													/>
+													{fieldOptions.length > 0 ? (
+														<ActionButton onClick={() => setAggregationInputMode(false)}>从列表选择</ActionButton>
+													) : null}
+												</>
+											)}
+										</div>
+									)}
 								</div>
 							</div>
 
@@ -1271,100 +1218,36 @@ export function BiMetricForm({
 							</div>
 
 							<Collapsible open={joinsOpen} onOpenChange={setJoinsOpen} className="space-y-1.5">
-								{!isInternalDataset ? (
-									<div className="flex flex-wrap items-center justify-between gap-2">
-										<CollapsibleTrigger className="group inline-flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary">
-											<ChevronRight
-												className="size-3.5 transition-transform group-data-[panel-open]:rotate-90"
-												aria-hidden="true"
-											/>
-											关联表（可选）
-											{values.joins.length > 0 ? <span className="tabular-nums">· {values.joins.length}</span> : null}
-										</CollapsibleTrigger>
-										{joinsOpen ? <ActionButton onClick={addMetricJoin}>新增 JOIN</ActionButton> : null}
-									</div>
-								) : (
+								{isInternalDataset ? (
 									<p className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
 										内置数据集不支持跨表关联，JOIN 区块已停用。
 									</p>
+								) : (
+									<JoinEditor
+										joins={values.joins}
+										keysPrefix="bi-metric-join"
+										tableListId={tableListId}
+										emptyHint="未配置关联表时只查询主表；需要跨表取字段时点「新增 JOIN」。"
+										header={
+											<CollapsibleTrigger className="group inline-flex items-center gap-1 rounded-sm text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-primary">
+												<ChevronRight
+													className="size-3.5 transition-transform group-data-[panel-open]:rotate-90"
+													aria-hidden="true"
+												/>
+												关联表（可选）
+												{values.joins.length > 0 ? <span className="tabular-nums">· {values.joins.length}</span> : null}
+											</CollapsibleTrigger>
+										}
+										onPatchJoin={changeMetricJoin}
+										onAddJoin={joinsOpen ? addMetricJoin : undefined}
+										onRemoveJoin={removeMetricJoin}
+										wrapContent={(content) => (
+											<CollapsibleContent>
+												<div className="space-y-1.5 pt-1.5">{content}</div>
+											</CollapsibleContent>
+										)}
+									/>
 								)}
-								{!isInternalDataset ? (
-									<CollapsibleContent>
-										<div className="space-y-1.5 pt-1.5">
-											{values.joins.length === 0 ? (
-												<p className="rounded-md border border-dashed border-border px-3 py-2 text-xs text-muted-foreground">
-													未配置关联表时只查询主表；需要跨表取字段时点「新增 JOIN」。
-												</p>
-											) : (
-												<div className="space-y-1.5">
-													{values.joins.map((join, index) => (
-														<div
-															key={joinKeys[index]}
-															className="grid gap-1.5 rounded-md border border-border bg-card p-2 sm:grid-cols-[8.5rem_minmax(0,1fr)_7rem_minmax(0,1.3fr)_auto] sm:items-center"
-														>
-															<Select
-																value={String(join.type || "LEFT JOIN")}
-																onValueChange={(next) => changeMetricJoin(index, { type: nextJoinType(next) })}
-															>
-																<SelectTrigger
-																	aria-label={`第 ${index + 1} 个 JOIN 的类型`}
-																	className="h-8 w-full min-w-0 text-xs"
-																>
-																	<SelectValue>{String(join.type || "LEFT JOIN")}</SelectValue>
-																</SelectTrigger>
-																<SelectContent alignItemWithTrigger={false} align="start">
-																	{JOIN_TYPE_OPTIONS.map((option) => (
-																		<SelectItem key={option.value} value={option.value}>
-																			{option.label}
-																		</SelectItem>
-																	))}
-																</SelectContent>
-															</Select>
-															<Input
-																aria-label={`第 ${index + 1} 个 JOIN 的表名`}
-																value={join.table}
-																list={tableListId}
-																placeholder="关联表名"
-																className="h-8 min-w-0 font-mono text-xs"
-																autoComplete="off"
-																translate="no"
-																spellCheck={false}
-																onChange={(event) => changeMetricJoin(index, { table: event.target.value })}
-															/>
-															<Input
-																aria-label={`第 ${index + 1} 个 JOIN 的别名`}
-																value={join.alias}
-																placeholder="别名"
-																className="h-8 min-w-0 font-mono text-xs"
-																autoComplete="off"
-																translate="no"
-																spellCheck={false}
-																onChange={(event) => changeMetricJoin(index, { alias: event.target.value })}
-															/>
-															<Input
-																aria-label={`第 ${index + 1} 个 JOIN 的连接条件`}
-																value={join.on}
-																placeholder="连接条件,如 u.id = main.user_id"
-																className="h-8 min-w-0 font-mono text-xs"
-																autoComplete="off"
-																translate="no"
-																spellCheck={false}
-																onChange={(event) => changeMetricJoin(index, { on: event.target.value })}
-															/>
-															<ActionButton
-																tone="danger"
-																aria-label={`删除第 ${index + 1} 个 JOIN`}
-																onClick={() => removeMetricJoin(index)}
-															>
-																删除
-															</ActionButton>
-														</div>
-													))}
-												</div>
-											)}
-										</div>
-									</CollapsibleContent>
-								) : null}
 							</Collapsible>
 
 							<div className="space-y-1.5">
@@ -1376,10 +1259,9 @@ export function BiMetricForm({
 									node={values.conditions}
 									fieldListId={columnListId}
 									onChange={(next) =>
-										patchMetricFormValues((previous) => ({
-											...previous,
-											conditions: isConditionGroup(next) ? next : { logic: "AND", items: [next] },
-										}))
+										patchMetricForm((draft) => {
+											draft.conditions = isConditionGroup(next) ? next : { logic: "AND", items: [next] };
+										})
 									}
 								/>
 							</div>
@@ -1415,9 +1297,9 @@ export function BiMetricForm({
 									<DateRangePicker
 										value={{ from: values.timeRangeStart, to: values.timeRangeEnd }}
 										onChange={(next) =>
-											changeMetricField({
-												timeRangeStart: next.from ?? "",
-												timeRangeEnd: next.to ?? "",
+											patchMetricForm((draft) => {
+												draft.timeRangeStart = next.from ?? "";
+												draft.timeRangeEnd = next.to ?? "";
 											})
 										}
 										placeholder="选择自定义日期范围"

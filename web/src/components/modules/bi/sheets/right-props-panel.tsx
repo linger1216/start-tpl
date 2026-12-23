@@ -1,7 +1,6 @@
 import { ChevronRight, Copy, LayoutPanelTop, Palette, Plus, Settings2, Sigma, Table2 } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
-
 import { ActionButton } from "#/components/ui/action-button";
 import { Button } from "#/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "#/components/ui/collapsible";
@@ -14,24 +13,29 @@ import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { Textarea } from "#/components/ui/textarea";
 import type { DataSourceRow, GroupMappingRow, MetricRow, SheetColumnConfig } from "#/lib/api/bi";
 import { cn } from "#/lib/utils";
+import {
+	type BorderStyle,
+	createDefaultSheetAppearance,
+	readBiColumnAppearance,
+	readBiSheetAppearance,
+	SHEET_APPEARANCE_READ_OPTIONS,
+	SHEET_VARIANT_OPTIONS,
+	type SheetAppearanceConfig,
+} from "../shared/model";
 import { ColumnWidthBar } from "./column-width-bar";
 import { FormulaConfig } from "./formula-config";
 import { MetricConfig } from "./metric-config";
 import {
-	type BorderStyle,
 	createColumnModeData,
 	type EditableSheet,
 	findColumn,
 	isGroupColumn,
-	readColumnAppearance,
-	readSheetAppearance,
 	readTotalConfig,
 	readUserData,
 	SHEET_BORDER_STYLE_OPTIONS,
 	SHEET_COLUMN_MODE_OPTIONS,
 	SHEET_SORT_OPTIONS,
 	SHEET_TOTAL_STRATEGY_OPTIONS,
-	SHEET_VARIANT_OPTIONS,
 	type SheetColumnMode,
 	type SheetSortValue,
 } from "./model";
@@ -148,11 +152,15 @@ export function RightPropsPanel({
 		[patchSheet],
 	);
 
-	const appearance = readSheetAppearance(sheet.config.appearance);
+	const appearance = readBiSheetAppearance(
+		sheet.config.appearance,
+		createDefaultSheetAppearance(),
+		SHEET_APPEARANCE_READ_OPTIONS,
+	);
 	const totalConfig = readTotalConfig(sheet.config.total);
 	const isContainer = selectedColumn ? isGroupColumn(selectedColumn) : false;
 	const isGroupLeaf = selectedColumn ? !isContainer && selectedColumn.mode === "group" : false;
-	const columnAppearance = selectedColumn ? readColumnAppearance(selectedColumn.appearance) : {};
+	const columnAppearance = selectedColumn ? readBiColumnAppearance(selectedColumn.appearance) : {};
 
 	function changeColumnMode(mode: Exclude<SheetColumnMode, "group">) {
 		patchColumn((draft) => {
@@ -597,7 +605,7 @@ export function RightPropsPanel({
 }
 
 type SheetAppearanceSection<K extends "border" | "header" | "data" | "total"> = K extends "border"
-	? ReturnType<typeof readSheetAppearance>["border"]
+	? SheetAppearanceConfig["border"]
 	: K extends "data"
-		? ReturnType<typeof readSheetAppearance>["data"]
-		: ReturnType<typeof readSheetAppearance>["header"];
+		? SheetAppearanceConfig["data"]
+		: SheetAppearanceConfig["header"];

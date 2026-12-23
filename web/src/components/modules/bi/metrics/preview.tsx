@@ -19,31 +19,23 @@ import {
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "#/components/ui/table";
 import { biApi, type MetricRow, type PreviewResult, type PreviewRow, type TimeRange } from "#/lib/api/bi";
 import { toApiError } from "#/lib/api/error";
-import { formatLocalDate } from "#/lib/time";
-
-const metricNumberFormatter = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2 });
+import { defaultBiTimeRange, formatBiNumber } from "../shared/model";
 
 /** 指标查询结果里的数值格:空值显示 `—`,其余保留最多两位小数并带千分位。 */
 export function formatMetricNumber(value: number | null | undefined): string {
-	if (value === null || value === undefined || Number.isNaN(value)) return "—";
-	return metricNumberFormatter.format(value);
+	return formatBiNumber(value, { empty: "—", maximumFractionDigits: 2 });
 }
 
 /** 比率格(同比 / 环比 / 占比):后端返回 0.111 这类小数,展示成百分比;同比 / 环比带符号。 */
 export function formatMetricRatio(value: number | null | undefined, options?: { signed?: boolean }): string {
-	if (value === null || value === undefined || Number.isNaN(value)) return "—";
-	const percent = value * 100;
-	const text = `${Math.abs(percent).toFixed(1)}%`;
-	if (percent === 0) return text;
-	const sign = percent > 0 ? (options?.signed ? "+" : "") : "-";
-	return `${sign}${text}`;
-}
-
-/** 未配置默认时间范围时的兜底查询区间:本月 1 号到今天(本地日期)。 */
-export function defaultMetricTimeRange(): TimeRange {
-	const today = new Date();
-	const monthStart = new Date(today.getFullYear(), today.getMonth(), 1);
-	return { startTime: formatLocalDate(monthStart), endTime: formatLocalDate(today) };
+	return formatBiNumber(value, {
+		empty: "—",
+		percent: true,
+		minimumFractionDigits: 1,
+		maximumFractionDigits: 1,
+		grouping: false,
+		signed: options?.signed,
+	});
 }
 
 function PreviewTotalRow({ row }: { row: PreviewRow }) {
@@ -169,7 +161,7 @@ function MetricPreviewDialogBody({
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
 }) {
-	const initialRangeRef = useRef<TimeRange>(metric.config.defaultTimeRange ?? defaultMetricTimeRange());
+	const initialRangeRef = useRef<TimeRange>(metric.config.defaultTimeRange ?? defaultBiTimeRange());
 	const [startTime, setStartTime] = useState(initialRangeRef.current.startTime);
 	const [endTime, setEndTime] = useState(initialRangeRef.current.endTime);
 	const [rangeError, setRangeError] = useState<string | null>(null);

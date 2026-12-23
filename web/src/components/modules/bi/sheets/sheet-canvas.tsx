@@ -4,10 +4,10 @@
  * 布局:table-layout: fixed + colgroup 精确列宽,表宽 = 列宽之和;外层由调用方提供滚动容器。
  * 数据:外部未传 rows/totals 时内部按 biApi.sheets.preview 查询(列级时间优先于全局)。
  */
+
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDown, ArrowUp, ArrowUpDown, Check, GripVertical, Plus, Trash2, X } from "lucide-react";
 import { type CSSProperties, useCallback, useEffect, useMemo, useRef, useState } from "react";
-
 import { Alert } from "#/components/ui/alert";
 import { Button } from "#/components/ui/button";
 import { Input } from "#/components/ui/input";
@@ -21,20 +21,24 @@ import {
 } from "#/lib/api/bi";
 import { toApiError } from "#/lib/api/error";
 import { cn } from "#/lib/utils";
-import { MetricDetailDialog } from "./metric-detail-dialog";
 import {
 	ALIGN_CLASS,
-	DEFAULT_COLUMN_WIDTH,
+	createDefaultSheetAppearance,
 	MAX_COLUMN_WIDTH,
 	MIN_COLUMN_WIDTH,
-	readMetricData,
-	readSearchTime,
-	readSheetAppearance,
-	SHEET_ROWKEY_COLUMN_ID,
+	readBiSheetAppearance,
+	SHEET_APPEARANCE_READ_OPTIONS,
 	type SheetAppearanceConfig,
-	type SheetMetricVariant,
 	toBorderCssStyle,
 	toTextCssStyle,
+} from "../shared/model";
+import { MetricDetailDialog } from "./metric-detail-dialog";
+import {
+	DEFAULT_COLUMN_WIDTH,
+	readMetricData,
+	readSearchTime,
+	SHEET_ROWKEY_COLUMN_ID,
+	type SheetMetricVariant,
 } from "./model";
 import {
 	buildSheetPreviewSpecs,
@@ -92,7 +96,10 @@ export function SheetCanvas({
 	onDelete?: (columnId: string) => void;
 	patchColumn?: (columnId: string, recipe: (draft: SheetColumnConfig) => void) => void;
 }) {
-	const resolvedAppearance = useMemo(() => readSheetAppearance(appearance), [appearance]);
+	const resolvedAppearance = useMemo(
+		() => readBiSheetAppearance(appearance, createDefaultSheetAppearance(), SHEET_APPEARANCE_READ_OPTIONS),
+		[appearance],
+	);
 	const specs = useMemo(() => buildSheetPreviewSpecs(columns, userTimeRange), [columns, userTimeRange]);
 	const hasExternalRows = externalRows !== undefined;
 	const previewQuery = useQuery({

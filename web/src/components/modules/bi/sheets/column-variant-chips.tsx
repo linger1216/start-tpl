@@ -1,5 +1,6 @@
 import { cn } from "#/lib/utils";
-import { SHEET_VARIANT_OPTIONS, type SheetMetricVariant } from "./model";
+import { SHEET_VARIANT_OPTIONS } from "../shared/model";
+import type { SheetMetricVariant } from "./model";
 
 export function ColumnVariantChips({
 	value,

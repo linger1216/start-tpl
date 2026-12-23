@@ -2,7 +2,7 @@ import { Tag } from "#/components/ui/tag";
 import type { ConditionNode, DataSourceType, ExternalDataSourceType, GroupMappingRule } from "#/lib/api/bi";
 import { isConditionGroup } from "#/lib/api/bi";
 
-export const DATA_SOURCE_TYPE_LABELS: Record<DataSourceType, string> = {
+const DATA_SOURCE_TYPE_LABELS: Record<DataSourceType, string> = {
 	mysql: "MySQL",
 	postgresql: "PostgreSQL",
 	internal_raw: "数据系统原始数据",

@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
-
 import { Button } from "#/components/ui/button";
 import { DateRangePicker } from "#/components/ui/date-range-picker";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import type { TimeRange } from "#/lib/api/bi";
 import { formatLocalDate } from "#/lib/time";
-import { defaultSheetTimeRange } from "./model";
+import { defaultBiTimeRange as defaultSheetTimeRange } from "../shared/model";
 
 type PresetKey = "custom" | "7d" | "30d" | "month" | "quarter";
 

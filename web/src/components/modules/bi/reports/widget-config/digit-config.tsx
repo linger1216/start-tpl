@@ -1,19 +1,11 @@
 import { Binary, Clock, Palette } from "lucide-react";
-
 import { Input } from "#/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import type { MetricRow, TimeRange } from "#/lib/api/bi";
+import { isVariantKey, type TextAppearance, VARIANT_META, VARIANT_OPTIONS } from "../../shared/model";
 import { CustomTimeRangeSwitch } from "../../sheets/custom-time-range";
 import { TextAppearanceBar } from "../../sheets/text-appearance-bar";
-import {
-	type DigitData,
-	type DigitSlot,
-	isVariantKey,
-	type ReportComponent,
-	type TextAppearance,
-	VARIANT_META,
-	VARIANT_OPTIONS,
-} from "../model";
+import type { DigitData, DigitSlot, ReportComponent } from "../model";
 import { MetricSelectField, PropsSection } from "./shared";
 
 function SlotEditor({

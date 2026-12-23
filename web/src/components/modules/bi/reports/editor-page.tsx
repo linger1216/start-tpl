@@ -26,7 +26,7 @@ import { biApi, type ReportInput, type ReportRow, type TimeRange } from "#/lib/a
 import { toApiError } from "#/lib/api/error";
 import { formatLocalMinute } from "#/lib/time";
 import { cn } from "#/lib/utils";
-import { defaultSheetTimeRange } from "../sheets/model";
+import { defaultBiTimeRange as defaultSheetTimeRange } from "../shared/model";
 import { SheetTimeSearch } from "../sheets/sheet-time-search";
 import {
 	type ComponentType,

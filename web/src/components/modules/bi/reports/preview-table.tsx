@@ -3,8 +3,16 @@ import { useMemo, useState } from "react";
 
 import type { PreviewRow, TimeRange } from "#/lib/api/bi";
 import { cn } from "#/lib/utils";
+import {
+	createDefaultTableAppearance,
+	REPORT_APPEARANCE_READ_OPTIONS,
+	readBiColumnAppearance,
+	readBiSheetAppearance,
+	type SheetAppearanceConfig,
+	toBorderCssStyle,
+	toTextCssStyle,
+} from "../shared/model";
 import { MetricDetailDialog } from "../sheets/metric-detail-dialog";
-import { type SheetAppearanceConfig, toBorderCssStyle, toTextCssStyle } from "../sheets/model";
 import {
 	createDefaultFields,
 	DEFAULT_FIELDS,
@@ -12,8 +20,6 @@ import {
 	isFieldDrillable,
 	type PreviewFieldConfig,
 	rankForField,
-	readColumnAppearance,
-	readSheetAppearance,
 	resolveRankColorOverride,
 } from "./model";
 
@@ -65,7 +71,10 @@ export function ReportSheetTable({
 	const [drill, setDrill] = useState<{ field: string; group: string } | null>(null);
 	const resolvedFields = Array.isArray(fields) && fields.length > 0 ? fields : createDefaultFields();
 	const visibleFields = useMemo(() => resolvedFields.filter((field) => field.visible !== false), [resolvedFields]);
-	const resolvedAppearance = useMemo(() => readSheetAppearance(appearance), [appearance]);
+	const resolvedAppearance = useMemo(
+		() => readBiSheetAppearance(appearance, createDefaultTableAppearance(), REPORT_APPEARANCE_READ_OPTIONS),
+		[appearance],
+	);
 
 	const sortField = useMemo(
 		() => visibleFields.find((field) => field.sort === "asc" || field.sort === "desc"),
@@ -80,7 +89,7 @@ export function ReportSheetTable({
 	const rankByField = useMemo(() => {
 		const map = new Map<string, { desc?: number[]; asc?: number[] }>();
 		for (const field of visibleFields) {
-			const rankColor = readColumnAppearance(field.appearance).rankColor;
+			const rankColor = readBiColumnAppearance(field.appearance, REPORT_APPEARANCE_READ_OPTIONS).rankColor;
 			if (!rankColor) continue;
 			const entry: { desc?: number[]; asc?: number[] } = {};
 			if (rankColor.desc) entry.desc = rankForField(sortedRows, field.field, "desc");
@@ -120,7 +129,7 @@ export function ReportSheetTable({
 							.split("\u0000")
 							.join(" / ") || "（空分组）"
 				: formatReportCellValue(typeof value === "number" ? value : null, field.field);
-		const rankColor = readColumnAppearance(field.appearance).rankColor;
+		const rankColor = readBiColumnAppearance(field.appearance, REPORT_APPEARANCE_READ_OPTIONS).rankColor;
 		const rankEntry = rankByField.get(field.field);
 		let override: { bg?: string; color?: string } = {};
 		if (!isTotal && rankColor && rankEntry) {
@@ -180,7 +189,7 @@ export function ReportSheetTable({
 				<table className="w-full border-collapse" style={{ tableLayout: "fixed", width: "100%" }}>
 					<colgroup>
 						{visibleFields.map((field) => {
-							const width = readColumnAppearance(field.appearance).width;
+							const width = readBiColumnAppearance(field.appearance, REPORT_APPEARANCE_READ_OPTIONS).width;
 							return <col key={field.field} style={width ? { width: `${width}px` } : undefined} />;
 						})}
 					</colgroup>

@@ -1,40 +1,40 @@
 /**
- * 报告画布配置模型 —— 嵌套 data 形状、默认值、旧版扁平结构归一化与序列化。
+ * 报告画布配置模型 —— 嵌套 data 形状、默认值、归一化与序列化。
  *
  * 约定:
  *  - 画布配置存 `{ components, canvas, width, height }`;
  *  - 组件为 `{ id, name, x, y, w, h, type, data }`,data 形状对齐归档 schema;
- *  - 读取时兼容本项目旧版扁平结构(顶层 metricId / text / sheetId 等),写入时统一写回嵌套 data;
+ *  - 读取时归一化嵌套 data 的形状/默认值,写入时统一序列化;
  *  - 未知字段保留在 `extra` 中并原样写回。
  */
-import type { PreviewResult, PreviewRow, TimeRange } from "#/lib/api/bi";
+import type { PreviewRow, TimeRange } from "#/lib/api/bi";
 import { newId } from "#/lib/ids";
 import { formatLocalDate } from "#/lib/time";
-import type {
-	BorderAppearance,
-	BorderStyle,
-	ColumnAppearance,
-	ColumnRankColor,
-	ColumnRankConfig,
-	DataAppearance,
-	SheetAppearanceConfig,
-	TextAppearance,
-} from "../sheets/model";
-
-export type {
-	BorderAppearance,
-	BorderStyle,
-	ColumnAppearance,
-	ColumnRankColor,
-	ColumnRankConfig,
-	DataAppearance,
-	SheetAppearanceConfig,
-	TextAppearance,
-};
+import {
+	asNumber,
+	asString,
+	type ColumnAppearance,
+	type ColumnRankColor,
+	createDefaultTableAppearance,
+	DRILLABLE_FIELDS,
+	formatBiNumber,
+	isRatioVariant,
+	isRecord,
+	isVariantKey,
+	REPORT_APPEARANCE_READ_OPTIONS,
+	readBiColumnAppearance,
+	readBiSheetAppearance,
+	readBiTextAppearance,
+	type SheetAppearanceConfig,
+	type TextAppearance,
+	VARIANT_KEYS,
+	VARIANT_OPTIONS,
+	type VariantKey,
+} from "../shared/model";
 
 // ─── 基础枚举与常量 ────────────────────────────────────
 
-export const COMPONENT_TYPES = ["title", "text", "line", "bar", "pie", "digit", "sheet"] as const;
+const COMPONENT_TYPES = ["title", "text", "line", "bar", "pie", "digit", "sheet"] as const;
 export type ComponentType = (typeof COMPONENT_TYPES)[number];
 
 export const WIDGET_LABELS: Record<ComponentType, string> = {
@@ -57,30 +57,12 @@ export const WIDGET_DESCRIPTIONS: Record<ComponentType, string> = {
 	sheet: "绑定指标或引用已有报表",
 };
 
-export const METRIC_WIDGET_TYPES: readonly ComponentType[] = ["line", "bar", "pie", "digit"];
-
-export const CANVAS_TYPES = ["grid", "dot", "white", "transparent"] as const;
+const CANVAS_TYPES = ["grid", "dot", "white", "transparent"] as const;
 export type CanvasType = (typeof CANVAS_TYPES)[number];
 
-export const VARIANT_KEYS = ["current", "ly", "lp", "yoy", "mom", "share"] as const;
-export type Variants = (typeof VARIANT_KEYS)[number];
+type Variants = VariantKey;
 
-export const VARIANT_META: Record<Variants, { label: string; isPercent: boolean }> = {
-	current: { label: "指标值", isPercent: false },
-	ly: { label: "去年同期", isPercent: false },
-	lp: { label: "上个周期", isPercent: false },
-	yoy: { label: "同比", isPercent: true },
-	mom: { label: "环比", isPercent: true },
-	share: { label: "占比", isPercent: true },
-};
-
-export const VARIANT_OPTIONS = VARIANT_KEYS.map((value) => ({
-	value,
-	label: VARIANT_META[value].label,
-	isPercent: VARIANT_META[value].isPercent,
-}));
-
-export const COLUMN_KEYS = ["group", ...VARIANT_KEYS] as const;
+const COLUMN_KEYS = ["group", ...VARIANT_KEYS] as const;
 export type ColumnKey = (typeof COLUMN_KEYS)[number];
 
 export const COLUMN_OPTIONS: Array<{ value: ColumnKey; label: string }> = [
@@ -90,8 +72,6 @@ export const COLUMN_OPTIONS: Array<{ value: ColumnKey; label: string }> = [
 
 export const FILTER_OPS = ["=", "!=", ">", "<", ">=", "<="] as const;
 export type FilterOp = (typeof FILTER_OPS)[number];
-
-export const DRILLABLE_FIELDS: readonly string[] = ["current", "ly", "lp"];
 
 export const TEXT_ALIGN_OPTIONS = [
 	{ value: "left", label: "左" },
@@ -126,27 +106,11 @@ export const DEFAULT_FIELDS: PreviewFieldConfig[] = [
 	{ field: "share", label: "占比%", visible: true, sort: "none", appearance: {} },
 ];
 
-export const DEFAULT_TABLE_APPEARANCE: SheetAppearanceConfig = {
-	border: { style: "none", color: "#E4E4E7", size: 1 },
-	header: { bold: true, fontSize: 12 },
-	data: { fontSize: 12 },
-	total: { bold: true, fontSize: 12 },
-};
-
 export function createDefaultFields(): PreviewFieldConfig[] {
 	return DEFAULT_FIELDS.map((field) => ({
 		...field,
 		appearance: field.appearance ? { ...field.appearance } : {},
 	}));
-}
-
-export function createDefaultTableAppearance(): SheetAppearanceConfig {
-	return {
-		border: { ...DEFAULT_TABLE_APPEARANCE.border },
-		header: { ...DEFAULT_TABLE_APPEARANCE.header },
-		data: { ...DEFAULT_TABLE_APPEARANCE.data },
-		total: { ...DEFAULT_TABLE_APPEARANCE.total },
-	};
 }
 
 // ─── 组件 data 形状 ────────────────────────────────────
@@ -186,8 +150,6 @@ export type TextSegment =
 	| { mode: "br" }
 	| { mode: "divider" }
 	| { mode: "time"; unit: "year" | "month" | "day"; appearance?: TextAppearance };
-
-export type Segment = TextSegment;
 
 export type TitleData = {
 	title: string;
@@ -254,7 +216,7 @@ export type SheetSheetData = {
 
 export type SheetData = SheetMetricData | SheetSheetData;
 
-export type ComponentData = TitleData | TextData | LineData | BarData | PieData | DigitData | SheetData;
+type ComponentData = TitleData | TextData | LineData | BarData | PieData | DigitData | SheetData;
 
 export type ReportComponent = {
 	id: string;
@@ -286,25 +248,6 @@ export type EditableReport = {
 
 // ─── 类型守卫 / 小工具 ─────────────────────────────────
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-	return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function asString(value: unknown): string | undefined {
-	if (typeof value === "string") return value;
-	if (typeof value === "number" && Number.isFinite(value)) return String(value);
-	return undefined;
-}
-
-function asNumber(value: unknown): number | undefined {
-	if (typeof value === "number" && Number.isFinite(value)) return value;
-	if (typeof value === "string" && value.trim() !== "") {
-		const parsed = Number(value);
-		if (Number.isFinite(parsed)) return parsed;
-	}
-	return undefined;
-}
-
 function clampDimension(value: unknown, fallback: number, min: number): number {
 	const parsed = asNumber(value);
 	if (parsed === undefined) return fallback;
@@ -315,32 +258,12 @@ export function isComponentType(value: unknown): value is ComponentType {
 	return typeof value === "string" && (COMPONENT_TYPES as readonly string[]).includes(value);
 }
 
-export function isCanvasType(value: unknown): value is CanvasType {
+function isCanvasType(value: unknown): value is CanvasType {
 	return typeof value === "string" && (CANVAS_TYPES as readonly string[]).includes(value);
 }
 
-export function isVariantKey(value: unknown): value is Variants {
-	return typeof value === "string" && (VARIANT_KEYS as readonly string[]).includes(value);
-}
-
-export function isRatioVariant(variant: string): boolean {
-	return variant === "yoy" || variant === "mom" || variant === "share";
-}
-
-export function variantLabel(variant: string): string {
-	return isVariantKey(variant) ? VARIANT_META[variant].label : variant;
-}
-
-export function normalizeReportVariants(value: unknown, fallback: string[] = ["current"]): string[] {
-	const list = Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-	const selected = new Set(list.filter(isVariantKey));
-	const ordered = VARIANT_KEYS.filter((key) => selected.has(key));
-	if (ordered.length > 0) return ordered;
-	return fallback.filter(isVariantKey);
-}
-
 /** 保留 variants 原始可选性: 未传入 undefined(渲染兜底 current), 空数组保持空数组(显示提示)。 */
-export function readVariantsOption(value: unknown): string[] | undefined {
+function readVariantsOption(value: unknown): string[] | undefined {
 	if (!Array.isArray(value)) return undefined;
 	return [...new Set(value.filter((item): item is string => typeof item === "string" && isVariantKey(item)))];
 }
@@ -358,23 +281,12 @@ function normalizeTimeText(value: unknown): string | undefined {
 	return formatLocalDate(parsed);
 }
 
-export function readTimeRange(raw: unknown): TimeRange | undefined {
+function readTimeRange(raw: unknown): TimeRange | undefined {
 	if (!isRecord(raw)) return undefined;
 	const startTime = normalizeTimeText(raw.startTime);
 	const endTime = normalizeTimeText(raw.endTime);
 	if (!startTime || !endTime) return undefined;
 	return { startTime, endTime };
-}
-
-export function sanitizeTimeRange(range: TimeRange | undefined | null): TimeRange | undefined {
-	const start = normalizeTimeText(range?.startTime);
-	const end = normalizeTimeText(range?.endTime);
-	if (!start || !end) return undefined;
-	return { startTime: start, endTime: end };
-}
-
-export function isCompleteTimeRange(range: TimeRange | undefined | null): range is TimeRange {
-	return Boolean(sanitizeTimeRange(range));
 }
 
 export function timeRangeKey(range: TimeRange): string {
@@ -398,82 +310,9 @@ export function dedupeBy<T, K>(items: readonly T[], keyFn: (item: T) => K): { un
 	return { unique, mapping };
 }
 
-// ─── 外观归一化 ────────────────────────────────────────
-
-export function readTextAppearance(raw: unknown): TextAppearance {
-	if (!isRecord(raw)) return {};
-	const next: TextAppearance = {};
-	if (typeof raw.bg === "string") next.bg = raw.bg;
-	if (typeof raw.color === "string") next.color = raw.color;
-	if (typeof raw.font === "string") next.font = raw.font;
-	if (typeof raw.bold === "boolean") next.bold = raw.bold;
-	if (typeof raw.italic === "boolean") next.italic = raw.italic;
-	if (typeof raw.underline === "boolean") next.underline = raw.underline;
-	if (raw.align === "left" || raw.align === "center" || raw.align === "right") next.align = raw.align;
-	const fontSize = asNumber(raw.fontSize);
-	if (fontSize !== undefined && fontSize > 0) next.fontSize = fontSize;
-	return next;
-}
-
-function readRankColor(raw: unknown): ColumnRankColor | undefined {
-	if (!isRecord(raw)) return undefined;
-	const topN = Math.max(1, Math.round(asNumber(raw.topN) ?? 3));
-	const next: ColumnRankColor = { topN };
-	if (typeof raw.bgColor === "string") next.bgColor = raw.bgColor;
-	if (typeof raw.textColor === "string") next.textColor = raw.textColor;
-	return next;
-}
-
-export function readColumnAppearance(raw: unknown): ColumnAppearance {
-	if (!isRecord(raw)) return {};
-	const next: ColumnAppearance = {};
-	const width = asNumber(raw.width);
-	if (width !== undefined && width > 0) next.width = Math.max(60, Math.min(640, Math.round(width)));
-	if (isRecord(raw.rankColor)) {
-		const asc = readRankColor(raw.rankColor.asc);
-		const desc = readRankColor(raw.rankColor.desc);
-		if (asc || desc) {
-			next.rankColor = {
-				...(asc ? { asc } : {}),
-				...(desc ? { desc } : {}),
-			};
-		}
-	}
-	return next;
-}
-
-export function readSheetAppearance(raw: unknown): SheetAppearanceConfig {
-	const defaults = createDefaultTableAppearance();
-	if (!isRecord(raw)) return defaults;
-	const borderRaw = isRecord(raw.border) ? raw.border : {};
-	const border: BorderAppearance = { ...defaults.border };
-	if (
-		borderRaw.style === "solid" ||
-		borderRaw.style === "none" ||
-		borderRaw.style === "dashed" ||
-		borderRaw.style === "dotted"
-	) {
-		border.style = borderRaw.style;
-	}
-	if (typeof borderRaw.color === "string") border.color = borderRaw.color;
-	const borderSize = asNumber(borderRaw.size);
-	if (borderSize !== undefined && borderSize > 0) border.size = borderSize;
-	const dataText = readTextAppearance(raw.data);
-	const data: DataAppearance = {
-		...dataText,
-		...(isRecord(raw.data) && typeof raw.data.zebra === "boolean" ? { zebra: raw.data.zebra } : {}),
-	};
-	return {
-		border,
-		header: readTextAppearance(raw.header),
-		data,
-		total: readTextAppearance(raw.total),
-	};
-}
-
 // ─── 组件默认值 / 新建 ─────────────────────────────────
 
-export function defaultsForType(type: ComponentType): { w: number; h: number } {
+function defaultsForType(type: ComponentType): { w: number; h: number } {
 	switch (type) {
 		case "digit":
 			return { w: 6, h: 5 };
@@ -490,11 +329,11 @@ export function defaultsForType(type: ComponentType): { w: number; h: number } {
 	}
 }
 
-export function createDefaultDigitSlot(variant: Variants): DigitSlot {
+function createDefaultDigitSlot(variant: Variants): DigitSlot {
 	return { variant, appearance: {} };
 }
 
-export function createDefaultComponentData(type: ComponentType): ComponentData {
+function createDefaultComponentData(type: ComponentType): ComponentData {
 	switch (type) {
 		case "title":
 			return { title: "标题", appearance: { font: "system-ui, sans-serif" } };
@@ -568,7 +407,14 @@ export function createEmptyReport(): EditableReport {
 	};
 }
 
-// ─── 读取旧版扁平结构 → 嵌套 data ──────────────────────
+// ─── 归一化嵌套 data ───────────────────────────────────
+
+/** 片段外观可选: 归一化后为空时不写 appearance(与持久化形状一致)。 */
+function readOptionalSegmentAppearance(raw: unknown): { appearance?: TextAppearance } {
+	if (!isRecord(raw)) return {};
+	const appearance = readBiTextAppearance(raw, {}, REPORT_APPEARANCE_READ_OPTIONS);
+	return Object.keys(appearance).length > 0 ? { appearance } : {};
+}
 
 function normalizeSegment(raw: unknown): TextSegment | null {
 	if (!isRecord(raw)) return null;
@@ -578,7 +424,7 @@ function normalizeSegment(raw: unknown): TextSegment | null {
 		return {
 			mode: "text",
 			content: typeof raw.content === "string" ? raw.content : "",
-			...(isRecord(raw.appearance) ? { appearance: readTextAppearance(raw.appearance) } : {}),
+			...readOptionalSegmentAppearance(raw.appearance),
 		};
 	}
 	if (raw.mode === "time") {
@@ -586,14 +432,14 @@ function normalizeSegment(raw: unknown): TextSegment | null {
 		return {
 			mode: "time",
 			unit,
-			...(isRecord(raw.appearance) ? { appearance: readTextAppearance(raw.appearance) } : {}),
+			...readOptionalSegmentAppearance(raw.appearance),
 		};
 	}
 	if (raw.mode === "tpl") {
 		return {
 			mode: "tpl",
 			expr: normalizeTemplateExpr(raw.expr),
-			...(isRecord(raw.appearance) ? { appearance: readTextAppearance(raw.appearance) } : {}),
+			...readOptionalSegmentAppearance(raw.appearance),
 		};
 	}
 	return null;
@@ -614,7 +460,7 @@ function normalizePickY(raw: unknown): PickYItem[] {
 	return items.length > 0 ? items : [{ key: "current" }];
 }
 
-export function normalizeTemplateExpr(raw: unknown): TemplateExpr {
+function normalizeTemplateExpr(raw: unknown): TemplateExpr {
 	const record = isRecord(raw) ? raw : {};
 	const pickY = normalizePickY(record.pickY);
 	const filter = Array.isArray(record.filter)
@@ -649,197 +495,103 @@ export function normalizeTemplateExpr(raw: unknown): TemplateExpr {
 	if (fixedTimeRange) expr.fixedTimeRange = fixedTimeRange;
 	if (record.autoSign === true) expr.autoSign = true;
 	if (record.autoColor === true) expr.autoColor = true;
-	if (typeof record.positiveColor === "string") expr.positiveColor = record.positiveColor;
-	if (typeof record.negativeColor === "string") expr.negativeColor = record.negativeColor;
+	if (typeof record.positiveColor === "string" && record.positiveColor) expr.positiveColor = record.positiveColor;
+	if (typeof record.negativeColor === "string" && record.negativeColor) expr.negativeColor = record.negativeColor;
 	return expr;
 }
 
-function readSheetFields(rawFields: unknown, rawAppearance: unknown): PreviewFieldConfig[] {
-	// 兼容归档老 schema: fields 可能是布尔对象或缺失
-	const rawList = Array.isArray(rawFields) ? rawFields : null;
-	const fields: PreviewFieldConfig[] = (rawList ?? DEFAULT_FIELDS).map((item) => {
+function readSheetFields(rawFields: unknown): PreviewFieldConfig[] {
+	const rawList = Array.isArray(rawFields) ? rawFields : DEFAULT_FIELDS;
+	return rawList.map((item) => {
 		const record = isRecord(item) ? item : {};
-		const field = typeof record.field === "string" ? record.field : "group";
-		const next: PreviewFieldConfig = {
+		return {
 			...record,
-			field,
-			appearance: readColumnAppearance(record.appearance),
+			field: typeof record.field === "string" ? record.field : "group",
+			appearance: readBiColumnAppearance(record.appearance, REPORT_APPEARANCE_READ_OPTIONS),
 		};
-		if (typeof record.label === "string") next.label = record.label;
-		if (typeof record.visible === "boolean") next.visible = record.visible;
-		if (typeof record.drillable === "boolean") next.drillable = record.drillable;
-		if (record.sort === "asc" || record.sort === "desc" || record.sort === "none") next.sort = record.sort;
-		return next;
 	});
-
-	// 迁移归档老形态: 表级 customs[] / widths[] 折叠进列级 appearance
-	const legacyData = isRecord(rawAppearance) && isRecord(rawAppearance.data) ? rawAppearance.data : undefined;
-	const legacyHeader = isRecord(rawAppearance) && isRecord(rawAppearance.header) ? rawAppearance.header : undefined;
-	const customs = legacyData && Array.isArray(legacyData.customs) ? legacyData.customs : [];
-	const widths = legacyHeader && Array.isArray(legacyHeader.widths) ? legacyHeader.widths : [];
-	for (const field of fields) {
-		const rule = customs.find((item) => isRecord(item) && item.field === field.field);
-		if (isRecord(rule) && (rule.sort === "asc" || rule.sort === "desc")) {
-			const dir = rule.sort;
-			const topN = Math.max(1, Math.round(asNumber(rule.n) ?? 3));
-			field.appearance = {
-				...(field.appearance ?? {}),
-				rankColor: {
-					...(field.appearance?.rankColor ?? {}),
-					[dir]: {
-						topN,
-						...(typeof rule.topColor === "string" ? { textColor: rule.topColor } : {}),
-						...(typeof rule.bottomColor === "string" ? { bgColor: rule.bottomColor } : {}),
-					},
-				},
-			};
-		}
-		const widthRule = widths.find((item) => isRecord(item) && item.field === field.field);
-		if (isRecord(widthRule) && typeof widthRule.width === "number") {
-			field.appearance = { ...(field.appearance ?? {}), width: widthRule.width };
-		}
-	}
-	return fields;
 }
 
-function normalizeChartData(
-	type: "line" | "bar" | "pie",
-	dataRaw: Record<string, unknown>,
-	record: Record<string, unknown>,
-): LineData {
-	const source = Object.keys(dataRaw).length > 0 ? dataRaw : record;
-	const appearanceRaw = isRecord(dataRaw.appearance)
-		? dataRaw.appearance
-		: isRecord(record.appearance)
-			? record.appearance
-			: {};
-	const appearance: ChartAppearance = { ...appearanceRaw };
+function normalizeChartData(dataRaw: Record<string, unknown>): LineData {
+	const appearance: ChartAppearance = isRecord(dataRaw.appearance) ? { ...dataRaw.appearance } : {};
 	const result: LineData = {
-		metricId: asString(source.metricId) ?? "",
+		metricId: asString(dataRaw.metricId) ?? "",
 		appearance,
 	};
-	const variants = readVariantsOption(source.variants);
+	const variants = readVariantsOption(dataRaw.variants);
 	if (variants !== undefined) result.variants = variants;
-	const fixedTimeRange = readTimeRange(source.fixedTimeRange);
+	const fixedTimeRange = readTimeRange(dataRaw.fixedTimeRange);
 	if (fixedTimeRange) result.fixedTimeRange = fixedTimeRange;
-	if (type === "pie") {
-		// pie 的 variants 保留数组形态(预览取第一个)
-		if (result.variants === undefined && Array.isArray(source.variants)) result.variants = [];
-	}
 	return result;
 }
 
-function normalizeDigitData(dataRaw: Record<string, unknown>, record: Record<string, unknown>): DigitData {
-	const source = Object.keys(dataRaw).length > 0 ? dataRaw : record;
-	const legacyVariants = Array.isArray(record.variants)
-		? record.variants
-		: Array.isArray(dataRaw.variants)
-			? dataRaw.variants
-			: [];
-	const legacyFirst =
-		typeof legacyVariants[0] === "string" && isVariantKey(legacyVariants[0]) ? legacyVariants[0] : undefined;
-	const legacyTopVariant =
-		typeof record.variant === "string" && isVariantKey(record.variant) ? record.variant : undefined;
-	const slot1Raw = isRecord(dataRaw.digit1) ? dataRaw.digit1 : {};
-	const slot2Raw = isRecord(dataRaw.digit2) ? dataRaw.digit2 : {};
-	const readSlot = (raw: Record<string, unknown>, fallbackVariant: Variants): DigitSlot => {
-		const variant = typeof raw.variant === "string" && isVariantKey(raw.variant) ? raw.variant : fallbackVariant;
+function normalizeDigitData(dataRaw: Record<string, unknown>): DigitData {
+	const readSlot = (raw: unknown, fallbackVariant: Variants): DigitSlot => {
+		const slotRaw = isRecord(raw) ? raw : {};
 		const slot: DigitSlot = {
-			variant,
-			appearance: readTextAppearance(raw.appearance),
+			variant: isVariantKey(slotRaw.variant) ? slotRaw.variant : fallbackVariant,
+			appearance: readBiTextAppearance(slotRaw.appearance, {}, REPORT_APPEARANCE_READ_OPTIONS),
 		};
-		if (typeof raw.prefix === "string") slot.prefix = raw.prefix;
-		if (typeof raw.suffix === "string") slot.suffix = raw.suffix;
-		if (typeof raw.label === "string") slot.label = raw.label;
+		if (typeof slotRaw.prefix === "string") slot.prefix = slotRaw.prefix;
+		if (typeof slotRaw.suffix === "string") slot.suffix = slotRaw.suffix;
+		if (typeof slotRaw.label === "string") slot.label = slotRaw.label;
 		return slot;
 	};
 	const data: DigitData = {
-		metricId: asString(source.metricId) ?? "",
-		digit1: readSlot(slot1Raw, legacyFirst ?? legacyTopVariant ?? "current"),
-		digit2: readSlot(slot2Raw, "ly"),
+		metricId: asString(dataRaw.metricId) ?? "",
+		digit1: readSlot(dataRaw.digit1, "current"),
+		digit2: readSlot(dataRaw.digit2, "ly"),
 	};
-	const description = asString(source.description) ?? asString(record.description);
+	const description = asString(dataRaw.description);
 	if (description !== undefined) data.description = description;
-	const fixedTimeRange = readTimeRange(source.fixedTimeRange);
+	const fixedTimeRange = readTimeRange(dataRaw.fixedTimeRange);
 	if (fixedTimeRange) data.fixedTimeRange = fixedTimeRange;
 	return data;
 }
 
-function normalizeSheetData(dataRaw: Record<string, unknown>, record: Record<string, unknown>): SheetData {
-	const dataHasMode = dataRaw.mode === "metric" || dataRaw.mode === "sheet";
-	const legacySheetId = asString(record.sheetId);
-	if (dataHasMode && dataRaw.mode === "sheet") {
-		return { mode: "sheet", sheetId: asString(dataRaw.sheetId) ?? legacySheetId ?? "" };
+function normalizeSheetData(dataRaw: Record<string, unknown>): SheetData {
+	if (dataRaw.mode === "sheet") {
+		return { mode: "sheet", sheetId: asString(dataRaw.sheetId) ?? "" };
 	}
-	if (!dataHasMode && "sheetId" in record && !dataRaw.metricId && !record.metricId) {
-		return { mode: "sheet", sheetId: legacySheetId ?? "" };
-	}
-	const source = Object.keys(dataRaw).length > 0 ? dataRaw : record;
 	const data: SheetMetricData = {
 		mode: "metric",
-		metricId: asString(source.metricId) ?? "",
-		fields: readSheetFields(source.fields, source.appearance),
-		appearance: readSheetAppearance(source.appearance),
+		metricId: asString(dataRaw.metricId) ?? "",
+		fields: readSheetFields(dataRaw.fields),
+		appearance: readBiSheetAppearance(
+			dataRaw.appearance,
+			createDefaultTableAppearance(),
+			REPORT_APPEARANCE_READ_OPTIONS,
+		),
 	};
-	const fixedTimeRange = readTimeRange(source.fixedTimeRange);
+	const fixedTimeRange = readTimeRange(dataRaw.fixedTimeRange);
 	if (fixedTimeRange) data.fixedTimeRange = fixedTimeRange;
 	return data;
 }
 
-const LEGACY_FLAT_KEYS = new Set([
-	"id",
-	"name",
-	"type",
-	"x",
-	"y",
-	"w",
-	"h",
-	"data",
-	"title",
-	"text",
-	"description",
-	"metricId",
-	"variants",
-	"fixedTimeRange",
-	"appearance",
-	"sheetId",
-	"variant",
-	"digits",
-	"digit1",
-	"digit2",
-	"mode",
-	"fields",
-]);
+const COMPONENT_KEYS = new Set(["id", "name", "type", "x", "y", "w", "h", "data"]);
 
-export function normalizeReportComponent(raw: unknown, index: number): ReportComponent {
+function normalizeReportComponent(raw: unknown, index: number): ReportComponent {
 	const record = isRecord(raw) ? raw : {};
 	const dataRaw = isRecord(record.data) ? record.data : {};
 	const type = isComponentType(record.type) ? record.type : "text";
 	const extra: Record<string, unknown> = {};
 	for (const [key, value] of Object.entries(record)) {
-		if (!LEGACY_FLAT_KEYS.has(key)) extra[key] = value;
+		if (!COMPONENT_KEYS.has(key)) extra[key] = value;
 	}
 	const size = defaultsForType(type);
 	const data: ComponentData = (() => {
 		switch (type) {
-			case "title": {
-				const title = asString(dataRaw.title) ?? asString(record.title) ?? "标题";
-				const appearance = isRecord(dataRaw.appearance)
-					? readTextAppearance(dataRaw.appearance)
-					: readTextAppearance(record.appearance);
-				return { title, appearance };
-			}
+			case "title":
+				return {
+					title: asString(dataRaw.title) ?? "标题",
+					appearance: readBiTextAppearance(dataRaw.appearance, {}, REPORT_APPEARANCE_READ_OPTIONS),
+				};
 			case "text": {
-				const segmentsRaw = Array.isArray(dataRaw.segments) ? dataRaw.segments : null;
-				let segments: TextSegment[];
-				if (segmentsRaw) {
-					segments = segmentsRaw.map(normalizeSegment).filter((segment): segment is TextSegment => segment !== null);
-				} else {
-					const legacyText = asString(dataRaw.text) ?? asString(record.text) ?? "";
-					segments = [{ mode: "text", content: legacyText }];
-				}
-				if (segments.length === 0) segments = [{ mode: "text", content: "" }];
-				const result: TextData = { segments };
+				const segmentsRaw = Array.isArray(dataRaw.segments) ? dataRaw.segments : [];
+				const segments = segmentsRaw
+					.map(normalizeSegment)
+					.filter((segment): segment is TextSegment => segment !== null);
+				const result: TextData = { segments: segments.length > 0 ? segments : [{ mode: "text", content: "" }] };
 				const indent = asNumber(dataRaw.indent);
 				if (indent !== undefined) result.indent = Math.max(0, indent);
 				const align = dataRaw.align;
@@ -849,11 +601,11 @@ export function normalizeReportComponent(raw: unknown, index: number): ReportCom
 			case "line":
 			case "bar":
 			case "pie":
-				return normalizeChartData(type, dataRaw, record);
+				return normalizeChartData(dataRaw);
 			case "digit":
-				return normalizeDigitData(dataRaw, record);
+				return normalizeDigitData(dataRaw);
 			case "sheet":
-				return normalizeSheetData(dataRaw, record);
+				return normalizeSheetData(dataRaw);
 		}
 	})();
 	return {
@@ -869,7 +621,7 @@ export function normalizeReportComponent(raw: unknown, index: number): ReportCom
 	};
 }
 
-export function normalizeReportConfig(raw: unknown): ReportConfig {
+function normalizeReportConfig(raw: unknown): ReportConfig {
 	const record = isRecord(raw) ? raw : {};
 	const components = Array.isArray(record.components)
 		? record.components.map((item, index) => normalizeReportComponent(item, index))
@@ -884,185 +636,61 @@ export function normalizeReportRow(row: {
 	id: string;
 	name: string;
 	description?: string | null;
-	share?: number | boolean | null;
-	status?: number | boolean | null;
+	share?: number | null;
+	status?: number | null;
 	config?: unknown;
 }): EditableReport {
 	return {
 		id: row.id,
 		name: row.name ?? "",
 		description: row.description ?? "",
-		share: typeof row.share === "boolean" ? row.share : Number(row.share ?? 0) === 1,
-		status: typeof row.status === "boolean" ? row.status : Number(row.status ?? 1) === 1,
+		share: Number(row.share ?? 0) === 1,
+		status: Number(row.status ?? 1) === 1,
 		config: normalizeReportConfig(row.config),
 	};
 }
 
 // ─── 序列化(写回嵌套 data) ──────────────────────────
 
-function stripUndefined(value: unknown): unknown {
-	if (Array.isArray(value)) return value.map(stripUndefined);
-	if (isRecord(value)) {
-		const out: Record<string, unknown> = {};
-		for (const [key, entry] of Object.entries(value)) {
-			if (entry === undefined) continue;
-			out[key] = stripUndefined(entry);
-		}
-		return out;
+/**
+ * 持久化前的统一清理: 去掉 undefined,并把固定时间范围归一化(无效区间丢弃)。
+ * 嵌套 data 在归一化阶段已对齐 schema,这里不再按组件类型镜像重建字段。
+ */
+function cleanPersistedValue(value: unknown, sanitizeTimeRanges = false): unknown {
+	if (Array.isArray(value)) return value.map((entry) => cleanPersistedValue(entry, sanitizeTimeRanges));
+	if (!isRecord(value)) return value;
+	const out: Record<string, unknown> = {};
+	for (const [key, entry] of Object.entries(value)) {
+		if (entry === undefined) continue;
+		const cleaned =
+			sanitizeTimeRanges && key === "fixedTimeRange"
+				? readTimeRange(entry)
+				: cleanPersistedValue(entry, sanitizeTimeRanges);
+		if (cleaned === undefined) continue;
+		out[key] = cleaned;
 	}
-	return value;
-}
-
-function serializeTextAppearance(appearance: TextAppearance | undefined): TextAppearance | undefined {
-	if (!appearance) return undefined;
-	const cleaned = readTextAppearance(appearance);
-	return Object.keys(cleaned).length > 0 ? cleaned : undefined;
-}
-
-function serializeSegment(segment: TextSegment): unknown {
-	if (segment.mode === "text") {
-		const out: Record<string, unknown> = { mode: "text", content: segment.content };
-		const appearance = serializeTextAppearance(segment.appearance);
-		if (appearance) out.appearance = appearance;
-		return out;
-	}
-	if (segment.mode === "tpl") {
-		const out: Record<string, unknown> = { mode: "tpl", expr: serializeTemplateExpr(segment.expr) };
-		const appearance = serializeTextAppearance(segment.appearance);
-		if (appearance) out.appearance = appearance;
-		return out;
-	}
-	if (segment.mode === "time") {
-		const out: Record<string, unknown> = { mode: "time", unit: segment.unit };
-		const appearance = serializeTextAppearance(segment.appearance);
-		if (appearance) out.appearance = appearance;
-		return out;
-	}
-	return { mode: segment.mode };
-}
-
-function serializeTemplateExpr(expr: TemplateExpr): Record<string, unknown> {
-	const out: Record<string, unknown> = {
-		metricId: expr.metricId ?? "",
-		pickX: expr.pickX === "total" ? "total" : "rows",
-		pickY: (expr.pickY?.length ? expr.pickY : [{ key: "current" as ColumnKey }]).map((item: PickYItem) => ({
-			key: item.key,
-			...(item.prefix ? { prefix: item.prefix } : {}),
-			...(item.suffix ? { suffix: item.suffix } : {}),
-		})),
-	};
-	if (expr.topN !== undefined && expr.topN >= 1) out.topN = Math.round(expr.topN);
-	if (expr.sort) out.sort = { by: expr.sort.by, dir: expr.sort.dir === "asc" ? "asc" : "desc" };
-	if (expr.filter && expr.filter.length > 0) {
-		out.filter = expr.filter.map((item) => ({
-			key: item.key,
-			op: item.op ?? "=",
-			value: item.value,
-		}));
-	}
-	if (expr.separator !== undefined) out.separator = expr.separator;
-	if (expr.prefix !== undefined) out.prefix = expr.prefix;
-	if (expr.suffix !== undefined) out.suffix = expr.suffix;
-	const fixedTimeRange = sanitizeTimeRange(expr.fixedTimeRange);
-	if (fixedTimeRange) out.fixedTimeRange = fixedTimeRange;
-	if (expr.autoSign) out.autoSign = true;
-	if (expr.autoColor) out.autoColor = true;
-	if (expr.positiveColor) out.positiveColor = expr.positiveColor;
-	if (expr.negativeColor) out.negativeColor = expr.negativeColor;
 	return out;
 }
 
-function serializeSheetFields(fields: PreviewFieldConfig[] | undefined): unknown[] {
-	const list = Array.isArray(fields) ? fields : DEFAULT_FIELDS;
-	return list.map((field) => {
-		const out: Record<string, unknown> = { ...field, field: field.field };
-		if (field.appearance && Object.keys(field.appearance).length > 0) {
-			out.appearance = readColumnAppearance(field.appearance);
-		} else {
-			out.appearance = {};
-		}
-		return stripUndefined(out);
-	});
-}
+const CHART_TYPES: ReadonlySet<ComponentType> = new Set(["line", "bar", "pie"]);
 
 function serializeComponentData(component: ReportComponent): unknown {
-	const { type, data } = component;
-	switch (type) {
-		case "title": {
-			const title = data as TitleData;
-			const out: Record<string, unknown> = {
-				title: title.title ?? "",
-				appearance: serializeTextAppearance(title.appearance) ?? {},
-			};
-			return out;
-		}
-		case "text": {
-			const text = data as TextData;
-			const out: Record<string, unknown> = {
-				segments: (text.segments ?? []).map(serializeSegment),
-			};
-			if (text.indent !== undefined) out.indent = text.indent;
-			if (text.align) out.align = text.align;
-			return out;
-		}
-		case "line":
-		case "bar":
-		case "pie": {
-			const chart = data as LineData;
-			const out: Record<string, unknown> = {
-				metricId: chart.metricId ?? "",
-				appearance: stripUndefined(chart.appearance ?? {}),
-			};
-			if (chart.variants !== undefined) out.variants = chart.variants;
-			else out.variants = [];
-			const fixedTimeRange = sanitizeTimeRange(chart.fixedTimeRange);
-			if (fixedTimeRange) out.fixedTimeRange = fixedTimeRange;
-			return out;
-		}
-		case "digit": {
-			const digit = data as DigitData;
-			const serializeSlot = (slot: DigitSlot | undefined, fallback: Variants) => {
-				const value = slot ?? { variant: fallback, appearance: {} };
-				const out: Record<string, unknown> = {
-					variant: isVariantKey(value.variant) ? value.variant : fallback,
-					appearance: serializeTextAppearance(value.appearance) ?? {},
-				};
-				if (value.prefix !== undefined) out.prefix = value.prefix;
-				if (value.suffix !== undefined) out.suffix = value.suffix;
-				if (value.label !== undefined) out.label = value.label;
-				return out;
-			};
-			const out: Record<string, unknown> = {
-				metricId: digit.metricId ?? "",
-				digit1: serializeSlot(digit.digit1, "current"),
-				digit2: serializeSlot(digit.digit2, "ly"),
-			};
-			if (digit.description !== undefined) out.description = digit.description;
-			const fixedTimeRange = sanitizeTimeRange(digit.fixedTimeRange);
-			if (fixedTimeRange) out.fixedTimeRange = fixedTimeRange;
-			return out;
-		}
-		case "sheet": {
-			const sheet = data as SheetData;
-			if (sheet.mode === "sheet") {
-				return { mode: "sheet", sheetId: sheet.sheetId ?? "" };
-			}
-			const out: Record<string, unknown> = {
-				mode: "metric",
-				metricId: sheet.metricId ?? "",
-				fields: serializeSheetFields(sheet.fields),
-				appearance: readSheetAppearance(sheet.appearance),
-			};
-			const fixedTimeRange = sanitizeTimeRange(sheet.fixedTimeRange);
-			if (fixedTimeRange) out.fixedTimeRange = fixedTimeRange;
-			return out;
-		}
+	const data = cleanPersistedValue(component.data, true);
+	if (!isRecord(data)) return data;
+	// 引用报表模式只持久化 mode/sheetId,不写残余的 fields/appearance/时间范围。
+	if (component.type === "sheet" && data.mode === "sheet") {
+		return { mode: "sheet", sheetId: typeof data.sheetId === "string" ? data.sheetId : "" };
 	}
+	// 图表未配置 variants 时按既有存储写回 []; 归一化仍保留缺失状态供渲染兜底 current。
+	if (CHART_TYPES.has(component.type)) {
+		data.variants = Array.isArray(data.variants) ? data.variants : [];
+	}
+	return data;
 }
 
-export function serializeReportComponent(component: ReportComponent): Record<string, unknown> {
+function serializeReportComponent(component: ReportComponent): Record<string, unknown> {
 	const extra = isRecord(component.extra) ? component.extra : {};
-	return stripUndefined({
+	return cleanPersistedValue({
 		...extra,
 		id: component.id,
 		name: component.name ?? WIDGET_LABELS[component.type],
@@ -1123,7 +751,7 @@ export function contentHeightPx(components: readonly ReportComponent[], minHeigh
 	return Math.max(gridHeightPx(maxBottomRows), minHeight);
 }
 
-export type GridPosition = {
+type GridPosition = {
 	left: number;
 	top: number;
 	width: number;
@@ -1157,7 +785,7 @@ export function snapLayout<T extends { x: number; y: number; w: number; h: numbe
 	}));
 }
 
-export type LayoutBox = { i: string; x: number; y: number; w: number; h: number };
+type LayoutBox = { i: string; x: number; y: number; w: number; h: number };
 
 /** 解除布局重叠: 保持 movedIds 中点名的组件位置, 其余与它们重叠的组件依次向下推开。 */
 export function resolveLayoutOverlaps<T extends LayoutBox>(items: readonly T[], movedIds: ReadonlySet<string>): T[] {
@@ -1177,66 +805,33 @@ export function resolveLayoutOverlaps<T extends LayoutBox>(items: readonly T[], 
 	return resolved;
 }
 
-export function parseDimension(raw: string, fallback: number): number {
-	const parsed = Number(raw);
-	if (!Number.isFinite(parsed) || !Number.isInteger(parsed)) return fallback;
-	return parsed;
-}
-
 // ─── 数据读取 / 格式化 ─────────────────────────────────
-
-export function readPreviewVariant(row: PreviewRow | null | undefined, variant: string): number | null {
-	if (!row) return null;
-	const value = (row as unknown as Record<string, unknown>)[variant];
-	return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-export function rowValueOf(row: PreviewRow | null | undefined, key: ColumnKey): unknown {
-	if (!row) return null;
-	return (row as unknown as Record<string, unknown>)[key] ?? null;
-}
 
 /** 表格 / 文本模板用:百分比变体乘 100 保留 2 位并带 %,空值 "-";其余千分位整数。 */
 export function formatReportCellValue(value: number | null | undefined, variant: string): string {
-	if (value === null || value === undefined || Number.isNaN(value)) return "-";
-	if (isRatioVariant(variant)) {
-		const percent = value * 100;
-		const formatted = percent.toLocaleString("zh-CN", {
-			minimumFractionDigits: 2,
-			maximumFractionDigits: 2,
-		});
-		return `${formatted}%`;
-	}
-	return value.toLocaleString("zh-CN", {
-		minimumFractionDigits: 0,
+	const ratio = isRatioVariant(variant);
+	return formatBiNumber(value, {
+		empty: "-",
+		percent: ratio,
+		minimumFractionDigits: ratio ? 2 : 0,
 		maximumFractionDigits: 2,
 	});
 }
 
 /** 指标卡用:百分比变体乘 100 保留 1 位并带 %,其余千分位。 */
 export function formatReportDigitValue(value: number | null | undefined, variant: string): string {
-	if (value === null || value === undefined || Number.isNaN(value)) return "-";
-	if (isRatioVariant(variant)) {
-		const percent = value * 100;
-		return `${percent.toLocaleString("zh-CN", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
-	}
-	return value.toLocaleString("zh-CN", { minimumFractionDigits: 0, maximumFractionDigits: 2 });
+	const ratio = isRatioVariant(variant);
+	return formatBiNumber(value, {
+		empty: "-",
+		percent: ratio,
+		minimumFractionDigits: ratio ? 1 : 0,
+		maximumFractionDigits: ratio ? 1 : 2,
+	});
 }
 
 export function reportGroupLabel(group: string | null | undefined): string {
 	const text = (group ?? "").split("\u0000").join(" / ");
 	return text || "（空分组）";
-}
-
-export function readDigitSource(result: PreviewResult | null | undefined): {
-	row: PreviewRow | null;
-	label: string;
-} {
-	if (!result) return { row: null, label: "" };
-	if (result.total) return { row: result.total, label: "合计" };
-	const first = result.rows[0];
-	if (first) return { row: first, label: reportGroupLabel(first.group) };
-	return { row: null, label: "" };
 }
 
 export function isFieldDrillable(field: PreviewFieldConfig): boolean {
@@ -1275,18 +870,6 @@ export function resolveRankColorOverride(
 ): { bg?: string; color?: string } {
 	if (!rule || rank === undefined || rank <= 0 || rank > rule.topN) return {};
 	return { bg: rule.bgColor, color: rule.textColor };
-}
-
-export const DEFAULT_SIGN_COLORS = {
-	positive: "#22c55e",
-	negative: "#ef4444",
-	zero: "#6b7280",
-} as const;
-
-export function signColor(sign: number, positive?: string, negative?: string): string {
-	if (sign > 0) return positive ?? DEFAULT_SIGN_COLORS.positive;
-	if (sign < 0) return negative ?? DEFAULT_SIGN_COLORS.negative;
-	return DEFAULT_SIGN_COLORS.zero;
 }
 
 /** 把报告内可能出现的 Date / 字符串结束时间统一成 "YYYY-MM-DD" 供时间变量段使用。 */

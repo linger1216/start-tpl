@@ -2,7 +2,6 @@ import { useQuery } from "@tanstack/react-query";
 import { Download } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
-
 import { Button } from "#/components/ui/button";
 import { Tag } from "#/components/ui/tag";
 import {
@@ -14,8 +13,14 @@ import {
 	type TimeRange,
 } from "#/lib/api/bi";
 import { toApiError } from "#/lib/api/error";
+import {
+	createDefaultSheetAppearance,
+	defaultBiTimeRange as defaultSheetTimeRange,
+	readBiSheetAppearance,
+	SHEET_APPEARANCE_READ_OPTIONS,
+	type SheetAppearanceConfig,
+} from "../shared/model";
 import { exportSheetExcel } from "./excel";
-import { defaultSheetTimeRange, readSheetAppearance, type SheetAppearanceConfig } from "./model";
 import { SheetCanvas } from "./sheet-canvas";
 import { SheetTimeSearch } from "./sheet-time-search";
 import { buildSheetPreviewSpecs } from "./sheet-view";
@@ -59,7 +64,10 @@ export function SheetPreviewView({
 }) {
 	const [internalTime, setInternalTime] = useState<TimeRange>(() => initialTimeRange ?? defaultSheetTimeRange());
 	const activeTime = timeRange ?? internalTime;
-	const resolvedAppearance = useMemo(() => readSheetAppearance(appearance), [appearance]);
+	const resolvedAppearance = useMemo(
+		() => readBiSheetAppearance(appearance, createDefaultSheetAppearance(), SHEET_APPEARANCE_READ_OPTIONS),
+		[appearance],
+	);
 	const specs = useMemo(() => buildSheetPreviewSpecs(columns, activeTime), [columns, activeTime]);
 	const hasExternalRows = externalRows !== undefined;
 	const previewQuery = useQuery({

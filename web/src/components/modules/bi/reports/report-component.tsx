@@ -8,7 +8,7 @@ import { Button } from "#/components/ui/button";
 import { biApi, type TimeRange } from "#/lib/api/bi";
 import { toApiError } from "#/lib/api/error";
 import { cn } from "#/lib/utils";
-import { toTextCssStyle } from "../sheets/model";
+import { toTextCssStyle } from "../shared/model";
 import { SheetPreviewView } from "../sheets/sheet-preview-view";
 import { buildBarLineOption, buildPieOption, ReportChart, useReportChartPalette } from "./chart";
 import {

@@ -1,8 +1,9 @@
 import { Heading1, Palette } from "lucide-react";
 
 import { Textarea } from "#/components/ui/textarea";
+import type { TextAppearance } from "../../shared/model";
 import { TextAppearanceBar } from "../../sheets/text-appearance-bar";
-import type { ReportComponent, TextAppearance, TitleData } from "../model";
+import type { ReportComponent, TitleData } from "../model";
 import { PropsSection } from "./shared";
 
 export function TitleConfig({

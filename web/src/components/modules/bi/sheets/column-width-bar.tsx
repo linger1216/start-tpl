@@ -1,7 +1,8 @@
 import { InputNumber } from "#/components/ui/input-number";
 import { Slider } from "#/components/ui/slider";
 import { Switch } from "#/components/ui/switch";
-import { DEFAULT_COLUMN_WIDTH, MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from "./model";
+import { MAX_COLUMN_WIDTH, MIN_COLUMN_WIDTH } from "../shared/model";
+import { DEFAULT_COLUMN_WIDTH } from "./model";
 
 export function ColumnWidthBar({
 	width,

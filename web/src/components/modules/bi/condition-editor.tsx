@@ -14,7 +14,7 @@ import {
 } from "#/lib/api/bi";
 import { cn } from "#/lib/utils";
 
-export const CONDITION_OPERATOR_OPTIONS: ConditionOperator[] = [
+const CONDITION_OPERATOR_OPTIONS: ConditionOperator[] = [
 	"=",
 	"!=",
 	">=",
@@ -29,7 +29,7 @@ export const CONDITION_OPERATOR_OPTIONS: ConditionOperator[] = [
 
 const LOGIC_OPTIONS: FilterLogic[] = ["AND", "OR"];
 
-export function cloneConditionNode(node: ConditionNode): ConditionNode {
+function cloneConditionNode(node: ConditionNode): ConditionNode {
 	if (isConditionGroup(node)) {
 		return {
 			logic: node.logic === "OR" ? "OR" : "AND",
@@ -53,7 +53,7 @@ export function normalizeConditionRoot(node?: ConditionNode | null): ConditionGr
 }
 
 /** 按操作符把旧值转成对应形态:单值 / 数组 / 两值 / 无值。 */
-export function normalizeConditionValue(operator: ConditionOperator, value: unknown): unknown {
+function normalizeConditionValue(operator: ConditionOperator, value: unknown): unknown {
 	if (operator === "IS NULL" || operator === "IS NOT NULL") return undefined;
 	if (operator === "IN" || operator === "NOT IN") {
 		if (Array.isArray(value)) return value.map((item) => String(item));

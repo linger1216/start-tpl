@@ -4,11 +4,11 @@ import type { EChartsCoreOption, EChartsType } from "echarts/core";
 import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
-
 import type { PreviewRow } from "#/lib/api/bi";
 import { cn } from "#/lib/utils";
 import { formatMetricNumber, formatMetricRatio } from "../metrics/preview";
-import { type ChartAppearance, isRatioVariant, readPreviewVariant, reportGroupLabel, variantLabel } from "./model";
+import { isRatioVariant, readPreviewVariantValue as readPreviewVariant, variantLabel } from "../shared/model";
+import { type ChartAppearance, reportGroupLabel } from "./model";
 
 echarts.use([
 	BarChart,
@@ -34,7 +34,7 @@ const SERIES_COLOR_VARS = [
 	"--hue-rose",
 ];
 
-export type ReportChartPalette = {
+type ReportChartPalette = {
 	series: string[];
 	ink: string;
 	inkSoft: string;
@@ -56,7 +56,7 @@ function normalizeColor(raw: string): string {
 	return typeof resolved === "string" && resolved !== "#000000" ? resolved : raw;
 }
 
-export function readReportChartPalette(): ReportChartPalette {
+function readReportChartPalette(): ReportChartPalette {
 	if (typeof document === "undefined") {
 		return { series: [], ink: "", inkSoft: "", line: "", surface: "" };
 	}

@@ -13,7 +13,7 @@ const PAGE_SIZE_MAX = 100;
 
 // ─── 通用 ──────────────────────────────────────────────
 
-export type BiCommon = {
+type BiCommon = {
 	id: string;
 	status: number;
 	createdBy: string | null;
@@ -22,7 +22,7 @@ export type BiCommon = {
 	updatedAt: string | null;
 };
 
-export type BiListQuery = {
+type BiListQuery = {
 	page?: number;
 	pageSize?: number;
 	keyword?: string;
@@ -31,16 +31,16 @@ export type BiListQuery = {
 
 export type BiScope = "all" | "owned" | "sharedByMe" | "sharedToMe";
 
-export type BiScopedListQuery = BiListQuery & {
+type BiScopedListQuery = BiListQuery & {
 	scope?: BiScope;
 };
 
-export type BiPage<T> = {
+type BiPage<T> = {
 	rows: T[];
 	total: number;
 };
 
-export type RemovedResult = {
+type RemovedResult = {
 	removed: number;
 };
 
@@ -56,7 +56,7 @@ export type ExternalDataSourceType = "mysql" | "postgresql";
 
 export type DataSourceType = ExternalDataSourceType | "internal_raw" | "internal_subject";
 
-export type DataSourceConnection = {
+type DataSourceConnection = {
 	host: string;
 	port: number;
 	database: string;
@@ -91,13 +91,13 @@ export type DataSourceUpdateInput = {
 	status?: number;
 };
 
-export type ProbeInput = {
+type ProbeInput = {
 	id?: string;
 	sourceType: DataSourceType;
 	connection: DataSourceConnection;
 };
 
-export type ProbeResult = {
+type ProbeResult = {
 	ok: boolean;
 	message: string;
 	elapsedMs: number;
@@ -116,21 +116,21 @@ export type TableInfo = {
 	columns: ColumnInfo[];
 };
 
-export type SchemaResult = {
+type SchemaResult = {
 	tables: TableInfo[];
 };
 
-export type FieldValueItem = {
+type FieldValueItem = {
 	value: string;
 	count: number;
 };
 
-export type FieldValuesResult = {
+type FieldValuesResult = {
 	values: FieldValueItem[];
 	truncated: boolean;
 };
 
-export type FieldValuesInput = {
+type FieldValuesInput = {
 	id: string;
 	tableName: string;
 	field: string;
@@ -166,7 +166,7 @@ export type ImportableSubject = {
 	imported: boolean;
 };
 
-export type ImportableDataSources = {
+type ImportableDataSources = {
 	databases: ImportableDatabaseSource[];
 	rawSources: ImportableRawSource[];
 	subjects: ImportableSubject[];
@@ -184,7 +184,7 @@ export type ImportDataSourceSkipped = {
 	reason: string;
 };
 
-export type ImportDataSourcesResult = {
+type ImportDataSourcesResult = {
 	rows: DataSourceRow[];
 	skipped: ImportDataSourceSkipped[];
 };
@@ -215,7 +215,7 @@ export type GroupMappingInput = {
 
 export type FilterLogic = "AND" | "OR";
 
-export type JoinType = "INNER JOIN" | "LEFT JOIN" | "RIGHT JOIN";
+type JoinType = "INNER JOIN" | "LEFT JOIN" | "RIGHT JOIN";
 
 export type FilterJoin = {
 	type: JoinType | string;
@@ -307,7 +307,7 @@ export type TimeRange = {
 	endTime: string;
 };
 
-export type MetricFilter = {
+type MetricFilter = {
 	joins: FilterJoin[];
 	conditions?: ConditionNode;
 };
@@ -340,14 +340,14 @@ export type MetricInput = {
 	status?: number;
 };
 
-export type PreviewQueryInput = {
+type PreviewQueryInput = {
 	timeRange?: TimeRange;
 	page?: number;
 	pageSize?: number;
 	groupValue?: string;
 };
 
-export type MetricPreviewInput = PreviewQueryInput & {
+type MetricPreviewInput = PreviewQueryInput & {
 	config: MetricConfig;
 };
 
@@ -361,7 +361,7 @@ export type PreviewRow = {
 	share: number | null;
 };
 
-export type PreviewMeta = {
+type PreviewMeta = {
 	startTime: string;
 	endTime: string;
 };
@@ -426,17 +426,17 @@ export type SheetPreviewColumn = {
 	timeRange?: TimeRange;
 };
 
-export type SheetPreviewInput = {
+type SheetPreviewInput = {
 	columns: SheetPreviewColumn[];
 	total?: SheetTotalConfig;
 };
 
-export type SheetPreviewResult = {
+type SheetPreviewResult = {
 	rows: Record<string, PreviewRow[]>;
 	totals: Record<string, PreviewRow>;
 };
 
-export type SheetCompatResult = {
+type SheetCompatResult = {
 	ok: boolean;
 	reason?: string;
 	warnings?: string[];
@@ -446,7 +446,7 @@ export type SheetCompatResult = {
 
 export type ReportCanvas = "grid" | "white" | "dot" | "transparent";
 
-export type ReportComponentType = "title" | "text" | "line" | "bar" | "pie" | "digit" | "sheet";
+type ReportComponentType = "title" | "text" | "line" | "bar" | "pie" | "digit" | "sheet";
 
 export type ReportComponent = {
 	id: string;
@@ -505,7 +505,7 @@ export type ShareRow = {
 	createdAt: string | null;
 };
 
-export type ShareGrantee = {
+type ShareGrantee = {
 	shareId: string;
 	userId: string;
 	userName: string;
@@ -522,7 +522,7 @@ export type CreateShareInput = {
 	parentShareId?: string;
 };
 
-export type RevokeShareGrantInput = {
+type RevokeShareGrantInput = {
 	targetType: ShareTargetType;
 	targetId: string;
 	toUserId: string;
@@ -530,7 +530,7 @@ export type RevokeShareGrantInput = {
 
 // ─── 评论 ──────────────────────────────────────────────
 
-export type CommentMention = {
+type CommentMention = {
 	id: string;
 	user: UserBrief;
 };
@@ -549,7 +549,7 @@ export type CommentItem = {
 	replies: CommentItem[];
 };
 
-export type CreateCommentInput = {
+type CreateCommentInput = {
 	targetType: ShareTargetType;
 	targetId: string;
 	content: string;
@@ -820,5 +820,3 @@ export const biApi = {
 		},
 	},
 };
-
-export type BiApi = typeof biApi;

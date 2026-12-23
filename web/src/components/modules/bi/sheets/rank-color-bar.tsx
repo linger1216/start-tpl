@@ -1,8 +1,7 @@
 import { ArrowLeftRight, ArrowUpDown } from "lucide-react";
-
 import { InputNumber } from "#/components/ui/input-number";
 import { Switch } from "#/components/ui/switch";
-import { type ColumnRankColor, type ColumnRankConfig, DEFAULT_RANK_ASC, DEFAULT_RANK_DESC } from "./model";
+import { type ColumnRankColor, type ColumnRankConfig, DEFAULT_RANK_ASC, DEFAULT_RANK_DESC } from "../shared/model";
 
 function RankRow({
 	label,

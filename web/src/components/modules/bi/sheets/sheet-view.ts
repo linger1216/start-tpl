@@ -3,6 +3,7 @@
  * 画布(SheetCanvas)与 Excel 导出共用这一份计算,避免两处漂移。
  */
 import type { PreviewRow, SheetColumnConfig, SheetPreviewColumn, TimeRange } from "#/lib/api/bi";
+import { asNumber, DRILLABLE_FIELDS, readBiColumnAppearance, readPreviewVariantValue } from "../shared/model";
 import {
 	collectLeafColumns,
 	countLeaves,
@@ -10,20 +11,17 @@ import {
 	evaluateFormulaTokens,
 	formatSheetCellValue,
 	isGroupColumn,
-	readColumnAppearance,
 	readFormulaTokens,
 	readMetricData,
 	readSearchTime,
 	readUserData,
 	SHEET_ROWKEY_COLUMN_ID,
-	SHEET_VARIANT_META,
-	type SheetMetricVariant,
 } from "./model";
 
-export type SheetPreviewMap = Record<string, PreviewRow[]>;
-export type SheetTotalsMap = Record<string, PreviewRow>;
+type SheetPreviewMap = Record<string, PreviewRow[]>;
+type SheetTotalsMap = Record<string, PreviewRow>;
 
-export type SheetHeaderPlacement = {
+type SheetHeaderPlacement = {
 	row: number;
 	col: number;
 	rowSpan: number;
@@ -31,14 +29,14 @@ export type SheetHeaderPlacement = {
 	column: SheetColumnConfig;
 };
 
-export type SheetHeaderGrid = {
+type SheetHeaderGrid = {
 	totalRows: number;
 	totalCols: number;
 	placements: SheetHeaderPlacement[];
 };
 
-export type SheetRankOverride = { bg?: string; color?: string };
-export type SheetRankMap = Map<string, Map<string, SheetRankOverride>>;
+type SheetRankOverride = { bg?: string; color?: string };
+type SheetRankMap = Map<string, Map<string, SheetRankOverride>>;
 
 function createSyntheticRowKeyColumn(): SheetColumnConfig {
 	return {
@@ -51,7 +49,7 @@ function createSyntheticRowKeyColumn(): SheetColumnConfig {
 }
 
 /** 列树用于渲染的视图树:没有分组叶子但存在指标列时,自动补一列只读行键列。 */
-export function buildSheetViewTree(columns: SheetColumnConfig[]): {
+function buildSheetViewTree(columns: SheetColumnConfig[]): {
 	tree: SheetColumnConfig[];
 	hasSyntheticRowKey: boolean;
 } {
@@ -65,7 +63,7 @@ export function buildSheetViewTree(columns: SheetColumnConfig[]): {
 }
 
 /** 表头网格:group 容器横跨子叶 colSpan,叶节点竖跨到底 rowSpan。 */
-export function buildSheetHeaderGrid(columns: SheetColumnConfig[]): SheetHeaderGrid {
+function buildSheetHeaderGrid(columns: SheetColumnConfig[]): SheetHeaderGrid {
 	const totalRows = Math.max(1, maxTreeDepth(columns) + 1);
 	const totalCols = countLeaves(columns);
 	const placements: SheetHeaderPlacement[] = [];
@@ -104,7 +102,7 @@ function maxTreeDepth(columns: SheetColumnConfig[]): number {
 }
 
 export function getSheetColumnWidth(column: SheetColumnConfig): number {
-	return readColumnAppearance(column.appearance).width ?? DEFAULT_COLUMN_WIDTH;
+	return readBiColumnAppearance(column.appearance).width ?? DEFAULT_COLUMN_WIDTH;
 }
 
 /** 收集预览请求:只发已绑定指标的叶子列;列级时间优先于全局时间。 */
@@ -121,30 +119,13 @@ export function buildSheetPreviewSpecs(columns: SheetColumnConfig[], userTimeRan
 	return specs;
 }
 
-export function getPreviewVariantValue(row: PreviewRow | undefined, variant: SheetMetricVariant): number | null {
-	if (!row) return null;
-	const value = row[variant];
-	return typeof value === "number" && Number.isFinite(value) ? value : null;
-}
-
-function parseNumeric(value: unknown): number | null {
-	if (typeof value === "number") return Number.isFinite(value) ? value : null;
-	if (typeof value === "string") {
-		const trimmed = value.trim();
-		if (!trimmed) return null;
-		const parsed = Number(trimmed);
-		return Number.isFinite(parsed) ? parsed : null;
-	}
-	return null;
-}
-
-export type SheetValueResolver = {
+type SheetValueResolver = {
 	rowValue: (columnId: string, rowKey: string) => number | null;
 	totalValue: (columnId: string) => number | null;
 };
 
 /** 按列 id / 行键解析原始数值(不格式化),公式列引用其他叶子列递归求值。 */
-export function createSheetValueResolver(
+function createSheetValueResolver(
 	leaves: SheetColumnConfig[],
 	previewRows: SheetPreviewMap,
 	totals: SheetTotalsMap,
@@ -165,11 +146,11 @@ export function createSheetValueResolver(
 			if (metricId) {
 				const rows = previewRows[column.id];
 				const row = rows?.find((item) => item.group === rowKey) ?? (rows && rows.length === 1 ? rows[0] : undefined);
-				value = getPreviewVariantValue(row, readMetricData(column.data).variant);
+				value = readPreviewVariantValue(row, readMetricData(column.data).variant);
 			}
 		} else if (column.mode === "user") {
 			const userData = readUserData(column.data);
-			value = parseNumeric(userData.values[rowKey]);
+			value = asNumber(userData.values[rowKey]) ?? null;
 		} else if (column.mode === "formula") {
 			const tokens = readFormulaTokens(column.data);
 			value = evaluateFormulaTokens(tokens, (refId) => rowValueInner(refId, rowKey, visiting));
@@ -188,11 +169,11 @@ export function createSheetValueResolver(
 		if (column.mode === "metric") {
 			const metricId = readMetricData(column.data).id;
 			if (metricId) {
-				value = getPreviewVariantValue(totals[column.id], readMetricData(column.data).variant);
+				value = readPreviewVariantValue(totals[column.id], readMetricData(column.data).variant);
 			}
 		} else if (column.mode === "user") {
 			const userData = readUserData(column.data);
-			value = parseNumeric(userData.total);
+			value = asNumber(userData.total) ?? null;
 		} else if (column.mode === "formula") {
 			const tokens = readFormulaTokens(column.data);
 			value = evaluateFormulaTokens(tokens, (refId) => totalValueInner(refId, visiting));
@@ -209,7 +190,7 @@ export function createSheetValueResolver(
 }
 
 /** 行键 = 所有已绑定指标列的 group 并集(保持首次出现顺序)。 */
-export function deriveSheetRowKeys(leaves: SheetColumnConfig[], previewRows: SheetPreviewMap): string[] {
+function deriveSheetRowKeys(leaves: SheetColumnConfig[], previewRows: SheetPreviewMap): string[] {
 	const keys: string[] = [];
 	const seen = new Set<string>();
 	for (const column of leaves) {
@@ -227,11 +208,7 @@ export function deriveSheetRowKeys(leaves: SheetColumnConfig[], previewRows: She
 	return keys;
 }
 
-export function sortSheetRowKeys(
-	leaves: SheetColumnConfig[],
-	rowKeys: string[],
-	resolver: SheetValueResolver,
-): string[] {
+function sortSheetRowKeys(leaves: SheetColumnConfig[], rowKeys: string[], resolver: SheetValueResolver): string[] {
 	const sortColumns = leaves.filter(
 		(column) =>
 			(column.mode === "metric" || column.mode === "user" || column.mode === "formula") &&
@@ -253,14 +230,14 @@ export function sortSheetRowKeys(
 }
 
 /** 列级 TopN 配色:desc 命中优先,asc 只在未被覆盖时生效。 */
-export function computeSheetRankMap(
+function computeSheetRankMap(
 	leaves: SheetColumnConfig[],
 	rowKeys: string[],
 	resolver: SheetValueResolver,
 ): SheetRankMap {
 	const map: SheetRankMap = new Map();
 	for (const column of leaves) {
-		const rankColor = readColumnAppearance(column.appearance).rankColor;
+		const rankColor = readBiColumnAppearance(column.appearance).rankColor;
 		if (!rankColor) continue;
 		const overrides = new Map<string, SheetRankOverride>();
 		const rows = rowKeys
@@ -352,15 +329,10 @@ export function isMetricColumnDrillable(column: SheetColumnConfig): boolean {
 	if (column.mode !== "metric") return false;
 	const metricData = readMetricData(column.data);
 	if (!metricData.id.trim()) return false;
-	if (metricData.variant === "current" || metricData.variant === "ly" || metricData.variant === "lp") return true;
-	return false;
+	return DRILLABLE_FIELDS.includes(metricData.variant);
 }
 
-export function sheetVariantLabel(variant: SheetMetricVariant): string {
-	return SHEET_VARIANT_META[variant]?.label ?? variant;
-}
-
-export type SheetViewData = {
+type SheetViewData = {
 	tree: SheetColumnConfig[];
 	viewLeaves: SheetColumnConfig[];
 	actualLeaves: SheetColumnConfig[];

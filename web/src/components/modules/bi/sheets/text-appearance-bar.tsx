@@ -1,10 +1,9 @@
 import { AlignCenter, AlignLeft, AlignRight } from "lucide-react";
 import type { ReactNode } from "react";
-
 import { InputNumber } from "#/components/ui/input-number";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { cn } from "#/lib/utils";
-import { SHEET_FONT_OPTIONS, type TextAppearance } from "./model";
+import { SHEET_FONT_OPTIONS, type TextAppearance } from "../shared/model";
 
 const DEFAULT_FONT_VALUE = "__default__";
 
