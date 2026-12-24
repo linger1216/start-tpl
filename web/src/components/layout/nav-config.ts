@@ -43,6 +43,7 @@ import {
 	LayoutPanelTop,
 	Library,
 	ListChecks,
+	Map as MapIcon,
 	Menu as MenuIcon,
 	MessageSquare,
 	Palette,
@@ -108,6 +109,7 @@ export const NAV_ICON_MAP = {
 	"sliders-horizontal": SlidersHorizontal,
 	palette: Palette,
 	"scroll-text": ScrollText,
+	map: MapIcon,
 	// 兜底
 	"file-text": FileText,
 	files: Files,
@@ -156,6 +158,7 @@ const NAV_TONE_BY_SECTION: Record<string, NavTone> = {
 	"/": NAV_TONE_BLUE,
 	"/notices": NAV_TONE_ORANGE,
 	"/global-eye": NAV_TONE_SKY,
+	"/gis": NAV_TONE_ORANGE,
 	"/task-close": NAV_TONE_VIOLET,
 	"/data-system": NAV_TONE_TEAL,
 	"/settings": NAV_TONE_EMERALD,
@@ -202,6 +205,12 @@ export const NAV_NODES: NavNode[] = [
 		path: "/global-eye",
 		icon: "video",
 		description: "视频通道树:组织 → 设备 → 通道;点通道看全部信息,并可实时预览(HLS)。",
+	},
+	{
+		name: "GIS管理",
+		path: "/gis",
+		icon: "map",
+		description: "空间基础数据看板:网格 / 小区(含楼栋) / POI / 村的树形筛选、多选上图与在线维护。",
 	},
 	{
 		name: "任务闭环",

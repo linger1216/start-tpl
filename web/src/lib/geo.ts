@@ -175,7 +175,15 @@ export function parseBoundaryPolygons(text: string | undefined | null): MapPolyg
 	const polygons: MapPolygon[] = [];
 	if (geometryKind === "MULTIPOLYGON") {
 		for (const item of root) {
-			const polygon = asPolygon(item);
+			// 有些同步脚本把面拼成 MULTIPOLYGON ((((…))))，多包了一层括号；
+			// 这里逐层剥掉单元素外壳，正常四层结构会直接一次解析成功。
+			let candidate: unknown = item;
+			let guard = 0;
+			while (!asPolygon(candidate) && Array.isArray(candidate) && candidate.length === 1 && guard < 3) {
+				candidate = candidate[0];
+				guard++;
+			}
+			const polygon = asPolygon(candidate);
 			if (polygon) polygons.push(polygon);
 		}
 	} else {

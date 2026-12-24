@@ -52,6 +52,14 @@ test("写回 WKT 会闭合环,并能被重新解析", () => {
 	assert.deepEqual(parsed[0].outer[0], parsed[0].outer[3]);
 });
 
+test("解析多包一层括号的 MULTIPOLYGON（楼栋同步数据）", () => {
+	const polygons = parseBoundaryPolygons(
+		"MULTIPOLYGON ((((121.489434824 31.118401614, 121.489493285 31.118420013, 121.4895 31.1185, 121.489434824 31.118401614))))",
+	);
+	assert.equal(polygons.length, 1);
+	assert.ok(polygons[0].outer.length >= 3);
+});
+
 test("坐标文本保留 8 位小数并去掉末尾 0", () => {
 	assert.equal(formatCoordinate(121.49), "121.49");
 	assert.equal(formatCoordinate(121.4903840401), "121.49038404");

@@ -14,6 +14,7 @@ import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as mainIndexRouteImport } from './routes/(main)/index'
+import { Route as mainGisRouteImport } from './routes/(main)/gis'
 import { Route as mainGlobalEyeRouteImport } from './routes/(main)/global-eye'
 import { Route as mainNoticesRouteImport } from './routes/(main)/notices'
 import { Route as mainBiIndexRouteImport } from './routes/(main)/bi/index'
@@ -32,6 +33,7 @@ import { Route as mainDataSystemPipelinesRouteImport } from './routes/(main)/dat
 import { Route as mainDataSystemRawRouteImport } from './routes/(main)/data-system/raw'
 import { Route as mainDataSystemSourcesRouteImport } from './routes/(main)/data-system/sources'
 import { Route as mainDataSystemSyncLogsRouteImport } from './routes/(main)/data-system/sync-logs'
+import { Route as mainDemoChartsRouteImport } from './routes/(main)/demo/charts'
 import { Route as mainDemoImportParseRouteImport } from './routes/(main)/demo/import-parse'
 import { Route as mainSettingsIndexRouteImport } from './routes/(main)/settings/index'
 import { Route as mainSettingsDataPluginsRouteImport } from './routes/(main)/settings/data-plugins'
@@ -78,6 +80,11 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const mainIndexRoute = mainIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainGisRoute = mainGisRouteImport.update({
+  id: '/gis',
+  path: '/gis',
   getParentRoute: () => mainRouteRoute,
 } as any)
 const mainGlobalEyeRoute = mainGlobalEyeRouteImport.update({
@@ -168,6 +175,11 @@ const mainDataSystemSourcesRoute = mainDataSystemSourcesRouteImport.update({
 const mainDataSystemSyncLogsRoute = mainDataSystemSyncLogsRouteImport.update({
   id: '/data-system/sync-logs',
   path: '/data-system/sync-logs',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainDemoChartsRoute = mainDemoChartsRouteImport.update({
+  id: '/demo/charts',
+  path: '/demo/charts',
   getParentRoute: () => mainRouteRoute,
 } as any)
 const mainDemoImportParseRoute = mainDemoImportParseRouteImport.update({
@@ -295,6 +307,7 @@ export interface FileRoutesByFullPath {
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/gis': typeof mainGisRoute
   '/global-eye': typeof mainGlobalEyeRoute
   '/notices': typeof mainNoticesRoute
   '/bi/filters': typeof mainBiFiltersRoute
@@ -311,6 +324,7 @@ export interface FileRoutesByFullPath {
   '/data-system/raw': typeof mainDataSystemRawRoute
   '/data-system/sources': typeof mainDataSystemSourcesRoute
   '/data-system/sync-logs': typeof mainDataSystemSyncLogsRoute
+  '/demo/charts': typeof mainDemoChartsRoute
   '/demo/import-parse': typeof mainDemoImportParseRoute
   '/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/settings/data-scope': typeof mainSettingsDataScopeRoute
@@ -341,6 +355,7 @@ export interface FileRoutesByTo {
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/gis': typeof mainGisRoute
   '/global-eye': typeof mainGlobalEyeRoute
   '/notices': typeof mainNoticesRoute
   '/': typeof mainIndexRoute
@@ -358,6 +373,7 @@ export interface FileRoutesByTo {
   '/data-system/raw': typeof mainDataSystemRawRoute
   '/data-system/sources': typeof mainDataSystemSourcesRoute
   '/data-system/sync-logs': typeof mainDataSystemSyncLogsRoute
+  '/demo/charts': typeof mainDemoChartsRoute
   '/demo/import-parse': typeof mainDemoImportParseRoute
   '/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/settings/data-scope': typeof mainSettingsDataScopeRoute
@@ -390,6 +406,7 @@ export interface FileRoutesById {
   '/forgot-password': typeof ForgotPasswordRoute
   '/login': typeof LoginRoute
   '/reset-password': typeof ResetPasswordRoute
+  '/(main)/gis': typeof mainGisRoute
   '/(main)/global-eye': typeof mainGlobalEyeRoute
   '/(main)/notices': typeof mainNoticesRoute
   '/(main)/': typeof mainIndexRoute
@@ -407,6 +424,7 @@ export interface FileRoutesById {
   '/(main)/data-system/raw': typeof mainDataSystemRawRoute
   '/(main)/data-system/sources': typeof mainDataSystemSourcesRoute
   '/(main)/data-system/sync-logs': typeof mainDataSystemSyncLogsRoute
+  '/(main)/demo/charts': typeof mainDemoChartsRoute
   '/(main)/demo/import-parse': typeof mainDemoImportParseRoute
   '/(main)/settings/data-plugins': typeof mainSettingsDataPluginsRoute
   '/(main)/settings/data-scope': typeof mainSettingsDataScopeRoute
@@ -440,6 +458,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/login'
     | '/reset-password'
+    | '/gis'
     | '/global-eye'
     | '/notices'
     | '/bi/filters'
@@ -456,6 +475,7 @@ export interface FileRouteTypes {
     | '/data-system/raw'
     | '/data-system/sources'
     | '/data-system/sync-logs'
+    | '/demo/charts'
     | '/demo/import-parse'
     | '/settings/data-plugins'
     | '/settings/data-scope'
@@ -486,6 +506,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/login'
     | '/reset-password'
+    | '/gis'
     | '/global-eye'
     | '/notices'
     | '/'
@@ -503,6 +524,7 @@ export interface FileRouteTypes {
     | '/data-system/raw'
     | '/data-system/sources'
     | '/data-system/sync-logs'
+    | '/demo/charts'
     | '/demo/import-parse'
     | '/settings/data-plugins'
     | '/settings/data-scope'
@@ -534,6 +556,7 @@ export interface FileRouteTypes {
     | '/forgot-password'
     | '/login'
     | '/reset-password'
+    | '/(main)/gis'
     | '/(main)/global-eye'
     | '/(main)/notices'
     | '/(main)/'
@@ -551,6 +574,7 @@ export interface FileRouteTypes {
     | '/(main)/data-system/raw'
     | '/(main)/data-system/sources'
     | '/(main)/data-system/sync-logs'
+    | '/(main)/demo/charts'
     | '/(main)/demo/import-parse'
     | '/(main)/settings/data-plugins'
     | '/(main)/settings/data-scope'
@@ -620,6 +644,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof mainIndexRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/gis': {
+      id: '/(main)/gis'
+      path: '/gis'
+      fullPath: '/gis'
+      preLoaderRoute: typeof mainGisRouteImport
       parentRoute: typeof mainRouteRoute
     }
     '/(main)/global-eye': {
@@ -746,6 +777,13 @@ declare module '@tanstack/react-router' {
       path: '/data-system/sync-logs'
       fullPath: '/data-system/sync-logs'
       preLoaderRoute: typeof mainDataSystemSyncLogsRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/demo/charts': {
+      id: '/(main)/demo/charts'
+      path: '/demo/charts'
+      fullPath: '/demo/charts'
+      preLoaderRoute: typeof mainDemoChartsRouteImport
       parentRoute: typeof mainRouteRoute
     }
     '/(main)/demo/import-parse': {
@@ -937,6 +975,7 @@ const mainBiSheetsRouteWithChildren = mainBiSheetsRoute._addFileChildren(
 )
 
 interface mainRouteRouteChildren {
+  mainGisRoute: typeof mainGisRoute
   mainGlobalEyeRoute: typeof mainGlobalEyeRoute
   mainNoticesRoute: typeof mainNoticesRoute
   mainIndexRoute: typeof mainIndexRoute
@@ -954,6 +993,7 @@ interface mainRouteRouteChildren {
   mainDataSystemRawRoute: typeof mainDataSystemRawRoute
   mainDataSystemSourcesRoute: typeof mainDataSystemSourcesRoute
   mainDataSystemSyncLogsRoute: typeof mainDataSystemSyncLogsRoute
+  mainDemoChartsRoute: typeof mainDemoChartsRoute
   mainDemoImportParseRoute: typeof mainDemoImportParseRoute
   mainSettingsDataPluginsRoute: typeof mainSettingsDataPluginsRoute
   mainSettingsDataScopeRoute: typeof mainSettingsDataScopeRoute
@@ -980,6 +1020,7 @@ interface mainRouteRouteChildren {
 }
 
 const mainRouteRouteChildren: mainRouteRouteChildren = {
+  mainGisRoute: mainGisRoute,
   mainGlobalEyeRoute: mainGlobalEyeRoute,
   mainNoticesRoute: mainNoticesRoute,
   mainIndexRoute: mainIndexRoute,
@@ -997,6 +1038,7 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainDataSystemRawRoute: mainDataSystemRawRoute,
   mainDataSystemSourcesRoute: mainDataSystemSourcesRoute,
   mainDataSystemSyncLogsRoute: mainDataSystemSyncLogsRoute,
+  mainDemoChartsRoute: mainDemoChartsRoute,
   mainDemoImportParseRoute: mainDemoImportParseRoute,
   mainSettingsDataPluginsRoute: mainSettingsDataPluginsRoute,
   mainSettingsDataScopeRoute: mainSettingsDataScopeRoute,
