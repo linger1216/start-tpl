@@ -169,14 +169,14 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 			}
 		}
 	}
-	build := func() *gdb.Model {
+	build := func() (*gdb.Model, error) {
 		model := db.Model(strings.TrimSpace(config.Table)).Ctx(ctx).Fields(columns...)
 		if win != nil {
 			// 传字符串而不是 time.Time:驱动按连接时区格式化 time.Time,会和库里的本地时间错位。
 			model = model.WhereGTE(windowColumn, formatWindowTime(win.From, "datetime")).
 				WhereLT(windowColumn, formatWindowTime(win.To, "datetime"))
 		}
-		return model
+		return applyDatabaseConditions(model, config.Conditions)
 	}
 	order := strings.TrimSpace(config.OrderBy)
 	if win != nil {
@@ -190,12 +190,20 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 	records := make(gdb.Result, 0, dbFetchPageSize)
 	if order == "" {
 		// 没有唯一列也没有排序:只能一次读完。
-		if records, err = build().All(); err != nil {
+		model, buildErr := build()
+		if buildErr != nil {
+			return nil, false, nil, configError(buildErr)
+		}
+		if records, err = model.All(); err != nil {
 			return nil, false, nil, fmt.Errorf("查询数据库失败: %w", err)
 		}
 	} else {
 		for offset := 0; ; {
-			page, pageErr := build().Order(order).Limit(dbFetchPageSize).Offset(offset).All()
+			model, buildErr := build()
+			if buildErr != nil {
+				return nil, false, nil, configError(buildErr)
+			}
+			page, pageErr := model.Order(order).Limit(dbFetchPageSize).Offset(offset).All()
 			if pageErr != nil {
 				return nil, false, nil, fmt.Errorf("查询数据库失败: %w", pageErr)
 			}
@@ -239,6 +247,49 @@ func fetchDatabase(ctx context.Context, source Source, win *timeWindow) ([]windo
 		rows = append(rows, item)
 	}
 	return rows, false, issues, nil
+}
+
+// applyDatabaseConditions 把结构化筛选条件安全地拼进查询;列名与操作符都在校验阶段白名单过滤。
+func applyDatabaseConditions(model *gdb.Model, conditions []DatabaseCondition) (*gdb.Model, error) {
+	for index, condition := range conditions {
+		column := strings.TrimSpace(condition.Column)
+		operator := normalizeDatabaseConditionOperator(condition.Operator)
+		value := strings.TrimSpace(condition.Value)
+		if !identifierPattern.MatchString(column) || !databaseConditionOperators[operator] {
+			return nil, fmt.Errorf("第 %d 个筛选条件无效", index+1)
+		}
+		switch operator {
+		case "=", "!=", ">", ">=", "<", "<=":
+			sqlOperator := operator
+			if sqlOperator == "!=" {
+				sqlOperator = "<>"
+			}
+			model = model.Where("`"+column+"` "+sqlOperator+" ?", value)
+		case "like", "not_like":
+			sqlOperator := "LIKE"
+			if operator == "not_like" {
+				sqlOperator = "NOT LIKE"
+			}
+			model = model.Where("`"+column+"` "+sqlOperator+" ?", value)
+		case "in", "not_in":
+			values := splitDatabaseConditionValues(value)
+			if len(values) == 0 {
+				return nil, fmt.Errorf("第 %d 个筛选条件的值不能为空", index+1)
+			}
+			if operator == "in" {
+				model = model.WhereIn(column, values)
+			} else {
+				model = model.WhereNotIn(column, values)
+			}
+		case "is_null":
+			model = model.WhereNull(column)
+		case "is_not_null":
+			model = model.WhereNotNull(column)
+		default:
+			return nil, fmt.Errorf("第 %d 个筛选条件的操作符无效", index+1)
+		}
+	}
+	return model, nil
 }
 
 // requestHTTPPage 发一次取数请求。page 为 0 表示不加分页参数;win 非空时带上窗口起止。

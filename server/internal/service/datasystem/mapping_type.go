@@ -44,6 +44,9 @@ func validateMappingFieldTypes(pipeline Pipeline, mappings []Mapping, rows []Gov
 		typeLabels[item.Type] = item.Label
 	}
 	for _, mapping := range mappings {
+		if err := validateSpatialMappingTargets(mapping.TargetSubjectType, mapping.Mapping, types); err != nil {
+			return err
+		}
 		if mappingMode(mapping.Mapping) == mappingModeLink {
 			continue
 		}

@@ -4,7 +4,7 @@ server:
   swaggerPath: "/swagger"
   dumpRouterMap: false
   # 原始数据 base64 约 70MB；导入解析走 multipart，单文件上限 100MB。
-  clientMaxBodySize: "120m"
+  clientMaxBodySize: "400m"
 
 logger:
   level: "info"

@@ -87,6 +87,38 @@ func PreviewSourceField(ctx context.Context, actor Actor, sourceID, fieldKey str
 	return values, nil
 }
 
+// PreviewSourceFields 一次扫描样例原始行,返回全部字段的前若干条非空去重值。
+// 字段多的大源(如 12345 的 79 列)由前端一次批量取,避免逐列重复扫描原始数据。
+func PreviewSourceFields(ctx context.Context, actor Actor, sourceID string, limit int) (map[string][]string, error) {
+	source, err := GetSource(ctx, actor, sourceID)
+	if err != nil {
+		return nil, err
+	}
+	limit = previewLimit(limit)
+	cells, err := previewCells(ctx, sourceID, previewScanRows)
+	if err != nil {
+		return nil, err
+	}
+	results := make(map[string][]string, len(source.Config.Fields))
+	for _, field := range source.Config.Fields {
+		values := make([]string, 0, limit)
+		seen := make(map[string]bool, limit)
+		for _, row := range cells {
+			value := strings.TrimSpace(row[field.Key].text)
+			if value == "" || seen[value] {
+				continue
+			}
+			seen[value] = true
+			values = append(values, value)
+			if len(values) >= limit {
+				break
+			}
+		}
+		results[field.Key] = values
+	}
+	return results, nil
+}
+
 // PreviewPipelineSteps 用原始数据跑一遍治理步骤链,返回目标步骤的输入与输出。
 // steps 应是 up to 目标步骤的子链;target 为其中要展示的步骤序号,first 是同一行算子链的首步序号。
 func PreviewPipelineSteps(ctx context.Context, actor Actor, sourceID string, steps []Step, target, first, limit int) ([]StepPreviewRow, error) {

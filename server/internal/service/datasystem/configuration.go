@@ -211,6 +211,13 @@ func SaveMapping(ctx context.Context, actor Actor, item Mapping) (Mapping, error
 	if err = ValidateMapping(pipeline.Output, item.Mapping); err != nil {
 		return Mapping{}, configError(err)
 	}
+	types, err := ListSubjectTypes(ctx)
+	if err != nil {
+		return Mapping{}, err
+	}
+	if err = validateSpatialMappingTargets(item.TargetSubjectType, item.Mapping, types); err != nil {
+		return Mapping{}, err
+	}
 	document, err := json.Marshal(item.Mapping)
 	if err != nil {
 		return Mapping{}, err
@@ -265,6 +272,10 @@ func mappingSubjectFields(output OutputSchema, mapping MappingConfig) []SubjectF
 	}
 	for _, strategy := range mapping.MatchStrategies {
 		for target, from := range strategy.Match {
+			// 空间匹配的主体字段必须预先存在且为 GeoJSON 文本/数组,不能按源坐标字段自动兜造。
+			if isSpatialMatchMode(matchModeOf(strategy, target)) {
+				continue
+			}
 			sources[target] = []string{from}
 		}
 	}

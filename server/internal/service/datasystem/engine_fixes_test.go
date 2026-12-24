@@ -2,6 +2,7 @@ package datasystem
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -65,5 +66,24 @@ func TestEqualValueNormalizesArrayWhitespace(t *testing.T) {
 	}
 	if EqualValue(left, json.RawMessage(`["b","a"]`)) {
 		t.Fatal("顺序不同的数组不应视为相同值")
+	}
+}
+
+func TestGovernRowsConcurrentPreservesOrder(t *testing.T) {
+	config := SourceConfig{Fields: []SourceField{{Key: "value", Label: "值"}}}
+	steps := []Step{{OperatorID: "trim", Inputs: map[string]string{"value": "value"}, Outputs: map[string]string{"value": "value"}}}
+	output := OutputSchema{Fields: []OutputField{{Key: "value", Type: "text"}}}
+	rows := make([]map[string]string, 0, 40)
+	for index := range 40 {
+		rows = append(rows, map[string]string{"value": fmt.Sprintf(" 行-%02d ", index)})
+	}
+	governed, issues, err := GovernRowsFrom(config, steps, output, rows, 100)
+	if err != nil || len(issues) != 0 || len(governed) != len(rows) {
+		t.Fatalf("rows=%d issues=%+v err=%v", len(governed), issues, err)
+	}
+	for index, row := range governed {
+		if row.Row != 101+index || string(row.Values["value"].Value) != fmt.Sprintf(`"行-%02d"`, index) {
+			t.Fatalf("第 %d 行顺序/值不对: row=%d value=%s", index, row.Row, row.Values["value"].Value)
+		}
 	}
 }

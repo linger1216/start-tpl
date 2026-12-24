@@ -33,6 +33,26 @@ func TestValidateSourceByType(t *testing.T) {
 		{"db order injection", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
 			Type: "mysql", Host: "h", Port: 3306, Name: "db", User: "u", Table: "t", OrderBy: "id; drop table x",
 		}}, "排序规则"},
+		{"db condition ok", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
+			Type: "mysql", Host: "h", Port: 3306, Name: "db", User: "u", Table: "t",
+			Conditions: []DatabaseCondition{{Column: "status", Operator: "=", Value: "1"}, {Column: "name", Operator: "like", Value: "%张%"}, {Column: "id", Operator: "in", Value: "1,2"}, {Column: "deleted_at", Operator: "is_null"}},
+		}}, ""},
+		{"db condition bad column", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
+			Type: "mysql", Host: "h", Port: 3306, Name: "db", User: "u", Table: "t",
+			Conditions: []DatabaseCondition{{Column: "status; drop table x", Operator: "=", Value: "1"}},
+		}}, "字段只能包含"},
+		{"db condition bad operator", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
+			Type: "mysql", Host: "h", Port: 3306, Name: "db", User: "u", Table: "t",
+			Conditions: []DatabaseCondition{{Column: "status", Operator: "==", Value: "1"}},
+		}}, "操作符无效"},
+		{"db condition missing value", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
+			Type: "mysql", Host: "h", Port: 3306, Name: "db", User: "u", Table: "t",
+			Conditions: []DatabaseCondition{{Column: "status", Operator: "=", Value: "  "}},
+		}}, "值不能为空"},
+		{"db condition empty in", SourceTypeDatabase, SourceConfig{Fields: fields, Database: &DatabaseSource{
+			Type: "mysql", Host: "h", Port: 3306, Name: "db", User: "u", Table: "t",
+			Conditions: []DatabaseCondition{{Column: "id", Operator: "in", Value: " , ，"}},
+		}}, "值不能为空"},
 		{"no fields", SourceTypeExcel, SourceConfig{Excel: &ExcelSource{Sheet: "Sheet1", HeaderRow: 1, DataStartRow: 2}}, "请选择 1 至"},
 	}
 	for _, item := range cases {

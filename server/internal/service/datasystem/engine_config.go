@@ -103,6 +103,60 @@ func validateHTTPSource(config *HTTPSource) error {
 	return nil
 }
 
+// 数据库筛选条件白名单:只接受列名 + 固定运算符 + 参数值,不接收 SQL 片段。
+var databaseConditionOperators = map[string]bool{
+	"=": true, "!=": true, ">": true, ">=": true, "<": true, "<=": true,
+	"in": true, "not_in": true, "like": true, "not_like": true,
+	"is_null": true, "is_not_null": true,
+}
+
+func normalizeDatabaseConditionOperator(operator string) string {
+	return strings.ToLower(strings.TrimSpace(operator))
+}
+
+func splitDatabaseConditionValues(value string) []string {
+	parts := strings.FieldsFunc(value, func(r rune) bool {
+		return r == ',' || r == '，'
+	})
+	values := make([]string, 0, len(parts))
+	for _, part := range parts {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			values = append(values, trimmed)
+		}
+	}
+	return values
+}
+
+func isDatabaseConditionValueOptional(operator string) bool {
+	return operator == "is_null" || operator == "is_not_null"
+}
+
+func validateDatabaseCondition(condition DatabaseCondition, index int) error {
+	position := index + 1
+	column := strings.TrimSpace(condition.Column)
+	if !identifierPattern.MatchString(column) {
+		return fmt.Errorf("第 %d 个筛选条件的字段只能包含字母、数字、下划线", position)
+	}
+	operator := normalizeDatabaseConditionOperator(condition.Operator)
+	if operator == "" {
+		return fmt.Errorf("第 %d 个筛选条件缺少操作符", position)
+	}
+	if !databaseConditionOperators[operator] {
+		return fmt.Errorf("第 %d 个筛选条件的操作符无效", position)
+	}
+	if isDatabaseConditionValueOptional(operator) {
+		return nil
+	}
+	value := strings.TrimSpace(condition.Value)
+	if value == "" {
+		return fmt.Errorf("第 %d 个筛选条件的值不能为空", position)
+	}
+	if (operator == "in" || operator == "not_in") && len(splitDatabaseConditionValues(value)) == 0 {
+		return fmt.Errorf("第 %d 个筛选条件的值不能为空", position)
+	}
+	return nil
+}
+
 func validateDatabaseSource(config *DatabaseSource) error {
 	if config == nil {
 		return fmt.Errorf("请填写数据库连接")
@@ -135,6 +189,11 @@ func validateDatabaseSource(config *DatabaseSource) error {
 		}
 		if !identifierPattern.MatchString(strings.TrimSpace(config.KeyColumn)) {
 			return fmt.Errorf("唯一列只能包含字母、数字、下划线")
+		}
+	}
+	for index, condition := range config.Conditions {
+		if err := validateDatabaseCondition(condition, index); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -349,6 +408,9 @@ func ValidateMapping(output OutputSchema, mapping MappingConfig) error {
 				return fmt.Errorf("策略「%s」中属性「%s」引用的治理字段无效", strategy.Key, fieldKey)
 			}
 		}
+		if err := validateMatchStrategyModes(strategy, fields); err != nil {
+			return err
+		}
 	}
 	for _, key := range sortedRuleKeys(mapping.FieldMap) {
 		field := mapping.FieldMap[key]
@@ -371,6 +433,80 @@ func ValidateMapping(output OutputSchema, mapping MappingConfig) error {
 		}
 		if field.Presence != "" && !presences[field.Presence] {
 			return fmt.Errorf("写入属性「%s」的存在方式无效", key)
+		}
+	}
+	return nil
+}
+
+func validateMatchStrategyModes(strategy MatchStrategy, fields map[string]bool) error {
+	for _, target := range sortedRuleKeys(strategy.Modes) {
+		if _, exists := strategy.Match[target]; !exists {
+			return fmt.Errorf("策略「%s」中匹配方式引用了不存在的条件「%s」", strategy.Key, target)
+		}
+		mode := strings.TrimSpace(strategy.Modes[target])
+		if mode != "" && mode != matchModeValue && !isSpatialMatchMode(mode) {
+			return fmt.Errorf("策略「%s」中字段「%s」的匹配方式无效", strategy.Key, target)
+		}
+	}
+	for _, target := range sortedRuleKeys(strategy.SourceY) {
+		from, exists := strategy.Match[target]
+		if !exists {
+			return fmt.Errorf("策略「%s」中 Y 字段引用了不存在的条件「%s」", strategy.Key, target)
+		}
+		sourceY := strings.TrimSpace(strategy.SourceY[target])
+		if sourceY == "" {
+			continue
+		}
+		if !isSpatialMatchMode(matchModeOf(strategy, target)) {
+			return fmt.Errorf("策略「%s」中字段「%s」只有空间匹配才能配置 Y 字段", strategy.Key, target)
+		}
+		if !fields[sourceY] {
+			return fmt.Errorf("策略「%s」中字段「%s」的 Y 字段无效", strategy.Key, target)
+		}
+		if sourceY == from {
+			return fmt.Errorf("策略「%s」中字段「%s」的 X、Y 字段不能相同", strategy.Key, target)
+		}
+	}
+	return nil
+}
+
+func validateSpatialMappingTargets(targetType string, mapping MappingConfig, types []SubjectTypeSchema) error {
+	targets := make([]string, 0)
+	for _, strategy := range mapping.MatchStrategies {
+		for _, target := range sortedRuleKeys(strategy.Match) {
+			if isSpatialMatchMode(matchModeOf(strategy, target)) {
+				targets = append(targets, target)
+			}
+		}
+	}
+	if len(targets) == 0 {
+		return nil
+	}
+	var subjectType *SubjectTypeSchema
+	for index := range types {
+		if types[index].Type == targetType {
+			subjectType = &types[index]
+			break
+		}
+	}
+	if subjectType == nil {
+		return configError(fmt.Errorf("目标主体类型「%s」不存在", targetType))
+	}
+	fields := make(map[string]SubjectFieldSchema, len(subjectType.Fields))
+	for _, field := range subjectType.Fields {
+		fields[field.Key] = field
+	}
+	for _, target := range targets {
+		field, exists := fields[target]
+		if !exists {
+			return configError(fmt.Errorf("空间匹配的主体字段「%s」不存在，请先在主体类型中创建文本字段用于存放 GeoJSON / WKT", target))
+		}
+		if field.Type != "text" {
+			label := field.Label
+			if label == "" {
+				label = field.Key
+			}
+			return configError(fmt.Errorf("主体字段「%s」为%s类型，空间匹配需要文本类型的 GeoJSON / WKT 字段", label, subjectValueTypeLabel(field.Type)))
 		}
 	}
 	return nil

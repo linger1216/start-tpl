@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -260,7 +261,7 @@ func TestMergeLimits(t *testing.T) {
 
 func TestImportLimitAllowsBiggerFiles(t *testing.T) {
 	// 4 个条目 × 6 MB 的不可压缩内容(压缩后约 24 MB):默认限制(5 MB 文件 / 20 MB 解压)必拒,
-	// 导入限制(50 MB / 200 MB)放行 —— 原始数据导入放宽的就是这一档。
+	// 导入限制(250 MB / 400 MB)放行 —— 原始数据导入放宽的就是这一档。
 	big := unsafeZipWithNoise(t, 4, 6*1024*1024)
 	if int64(len(big)) <= MaxFileBytes {
 		t.Fatalf("样本压缩后应超过默认上限,实际 %d 字节", len(big))
@@ -272,9 +273,9 @@ func TestImportLimitAllowsBiggerFiles(t *testing.T) {
 		t.Fatalf("导入限制应接受该文件: %v", err)
 	}
 	// 解压总量仍受保护:超过 ImportUnpackedBytes 一律拒绝。
-	// 炸弹用可压缩内容:压缩后很小(过得了文件大小这一关),解压后超 200 MB。
+	// 炸弹用可压缩内容:压缩后很小(过得了文件大小这一关),解压后超上限。
 	bomb := unsafeZipWithEntries(t, 1, ImportUnpackedBytes+1024)
-	if err := inspectArchive(bomb, ImportLimit); err == nil || !strings.Contains(err.Error(), "200 MB") {
+	if err := inspectArchive(bomb, ImportLimit); err == nil || !strings.Contains(err.Error(), fmt.Sprintf("%d MB", ImportUnpackedBytes/(1024*1024))) {
 		t.Fatalf("导入限制下的解压炸弹仍应被拒绝: %v", err)
 	}
 }

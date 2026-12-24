@@ -165,6 +165,7 @@ func buildOperators() []OperatorDef {
 	defs = append(defs, textOperators()...)
 	defs = append(defs, addressOperators()...)
 	defs = append(defs, geocodeOperators()...)
+	defs = append(defs, coordinateOperators()...)
 	sort.Slice(defs, func(i, j int) bool {
 		return defs[i].ID < defs[j].ID
 	})

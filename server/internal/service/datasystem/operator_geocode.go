@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/gogf/gf/v2/os/gctx"
@@ -44,6 +45,23 @@ func geocodeOperators() []OperatorDef {
 	}}
 }
 
+// 地理编码结果缓存:台账里相同地址重复出现时不再重复请求;一次导入几千行时
+// 治理按行并发执行,同步批量请求远快于逐条 0.5 秒的网络往返。
+const (
+	geocodeCacheTTL   = 30 * time.Minute
+	geocodeCacheLimit = 20000
+)
+
+type geocodeCacheEntry struct {
+	outputs map[string]string
+	at      time.Time
+}
+
+var (
+	geocodeCacheMu sync.Mutex
+	geocodeCache   = map[string]geocodeCacheEntry{}
+)
+
 // geocodeAddress 从参数管理读服务配置后调用;地址查不到时返回空结果而不是报错,
 // 一条查不到的地址不该让整轮同步失败。
 func geocodeAddress(address string) (map[string]string, error) {
@@ -61,7 +79,26 @@ func geocodeAddress(address string) (map[string]string, error) {
 	}
 	region, _ := para.ByKey(ctx, geocodeRegionKey)
 	mapKey, _ := para.ByKey(ctx, geocodeMapKeyKey)
-	return geocodeAt(endpoint, strings.TrimSpace(region), strings.TrimSpace(mapKey), address)
+	region, mapKey = strings.TrimSpace(region), strings.TrimSpace(mapKey)
+	cacheKey := endpoint + "\x00" + region + "\x00" + mapKey + "\x00" + address
+	geocodeCacheMu.Lock()
+	entry, cached := geocodeCache[cacheKey]
+	if cached && time.Since(entry.at) < geocodeCacheTTL {
+		geocodeCacheMu.Unlock()
+		return entry.outputs, nil
+	}
+	geocodeCacheMu.Unlock()
+	outputs, err := geocodeAt(endpoint, region, mapKey, address)
+	if err != nil {
+		return nil, err
+	}
+	geocodeCacheMu.Lock()
+	if len(geocodeCache) >= geocodeCacheLimit {
+		geocodeCache = map[string]geocodeCacheEntry{}
+	}
+	geocodeCache[cacheKey] = geocodeCacheEntry{outputs: outputs, at: time.Now()}
+	geocodeCacheMu.Unlock()
+	return outputs, nil
 }
 
 // geocodeAt 是去掉配置读取的部分,便于用 httptest 测解析与空结果分支。

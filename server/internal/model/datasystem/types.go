@@ -106,6 +106,15 @@ type HTTPProbe struct {
 }
 
 // DatabaseCondition 是数据库取数的一个筛选条件。只做「列 运算符 值」,
+// 不接收裸 SQL;多个条件按 AND 组合。
+// Operator 取值:= != > >= < <= in not_in like not_like is_null is_not_null;
+// in/not_in 的 Value 用英文或中文逗号分隔多个值。
+type DatabaseCondition struct {
+	Column   string `json:"column"`
+	Operator string `json:"operator"`
+	Value    string `json:"value,omitempty"`
+}
+
 // DatabaseSource 描述从业务库的一张表取数,取数过程见 source_window.go 的 fetchDatabase:
 //
 //  1. 用 Host/Port/Name/User/Password 建一条临时连接(不进全局连接池,用完即弃);
@@ -129,6 +138,9 @@ type DatabaseSource struct {
 	WindowColumn  string `json:"windowColumn,omitempty"`
 	KeyColumn     string `json:"keyColumn,omitempty"`
 	WindowMinutes int    `json:"windowMinutes,omitempty"`
+
+	// Conditions 是附加在取数查询上的筛选条件,多个条件 AND 组合。
+	Conditions []DatabaseCondition `json:"conditions,omitempty"`
 }
 
 // DatabaseProbe 是一次「测试连接」的结果:连上后列出表的列,便于勾选有效列。
@@ -422,10 +434,14 @@ type Pipeline struct {
 
 // MatchStrategy 是一条定位档案的策略。
 // Match 的键是主体档案属性(业务键),值是本治理的输出字段 Key —— 方向不能反。
+// Modes 可选:键同 Match,值为 value(默认值匹配)/contains(数据源包含主体)/within(数据源被主体包含);
+// SourceY 可选:空间匹配时源坐标的 Y 字段,留空表示 Match 对应字段本身存 x,y 或 GeoJSON。
 // 多条策略按顺序尝试,先命中先用。
 type MatchStrategy struct {
-	Key   string            `json:"key"`
-	Match map[string]string `json:"match"`
+	Key     string            `json:"key"`
+	Match   map[string]string `json:"match"`
+	Modes   map[string]string `json:"modes,omitempty"`
+	SourceY map[string]string `json:"sourceY,omitempty"`
 }
 
 // FieldMap 是一条写入规则。From 是一个或多个治理输出字段 Key:
@@ -646,6 +662,41 @@ type SubjectProfileSource struct {
 	Fields     []SubjectProfileField `json:"fields"`
 }
 
+// SubjectGeometryPoint 是档案自身的点(经纬度,WGS-84)。
+type SubjectGeometryPoint struct {
+	Lng float64 `json:"lng"`
+	Lat float64 `json:"lat"`
+}
+
+// SubjectGeometryPolygon 是一个面:外环 + 若干个洞,坐标都是 [经度, 纬度]。
+type SubjectGeometryPolygon struct {
+	Outer [][]float64   `json:"outer"`
+	Holes [][][]float64 `json:"holes"`
+}
+
+// SubjectGeometryFace 是一张面,可能由多个多边形组成。
+type SubjectGeometryFace struct {
+	Polygons []SubjectGeometryPolygon `json:"polygons"`
+}
+
+// SubjectGeometryLayer 是上层面:哪个档案的面、什么类型、叫什么。
+type SubjectGeometryLayer struct {
+	SubjectID   string              `json:"subjectId"`
+	SubjectType string              `json:"subjectType"`
+	Name        string              `json:"name"`
+	Face        SubjectGeometryFace `json:"face"`
+}
+
+// SubjectGeometry 是档案在地图上的样子:自身的点与面,加上上层的面。
+type SubjectGeometry struct {
+	SubjectID   string                 `json:"subjectId"`
+	SubjectType string                 `json:"subjectType"`
+	Name        string                 `json:"name"`
+	Point       *SubjectGeometryPoint  `json:"point,omitempty"`
+	Face        *SubjectGeometryFace   `json:"face,omitempty"`
+	Layers      []SubjectGeometryLayer `json:"layers"`
+}
+
 // SubjectProfile 把档案字段按来源拆开:人工维护进公共字段,导入的按数据源分组。
 type SubjectProfile struct {
 	Subject Subject `json:"subject"`
@@ -731,15 +782,20 @@ type SubjectRecordField struct {
 
 // SubjectRecord 是主体档案详情里的一条关联原始记录。数据仍取自原始数据表,不复制进档案。
 type SubjectRecord struct {
-	ID          string               `json:"id"`
-	RawRecordID string               `json:"rawRecordId"`
-	SourceID    string               `json:"sourceId"`
-	SourceName  string               `json:"sourceName"`
-	MappingID   string               `json:"mappingId"`
-	MappingName string               `json:"mappingName"`
-	CreatedAt   string               `json:"createdAt"`
-	Cells       map[string]string    `json:"cells"`
-	Fields      []SubjectRecordField `json:"fields"`
+	ID          string `json:"id"`
+	RawRecordID string `json:"rawRecordId"`
+	SourceID    string `json:"sourceId"`
+	SourceName  string `json:"sourceName"`
+	MappingID   string `json:"mappingId"`
+	MappingName string `json:"mappingName"`
+	CreatedAt   string `json:"createdAt"`
+	// Reason 是这条原始记录为什么关联到这份档案:按映射规则说清命中的字段或空间包含关系。
+	Reason string `json:"reason"`
+	// OwnRecord 为真表示这条原始记录就是本档案自己的建档来源行(自身原始记录),
+	// 不是和其他档案/数据的关联,页面要分开说明。
+	OwnRecord bool                 `json:"ownRecord"`
+	Cells     map[string]string    `json:"cells"`
+	Fields    []SubjectRecordField `json:"fields"`
 }
 
 // DeleteImpactItem 是删除影响里的一个关联对象。

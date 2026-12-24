@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"stacktpl/server/internal/library/xlsx"
@@ -94,6 +95,7 @@ func GovernWorkbook(file []byte, config SourceConfig, steps []Step, output Outpu
 	excel := config.ExcelSpec()
 	rows := make([]GovernedRow, 0)
 	issues := make([]Issue, 0)
+	tasks := make([]governanceTask, 0)
 	var columns []sourceColumn
 	var headersValid bool
 	// 业务治理与导入解析共用同一套工作簿解析引擎。
@@ -108,9 +110,7 @@ func GovernWorkbook(file []byte, config SourceConfig, steps []Step, output Outpu
 			case row.Index >= excel.DataStartRow && headersValid:
 				raw := readSourceCells(columns, cells)
 				if len(raw) != 0 {
-					governed, rowIssues := governSourceRow(row.Index, raw, config.Fields, steps, output.Fields)
-					rows = append(rows, governed)
-					issues = append(issues, rowIssues...)
+					tasks = append(tasks, governanceTask{row: row.Index, raw: raw})
 				}
 			}
 		}
@@ -119,6 +119,10 @@ func GovernWorkbook(file []byte, config SourceConfig, steps []Step, output Outpu
 		issues = append(issues, Issue{Code: "invalid_workbook", Message: err.Error(), Blocking: true})
 	} else if columns == nil {
 		issues = append(issues, Issue{Code: "missing_header", Message: "工作表没有配置的表头行", Row: excel.HeaderRow, Blocking: true})
+	} else if len(tasks) > 0 {
+		governed, rowIssues := governSourceRows(tasks, config.Fields, steps, output.Fields)
+		rows = append(rows, governed...)
+		issues = append(issues, rowIssues...)
 	}
 	return rows, issues, nil
 }
@@ -148,6 +152,7 @@ func GovernRowsFrom(config SourceConfig, steps []Step, output OutputSchema, rows
 	}
 	governed := make([]GovernedRow, 0, len(rows))
 	issues := make([]Issue, 0)
+	tasks := make([]governanceTask, 0, len(rows))
 	for index, row := range rows {
 		raw := make(map[string]sourceCell, len(row))
 		for key, text := range row {
@@ -159,11 +164,55 @@ func GovernRowsFrom(config SourceConfig, steps []Step, output OutputSchema, rows
 		if len(raw) == 0 {
 			continue
 		}
-		values, rowIssues := governSourceRow(rowOffset+index+1, raw, config.Fields, steps, output.Fields)
-		governed = append(governed, values)
-		issues = append(issues, rowIssues...)
+		tasks = append(tasks, governanceTask{row: rowOffset + index + 1, raw: raw})
+	}
+	if len(tasks) > 0 {
+		governed, issues = governSourceRows(tasks, config.Fields, steps, output.Fields)
 	}
 	return governed, issues, nil
+}
+
+// governanceRowWorkers 是治理行的并发数:地理编码等外部算子按行独立执行,
+// 并发能明显缩短几千行地址台账的同步耗时;结果仍按源行顺序汇总。
+const governanceRowWorkers = 16
+
+type governanceTask struct {
+	row int
+	raw map[string]sourceCell
+}
+
+func governSourceRows(tasks []governanceTask, inputs []SourceField, steps []Step, fields []OutputField) ([]GovernedRow, []Issue) {
+	governed := make([]GovernedRow, len(tasks))
+	issuesByTask := make([][]Issue, len(tasks))
+	workers := min(governanceRowWorkers, len(tasks))
+	if workers <= 1 {
+		for index, task := range tasks {
+			governed[index], issuesByTask[index] = governSourceRow(task.row, task.raw, inputs, steps, fields)
+		}
+	} else {
+		jobs := make(chan int)
+		var wait sync.WaitGroup
+		wait.Add(workers)
+		for range workers {
+			go func() {
+				defer wait.Done()
+				for index := range jobs {
+					task := tasks[index]
+					governed[index], issuesByTask[index] = governSourceRow(task.row, task.raw, inputs, steps, fields)
+				}
+			}()
+		}
+		for index := range tasks {
+			jobs <- index
+		}
+		close(jobs)
+		wait.Wait()
+	}
+	issues := make([]Issue, 0)
+	for index := range tasks {
+		issues = append(issues, issuesByTask[index]...)
+	}
+	return governed, issues
 }
 
 func readSourceHeaders(config SourceConfig, headerRow int, cells []string) ([]sourceColumn, []Issue) {

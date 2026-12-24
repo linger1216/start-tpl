@@ -445,6 +445,18 @@ func (c *Controller) PreviewSourceFieldValues(ctx context.Context, req *v1.Previ
 	return &v1.PreviewSourceFieldValuesRes{Values: values}, nil
 }
 
+func (c *Controller) PreviewSourceFieldSamples(ctx context.Context, req *v1.PreviewSourceFieldSamplesReq) (*v1.PreviewSourceFieldSamplesRes, error) {
+	actor, err := dataActor(ctx, "", pipelinePath, rawPath)
+	if err != nil {
+		return nil, err
+	}
+	samples, err := service.PreviewSourceFields(ctx, actor, req.Id, req.Limit)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.PreviewSourceFieldSamplesRes{Samples: samples}, nil
+}
+
 func (c *Controller) PreviewDataPipelineSteps(ctx context.Context, req *v1.PreviewPipelineStepsReq) (*v1.PreviewPipelineStepsRes, error) {
 	actor, err := dataActor(ctx, "", pipelinePath, rawPath)
 	if err != nil {
@@ -874,6 +886,17 @@ func (c *Controller) ListDataSubjectRecords(ctx context.Context, req *v1.ListDat
 		return nil, err
 	}
 	return &v1.ListDataSubjectRecordsRes{Rows: rows, Total: total}, nil
+}
+
+func (c *Controller) GetDataSubjectGeometry(ctx context.Context, req *v1.GetDataSubjectGeometryReq) (*v1.GetDataSubjectGeometryRes, error) {
+	if _, err := dataActor(ctx, "", subjectPath); err != nil {
+		return nil, err
+	}
+	geometry, err := service.SubjectGeometryOf(ctx, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	return &geometry, nil
 }
 
 func (c *Controller) GetDataSubjectProfile(ctx context.Context, req *v1.GetDataSubjectProfileReq) (*v1.GetDataSubjectProfileRes, error) {

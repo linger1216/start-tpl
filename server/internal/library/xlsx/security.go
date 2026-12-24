@@ -34,12 +34,12 @@ const (
 	MaxChildFiles = 1000
 	// ImportFileBytes 是数据管理「原始数据」导入的单文件上限。
 	//
-	// 只有这一条链路放宽到 50 MB:它导入的是台账整表,列多行多;
+	// 业务台账整表可能达到数百 MB(如 12345 诉件近 190 MB);
 	// 任务填报的工作簿仍受 MaxFileBytes 约束,不因为这里放宽而扩大攻击面。
-	ImportFileBytes = 50 * 1024 * 1024
+	ImportFileBytes = 250 * 1024 * 1024
 	// ImportUnpackedBytes 是原始数据导入的单文件解压上限。
-	// 必须与 ImportFileBytes 同步放宽,否则 50 MB 的文件会卡在解压体积校验上。
-	ImportUnpackedBytes = 200 * 1024 * 1024
+	// 必须与 ImportFileBytes 同步放宽,否则大文件会卡在解压体积校验上。
+	ImportUnpackedBytes = 400 * 1024 * 1024
 	// ImportParseFileBytes 是「导入解析」工作簿的大小上限。
 	// 实测业务台账含大量内嵌图片时可达 50 MB 以上,这里单独放宽到 100 MB。
 	ImportParseFileBytes = 100 * 1024 * 1024

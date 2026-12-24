@@ -102,6 +102,15 @@ type PreviewSourceFieldValuesRes struct {
 	Values []string `json:"values"`
 }
 
+type PreviewSourceFieldSamplesReq struct {
+	g.Meta `path:"/data-sources/{id}/field-samples" method:"get" tags:"DataSystem" summary:"查看数据源全部字段样例值"`
+	Id     string `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
+	Limit  int    `json:"limit" in:"query" p:"条数" v:"min:1|max:50"`
+}
+type PreviewSourceFieldSamplesRes struct {
+	Samples map[string][]string `json:"samples"`
+}
+
 type PreviewPipelineStepsReq struct {
 	g.Meta `path:"/data-sources/{id}/step-previews" method:"post" tags:"DataSystem" summary:"预览治理步骤效果"`
 	Id     string            `json:"id" in:"path" p:"数据源 ID" v:"required|max-length:36"`
@@ -419,9 +428,9 @@ type ImportDataRawRecordsReq struct {
 	g.Meta   `path:"/data-raw-records/imports" method:"post" tags:"DataSystem" summary:"导入原始数据"`
 	SourceId string `json:"sourceId" p:"数据源 ID" v:"required|max-length:36"`
 	Replace  bool   `json:"replace" p:"是否覆盖"`
-	// 原始数据导入放宽到 50 MB:69905068 是它的 base64 长度上限。
+	// 原始数据导入放宽到 250 MB:349525336 是它的 base64 长度上限。
 	FileName   string `json:"fileName" p:"文件名称" v:"required|max-length:255"`
-	FileBase64 string `json:"fileBase64" p:"文件内容" v:"required|max-length:69905068"`
+	FileBase64 string `json:"fileBase64" p:"文件内容" v:"required|max-length:349525336"`
 }
 type ImportDataRawRecordsRes = datasystem.RawImportResult
 
@@ -462,6 +471,12 @@ type ListDataSubjectRecordsRes struct {
 	Rows  []datasystem.SubjectRecord `json:"rows"`
 	Total int                        `json:"total"`
 }
+
+type GetDataSubjectGeometryReq struct {
+	g.Meta `path:"/data-subjects/{id}/geometry" method:"get" tags:"DataSystem" summary:"主体档案的地图几何"`
+	Id     string `json:"id" in:"path" p:"主体 ID" v:"required|max-length:36"`
+}
+type GetDataSubjectGeometryRes = datasystem.SubjectGeometry
 
 type GetDataSubjectProfileReq struct {
 	g.Meta `path:"/data-subjects/{id}/profile" method:"get" tags:"DataSystem" summary:"主体档案按来源分组的字段"`
