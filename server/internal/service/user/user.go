@@ -34,6 +34,7 @@ type Row struct {
 	DepartmentNames []string       // 关联部门的名称列表
 	RoleIDs         []string       // 关联角色的标识列表
 	RoleNames       []string       // 关联角色的名称列表
+	LockedUntil     *gtime.Time    // 登录失败锁定到期时间
 }
 
 // Stats 是用户列表页使用的全局统计。
@@ -105,6 +106,10 @@ func GetByID(ctx context.Context, id string, showPhone bool) (*Row, error) {
 	if err != nil {
 		return nil, err
 	}
+	lockouts, err := LockoutMap(ctx, []string{user.Email})
+	if err != nil {
+		return nil, err
+	}
 	roles, err := roleRefsOfUsers(ctx, []string{id})
 	if err != nil {
 		return nil, err
@@ -117,6 +122,7 @@ func GetByID(ctx context.Context, id string, showPhone bool) (*Row, error) {
 		DepartmentNames: emptyIfNil(targetDepts.Names),
 		RoleIDs:         emptyIfNil(targetRoles.IDs),
 		RoleNames:       emptyIfNil(targetRoles.Names),
+		LockedUntil:     lockouts[strings.ToLower(user.Email)],
 	}, nil
 }
 
@@ -472,12 +478,21 @@ func rowsFromRecords(ctx context.Context, records []gdb.Record, showPhone bool) 
 	if err != nil {
 		return nil, err
 	}
+	emails := make([]string, 0, len(rows))
+	for i := range rows {
+		emails = append(emails, rows[i].User.Email)
+	}
+	lockouts, err := LockoutMap(ctx, emails)
+	if err != nil {
+		return nil, err
+	}
 	// 逐项处理结果行。
 	for i := range rows {
 		rows[i].DepartmentIDs = depts[rows[i].User.Id].IDs
 		rows[i].DepartmentNames = depts[rows[i].User.Id].Names
 		rows[i].RoleIDs = roles[rows[i].User.Id].IDs
 		rows[i].RoleNames = roles[rows[i].User.Id].Names
+		rows[i].LockedUntil = lockouts[strings.ToLower(rows[i].User.Email)]
 		if rows[i].DepartmentIDs == nil {
 			rows[i].DepartmentIDs = []string{}
 			rows[i].DepartmentNames = []string{}

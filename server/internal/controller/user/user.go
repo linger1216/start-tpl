@@ -3,6 +3,7 @@ package user
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -132,6 +133,7 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateUserReq) (*v1.Upd
 	if err != nil {
 		return nil, err
 	}
+	before, _ := usersvc.GetByID(ctx, req.Id, true)
 	err = usersvc.Update(
 		ctx,
 		req.Id, req.Name, req.Email,
@@ -142,7 +144,11 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateUserReq) (*v1.Upd
 		identity.ID,
 		callerAdmin,
 	)
-	writeUserAuditLog(ctx, identity.ID, identity.Name, "user.update", "修改账号", req.Id, err)
+	after, _ := usersvc.GetByID(ctx, req.Id, true)
+	audit.Write(ctx, audit.Entry{
+		Path: "user.update", Label: "修改账号", OperatorID: identity.ID, OperatorName: identity.Name,
+		Target: req.Id, BeforeData: userSnapshot(before), AfterData: userSnapshot(after), Err: err,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -230,6 +236,81 @@ func (c *Controller) Roles(ctx context.Context, req *v1.UserRolesReq) (*v1.UserR
 	return &v1.UserRolesRes{Rows: items}, nil
 }
 
+// Unlock 解除用户登录失败锁定。
+func (c *Controller) Unlock(ctx context.Context, req *v1.UnlockUserReq) (*v1.UnlockUserRes, error) {
+	identity, err := guard.Require(ctx, "sys:user:edit")
+	if err != nil {
+		return nil, err
+	}
+	ok, err := usersvc.Unlock(ctx, req.Id)
+	writeUserAuditLog(ctx, identity.ID, identity.Name, "user.unlock", "解除账号锁定", req.Id, err)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.UnlockUserRes{Success: ok}, nil
+}
+
+// Sessions 列出用户登录设备。
+func (c *Controller) Sessions(ctx context.Context, req *v1.ListUserSessionsReq) (*v1.ListUserSessionsRes, error) {
+	if _, err := guard.Require(ctx, "page:settings_users:view", "sys:user:edit"); err != nil {
+		return nil, err
+	}
+	rows, err := usersvc.Sessions(ctx, req.Id)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]v1.UserSessionItem, 0, len(rows))
+	for _, row := range rows {
+		items = append(items, v1.UserSessionItem{
+			Id: row.Id, Ip: row.IP, UserAgent: row.UserAgent,
+			CreatedAt: convert.TimeString(row.CreatedAt), ExpiresAt: convert.TimeString(row.ExpiresAt),
+			RiskLevel: row.RiskLevel, RiskReasons: row.RiskReasons,
+		})
+	}
+	return &v1.ListUserSessionsRes{Rows: items}, nil
+}
+
+// RevokeSessions 强制下线用户全部设备。
+func (c *Controller) RevokeSessions(ctx context.Context, req *v1.RevokeUserSessionsReq) (*v1.RevokeUserSessionsRes, error) {
+	identity, err := guard.Require(ctx, "sys:user:edit")
+	if err != nil {
+		return nil, err
+	}
+	removed, err := usersvc.RevokeAllSessions(ctx, req.Id)
+	writeUserAuditLog(ctx, identity.ID, identity.Name, "user.sessions.revoke", "强制下线全部设备", req.Id, err)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.RevokeUserSessionsRes{Removed: removed}, nil
+}
+
+// RevokeSession 强制下线用户指定设备。
+func (c *Controller) RevokeSession(ctx context.Context, req *v1.RevokeUserSessionReq) (*v1.RevokeUserSessionRes, error) {
+	identity, err := guard.Require(ctx, "sys:user:edit")
+	if err != nil {
+		return nil, err
+	}
+	ok, err := usersvc.RevokeSession(ctx, req.Id, req.SessionId)
+	writeUserAuditLog(ctx, identity.ID, identity.Name, "user.session.revoke", "强制下线指定设备", req.SessionId, err)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.RevokeUserSessionRes{Success: ok}, nil
+}
+
+func userSnapshot(row *usersvc.Row) string {
+	if row == nil {
+		return ""
+	}
+	raw, _ := json.Marshal(map[string]any{
+		"name": row.User.Name, "email": row.User.Email, "phone": row.User.Phone,
+		"image": row.User.Image, "status": row.User.Status, "emailVerified": row.User.EmailVerified,
+		"roleIds": row.RoleIDs, "roleNames": row.RoleNames,
+		"departmentIds": row.DepartmentIDs, "departmentNames": row.DepartmentNames,
+	})
+	return string(raw)
+}
+
 func writeUserAuditLog(ctx context.Context, operatorID, operatorName, path, label, target string, actionErr error) {
 	audit.Write(ctx, audit.Entry{
 		Path:         path,
@@ -270,5 +351,6 @@ func toItem(row usersvc.Row) (v1.UserItem, error) {
 	item.DepartmentNames = row.DepartmentNames
 	item.RoleIds = row.RoleIDs
 	item.RoleNames = row.RoleNames
+	item.LockedUntil = convert.TimeString(row.LockedUntil)
 	return item, nil
 }

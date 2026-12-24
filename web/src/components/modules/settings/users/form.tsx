@@ -24,7 +24,7 @@ import { Label } from "#/components/ui/label";
 import { MultiSelect, type MultiSelectOption } from "#/components/ui/multi-select";
 import { Switch } from "#/components/ui/switch";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "#/components/ui/tabs";
-import { useFileUpload } from "#/hooks/use-file-upload";
+import { useAvatarUpload } from "#/hooks/use-avatar-upload";
 
 export type UserFormPayload = {
 	name: string;
@@ -80,26 +80,15 @@ export function SettingsUsersForm({
 	const [password, setPassword] = useState("");
 	const [image, setImage] = useState("");
 	const [status, setStatus] = useState(1);
-	const [avatarUploading, setAvatarUploading] = useState(false);
-	const [avatarPercent, setAvatarPercent] = useState(0);
-	const { upload } = useFileUpload();
+	const { uploading: avatarUploading, percent: avatarPercent, uploadAvatar } = useAvatarUpload();
 
 	async function handleAvatar(file: File) {
-		setAvatarUploading(true);
-		setAvatarPercent(0);
-		const result = await upload(file, "public", setAvatarPercent);
-		setAvatarUploading(false);
-		if (!result.ok) {
-			toast.error(result.message);
-			return;
+		try {
+			setImage(await uploadAvatar(file));
+			toast.success("头像已上传", { description: "记得点「保存」" });
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "头像上传失败");
 		}
-		const url = result.row.thumbUrl;
-		if (!url) {
-			toast.error("上传成功,但没拿到可访问地址");
-			return;
-		}
-		setImage(url);
-		toast.success(result.instant ? "相同图片已存在,直接复用了" : "头像已上传", { description: "记得点「保存」" });
 	}
 
 	const [emailVerified, setEmailVerified] = useState(false);

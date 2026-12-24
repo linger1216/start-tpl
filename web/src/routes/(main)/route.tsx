@@ -1,13 +1,17 @@
 import type { QueryClient } from "@tanstack/react-query";
 import type { ErrorComponentProps } from "@tanstack/react-router";
-import { createFileRoute, Link, notFound, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, notFound, Outlet, redirect, useLocation } from "@tanstack/react-router";
 import { TriangleAlert } from "lucide-react";
+import { useEffect } from "react";
 
 import { EmptyState } from "#/components/layout/empty-state";
+import { findNavTrailIn } from "#/components/layout/nav-config";
+import { useNavNodes } from "#/components/layout/nav-data";
 import { SidebarProvider } from "#/components/layout/sidebar-provider";
 import { buttonVariants } from "#/components/ui/button";
 import { accessQueryOptions, sessionQueryOptions } from "#/lib/api/auth";
 import { apiTables } from "#/lib/api/trpc-compat";
+import { recordRecentVisit } from "#/lib/search-history";
 import { SIDEBAR_MODE_CONFIG_KEY } from "#/lib/sidebar-mode";
 
 export const Route = createFileRoute("/(main)")({
@@ -59,6 +63,13 @@ function MainErrorComponent({ error, reset }: ErrorComponentProps) {
 
 function MainLayout() {
 	const { user } = Route.useRouteContext();
+	const location = useLocation();
+	const nodes = useNavNodes();
+	useEffect(() => {
+		const trail = findNavTrailIn(nodes, location.pathname);
+		const label = trail.at(-1)?.name;
+		if (label) recordRecentVisit(user.id, location.pathname, label);
+	}, [location.pathname, nodes, user.id]);
 	return (
 		<SidebarProvider user={user}>
 			<Outlet />

@@ -8,6 +8,7 @@ import { PageHeader } from "#/components/layout/page-header";
 import { SettingsUsersDetail } from "#/components/modules/settings/users/detail";
 import { USER_EXCEL_COLUMNS, USER_IMPORT_FIELDS, userExcelRows } from "#/components/modules/settings/users/excel";
 import { SettingsUsersForm, type UserFormPayload } from "#/components/modules/settings/users/form";
+import { UserSessionsDialog } from "#/components/modules/settings/users/sessions-dialog";
 import { type UserRow, userColumns } from "#/components/modules/settings/users/table";
 import { ColumnToggle } from "#/components/modules/shared/column-toggle";
 import { ConfirmDialog } from "#/components/modules/shared/confirm-dialog";
@@ -36,6 +37,7 @@ import { useLedgerDialogs } from "#/hooks/use-ledger-dialogs";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { usePageSize } from "#/hooks/use-para-prefs";
+import { userSecurityApi } from "#/lib/api/admin";
 import { toastApiError } from "#/lib/api/error";
 import { useTRPC } from "#/lib/api/trpc-compat";
 import { matchKeyword } from "#/lib/table";
@@ -160,6 +162,16 @@ export function SettingsUsersPage() {
 	);
 
 	const issueTokenMutation = useMutation(trpc.user.issueToken.mutationOptions({ onError: toastApiError }));
+	const unlockMutation = useMutation({
+		...userSecurityApi.unlock.mutationOptions(),
+		onSuccess: async () => {
+			await invalidate();
+			toast.success("账号锁定已解除");
+		},
+		onError: toastApiError,
+	});
+	const [sessionTarget, setSessionTarget] = useState<UserRow | null>(null);
+
 	const [issueTarget, setIssueTarget] = useState<UserRow | null>(null);
 	const [issueDays, setIssueDays] = useState(3650);
 	const [issueCollapsed, setIssueCollapsed] = useState(false);
@@ -204,8 +216,10 @@ export function SettingsUsersPage() {
 					setIssueTarget(row);
 					generateIssueLink(row, 3650);
 				},
+				onSessions: setSessionTarget,
+				onUnlock: (row) => unlockMutation.mutate(row.id),
 			}),
-		[dialogs, generateIssueLink],
+		[dialogs, generateIssueLink, unlockMutation],
 	);
 	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns,
@@ -472,6 +486,8 @@ export function SettingsUsersPage() {
 					</DialogFooter>
 				</DialogContent>
 			</Dialog>
+
+			<UserSessionsDialog user={sessionTarget} onClose={() => setSessionTarget(null)} />
 
 			<ConfirmDialog
 				open={dialogs.confirmOpen}

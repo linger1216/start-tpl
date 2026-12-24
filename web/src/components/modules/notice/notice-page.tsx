@@ -19,6 +19,7 @@ import { SkeletonCards } from "#/components/ui/skeleton";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
 import { writeSuccess } from "#/hooks/use-ledger-write";
 import { useHasPerm } from "#/hooks/use-perms";
+import { noticeTemplateApi } from "#/lib/api/admin";
 import { useTRPC } from "#/lib/api/trpc-compat";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
 import { matchKeyword } from "#/lib/table";
@@ -45,6 +46,7 @@ export function NoticePage() {
 
 	const listQuery = useQuery(trpc.notice.list.queryOptions({ limit: PAGE_LIMIT }));
 	const usersQuery = useQuery({ ...trpc.user.list.queryOptions(), enabled: canSend });
+	const templatesQuery = useQuery({ ...noticeTemplateApi.list.queryOptions(), enabled: canSend });
 
 	const invalidate = async () => {
 		await queryClient.invalidateQueries(trpc.notice.pathFilter());
@@ -201,6 +203,7 @@ export function NoticePage() {
 				onOpenChange={setComposing}
 				pending={createMutation.isPending}
 				userOptions={userOptions}
+				templates={templatesQuery.data ?? []}
 				onSubmit={(payload: NoticeFormPayload) => createMutation.mutate(payload)}
 			/>
 		</PageFrame>

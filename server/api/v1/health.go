@@ -18,3 +18,15 @@ type ReadyReq struct {
 type ReadyRes struct {
 	Status string `json:"status"`
 }
+
+type HealthDetailReq struct {
+	g.Meta `path:"/healthz/detail" method:"get" tags:"Health" summary:"系统健康明细"`
+}
+
+type HealthDetailRes struct {
+	Status       string `json:"status"`
+	Database     bool   `json:"database"`
+	Storage      bool   `json:"storage"`
+	ScheduledJob int    `json:"scheduledJob"`
+	Message      string `json:"message"`
+}

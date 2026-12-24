@@ -16,6 +16,7 @@ import {
 import { Input } from "#/components/ui/input";
 import { MultiSelect } from "#/components/ui/multi-select";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
+import type { NoticeTemplate } from "#/lib/api/admin";
 import { NOTICE_LEVELS, type NoticeLevel } from "#/lib/notice-levels";
 import { NOTICE_BODY_MAX, NOTIFICATION_TITLE_MAX } from "#/lib/notification-status";
 
@@ -39,12 +40,14 @@ export function NoticeForm({
 	onOpenChange,
 	pending,
 	userOptions,
+	templates = [],
 	onSubmit,
 }: {
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
 	pending: boolean;
 	userOptions: Array<{ value: string; label: string; hint?: string }>;
+	templates?: NoticeTemplate[];
 	onSubmit: (payload: NoticeFormPayload) => void;
 }) {
 	const [userIds, setUserIds] = useState<string[]>([]);
@@ -52,6 +55,23 @@ export function NoticeForm({
 	const [body, setBody] = useState("");
 	const [path, setPath] = useState("");
 	const [level, setLevel] = useState<NoticeLevel>("info");
+	const [templateId, setTemplateId] = useState("none");
+	const templateItems = [
+		{ value: "none", label: "不使用模板" },
+		...templates
+			.filter((item) => item.status === 1)
+			.map((item) => ({ value: item.id, label: `${item.name}（${item.code}）` })),
+	];
+
+	function applyTemplate(id: string) {
+		setTemplateId(id);
+		const template = templates.find((item) => item.id === id);
+		if (!template) return;
+		setTitle(template.title);
+		setBody(template.body);
+		setPath(template.path);
+		setLevel(template.level);
+	}
 
 	function submit() {
 		if (userIds.length === 0) {
@@ -82,6 +102,20 @@ export function NoticeForm({
 				</DialogHeader>
 
 				<DialogBody className="space-y-1 py-1">
+					<DetailRow label="通知模板">
+						<Select items={templateItems} value={templateId} onValueChange={(value) => applyTemplate(value ?? "none")}>
+							<SelectTrigger id="notice-template" size="sm" className="w-full">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{templateItems.map((item) => (
+									<SelectItem key={item.value} value={item.value}>
+										{item.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</DetailRow>
 					<DetailRow label="收件人(可多选)">
 						<div className="flex min-h-36 flex-col">
 							<MultiSelect

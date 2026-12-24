@@ -17,6 +17,7 @@ export type UserRow = {
 	status: number;
 	emailVerified: boolean;
 	image: string | null;
+	lockedUntil: string | null;
 	createdAt: string | null;
 	updatedAt: string | null;
 	/** 这个人属于哪些部门(组织架构)—— 派生自 `sys_user_dept` */
@@ -45,6 +46,8 @@ export function userColumns({
 	onEdit,
 	onDelete,
 	onIssueToken,
+	onSessions,
+	onUnlock,
 }: {
 	onView: (row: UserRow) => void;
 	onEdit: (row: UserRow) => void;
@@ -52,6 +55,10 @@ export function userColumns({
 	onDelete: (row: UserRow) => void;
 	/** 签发演示外链 token(长期会话) */
 	onIssueToken: (row: UserRow) => void;
+	/** 查看 / 管理登录设备 */
+	onSessions: (row: UserRow) => void;
+	/** 解除登录失败锁定 */
+	onUnlock: (row: UserRow) => void;
 }) {
 	return columnHelper.columns([
 		columnHelper.accessor("name", {
@@ -97,11 +104,18 @@ export function userColumns({
 		}),
 		columnHelper.accessor("status", {
 			header: "状态",
-			size: 80,
+			size: 110,
 			cell: (ctx) => (
-				<Tag variant={ctx.getValue() === 1 ? "secondary" : "outline"} className="text-xs">
-					{ctx.getValue() === 1 ? "启用" : "停用"}
-				</Tag>
+				<div className="flex flex-wrap items-center gap-1">
+					<Tag variant={ctx.getValue() === 1 ? "secondary" : "outline"} className="text-xs">
+						{ctx.getValue() === 1 ? "启用" : "停用"}
+					</Tag>
+					{ctx.row.original.lockedUntil ? (
+						<Tag variant="destructive" className="text-xs">
+							已锁定
+						</Tag>
+					) : null}
+				</div>
 			),
 		}),
 		columnHelper.accessor("image", {
@@ -122,8 +136,14 @@ export function userColumns({
 			cell: (ctx) => <span className="font-mono text-xs text-muted-foreground">{ctx.getValue()}</span>,
 		}),
 		actionsColumn<UserRow>({
-			size: 210,
-			extra: (row) => <ActionButton onClick={() => onIssueToken(row)}>外链</ActionButton>,
+			size: 280,
+			extra: (row) => (
+				<>
+					<ActionButton onClick={() => onSessions(row)}>设备</ActionButton>
+					<ActionButton onClick={() => onIssueToken(row)}>外链</ActionButton>
+					{row.lockedUntil ? <ActionButton onClick={() => onUnlock(row)}>解锁</ActionButton> : null}
+				</>
+			),
 			onView,
 			onEdit,
 			onDelete,

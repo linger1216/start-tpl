@@ -1152,15 +1152,36 @@ function columnLetter(index: number): string {
 	return result;
 }
 
-function profileSummary(
-	profile: { type: string; nonEmpty: number; unique: number; samples: string[] },
-	totalRows?: number,
-): string {
+/** 源列列头归一：全半角统一、去掉零宽字符、折叠空白（用于跨子表同名匹配）。 */
+function normalizeMergeSourceLabel(label: string): string {
+	return label
+		.normalize("NFKC")
+		.replace(/[\u200b-\u200d\ufeff]/g, "")
+		.replace(/\s+/g, " ")
+		.trim();
+}
+
+function profileMetaText(profile: { type: string; nonEmpty: number; unique: number }, totalRows?: number): string {
 	const parts = [`类型 ${profileTypeLabel(profile.type)}`];
 	parts.push(totalRows !== undefined ? `非空 ${profile.nonEmpty}/${totalRows}` : `非空 ${profile.nonEmpty}`);
 	parts.push(`去重 ${profile.unique}`);
-	if (profile.samples.length > 0) parts.push(`示例：${profile.samples.join("、")}`);
 	return parts.join(" · ");
+}
+
+function MergeSampleLine({ samples }: { samples: string[] }) {
+	const preview = samples.slice(0, 3);
+	return (
+		<div className="flex min-w-0 items-baseline gap-1.5 text-xs text-muted-foreground">
+			<span className="shrink-0">示例</span>
+			{preview.length > 0 ? (
+				<span className="line-clamp-2 min-w-0 break-words" title={samples.join("、")}>
+					{preview.join("、")}
+				</span>
+			) : (
+				<span>无示例</span>
+			)}
+		</div>
+	);
 }
 
 function sourceOverrideValue(
@@ -1253,6 +1274,21 @@ function MergePlanView({
 		],
 		[plan.sheets],
 	);
+	const sourcesByTarget = useMemo(() => {
+		const grouped = new Map<string, ImportParseMergeSource[]>();
+		if (!selectedSheet) return grouped;
+		for (const source of selectedSheet.columns) {
+			if (!source.targetKey) continue;
+			const list = grouped.get(source.targetKey);
+			if (list) list.push(source);
+			else grouped.set(source.targetKey, [source]);
+		}
+		return grouped;
+	}, [selectedSheet]);
+	const ignoredSources = useMemo(
+		() => (selectedSheet ? selectedSheet.columns.filter((source) => !source.targetKey) : []),
+		[selectedSheet],
+	);
 
 	function mappingText(source: ImportParseMergeSource): string {
 		const origin = `${columnLetter(source.columnIndex)}列「${source.sourceLabel}」`;
@@ -1261,6 +1297,61 @@ function MergePlanView({
 		}
 		const finalIndex = finalIndexByKey.get(source.targetKey) ?? 0;
 		return `${origin} → 最终 ${columnLetter(finalIndex)}「${source.targetLabel}」`;
+	}
+
+	function applyOverrideToOtherSheets(source: ImportParseMergeSource, value: string) {
+		if (!selectedSheet) return;
+		const sourceKey = normalizeMergeSourceLabel(source.sourceLabel);
+		let matchedCount = 0;
+		for (const sheet of plan.sheets) {
+			if (sheet.sheetIndex === selectedSheet.sheetIndex) continue;
+			for (const candidate of sheet.columns) {
+				if (normalizeMergeSourceLabel(candidate.sourceLabel) !== sourceKey) continue;
+				onOverride(sheet.sheetIndex, candidate.columnIndex, value);
+				matchedCount += 1;
+			}
+		}
+		if (matchedCount === 0) {
+			toast.info("其它子表无同名列");
+			return;
+		}
+		toast.success(`已应用到 ${matchedCount} 个同名列`);
+	}
+
+	function renderSourceRow(source: ImportParseMergeSource) {
+		if (!selectedSheet) return null;
+		const overrideValue = sourceOverrideValue(mergeOverrides, selectedSheet.sheetIndex, source);
+		return (
+			<div key={source.columnIndex} className="flex flex-wrap items-start gap-x-3 gap-y-2 px-3 py-2">
+				<div className="min-w-0 flex-1 space-y-1">
+					<div className="flex flex-wrap items-center gap-1.5 text-xs">
+						<span className="font-mono text-[10px] text-muted-foreground">{columnLetter(source.columnIndex)}列</span>
+						<span className="font-medium text-foreground">{source.sourceLabel}</span>
+						<Tag variant="outline">{MERGE_MATCH_LABELS[source.match] ?? source.match}</Tag>
+						{source.confidence > 0 ? (
+							<span className="tabular-nums text-muted-foreground">置信度 {Math.round(source.confidence * 100)}%</span>
+						) : null}
+					</div>
+					<MergeSampleLine samples={source.profile.samples} />
+					<p className="text-xs text-muted-foreground">{profileMetaText(source.profile, selectedSheet.rowCount)}</p>
+				</div>
+				<div className="flex shrink-0 flex-wrap items-center gap-2">
+					<MergeOverrideSelect
+						sheetIndex={selectedSheet.sheetIndex}
+						columnIndex={source.columnIndex}
+						plan={plan}
+						value={overrideValue}
+						onOverride={onOverride}
+					/>
+					<ActionButton
+						title="按同名列把当前映射同步到其它子表"
+						onClick={() => applyOverrideToOtherSheets(source, overrideValue)}
+					>
+						应用到全部
+					</ActionButton>
+				</div>
+			</div>
+		);
 	}
 
 	return (
@@ -1318,38 +1409,55 @@ function MergePlanView({
 				</div>
 
 				{selectedSheet ? (
-					<div className="divide-y divide-border rounded-md border border-border">
-						{selectedSheet.columns.map((source) => (
-							<div key={source.columnIndex} className="flex flex-wrap items-start gap-3 px-3 py-2">
-								<div className="min-w-0 flex-1 space-y-1">
-									<div className="flex flex-wrap items-center gap-1.5 text-xs">
-										<span className="font-mono text-[10px] text-muted-foreground">
-											{columnLetter(source.columnIndex)}列
-										</span>
-										<span className="font-medium text-foreground">{source.sourceLabel}</span>
-										<Tag variant="outline">{MERGE_MATCH_LABELS[source.match] ?? source.match}</Tag>
-										{source.confidence > 0 ? (
-											<span className="tabular-nums text-muted-foreground">
-												置信度 {Math.round(source.confidence * 100)}%
-											</span>
-										) : null}
-									</div>
-									<p
-										className="line-clamp-2 text-xs text-muted-foreground"
-										title={profileSummary(source.profile, selectedSheet.rowCount)}
-									>
-										{profileSummary(source.profile, selectedSheet.rowCount)}
-									</p>
-								</div>
-								<MergeOverrideSelect
-									sheetIndex={selectedSheet.sheetIndex}
-									columnIndex={source.columnIndex}
-									plan={plan}
-									value={sourceOverrideValue(mergeOverrides, selectedSheet.sheetIndex, source)}
-									onOverride={onOverride}
-								/>
+					<div className="space-y-4">
+						<div className="divide-y divide-border rounded-md border border-border">
+							<div className="hidden gap-4 bg-secondary/40 px-3 py-2 text-xs font-medium text-muted-foreground sm:grid sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)]">
+								<span>最终列</span>
+								<span>本表来源列</span>
 							</div>
-						))}
+							{plan.columns.map((column, index) => {
+								const sources = sourcesByTarget.get(column.key) ?? [];
+								return (
+									<div
+										key={column.key}
+										className="grid gap-3 px-3 py-3 sm:grid-cols-[minmax(0,13rem)_minmax(0,1fr)] sm:gap-4"
+									>
+										<div className="min-w-0 space-y-1" title={column.warnings.join("；") || undefined}>
+											<div className="flex flex-wrap items-center gap-1.5 text-xs">
+												<span className="font-mono text-[10px] text-muted-foreground">{columnLetter(index)}</span>
+												<span className="font-medium text-foreground">{column.label}</span>
+												<span className="text-muted-foreground tabular-nums">
+													{column.filledRows}/{column.totalRows} 行
+												</span>
+											</div>
+											<MergeSampleLine samples={column.samples} />
+										</div>
+										<div className="min-w-0 space-y-2">
+											{sources.length > 0 ? (
+												sources.map((source) => (
+													<div key={source.columnIndex} className="rounded-md bg-secondary/50">
+														{renderSourceRow(source)}
+													</div>
+												))
+											) : (
+												<div className="flex min-h-10 items-center rounded-md border border-dashed border-border px-3 text-xs text-muted-foreground">
+													本表无来源
+												</div>
+											)}
+										</div>
+									</div>
+								);
+							})}
+						</div>
+
+						{ignoredSources.length > 0 ? (
+							<div className="space-y-2">
+								<h4 className="text-xs font-medium text-muted-foreground">未映射 / 已忽略</h4>
+								<div className="divide-y divide-border rounded-md border border-border">
+									{ignoredSources.map((source) => renderSourceRow(source))}
+								</div>
+							</div>
+						) : null}
 					</div>
 				) : (
 					<div className="max-h-[22rem] divide-y divide-border overflow-y-auto rounded-md border border-border">

@@ -16,6 +16,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogTitle } from "#/components/ui/dialog";
 import { Input } from "#/components/ui/input";
 import { DocDot, MetaRow } from "#/components/ui/typography";
+import { readRecentSearches, readRecentVisits, recordRecentSearch, recordRecentVisit } from "#/lib/search-history";
 import { cn } from "#/lib/utils.ts";
 import { NAV_ICON_MAP, type NavNode } from "./nav-config";
 import { useNavNodes } from "./nav-data";
@@ -62,7 +63,15 @@ function score(item: Item, tokens: string[]): number {
 	return 1000 - (idx < 0 ? 999 : idx) - item.name.length;
 }
 
-export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (next: boolean) => void }) {
+export function CommandPalette({
+	open,
+	onOpenChange,
+	userId,
+}: {
+	open: boolean;
+	onOpenChange: (next: boolean) => void;
+	userId: string;
+}) {
 	const navigate = useNavigate();
 	const [query, setQuery] = useState("");
 	const [highlight, setHighlight] = useState(0);
@@ -71,18 +80,36 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 	// 各行 DOM 引用表 —— 「跳到第 N 条」/「选中滚到可见」都用它。
 	const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
 	const [plate, setPlate] = useState<{ top: number; left: number; width: number; height: number } | null>(null);
+	const [recentSearches, setRecentSearches] = useState<string[]>([]);
+	const [recentVisits, setRecentVisits] = useState<Array<{ path: string; label: string }>>([]);
 
 	const nodes = useNavNodes();
 	const items = useMemo(() => flattenNav(nodes), [nodes]);
 	const filtered = useMemo(() => {
 		const tokens = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-		return items
+		const matched = items
 			.map((item) => ({ item, s: score(item, tokens) }))
 			.filter((x) => x.s >= 0)
 			.sort((a, b) => b.s - a.s)
 			.slice(0, 20)
 			.map((x) => x.item);
-	}, [items, query]);
+		if (tokens.length > 0) return matched;
+		const visitItems: Item[] = recentVisits.map((visit) => {
+			const existing = items.find((item) => item.path === visit.path);
+			return (
+				existing ?? {
+					id: `recent:${visit.path}`,
+					name: visit.label,
+					path: visit.path,
+					icon: "file-text",
+					group: "最近访问",
+					description: "最近访问",
+				}
+			);
+		});
+		const recentIds = new Set(visitItems.map((item) => item.path));
+		return [...visitItems, ...matched.filter((item) => !recentIds.has(item.path))];
+	}, [items, query, recentVisits]);
 
 	// 按 group 顺序聚合 ——
 	// 排序后第一个 group 不一定就是菜单里出现顺序的第一个 group,所以先按 group 名稳定排序再列。
@@ -110,10 +137,12 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 		if (open) {
 			setQuery("");
 			setHighlight(0);
+			setRecentSearches(readRecentSearches(userId).map((item) => item.query));
+			setRecentVisits(readRecentVisits(userId).map((item) => ({ path: item.path, label: item.label })));
 			// 用 rAF 让 Dialog 把 portal 渲染出来后再 focus
 			requestAnimationFrame(() => inputRef.current?.focus());
 		}
-	}, [open]);
+	}, [open, userId]);
 
 	// 命中变化时回正 selected
 	useEffect(() => {
@@ -157,6 +186,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 	const choose = (idx: number) => {
 		const target = grouped.rows[idx]?.item;
 		if (!target) return;
+		if (query.trim()) recordRecentSearch(userId, query);
+		recordRecentVisit(userId, target.path, target.name);
 		onOpenChange(false);
 		void navigate({ to: target.path });
 	};
@@ -209,6 +240,25 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
 						className="h-9 flex-1 border-0 bg-transparent px-0 text-[15px] shadow-none focus-visible:ring-0"
 					/>
 				</div>
+				{query.trim() === "" && recentSearches.length > 0 ? (
+					<div className="flex flex-wrap items-center gap-1.5 border-b border-border px-4 py-2">
+						<span className="text-xs text-muted-foreground">最近搜索</span>
+						{recentSearches.map((term) => (
+							<button
+								key={term}
+								type="button"
+								className="rounded-full border border-border bg-secondary/60 px-2.5 py-1 text-xs text-foreground hover:border-border-strong"
+								onClick={() => {
+									setQuery(term);
+									setHighlight(0);
+									requestAnimationFrame(() => inputRef.current?.focus());
+								}}
+							>
+								{term}
+							</button>
+						))}
+					</div>
+				) : null}
 				<div
 					ref={listRef}
 					className="relative max-h-120 min-h-0 overflow-auto py-1.5"

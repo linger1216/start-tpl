@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { PasswordInput } from "#/components/modules/shared/password-input";
+import { Avatar } from "#/components/ui/avatar";
 import { Button } from "#/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "#/components/ui/card";
 import { DetailRow } from "#/components/ui/detail-row";
@@ -22,6 +23,7 @@ import {
 import { Input } from "#/components/ui/input";
 import { SkeletonForm, SkeletonList } from "#/components/ui/skeleton";
 import { Tag } from "#/components/ui/tag";
+import { useAvatarUpload } from "#/hooks/use-avatar-upload";
 import {
 	changeEmailMutationOptions,
 	changePasswordMutationOptions,
@@ -31,6 +33,7 @@ import {
 	sendEmailVerificationMutationOptions,
 	sessionQueryKey,
 	sessionsQueryOptions,
+	updateAvatarMutationOptions,
 	updateProfileMutationOptions,
 	verifyEmailMutationOptions,
 } from "#/lib/api/auth";
@@ -58,6 +61,7 @@ export function SettingsProfilePage({ verifyToken }: { verifyToken?: string }) {
 	const [newEmail, setNewEmail] = useState("");
 	const [emailPassword, setEmailPassword] = useState("");
 	const [passwordOpen, setPasswordOpen] = useState(false);
+	const { uploading: avatarUploading, percent: avatarPercent, uploadAvatar } = useAvatarUpload();
 	const [currentPassword, setCurrentPassword] = useState("");
 	const [newPassword, setNewPassword] = useState("");
 	const [confirmPassword, setConfirmPassword] = useState("");
@@ -72,6 +76,15 @@ export function SettingsProfilePage({ verifyToken }: { verifyToken?: string }) {
 			queryClient.invalidateQueries({ queryKey: sessionQueryKey }),
 		]);
 	};
+
+	const updateAvatar = useMutation({
+		...updateAvatarMutationOptions(),
+		onSuccess: async () => {
+			await invalidate();
+			toast.success("头像已更新");
+		},
+		onError: toastApiError,
+	});
 
 	const updateName = useMutation({
 		...updateProfileMutationOptions(),
@@ -142,6 +155,16 @@ export function SettingsProfilePage({ verifyToken }: { verifyToken?: string }) {
 		handledToken.current = verifyToken;
 		verifyEmail.mutate({ token: verifyToken });
 	}, [verifyToken, verifyEmail]);
+
+	async function changeAvatar(file: File | undefined) {
+		if (!file) return;
+		try {
+			const url = await uploadAvatar(file);
+			updateAvatar.mutate({ image: url });
+		} catch (error) {
+			toast.error(error instanceof Error ? error.message : "头像上传失败");
+		}
+	}
 
 	function saveName() {
 		const next = name.trim();
@@ -216,6 +239,35 @@ export function SettingsProfilePage({ verifyToken }: { verifyToken?: string }) {
 						<div className="py-6 text-center text-sm text-muted-foreground">读不到账号信息</div>
 					) : (
 						<>
+							<DetailRow label="头像">
+								<div className="flex flex-wrap items-center gap-3">
+									<Avatar name={profile.name || profile.email} src={profile.image} size="2xl" />
+									<div className="flex flex-col gap-2">
+										<label className="inline-flex h-8 cursor-pointer items-center rounded-md border border-border bg-background px-3 text-xs font-medium hover:border-border-strong">
+											{avatarUploading ? `上传中 ${avatarPercent}%` : "上传头像"}
+											<input
+												type="file"
+												accept="image/*"
+												className="hidden"
+												disabled={avatarUploading || updateAvatar.isPending}
+												onChange={(event) => void changeAvatar(event.target.files?.[0])}
+											/>
+										</label>
+										{profile.image ? (
+											<button
+												type="button"
+												className="text-left text-xs text-muted-foreground hover:text-foreground hover:underline disabled:opacity-50"
+												disabled={updateAvatar.isPending}
+												onClick={() => updateAvatar.mutate({ image: "" })}
+											>
+												移除头像
+											</button>
+										) : (
+											<span className="text-xs text-muted-foreground">支持 JPG / PNG / WebP</span>
+										)}
+									</div>
+								</div>
+							</DetailRow>
 							<DetailRow label="姓名">{profile.name || "(未填姓名)"}</DetailRow>
 							<DetailRow label="邮箱">
 								<span className="mr-2">{profile.email}</span>

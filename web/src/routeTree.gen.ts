@@ -43,11 +43,13 @@ import { Route as mainSettingsDictionaryRouteImport } from './routes/(main)/sett
 import { Route as mainSettingsFilesRouteImport } from './routes/(main)/settings/files'
 import { Route as mainSettingsLogsRouteImport } from './routes/(main)/settings/logs'
 import { Route as mainSettingsMenusRouteImport } from './routes/(main)/settings/menus'
+import { Route as mainSettingsNoticeTemplatesRouteImport } from './routes/(main)/settings/notice-templates'
 import { Route as mainSettingsParametersRouteImport } from './routes/(main)/settings/parameters'
 import { Route as mainSettingsProfileRouteImport } from './routes/(main)/settings/profile'
 import { Route as mainSettingsRolesRouteImport } from './routes/(main)/settings/roles'
 import { Route as mainSettingsSchedulerRouteImport } from './routes/(main)/settings/scheduler'
 import { Route as mainSettingsTagsRouteImport } from './routes/(main)/settings/tags'
+import { Route as mainSettingsTransferRouteImport } from './routes/(main)/settings/transfer'
 import { Route as mainSettingsUsersRouteImport } from './routes/(main)/settings/users'
 import { Route as mainTaskCloseIndexRouteImport } from './routes/(main)/task-close/index'
 import { Route as mainTaskCloseReportTemplatesRouteImport } from './routes/(main)/task-close/report-templates'
@@ -227,6 +229,12 @@ const mainSettingsMenusRoute = mainSettingsMenusRouteImport.update({
   path: '/settings/menus',
   getParentRoute: () => mainRouteRoute,
 } as any)
+const mainSettingsNoticeTemplatesRoute =
+  mainSettingsNoticeTemplatesRouteImport.update({
+    id: '/settings/notice-templates',
+    path: '/settings/notice-templates',
+    getParentRoute: () => mainRouteRoute,
+  } as any)
 const mainSettingsParametersRoute = mainSettingsParametersRouteImport.update({
   id: '/settings/parameters',
   path: '/settings/parameters',
@@ -250,6 +258,11 @@ const mainSettingsSchedulerRoute = mainSettingsSchedulerRouteImport.update({
 const mainSettingsTagsRoute = mainSettingsTagsRouteImport.update({
   id: '/settings/tags',
   path: '/settings/tags',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainSettingsTransferRoute = mainSettingsTransferRouteImport.update({
+  id: '/settings/transfer',
+  path: '/settings/transfer',
   getParentRoute: () => mainRouteRoute,
 } as any)
 const mainSettingsUsersRoute = mainSettingsUsersRouteImport.update({
@@ -333,11 +346,13 @@ export interface FileRoutesByFullPath {
   '/settings/files': typeof mainSettingsFilesRoute
   '/settings/logs': typeof mainSettingsLogsRoute
   '/settings/menus': typeof mainSettingsMenusRoute
+  '/settings/notice-templates': typeof mainSettingsNoticeTemplatesRoute
   '/settings/parameters': typeof mainSettingsParametersRoute
   '/settings/profile': typeof mainSettingsProfileRoute
   '/settings/roles': typeof mainSettingsRolesRoute
   '/settings/scheduler': typeof mainSettingsSchedulerRoute
   '/settings/tags': typeof mainSettingsTagsRoute
+  '/settings/transfer': typeof mainSettingsTransferRoute
   '/settings/users': typeof mainSettingsUsersRoute
   '/task-close/report-templates': typeof mainTaskCloseReportTemplatesRoute
   '/task-close/workflows': typeof mainTaskCloseWorkflowsRoute
@@ -382,11 +397,13 @@ export interface FileRoutesByTo {
   '/settings/files': typeof mainSettingsFilesRoute
   '/settings/logs': typeof mainSettingsLogsRoute
   '/settings/menus': typeof mainSettingsMenusRoute
+  '/settings/notice-templates': typeof mainSettingsNoticeTemplatesRoute
   '/settings/parameters': typeof mainSettingsParametersRoute
   '/settings/profile': typeof mainSettingsProfileRoute
   '/settings/roles': typeof mainSettingsRolesRoute
   '/settings/scheduler': typeof mainSettingsSchedulerRoute
   '/settings/tags': typeof mainSettingsTagsRoute
+  '/settings/transfer': typeof mainSettingsTransferRoute
   '/settings/users': typeof mainSettingsUsersRoute
   '/task-close/report-templates': typeof mainTaskCloseReportTemplatesRoute
   '/task-close/workflows': typeof mainTaskCloseWorkflowsRoute
@@ -433,11 +450,13 @@ export interface FileRoutesById {
   '/(main)/settings/files': typeof mainSettingsFilesRoute
   '/(main)/settings/logs': typeof mainSettingsLogsRoute
   '/(main)/settings/menus': typeof mainSettingsMenusRoute
+  '/(main)/settings/notice-templates': typeof mainSettingsNoticeTemplatesRoute
   '/(main)/settings/parameters': typeof mainSettingsParametersRoute
   '/(main)/settings/profile': typeof mainSettingsProfileRoute
   '/(main)/settings/roles': typeof mainSettingsRolesRoute
   '/(main)/settings/scheduler': typeof mainSettingsSchedulerRoute
   '/(main)/settings/tags': typeof mainSettingsTagsRoute
+  '/(main)/settings/transfer': typeof mainSettingsTransferRoute
   '/(main)/settings/users': typeof mainSettingsUsersRoute
   '/(main)/task-close/report-templates': typeof mainTaskCloseReportTemplatesRoute
   '/(main)/task-close/workflows': typeof mainTaskCloseWorkflowsRoute
@@ -484,11 +503,13 @@ export interface FileRouteTypes {
     | '/settings/files'
     | '/settings/logs'
     | '/settings/menus'
+    | '/settings/notice-templates'
     | '/settings/parameters'
     | '/settings/profile'
     | '/settings/roles'
     | '/settings/scheduler'
     | '/settings/tags'
+    | '/settings/transfer'
     | '/settings/users'
     | '/task-close/report-templates'
     | '/task-close/workflows'
@@ -533,11 +554,13 @@ export interface FileRouteTypes {
     | '/settings/files'
     | '/settings/logs'
     | '/settings/menus'
+    | '/settings/notice-templates'
     | '/settings/parameters'
     | '/settings/profile'
     | '/settings/roles'
     | '/settings/scheduler'
     | '/settings/tags'
+    | '/settings/transfer'
     | '/settings/users'
     | '/task-close/report-templates'
     | '/task-close/workflows'
@@ -583,11 +606,13 @@ export interface FileRouteTypes {
     | '/(main)/settings/files'
     | '/(main)/settings/logs'
     | '/(main)/settings/menus'
+    | '/(main)/settings/notice-templates'
     | '/(main)/settings/parameters'
     | '/(main)/settings/profile'
     | '/(main)/settings/roles'
     | '/(main)/settings/scheduler'
     | '/(main)/settings/tags'
+    | '/(main)/settings/transfer'
     | '/(main)/settings/users'
     | '/(main)/task-close/report-templates'
     | '/(main)/task-close/workflows'
@@ -849,6 +874,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof mainSettingsMenusRouteImport
       parentRoute: typeof mainRouteRoute
     }
+    '/(main)/settings/notice-templates': {
+      id: '/(main)/settings/notice-templates'
+      path: '/settings/notice-templates'
+      fullPath: '/settings/notice-templates'
+      preLoaderRoute: typeof mainSettingsNoticeTemplatesRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
     '/(main)/settings/parameters': {
       id: '/(main)/settings/parameters'
       path: '/settings/parameters'
@@ -882,6 +914,13 @@ declare module '@tanstack/react-router' {
       path: '/settings/tags'
       fullPath: '/settings/tags'
       preLoaderRoute: typeof mainSettingsTagsRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/settings/transfer': {
+      id: '/(main)/settings/transfer'
+      path: '/settings/transfer'
+      fullPath: '/settings/transfer'
+      preLoaderRoute: typeof mainSettingsTransferRouteImport
       parentRoute: typeof mainRouteRoute
     }
     '/(main)/settings/users': {
@@ -1002,11 +1041,13 @@ interface mainRouteRouteChildren {
   mainSettingsFilesRoute: typeof mainSettingsFilesRoute
   mainSettingsLogsRoute: typeof mainSettingsLogsRoute
   mainSettingsMenusRoute: typeof mainSettingsMenusRoute
+  mainSettingsNoticeTemplatesRoute: typeof mainSettingsNoticeTemplatesRoute
   mainSettingsParametersRoute: typeof mainSettingsParametersRoute
   mainSettingsProfileRoute: typeof mainSettingsProfileRoute
   mainSettingsRolesRoute: typeof mainSettingsRolesRoute
   mainSettingsSchedulerRoute: typeof mainSettingsSchedulerRoute
   mainSettingsTagsRoute: typeof mainSettingsTagsRoute
+  mainSettingsTransferRoute: typeof mainSettingsTransferRoute
   mainSettingsUsersRoute: typeof mainSettingsUsersRoute
   mainTaskCloseReportTemplatesRoute: typeof mainTaskCloseReportTemplatesRoute
   mainTaskCloseWorkflowsRoute: typeof mainTaskCloseWorkflowsRoute
@@ -1047,11 +1088,13 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainSettingsFilesRoute: mainSettingsFilesRoute,
   mainSettingsLogsRoute: mainSettingsLogsRoute,
   mainSettingsMenusRoute: mainSettingsMenusRoute,
+  mainSettingsNoticeTemplatesRoute: mainSettingsNoticeTemplatesRoute,
   mainSettingsParametersRoute: mainSettingsParametersRoute,
   mainSettingsProfileRoute: mainSettingsProfileRoute,
   mainSettingsRolesRoute: mainSettingsRolesRoute,
   mainSettingsSchedulerRoute: mainSettingsSchedulerRoute,
   mainSettingsTagsRoute: mainSettingsTagsRoute,
+  mainSettingsTransferRoute: mainSettingsTransferRoute,
   mainSettingsUsersRoute: mainSettingsUsersRoute,
   mainTaskCloseReportTemplatesRoute: mainTaskCloseReportTemplatesRoute,
   mainTaskCloseWorkflowsRoute: mainTaskCloseWorkflowsRoute,

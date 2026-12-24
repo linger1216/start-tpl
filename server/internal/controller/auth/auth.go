@@ -172,6 +172,22 @@ func (c *Controller) UpdateProfile(ctx context.Context, req *v1.UpdateProfileReq
 	return &info, nil
 }
 
+// UpdateAvatar 修改当前用户头像。
+func (c *Controller) UpdateAvatar(ctx context.Context, req *v1.UpdateAvatarReq) (*v1.UpdateAvatarRes, error) {
+	r := g.RequestFromCtx(ctx)
+	token := session.TokenFromRequest(r)
+	identity, err := authsvc.CurrentIdentity(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+	err = authsvc.UpdateProfileAvatar(ctx, token, req.Image)
+	writeAuthAudit(ctx, "auth.updateAvatar", "修改头像", identity.ID, identity.Name, identity.Email, err)
+	if err != nil {
+		return nil, err
+	}
+	return &v1.UpdateAvatarRes{Success: true}, nil
+}
+
 func profileInfoOf(ctx context.Context, row *usersvc.Row) (v1.ProfileInfo, error) {
 	info, err := convert.MapStruct[v1.ProfileInfo](row)
 	if err != nil {

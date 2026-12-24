@@ -21,6 +21,7 @@ import (
 	democtl "stacktpl/server/internal/controller/demo"
 	"stacktpl/server/internal/controller/department"
 	"stacktpl/server/internal/controller/dict"
+	exporttaskctl "stacktpl/server/internal/controller/exporttask"
 	filectl "stacktpl/server/internal/controller/file"
 	gisctl "stacktpl/server/internal/controller/gis"
 	globaleyectl "stacktpl/server/internal/controller/globaleye"
@@ -29,6 +30,7 @@ import (
 	logctl "stacktpl/server/internal/controller/log"
 	"stacktpl/server/internal/controller/menu"
 	noticectl "stacktpl/server/internal/controller/notice"
+	noticetemplatetctl "stacktpl/server/internal/controller/noticetemplate"
 	"stacktpl/server/internal/controller/para"
 	"stacktpl/server/internal/controller/role"
 	schedulerctl "stacktpl/server/internal/controller/scheduler"
@@ -114,7 +116,7 @@ func (c *mainCmd) Run(ctx context.Context) {
 	webui.Register(s)
 	s.Group("/api/v1", func(group *ghttp.RouterGroup) {
 		group.Middleware(middleware.Response, middleware.Origin(cfg.PublicOrigins))
-		group.Bind(authctl.New(), bictl.New(), menu.New(), department.New(), role.New(), user.New(), dict.New(), para.New(), tagctl.New(), logctl.New(), datascopectl.New(), democtl.New(), importparsectl.New(), schedulerctl.New(), filectl.New(), noticectl.New(), globaleyectl.New(), gisctl.New(), databureauctl.New(), taskctl.New(), datasystemctl.New())
+		group.Bind(authctl.New(), bictl.New(), menu.New(), department.New(), role.New(), user.New(), dict.New(), para.New(), tagctl.New(), logctl.New(), datascopectl.New(), democtl.New(), importparsectl.New(), schedulerctl.New(), filectl.New(), noticectl.New(), noticetemplatetctl.New(), exporttaskctl.New(), globaleyectl.New(), gisctl.New(), databureauctl.New(), taskctl.New(), datasystemctl.New())
 	})
 	s.Run()
 }

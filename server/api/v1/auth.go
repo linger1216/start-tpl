@@ -191,3 +191,11 @@ type AccessInfo struct {
 }
 
 type AccessCheckRes = AccessInfo
+
+type UpdateAvatarReq struct {
+	g.Meta `path:"/auth/profile/avatar" method:"put" tags:"Auth" summary:"修改自己的头像"`
+	Image  string `json:"image" p:"头像地址" v:"max-length:512"`
+}
+type UpdateAvatarRes struct {
+	Success bool `json:"success"`
+}

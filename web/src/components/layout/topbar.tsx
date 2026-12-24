@@ -210,7 +210,7 @@ export function Topbar({ user, onToggle }: { user: SessionUser; onToggle: () => 
 				</DropdownMenu>
 			</div>
 
-			<CommandPalette open={palette.open} onOpenChange={palette.setOpen} />
+			<CommandPalette open={palette.open} onOpenChange={palette.setOpen} userId={user.id} />
 		</header>
 	);
 }

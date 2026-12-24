@@ -1,6 +1,6 @@
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { CircleCheck, CircleX, ScrollText } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { SettingsLogsDetail } from "#/components/modules/settings/logs/detail";
@@ -11,62 +11,79 @@ import { ExcelExportButton } from "#/components/modules/shared/excel-actions";
 import { LedgerCard } from "#/components/modules/shared/ledger-card";
 import { LedgerToolbar } from "#/components/modules/shared/ledger-toolbar";
 import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
+import { Input } from "#/components/ui/input";
 import { RefreshButton } from "#/components/ui/refresh-button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { SkeletonCards } from "#/components/ui/skeleton";
 import { useLedgerTable } from "#/hooks/use-ledger-table";
+import { usePageSize } from "#/hooks/use-para-prefs";
 import { useTRPC } from "#/lib/api/trpc-compat";
-import { matchKeyword } from "#/lib/table";
 
-/**
- * 审计日志(只读台账)—— `/settings/logs`。
- *
- * **只读**是刻意的:审计表只增不改,页面没有新增 / 编辑 / 删除入口;
- * 清理策略由使用方自行决定(模板不带定时清理任务,见 `doc/审计日志.md`)。
- *
- * 列表**默认只取最近 200 条**(接口上限 500):审计增长很快,全量返回只是把压力换个地方;
- * 搜索框一端连着后端的多字段模糊匹配(动作名 / 路径 / 目标 / 操作人),要看得更久就用它收窄。
- *
- * 工具条右端可以**导出当前筛选结果**(xlsx,列契约在 `settings-logs-table.tsx` 的 `LOG_EXCEL_COLUMNS`):
- * 导出的是屏幕上这 N 条,不是"全部历史" —— 要更久的历史,先用搜索收窄再导。
- */
+const STATUS_OPTIONS = [
+	{ value: "all", label: "全部结果" },
+	{ value: "1", label: "成功" },
+	{ value: "0", label: "失败" },
+] as const;
+
+/** 审计日志（只读台账）—— 服务端筛选 + 分页。 */
 export function SettingsLogsPage() {
 	const trpc = useTRPC();
+	const defaultPageSize = usePageSize();
 	const [keyword, setKeyword] = useState("");
+	const [status, setStatus] = useState<(typeof STATUS_OPTIONS)[number]["value"]>("all");
+	const [startTime, setStartTime] = useState("");
+	const [endTime, setEndTime] = useState("");
+	const [pagination, setPagination] = useState({ pageIndex: 0, pageSize: defaultPageSize });
 	const [viewing, setViewing] = useState<LogRow | null>(null);
 
-	const listQuery = useQuery(trpc.log.list.queryOptions());
+	const listQuery = useQuery({
+		...trpc.log.list.queryOptions({
+			keyword: keyword.trim() || undefined,
+			status: status === "all" ? undefined : Number(status),
+			startTime: startTime || undefined,
+			endTime: endTime ? `${endTime} 23:59:59` : undefined,
+			page: pagination.pageIndex + 1,
+			pageSize: pagination.pageSize,
+		}),
+		placeholderData: keepPreviousData,
+	});
+	useEffect(() => {
+		if (!listQuery.data || listQuery.isPlaceholderData) return;
+		setPagination((current) => {
+			const lastPage = Math.max(0, Math.ceil(listQuery.data.total / current.pageSize) - 1);
+			return current.pageIndex > lastPage ? { ...current, pageIndex: lastPage } : current;
+		});
+	}, [listQuery.data, listQuery.isPlaceholderData]);
 
-	const rows = useMemo<LogRow[]>(() => listQuery.data ?? [], [listQuery.data]);
-	const filtered = useMemo(
-		() => rows.filter((row) => matchKeyword([row.label, row.path, row.target, row.operatorName, row.traceId], keyword)),
-		[rows, keyword],
-	);
-
+	const rows = useMemo<LogRow[]>(() => listQuery.data?.rows ?? [], [listQuery.data]);
+	const filtered = rows;
 	const columns = useMemo(() => logColumns({ onView: setViewing }), []);
-	/** 导出的行(转好了状态与时间;xlsx 只在点导出时下载,这里便宜) */
 	const excelRows = useMemo(() => logExcelRows(filtered), [filtered]);
-
 	const { table, persistColumns, persistColumnSizing } = useLedgerTable({
 		columns,
 		data: filtered,
 		getRowId: (row) => row.id,
 		prefKey: "settings.logs",
+		manualPagination: true,
+		rowCount: listQuery.data?.total ?? 0,
+		state: { pagination },
+		onPaginationChange: setPagination,
 	});
 
 	const stats: StatItem[] = useMemo(
 		() => [
 			{
 				key: "loaded",
-				label: "本次加载",
-				value: rows.length,
-				description: "最近 200 条内;要更久请用搜索收窄",
+				label: "匹配记录",
+				value: listQuery.data?.total ?? 0,
+				description: "按当前筛选条件统计",
 				Icon: ScrollText,
 				tone: "bg-hue-blue-soft text-hue-blue-fg",
 				unit: "条",
 			},
 			{
 				key: "ok",
-				label: "成功",
+				label: "本页成功",
 				value: rows.filter((row) => row.status === 1).length,
 				description: "调用正常返回",
 				Icon: CircleCheck,
@@ -75,7 +92,7 @@ export function SettingsLogsPage() {
 			},
 			{
 				key: "failed",
-				label: "失败",
+				label: "本页失败",
 				value: rows.filter((row) => row.status === 0).length,
 				description: "含权限拒绝与业务报错",
 				Icon: CircleX,
@@ -83,14 +100,16 @@ export function SettingsLogsPage() {
 				unit: "条",
 			},
 		],
-		[rows],
+		[rows, listQuery.data?.total],
 	);
+
+	const resetPage = () => table.setPageIndex(0);
 
 	return (
 		<PageFrame>
 			<PageHeader
 				title="审计日志"
-				description="系统设置 ▸ 审计日志:每一次「写调用」是谁、什么时候、对什么、成功没有。写入由服务端中间件结构性完成(不靠每个接口记得加),这里只读 —— 清理按保留天数交给定时任务。"
+				description="审计日志只读台账：支持关键字、结果、时间范围的服务端筛选与分页，详情可查看修改前/后 diff。"
 				actions={
 					<div className="flex flex-wrap items-center gap-2">
 						<RefreshButton busy={listQuery.isFetching} onClick={() => void listQuery.refetch()} />
@@ -104,13 +123,51 @@ export function SettingsLogsPage() {
 				search={keyword}
 				onSearchChange={(value) => {
 					setKeyword(value);
-					table.setPageIndex(0);
+					resetPage();
 				}}
 				searchPlaceholder="搜索动作 / 路径 / 目标 / 操作人 / 追踪号…"
 				actions={
 					<>
+						<Select
+							items={STATUS_OPTIONS}
+							value={status}
+							onValueChange={(value) => {
+								setStatus(value as typeof status);
+								resetPage();
+							}}
+						>
+							<SelectTrigger size="sm" className="w-28" aria-label="按结果筛选">
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{STATUS_OPTIONS.map((item) => (
+									<SelectItem key={item.value} value={item.value}>
+										{item.label}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+						<Input
+							type="date"
+							aria-label="开始日期"
+							value={startTime}
+							onChange={(event) => {
+								setStartTime(event.target.value);
+								resetPage();
+							}}
+							className="h-8 w-32 text-xs"
+						/>
+						<Input
+							type="date"
+							aria-label="结束日期"
+							value={endTime}
+							onChange={(event) => {
+								setEndTime(event.target.value);
+								resetPage();
+							}}
+							className="h-8 w-32 text-xs"
+						/>
 						<ColumnToggle table={table} onPersist={persistColumns} />
-						{/* 导出的是**当前筛选结果**(与卡头「匹配 N 条」同源),不是全部历史 —— 列表本来只加载最近 200 条 */}
 						<ExcelExportButton columns={LOG_EXCEL_COLUMNS} rows={excelRows} fileName="审计日志" />
 					</>
 				}
@@ -119,10 +176,11 @@ export function SettingsLogsPage() {
 			<LedgerCard
 				title="操作记录"
 				Icon={ScrollText}
-				count={filtered.length}
+				count={listQuery.data?.total ?? filtered.length}
+				total={listQuery.data?.total ?? 0}
 				busy={listQuery.isFetching}
 				showSkeleton={listQuery.isPending}
-				emptyText={listQuery.isError ? "读取失败,请重试" : "这段时间还没有写操作"}
+				emptyText={listQuery.isError ? "读取失败,请重试" : "没有符合条件的审计记录"}
 				table={table}
 				onColumnSizingChange={persistColumnSizing}
 			/>

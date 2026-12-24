@@ -92,6 +92,12 @@ export const updateProfileMutationOptions = () =>
 		mutationFn: (input: { name: string }) => apiRequest<ProfileInfo>("PUT", "/auth/profile", { body: input }),
 	});
 
+export const updateAvatarMutationOptions = () =>
+	mutationOptions({
+		mutationFn: (input: { image: string }) =>
+			apiRequest<{ success: boolean }>("PUT", "/auth/profile/avatar", { body: input }),
+	});
+
 export const sendEmailVerificationMutationOptions = () =>
 	mutationOptions({
 		mutationFn: () => apiRequest<{ sent: boolean }>("POST", "/auth/email/verification", { body: {} }),

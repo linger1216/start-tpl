@@ -63,6 +63,7 @@ export type UserRow = {
 	status: number;
 	emailVerified: boolean;
 	image: string | null;
+	lockedUntil: string | null;
 	createdAt: string | null;
 	updatedAt: string | null;
 	departmentIds: string[];
@@ -144,6 +145,8 @@ export type LogRowShape = {
 	errorCode: string | null;
 	errorMessage: string | null;
 	input: string | null;
+	beforeData?: string | null;
+	afterData?: string | null;
 	durationMs: number;
 	createTime: string | null;
 	createdAt?: string | null;

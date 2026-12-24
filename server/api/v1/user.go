@@ -13,6 +13,7 @@ type UserItem struct {
 	DepartmentNames []string `json:"departmentNames"`
 	RoleIds         []string `json:"roleIds"`
 	RoleNames       []string `json:"roleNames"`
+	LockedUntil     *string  `json:"lockedUntil"`
 }
 
 type UserStats struct {
@@ -133,4 +134,47 @@ type IssueUserTokenReq struct {
 type IssueUserTokenRes struct {
 	Token     string  `json:"token"`
 	ExpiresAt *string `json:"expiresAt"`
+}
+
+type UserSessionItem struct {
+	Id          string   `json:"id"`
+	Ip          string   `json:"ip"`
+	UserAgent   string   `json:"userAgent"`
+	CreatedAt   *string  `json:"createdAt"`
+	ExpiresAt   *string  `json:"expiresAt"`
+	RiskLevel   string   `json:"riskLevel"`
+	RiskReasons []string `json:"riskReasons"`
+}
+
+type ListUserSessionsReq struct {
+	g.Meta `path:"/users/{id}/sessions" method:"get" tags:"User" summary:"用户登录设备"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
+}
+type ListUserSessionsRes struct {
+	Rows []UserSessionItem `json:"rows"`
+}
+
+type RevokeUserSessionsReq struct {
+	g.Meta `path:"/users/{id}/sessions" method:"delete" tags:"User" summary:"强制下线全部设备"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
+}
+type RevokeUserSessionsRes struct {
+	Removed int `json:"removed"`
+}
+
+type RevokeUserSessionReq struct {
+	g.Meta    `path:"/users/{id}/sessions/{sessionId}" method:"delete" tags:"User" summary:"强制下线指定设备"`
+	Id        string `json:"id" in:"path" p:"用户 ID" v:"required|max-length:36"`
+	SessionId string `json:"sessionId" in:"path" p:"会话 ID" v:"required|max-length:36"`
+}
+type RevokeUserSessionRes struct {
+	Success bool `json:"success"`
+}
+
+type UnlockUserReq struct {
+	g.Meta `path:"/users/{id}/lockout" method:"delete" tags:"User" summary:"解除账号锁定"`
+	Id     string `json:"id" in:"path" p:"ID" v:"required|max-length:36"`
+}
+type UnlockUserRes struct {
+	Success bool `json:"success"`
 }

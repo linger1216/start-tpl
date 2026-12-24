@@ -4,6 +4,7 @@ import { DetailRow } from "#/components/ui/detail-row";
 import { JsonBlock } from "#/components/ui/json-block";
 import { Tag } from "#/components/ui/tag";
 import { PLACEHOLDER_EMPTY } from "#/lib/constants";
+import { formatDiffValue, parseDiffRows } from "./diff";
 
 /** 入参快照是 JSON 文本 —— 能解析就格式化渲染;解析不了的(脏数据/空)退回原样展示 */
 export function tryParseJson(input: string | null): unknown {
@@ -23,6 +24,7 @@ export function tryParseJson(input: string | null): unknown {
  *  · 入参快照用 `<pre>` 原样展示(它本来就是一段 JSON 文本)。
  * 时间不进字段列表:由 `DetailDialog` 的 `meta` 渲染在底部那行。
  */
+
 export function SettingsLogsDetail({
 	row,
 	open,
@@ -32,6 +34,7 @@ export function SettingsLogsDetail({
 	open: boolean;
 	onOpenChange: (next: boolean) => void;
 }) {
+	const diffRows = row ? parseDiffRows(row.beforeData, row.afterData) : [];
 	return (
 		<DetailDialog
 			open={open}
@@ -92,6 +95,35 @@ export function SettingsLogsDetail({
 							);
 						})()}
 					</div>
+					{row.beforeData || row.afterData ? (
+						<div className="space-y-1.5 py-2">
+							<div className="text-xs font-medium text-muted-foreground">修改前 / 修改后</div>
+							<div className="overflow-hidden rounded-md border border-border">
+								{diffRows.length === 0 ? (
+									<p className="px-3 py-2 text-xs text-muted-foreground">快照内容一致</p>
+								) : (
+									diffRows.map((item) => (
+										<div
+											key={item.key}
+											className="grid grid-cols-[120px_minmax(0,1fr)] gap-2 border-b border-border px-3 py-2 text-xs last:border-b-0"
+										>
+											<span className="font-mono text-muted-foreground">{item.key}</span>
+											<div className="min-w-0 space-y-1">
+												<div className="break-all text-destructive">
+													<span className="mr-1 text-[11px] text-muted-foreground">前</span>
+													{formatDiffValue(item.before)}
+												</div>
+												<div className="break-all text-success-fg">
+													<span className="mr-1 text-[11px] text-muted-foreground">后</span>
+													{formatDiffValue(item.after)}
+												</div>
+											</div>
+										</div>
+									))
+								)}
+							</div>
+						</div>
+					) : null}
 				</>
 			) : null}
 		</DetailDialog>

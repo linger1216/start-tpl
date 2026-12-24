@@ -20,9 +20,12 @@ COPY --from=web /app/web/dist ./server/internal/webui/assets
 RUN CGO_ENABLED=0 go build -o /out/server ./server
 
 FROM alpine:3.20
-RUN apk add --no-cache ca-certificates tzdata wget
+RUN apk add --no-cache ca-certificates tzdata wget && \
+    addgroup -S app && adduser -S app -G app
 WORKDIR /app
 COPY --from=server /out/server /app/server
+RUN chown -R app:app /app
+USER app
 ENV SERVER_PORT=3000
 EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \

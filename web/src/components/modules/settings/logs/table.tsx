@@ -20,6 +20,8 @@ export type LogRow = {
 	input: string | null;
 	durationMs: number | null;
 	createTime: string | null;
+	beforeData?: string | null;
+	afterData?: string | null;
 };
 
 const columnHelper = createAppColumnHelper<LogRow>();

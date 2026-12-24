@@ -15,6 +15,8 @@ type LogItem struct {
 	ErrorCode    *string `json:"errorCode"`
 	ErrorMessage *string `json:"errorMessage"`
 	Input        *string `json:"input"`
+	BeforeData   *string `json:"beforeData"`
+	AfterData    *string `json:"afterData"`
 	DurationMs   int     `json:"durationMs"`
 }
 
@@ -26,9 +28,11 @@ type ListLogsReq struct {
 	Keyword    string `json:"keyword"`
 	StartTime  string `json:"startTime"`
 	EndTime    string `json:"endTime"`
-	Limit      int    `json:"limit" v:"between:0,500"`
+	Page       int    `json:"page" v:"between:0,100000"`
+	PageSize   int    `json:"pageSize" v:"between:0,100"`
 }
 
 type ListLogsRes struct {
-	Rows []LogItem `json:"rows"`
+	Rows  []LogItem `json:"rows"`
+	Total int       `json:"total"`
 }

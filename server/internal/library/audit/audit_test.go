@@ -1,9 +1,11 @@
 package audit
 
 import (
+	"context"
 	"testing"
 
 	"github.com/gogf/gf/v2/errors/gerror"
+	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gctx"
 
 	"stacktpl/server/internal/config"
@@ -58,4 +60,35 @@ func TestTruncateRunes(t *testing.T) {
 	if got := truncateRunes("abc", 5); got != "abc" {
 		t.Fatalf("短文本原样: %q", got)
 	}
+}
+
+func TestWriteSnapshotsAndDBFailure(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil || cfg.DatabaseURL == "" {
+		t.Skip("未配置 DATABASE_URL,跳过审计集成测试")
+	}
+	if err = config.ApplyDB(cfg.DatabaseURL); err != nil {
+		t.Fatalf("ApplyDB: %v", err)
+	}
+	ctx := gctx.New()
+	path := "test.audit.diff"
+	Write(ctx, Entry{
+		Path: path, Label: "修改测试", OperatorID: "u1", OperatorName: "测试人",
+		BeforeData: `{"name":"旧"}`, AfterData: `{"name":"新"}`,
+	})
+	record, err := dao.SysLog.Ctx(ctx).Where(dao.SysLog.Columns().Path, path).OrderDesc(dao.SysLog.Columns().CreatedAt).One()
+	if err != nil || record.IsEmpty() {
+		t.Fatalf("审计快照未写入: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = dao.SysLog.Ctx(ctx).Where(dao.SysLog.Columns().Id, record[dao.SysLog.Columns().Id].String()).Delete()
+	})
+	// 直接验证 before/after 列（字段不在生成的 entity 中）。
+	row, err := g.DB().GetOne(ctx, "SELECT before_data, after_data FROM sys_log WHERE id = ?", record[dao.SysLog.Columns().Id].String())
+	if err != nil || row["before_data"].String() != `{"name":"旧"}` || row["after_data"].String() != `{"name":"新"}` {
+		t.Fatalf("before/after 快照不正确: %v %v", row.Map(), err)
+	}
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	Write(canceled, Entry{Path: "test.audit.canceled", Label: "写失败"})
 }

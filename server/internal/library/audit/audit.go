@@ -10,9 +10,7 @@ import (
 	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/os/gctx"
 
-	"stacktpl/server/internal/dao"
 	"stacktpl/server/internal/library/ids"
-	"stacktpl/server/internal/model/do"
 )
 
 type Entry struct {
@@ -23,6 +21,8 @@ type Entry struct {
 	IP           string
 	Target       string
 	Input        string
+	BeforeData   string
+	AfterData    string
 	Err          error
 	Duration     time.Duration
 }
@@ -42,23 +42,29 @@ func Write(ctx context.Context, entry Entry) {
 		errorCode = strconv.Itoa(gerror.Code(entry.Err).Code())
 		errorMessage = truncateRunes(entry.Err.Error(), 500)
 	}
-	_, err := dao.SysLog.Ctx(ctx).Data(do.SysLog{
-		Id:           ids.New(),
-		TraceId:      gctx.CtxId(ctx),
-		Path:         entry.Path,
-		Label:        entry.Label,
-		Type:         "mutation",
-		OperatorId:   entry.OperatorID,
-		OperatorName: entry.OperatorName,
-		Ip:           entry.IP,
-		Target:       truncateRunes(entry.Target, 255),
-		Status:       status,
-		ErrorCode:    errorCode,
-		ErrorMessage: errorMessage,
-		Input:        truncateRunes(entry.Input, 2000),
-		DurationMs:   int(entry.Duration.Milliseconds()),
-	}).Insert()
-	if err != nil {
+	data := g.Map{
+		"id":            ids.New(),
+		"trace_id":      gctx.CtxId(ctx),
+		"path":          entry.Path,
+		"label":         entry.Label,
+		"type":          "mutation",
+		"operator_id":   entry.OperatorID,
+		"operator_name": entry.OperatorName,
+		"ip":            entry.IP,
+		"target":        truncateRunes(entry.Target, 255),
+		"status":        status,
+		"error_code":    errorCode,
+		"error_message": errorMessage,
+		"input":         truncateRunes(entry.Input, 2000),
+		"duration_ms":   int(entry.Duration.Milliseconds()),
+	}
+	if entry.BeforeData != "" {
+		data["before_data"] = truncateRunes(entry.BeforeData, 4000)
+	}
+	if entry.AfterData != "" {
+		data["after_data"] = truncateRunes(entry.AfterData, 4000)
+	}
+	if _, err := g.DB().Model("sys_log").Ctx(ctx).Data(data).Insert(); err != nil {
 		g.Log().Errorf(ctx, "写审计日志失败: %v", err)
 	}
 }

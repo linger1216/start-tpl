@@ -722,10 +722,23 @@ export const apiTables = {
 	log: {
 		pathFilter: () => filter("log"),
 		list: {
-			queryOptions: () =>
-				query<LogRowShape[]>(["log", "list"], async () => {
-					const rows = (await apiRequest<{ rows: LogRowShape[] }>("GET", "/logs")).rows;
-					return rows.map((row) => ({ ...row, createTime: row.createdAt ?? null }));
+			queryOptions: (
+				input: {
+					keyword?: string;
+					status?: number;
+					path?: string;
+					startTime?: string;
+					endTime?: string;
+					page?: number;
+					pageSize?: number;
+				} = {},
+			) =>
+				query<{ rows: LogRowShape[]; total: number }>(["log", "list", input], async () => {
+					const result = await apiRequest<{ rows: LogRowShape[]; total: number }>("GET", "/logs", { query: input });
+					return {
+						total: result.total,
+						rows: result.rows.map((row) => ({ ...row, createTime: row.createdAt ?? null })),
+					};
 				}),
 		},
 	},
