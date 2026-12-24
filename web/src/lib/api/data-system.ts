@@ -72,7 +72,26 @@ export type HTTPProbeResult = {
 	keyColumn?: string;
 };
 
+export type DatabaseOperator =
+	| "="
+	| "!="
+	| ">"
+	| ">="
+	| "<"
+	| "<="
+	| "in"
+	| "not_in"
+	| "like"
+	| "not_like"
+	| "is_null"
+	| "is_not_null";
+
 /** 结构化筛选条件:列 + 运算符 + 值,不接收裸 SQL。 */
+export type DatabaseCondition = {
+	column: string;
+	operator: DatabaseOperator;
+	value?: string;
+};
 
 export type DatabaseSource = {
 	type: string;
@@ -89,6 +108,9 @@ export type DatabaseSource = {
 	windowColumn?: string;
 	keyColumn?: string;
 	windowMinutes?: number;
+
+	/** 多个条件按 AND 组合,只接受列名/固定操作符/参数值。 */
+	conditions?: DatabaseCondition[];
 };
 
 export type SyncSchedule = {
@@ -273,7 +295,18 @@ export type DataPipeline = DataPipelineInput & ResourceRow;
 type WriteMode = "update" | "fill_empty" | "overwrite";
 /** 存在方式:any 不存在就建、existing 只写已有字段、missing 只在不存在时创建。 */
 export type FieldPresence = "any" | "existing" | "missing";
-export type MatchStrategy = { key: string; match: Record<string, string> };
+export type MatchMode = "value" | "contains" | "within";
+/**
+ * 匹配条件方向以「数据源字段 → 主体字段」为准:
+ * value 为默认值匹配;contains = 数据源包含主体;within = 数据源被主体包含。
+ * sourceY 是空间匹配时源 Y 字段,可留空表示 Match 对应字段本身存 x,y 或 GeoJSON。
+ */
+export type MatchStrategy = {
+	key: string;
+	match: Record<string, string>;
+	modes?: Record<string, MatchMode>;
+	sourceY?: Record<string, string>;
+};
 /** 写入规则:from 可选多个治理字段;目标为数字时相加,其他类型按顺序拼接。 */
 export type FieldMapping = { from: string[]; writeMode?: WriteMode; presence?: FieldPresence };
 export type DataMappingInput = {
@@ -357,6 +390,10 @@ export type SubjectRecord = {
 	mappingId: string;
 	mappingName: string;
 	createdAt: string;
+	/** 为什么关联到这份档案:按映射的匹配规则给出的说明。 */
+	reason: string;
+	/** 本档案自己的建档原始记录(同一行数据,不是与他人的关联)。 */
+	ownRecord: boolean;
 	cells: Record<string, string>;
 	fields: SubjectRecordField[];
 };
@@ -371,6 +408,28 @@ export type SubjectProfile = {
 	updatedAt?: string;
 	common: SubjectProfileField[];
 	sources: SubjectProfileSource[];
+};
+
+/** 档案自己在地图上的一点(经纬度,WGS-84)。 */
+export type SubjectGeometryPoint = { lng: number; lat: number };
+/** 一个面:外环 + 若干个洞,坐标都是 [经度, 纬度]。 */
+export type SubjectGeometryPolygon = { outer: number[][]; holes: number[][][] };
+/** 一张面,可能由多个多边形组成。 */
+export type SubjectGeometryFace = { polygons: SubjectGeometryPolygon[] };
+/** 盖在档案上面的上层面(小区、网格)。 */
+export type SubjectGeometryLayer = {
+	subjectId: string;
+	subjectType: string;
+	name: string;
+	face: SubjectGeometryFace;
+};
+export type SubjectGeometry = {
+	subjectId: string;
+	subjectType: string;
+	name: string;
+	point?: SubjectGeometryPoint;
+	face?: SubjectGeometryFace;
+	layers: SubjectGeometryLayer[];
 };
 
 export type FieldSource = {
@@ -687,6 +746,15 @@ export const dataApi = {
 				enabled: Boolean(id),
 			}),
 	},
+	subjectGeometry: {
+		queryOptions: (id: string) =>
+			queryOptions({
+				queryKey: ["data-system", "/data-subjects", "geometry", id],
+				queryFn: ({ signal }) =>
+					apiRequest<SubjectGeometry>("GET", `/data-subjects/${encodeURIComponent(id)}/geometry`, { signal }),
+				enabled: Boolean(id),
+			}),
+	},
 	subjectRelations: {
 		queryOptions: (id: string) =>
 			queryOptions({
@@ -842,6 +910,19 @@ export const previewApi = {
 						signal,
 					}),
 				enabled: Boolean(sourceId && fieldKey),
+			}),
+	},
+	fieldSamples: {
+		queryOptions: (sourceId: string, limit = 5) =>
+			queryOptions({
+				queryKey: ["data-system", "/data-sources", "field-samples", sourceId, limit],
+				queryFn: ({ signal }) =>
+					apiRequest<{ samples: Record<string, string[]> }>(
+						"GET",
+						`/data-sources/${encodeURIComponent(sourceId)}/field-samples`,
+						{ query: { limit }, signal },
+					),
+				enabled: Boolean(sourceId),
 			}),
 	},
 	pipelineRows: {

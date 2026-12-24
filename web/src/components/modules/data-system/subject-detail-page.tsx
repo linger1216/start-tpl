@@ -19,13 +19,16 @@ import { PageTitle } from "#/components/ui/typography";
 import { useHasPerm } from "#/hooks/use-perms";
 import { dataApi, type FieldValue, type SubjectProfileField } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
+import { formatCoordinate } from "#/lib/geo";
 import { maskValue } from "#/lib/mask";
 import { formatLocalDateTime } from "#/lib/time";
+import { cn } from "#/lib/utils";
 import { arrayItemText, parseArrayCell } from "./array-cell";
 import { fieldValueText } from "./editor-kit";
 import { LinkedRecords } from "./linked-records";
 import { FieldProvenance } from "./provenance";
 import { DataReferenceCard } from "./reference-card";
+import { SubjectMap, subjectLayerDotClass } from "./subject-map";
 import { SubjectRelationsView } from "./subject-relations";
 import { SubjectEditor } from "./subjects-page";
 
@@ -41,6 +44,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 	const navigate = useNavigate();
 	const profile = useQuery(dataApi.subjectProfile.queryOptions(id));
 	const types = useQuery(dataApi.subjectTypes.all.queryOptions());
+	const geometry = useQuery(dataApi.subjectGeometry.queryOptions(id));
 	const queryClient = useQueryClient();
 	const [historyField, setHistoryField] = useState<{
 		key: string;
@@ -62,6 +66,7 @@ export function SubjectDetailPage({ id }: { id: string }) {
 			toast.success("已保存");
 			setEditing(false);
 			void queryClient.invalidateQueries({ queryKey: dataApi.subjectProfile.queryOptions(id).queryKey });
+			void queryClient.invalidateQueries({ queryKey: dataApi.subjectGeometry.queryOptions(id).queryKey });
 			void queryClient.invalidateQueries({ queryKey: dataApi.subjects.queryKey });
 			void queryClient.invalidateQueries({ queryKey: dataApi.subjectTypes.all.queryOptions().queryKey });
 		},
@@ -84,6 +89,10 @@ export function SubjectDetailPage({ id }: { id: string }) {
 
 	const data = profile.data;
 	const typeLabel = types.data?.find((item) => item.type === data?.subject.subjectType)?.label;
+	const typeLabelOf = (type: string) => types.data?.find((item) => item.type === type)?.label || type;
+	const geometryData = geometry.data;
+	const geometryLayers = geometryData?.layers ?? [];
+	const hasGeometry = Boolean(geometryData && (geometryData.point || geometryData.face));
 	// 类型定义里标记了脱敏的字段:页面显示打码,导出仍是原值。
 	const maskedKeys = new Set(
 		(types.data?.find((item) => item.type === data?.subject.subjectType)?.fields ?? [])
@@ -156,6 +165,48 @@ export function SubjectDetailPage({ id }: { id: string }) {
 					) : null}
 				</section>
 
+				{geometryData && hasGeometry ? (
+					<section className="rounded-card border border-border bg-card p-5">
+						<div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+							<h2 className="text-sm font-medium">位置</h2>
+							{geometryData.point ? (
+								<span className="text-xs text-muted-foreground tabular-nums">
+									经度 {formatCoordinate(geometryData.point.lng)} · 纬度 {formatCoordinate(geometryData.point.lat)}
+								</span>
+							) : (
+								<span className="text-xs text-muted-foreground">边界范围</span>
+							)}
+						</div>
+						<SubjectMap
+							point={geometryData.point}
+							face={geometryData.face}
+							layers={geometryLayers}
+							fitKey={id}
+							layerLabel={typeLabelOf}
+							onOpenLayer={(layer) =>
+								void navigate({ to: "/data-system/subjects/$id", params: { id: layer.subjectId } })
+							}
+							className="h-80"
+						/>
+						{geometryLayers.length ? (
+							<div className="mt-3 flex flex-wrap items-center gap-1.5">
+								<span className="text-xs text-muted-foreground">上层面</span>
+								{geometryLayers.map((layer) => (
+									<button
+										key={layer.subjectId}
+										type="button"
+										className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border bg-background px-2.5 py-1 text-xs text-foreground transition-colors duration-150 ease-brand hover:border-border-strong hover:bg-muted"
+										onClick={() => void navigate({ to: "/data-system/subjects/$id", params: { id: layer.subjectId } })}
+									>
+										<span className={cn("size-2 shrink-0 rounded-full", subjectLayerDotClass(layer.subjectType))} />
+										<span className="shrink-0 text-muted-foreground">{typeLabelOf(layer.subjectType)}</span>
+										<span className="min-w-0 truncate">{layer.name}</span>
+									</button>
+								))}
+							</div>
+						) : null}
+					</section>
+				) : null}
 				{data ? <DataReferenceCard target="data_subject" id={id} /> : null}
 				{profile.isError ? <Alert variant="danger">{toApiError(profile.error).message}</Alert> : null}
 				{profile.isPending ? (

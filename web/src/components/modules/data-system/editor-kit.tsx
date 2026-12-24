@@ -324,6 +324,7 @@ export function RuleGrid<T>({
 	canRemove,
 	boxed = true,
 	showIndex = false,
+	align = "center",
 	extra,
 	hint,
 }: {
@@ -347,6 +348,8 @@ export function RuleGrid<T>({
 	boxed?: boolean;
 	/** 左侧加一列序号;`template` 的首列留给它 */
 	showIndex?: boolean;
+	/** 行内有上下两行控件时用 start,让其他列与第一行对齐 */
+	align?: "center" | "start";
 	/** 标题行右侧的额外按钮(如「从 Excel 识别」) */
 	extra?: ReactNode;
 	/** 标题下方的一句说明 */
@@ -378,7 +381,7 @@ export function RuleGrid<T>({
 					const detail = renderDetail?.(row.data, set, row.id, index);
 					return (
 						<div key={row.id} className="border-t border-border/60 pt-1">
-							<div className={`grid ${template} items-center gap-2 px-1`}>
+							<div className={`grid ${template} ${align === "start" ? "items-start" : "items-center"} gap-2 px-1`}>
 								{showIndex ? <RowIndex index={index} /> : null}
 								{render(row.data, set, row.id, index)}
 								<span className="flex items-center justify-end gap-1">

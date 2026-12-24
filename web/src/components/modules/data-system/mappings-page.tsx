@@ -28,6 +28,7 @@ import {
 	type DataMappingInput,
 	dataApi,
 	type FieldMapping,
+	type MatchMode,
 	operatorsApi,
 	previewApi,
 	type SubjectFieldSchema,
@@ -53,7 +54,7 @@ import {
 } from "./editor-kit";
 import { type DataEditorProps, DataResourcePage, DataStatus } from "./resource-page";
 
-type StrategyPair = { target: string; from: string };
+type StrategyPair = { target: string; from: string; fromY: string; mode: MatchMode };
 type WritePair = { target: string; from: string[] };
 type StrategyDraft = { pairs: RuleRow<StrategyPair>[] };
 type WriteDraft = WritePair & {
@@ -61,7 +62,7 @@ type WriteDraft = WritePair & {
 	presence: NonNullable<FieldMapping["presence"]>;
 };
 
-const emptyStrategyPair = (): StrategyPair => ({ target: "", from: "" });
+const emptyStrategyPair = (): StrategyPair => ({ target: "", from: "", fromY: "", mode: "value" });
 const emptyStrategy = (): StrategyDraft => ({ pairs: [ruleRow(emptyStrategyPair())] });
 const emptyWrite = (): WriteDraft => ({ target: "", from: [], writeMode: "update", presence: "any" });
 
@@ -268,15 +269,19 @@ const missingModes = [
 	{ value: "skip", label: "跳过该行" },
 	{ value: "create", label: "新建档案" },
 ] as const;
+const matchModes = [
+	{ value: "value", label: "值匹配" },
+	{ value: "contains", label: "包含" },
+	{ value: "within", label: "被包含" },
+] as const;
+const matchModeLabels: Record<string, string> = Object.fromEntries(matchModes.map((mode) => [mode.value, mode.label]));
 
-/** 两边字段类型决定匹配语义:标量比相等,数组比归属/包含/任意相等。 */
-function matchOperatorLabel(sourceType: string | undefined, subjectType: string | undefined, sourceIsArray = false) {
-	const sourceArray = sourceType === "array" || sourceIsArray;
-	const subjectArray = subjectType === "array";
-	if (subjectArray && sourceArray) return "任意相等";
-	if (sourceArray) return "包含";
-	if (subjectArray) return "归属";
-	return "相等";
+function asMatchMode(value: string | undefined): MatchMode {
+	return value === "contains" || value === "within" ? value : "value";
+}
+
+function isSpatialMatchMode(mode: string): boolean {
+	return mode === "contains" || mode === "within";
 }
 const mappingModes = [
 	{ value: "copy", label: "复制字段" },
@@ -300,7 +305,16 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 	const [strategies, setStrategies] = useState<RuleRow<StrategyDraft>[]>(() =>
 		initial
 			? initial.mapping.matchStrategies.map((strategy) =>
-					ruleRow({ pairs: Object.entries(strategy.match).map(([target, from]) => ruleRow({ target, from })) }),
+					ruleRow({
+						pairs: Object.entries(strategy.match).map(([target, from]) =>
+							ruleRow({
+								target,
+								from,
+								fromY: strategy.sourceY?.[target] ?? "",
+								mode: asMatchMode(strategy.modes?.[target]),
+							}),
+						),
+					}),
 				)
 			: [ruleRow(emptyStrategy())],
 	);
@@ -319,7 +333,7 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 	const pipelineQuery = useQuery(dataApi.pipelines.options.queryOptions());
 	const operatorQuery = useQuery(operatorsApi.list.all.queryOptions());
 	// 字段声明类型可能是 text,但实际值是数组(如地址标准化输出)。
-	// 用治理预览的前几行识别真实数组列,匹配方式提示才不会被声明类型误导。
+	// 用治理预览的前几行识别真实数组列,新建主体字段推断类型时才不会被声明类型误导。
 	const pipelineRows = useQuery({
 		...previewApi.pipelineRows.queryOptions(basics.pipelineId, 10),
 		enabled: Boolean(basics.pipelineId),
@@ -382,10 +396,14 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		return { label, key: label ? pinyinKey(label) : "", type };
 	}
 
-	function openFieldDialog(target: FieldDialogTarget, froms: string[]) {
+	function openFieldDialog(target: FieldDialogTarget, froms: string[], spatial = false) {
 		const subjectType = subjectTypes.find((item) => item.type === basics.targetSubjectType);
 		if (!subjectType || !canEditSubject) return;
-		setFieldDialog({ subjectType, prefill: subjectFieldPrefill(froms), target });
+		setFieldDialog({
+			subjectType,
+			prefill: spatial ? { label: "GeoJSON", key: "geojson", type: "text" } : subjectFieldPrefill(froms),
+			target,
+		});
 	}
 
 	function selectCreatedSubjectField(target: FieldDialogTarget, fieldKey: string) {
@@ -493,7 +511,13 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 			const valid = pairs.map(({ data }) => {
 				const target = requiredText(data.target, "主体字段");
 				if (!dataOptions.some((option) => option.value === data.from)) throw new Error("请选择有效的数据源字段");
-				return { target, from: data.from };
+				const mode = asMatchMode(data.mode);
+				const fromY = isSpatialMatchMode(mode) ? data.fromY.trim() : "";
+				if (fromY) {
+					if (!dataOptions.some((option) => option.value === fromY)) throw new Error("请选择有效的 Y 字段");
+					if (fromY === data.from) throw new Error("X、Y 字段不能相同");
+				}
+				return { target, from: data.from, fromY, mode };
 			});
 			uniqueText(
 				valid.map((pair) => pair.target),
@@ -503,9 +527,22 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 		}
 		const matchStrategies = strategies.map(({ data }, index) => {
 			if (!data.pairs.length) throw new Error(`策略 ${index + 1} 需要至少一个匹配条件`);
-			const match = Object.fromEntries(validatePairs(data.pairs).map(({ target, from }) => [target, from]));
+			const validPairs = validatePairs(data.pairs);
+			const match = Object.fromEntries(validPairs.map(({ target, from }) => [target, from]));
+			const modes: Record<string, MatchMode> = {};
+			const sourceY: Record<string, string> = {};
+			for (const pair of validPairs) {
+				if (pair.mode === "value") continue;
+				modes[pair.target] = pair.mode;
+				if (pair.fromY) sourceY[pair.target] = pair.fromY;
+			}
 			// 策略名只做内部标识,按顺序自动编号,用户不用起名。
-			return { key: `策略${index + 1}`, match };
+			return {
+				key: `策略${index + 1}`,
+				match,
+				...(Object.keys(modes).length ? { modes } : {}),
+				...(Object.keys(sourceY).length ? { sourceY } : {}),
+			};
 		});
 		const fieldMap =
 			basics.mode === "link"
@@ -652,7 +689,11 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 						<div className="min-w-0">
 							<h3 className="text-sm font-medium">查找策略</h3>
 							<p className="text-xs text-muted-foreground">
-								按顺序尝试，命中即止。同一策略内条件要同时满足；标量按相等匹配，数组自动判断归属/包含/任意相等。
+								按顺序尝试，命中即止。同一策略内条件要同时满足；值匹配按标量相等、数组自动判断归属/包含/任意相等。
+							</p>
+							<p className="text-xs leading-relaxed text-muted-foreground">
+								空间匹配方向以「数据源 → 主体」为准：「包含」是数据源包含主体，「被包含」是数据源被主体包含；例如案件 xy
+								坐标落在小区 GeoJSON / WKT 范围内选「被包含」。坐标可填单个 x,y 字段，或分别选 X/Y 字段。
 							</p>
 						</div>
 						<ActionButton onClick={() => setStrategies([...strategies, ruleRow(emptyStrategy())])}>
@@ -689,9 +730,10 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 							</div>
 							<RuleGrid
 								boxed={false}
+								align="start"
 								label="匹配条件"
 								itemLabel="条件"
-								template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5.5rem_1.5rem]"
+								template="grid-cols-[minmax(0,1fr)_minmax(0,1fr)_6.5rem_1.5rem]"
 								header={[
 									<span key="source" className="flex items-center gap-1">
 										<Database className="size-3" aria-hidden="true" />
@@ -710,41 +752,63 @@ function MappingEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps<
 										strategies.map((item) => (item.id === row.id ? { ...item, data: { ...item.data, pairs } } : item)),
 									)
 								}
-								render={(pair, set, pairId) => [
-									<RuleSelect
-										key="f"
-										label="数据源字段"
-										value={pair.from}
-										options={dataOptions}
-										emptyLabel={basics.pipelineId ? "请选择" : "先选治理 Pipeline"}
-										disabled={!basics.pipelineId}
-										onChange={(from) => set({ ...pair, from })}
-									/>,
-									<RuleSelect
-										key="t"
-										label="主体字段"
-										value={pair.target}
-										options={subjectSelectOptions}
-										emptyLabel={basics.targetSubjectType ? "请选择" : "先选目标主体"}
-										disabled={!basics.targetSubjectType}
-										onChange={(target) => {
-											if (target === CREATE_SUBJECT_FIELD) {
-												openFieldDialog({ kind: "strategy", rowId: row.id, pairId }, pair.from ? [pair.from] : []);
-												return;
+								render={(pair, set, pairId) => {
+									const spatial = isSpatialMatchMode(pair.mode);
+									return [
+										<div key="f" className="min-w-0 space-y-1">
+											<RuleSelect
+												label={spatial ? "数据源坐标字段" : "数据源字段"}
+												value={pair.from}
+												options={dataOptions}
+												emptyLabel={basics.pipelineId ? (spatial ? "选坐标 / X 字段" : "请选择") : "先选治理 Pipeline"}
+												disabled={!basics.pipelineId}
+												onChange={(from) => set({ ...pair, from })}
+											/>
+											{spatial ? (
+												<RuleSelect
+													label="数据源 Y 字段（可选）"
+													value={pair.fromY}
+													options={dataOptions.filter((option) => option.value !== pair.from)}
+													emptyLabel={basics.pipelineId ? "Y 字段（可选，单字段留空）" : "先选治理 Pipeline"}
+													disabled={!basics.pipelineId}
+													onChange={(fromY) => set({ ...pair, fromY })}
+												/>
+											) : null}
+										</div>,
+										<RuleSelect
+											key="t"
+											label={spatial ? "主体边界字段（GeoJSON / WKT）" : "主体字段"}
+											value={pair.target}
+											options={subjectSelectOptions}
+											emptyLabel={
+												basics.targetSubjectType ? (spatial ? "选 GeoJSON / WKT 字段" : "请选择") : "先选目标主体"
 											}
-											set({ ...pair, target });
-										}}
-									/>,
-									<span key="op" className="truncate text-xs text-muted-foreground">
-										{pair.from && pair.target
-											? matchOperatorLabel(
-													dataFieldTypes.get(pair.from),
-													subjectFields.find((field) => field.key === pair.target)?.type,
-													arrayFieldKeys.has(pair.from),
-												)
-											: "—"}
-									</span>,
-								]}
+											disabled={!basics.targetSubjectType}
+											onChange={(target) => {
+												if (target === CREATE_SUBJECT_FIELD) {
+													openFieldDialog(
+														{ kind: "strategy", rowId: row.id, pairId },
+														pair.from ? [pair.from] : [],
+														spatial,
+													);
+													return;
+												}
+												set({ ...pair, target });
+											}}
+										/>,
+										<RuleSelect
+											key="op"
+											label="匹配方式"
+											value={pair.mode}
+											options={matchModes}
+											onChange={(mode) => {
+												if (!mode) return;
+												const next = asMatchMode(mode);
+												set({ ...pair, mode: next, ...(isSpatialMatchMode(next) ? {} : { fromY: "" }) });
+											}}
+										/>,
+									];
+								}}
 							/>
 						</div>
 					))}
@@ -994,7 +1058,13 @@ function MappingDetails({ record }: { record: DataMapping }) {
 	}
 	// 多个策略的条件摊平成一张表 —— 一行一个匹配条件,策略名带上,比「策略一栏、条件下再一栏」更好对。
 	const matches = strategies.flatMap((strategy) =>
-		Object.entries(strategy.match).map(([target, from]) => ({ strategy, target, from })),
+		Object.entries(strategy.match).map(([target, from]) => ({
+			strategy,
+			target,
+			from,
+			mode: asMatchMode(strategy.modes?.[target]),
+			sourceY: strategy.sourceY?.[target] ?? "",
+		})),
 	);
 	return (
 		<div className="space-y-4">
@@ -1009,23 +1079,27 @@ function MappingDetails({ record }: { record: DataMapping }) {
 			<DetailTable
 				title="查找策略（按策略顺序尝试）"
 				count={matches.length}
-				template="grid-cols-[2rem_6.5rem_minmax(0,1fr)_minmax(0,1fr)]"
-				header={["", "策略", "主体字段", "数据源字段"]}
-				rows={matches.map(({ strategy, target, from }, index) => ({
-					key: `${strategy.key}-${target}`,
-					cells: [
-						<RowIndex key="i" index={index} />,
-						<span key="s" className="flex items-center gap-1.5">
-							<span className="truncate">{strategy.key}</span>
-						</span>,
-						<span key="t" className="truncate" title={target}>
-							{subjectFieldLabels.get(target) ?? target}
-						</span>,
-						<span key="f" className="truncate text-muted-foreground" title={from}>
-							{label(from)}
-						</span>,
-					],
-				}))}
+				template="grid-cols-[2rem_6.5rem_minmax(0,1fr)_minmax(0,1fr)_6rem]"
+				header={["", "策略", "数据源字段", "主体字段", "匹配方式"]}
+				rows={matches.map(({ strategy, target, from, mode, sourceY }, index) => {
+					const sourceText = sourceY ? `${label(from)} / ${label(sourceY)}` : label(from);
+					return {
+						key: `${strategy.key}-${target}`,
+						cells: [
+							<RowIndex key="i" index={index} />,
+							<span key="s" className="flex items-center gap-1.5">
+								<span className="truncate">{strategy.key}</span>
+							</span>,
+							<span key="f" className="truncate text-muted-foreground" title={sourceText}>
+								{sourceText}
+							</span>,
+							<span key="t" className="truncate" title={target}>
+								{subjectFieldLabels.get(target) ?? target}
+							</span>,
+							<span key="m">{matchModeLabels[mode] ?? "值匹配"}</span>,
+						],
+					};
+				})}
 			/>
 			{record.mapping.mode === "link" ? null : (
 				<DetailTable

@@ -1,4 +1,4 @@
-import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Columns3, Plus, RefreshCw, Rows3, Table2, Upload, X } from "lucide-react";
 import { type CSSProperties, useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -220,18 +220,17 @@ function RawTab({ source, active }: { source: DataSource; active: boolean }) {
 	const editing = form?.id ? (details.data ?? null) : null;
 	// 数据源字段没有单独的类型元数据；当前页与服务端样例里出现过的 JSON 数组列，都按标签编辑。
 	// 样例扫描前 200 行，跨页的数组列不会再退化成普通文本输入。
-	const fieldSamples = useQueries({
-		queries: source.config.fields.map((field) => ({
-			...previewApi.fieldValues.queryOptions(source.id, field.key, 5),
-			enabled: active && Boolean(source.id),
-		})),
+	const fieldSamples = useQuery({
+		...previewApi.fieldSamples.queryOptions(source.id, 5),
+		enabled: active && Boolean(source.id),
 	});
 	const arrayFields = new Set<string>();
-	source.config.fields.forEach((field, index) => {
-		if ((fieldSamples[index]?.data?.values ?? []).some((value) => parseArrayCell(value))) {
+	const samples = fieldSamples.data?.samples ?? {};
+	for (const field of source.config.fields) {
+		if ((samples[field.key] ?? []).some((value) => parseArrayCell(value))) {
 			arrayFields.add(field.key);
 		}
-	});
+	}
 	for (const row of tableRows) {
 		for (const field of source.config.fields) {
 			if (parseArrayCell(row.cells[field.key] ?? "")) arrayFields.add(field.key);

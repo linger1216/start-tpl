@@ -1,4 +1,4 @@
-import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
 	ChevronDown,
 	ChevronUp,
@@ -355,17 +355,15 @@ function PipelineEditor({ initial, prefill, onSave, ...dialog }: DataEditorProps
 	const sourceFields = source?.config.fields ?? [];
 	const rawKeys = new Set(sourceFields.map((field) => field.key));
 	// 选算子时要知道源字段是不是数组:取几条真实值判断,数组字段的输出类型自动预填 array。
-	const fieldSampleQueries = useQueries({
-		queries: sourceFields.map((field) => ({
-			...previewApi.fieldValues.queryOptions(basics.sourceId, field.key, 5),
-			enabled: Boolean(basics.sourceId),
-		})),
+	const fieldSamples = useQuery({
+		...previewApi.fieldSamples.queryOptions(basics.sourceId, 5),
+		enabled: Boolean(basics.sourceId),
 	});
 	const arrayFields = new Set<string>();
-	sourceFields.forEach((field, index) => {
-		const values = fieldSampleQueries[index]?.data?.values ?? [];
-		if (values.some(isJsonArrayText)) arrayFields.add(field.key);
-	});
+	const samples = fieldSamples.data?.samples ?? {};
+	for (const field of sourceFields) {
+		if ((samples[field.key] ?? []).some(isJsonArrayText)) arrayFields.add(field.key);
+	}
 	const arrayFieldsKey = Array.from(arrayFields).sort().join("|");
 	// 采样回来后,没手改过类型的数组字段行自动预填成 array。
 	// biome-ignore lint/correctness/useExhaustiveDependencies: 只按数组字段集合变化触发

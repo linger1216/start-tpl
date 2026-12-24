@@ -13,7 +13,7 @@ import {
 	Trash2,
 	Users,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
@@ -41,6 +41,7 @@ import {
 	type SubjectTypeSchema,
 } from "#/lib/api/data-system";
 import { toApiError } from "#/lib/api/error";
+import { boundaryWkt, formatCoordinate, parseBoundaryPolygons } from "#/lib/geo";
 import { maskValue } from "#/lib/mask";
 import { pinyinKey } from "#/lib/pinyin-key";
 import { arrayItemText, parseArrayCell } from "./array-cell";
@@ -57,6 +58,7 @@ import {
 } from "./editor-kit";
 import { type DataEditorProps, DataResourcePage } from "./resource-page";
 import { SubjectFieldFilterBar } from "./subject-field-filters";
+import { SubjectMap } from "./subject-map";
 
 /** 已有档案的主体类型,新建时从里面挑;类型的中文名取自服务端汇总。 */
 function useSubjectTypes() {
@@ -144,6 +146,14 @@ function arrayValueFromText(text: string, original: SubjectAttribute | undefined
 		}
 		return line;
 	});
+}
+
+/** 字段文本转数字;空串或非数字都当作没填。 */
+function numberOfText(text: string) {
+	const trimmed = text.trim();
+	if (!trimmed) return null;
+	const value = Number(trimmed);
+	return Number.isFinite(value) ? value : null;
 }
 
 /** 档案里的值转成编辑器里的文本。 */
@@ -238,6 +248,33 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 		setBasics((previous) => ({ ...previous, subjectType: previous.subjectType || prefill }));
 	}, [prefill, initial]);
 
+	// 地图标注:类型里带经纬度字段(经度/纬度 或 中心经度/中心纬度)或边界字段时,才给地图选点/画面。
+	const pointKeys = useMemo(() => {
+		const keys = new Set(fields.map((row) => row.data.key));
+		if (keys.has("jing_du") && keys.has("wei_du")) return { lng: "jing_du", lat: "wei_du" };
+		if (keys.has("center_lng") && keys.has("center_lat")) return { lng: "center_lng", lat: "center_lat" };
+		return null;
+	}, [fields]);
+	const faceKey = useMemo(() => (fields.some((row) => row.data.key === "boundary") ? "boundary" : null), [fields]);
+	const geometry = useQuery(dataApi.subjectGeometry.queryOptions(initial?.id ?? ""));
+	const fieldText = (key: string | null) => (key ? (fields.find((row) => row.data.key === key)?.data.value ?? "") : "");
+	const pointLng = numberOfText(fieldText(pointKeys?.lng ?? null));
+	const pointLat = numberOfText(fieldText(pointKeys?.lat ?? null));
+	const mapPoint = pointLng !== null && pointLat !== null ? { lng: pointLng, lat: pointLat } : null;
+	const boundaryText = fieldText(faceKey);
+	const mapFace = useMemo(() => {
+		if (!boundaryText.trim()) return null;
+		const polygons = parseBoundaryPolygons(boundaryText);
+		return polygons.length ? { polygons } : null;
+	}, [boundaryText]);
+	const hasMap = Boolean(pointKeys || faceKey);
+
+	function updateFieldValue(key: string, value: string) {
+		setFields((previous) =>
+			previous.map((item) => (item.data.key === key ? { ...item, data: { ...item.data, value } } : item)),
+		);
+	}
+
 	function saveSubject() {
 		const subjectType = requiredText(basics.subjectType, "主体类型");
 		const attrs = Object.fromEntries(
@@ -294,6 +331,34 @@ export function SubjectEditor({ initial, prefill, onSave, ...dialog }: DataEdito
 					/>
 				)}
 			</DetailRow>
+			{hasMap ? (
+				<section className="space-y-2">
+					<div>
+						<h3 className="text-sm font-medium">地图标注</h3>
+						<p className="text-xs text-muted-foreground">
+							在地图上选点写回经纬度{faceKey ? ";「标注面」可画面并拖动顶点改面,写回边界字段" : ""}。
+						</p>
+					</div>
+					<SubjectMap
+						point={mapPoint}
+						face={mapFace}
+						layers={geometry.data?.layers}
+						editable={{
+							onPickPoint: pointKeys
+								? (point) => {
+										updateFieldValue(pointKeys.lng, formatCoordinate(point.lng));
+										updateFieldValue(pointKeys.lat, formatCoordinate(point.lat));
+									}
+								: undefined,
+							onFaceChange: faceKey
+								? (polygons) => updateFieldValue(faceKey, polygons?.length ? boundaryWkt(polygons) : "")
+								: undefined,
+						}}
+						fitKey={initial?.id ?? "new"}
+						className="h-72"
+					/>
+				</section>
+			) : null}
 			<section className="space-y-1">
 				<div>
 					<h3 className="text-sm font-medium">档案字段</h3>

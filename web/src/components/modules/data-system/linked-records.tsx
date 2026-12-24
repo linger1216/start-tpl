@@ -28,8 +28,13 @@ export function LinkedRecords({ subjectId }: { subjectId: string }) {
 	return (
 		<section className="rounded-card border border-border bg-card p-5">
 			<div className="mb-2 flex items-center justify-between gap-2">
-				<div className="text-xs font-medium text-muted-foreground">关联记录</div>
-				<Tag variant="secondary" className="tabular-nums text-xs">
+				<div className="space-y-0.5">
+					<div className="text-xs font-medium text-muted-foreground">关联记录</div>
+					<p className="text-xs text-muted-foreground">
+						每条都写明关联原因;「本档案原始记录」是建档时写进这份档案的那一行原始数据,不是与其他档案的关联。
+					</p>
+				</div>
+				<Tag variant="secondary" className="shrink-0 tabular-nums text-xs">
 					{total} 条
 				</Tag>
 			</div>
@@ -63,10 +68,21 @@ export function LinkedRecords({ subjectId }: { subjectId: string }) {
 										<span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
 											<span className="font-medium">{record.sourceName || "未知来源"}</span>
 											<span className="text-muted-foreground">{record.mappingName || "未知映射"}</span>
+											{record.ownRecord ? (
+												<Tag variant="outline" className="text-xs">
+													本档案原始记录
+												</Tag>
+											) : null}
 											{record.createdAt ? (
 												<span className="text-muted-foreground">{formatLocalMinute(record.createdAt)}</span>
 											) : null}
 										</span>
+										{record.reason ? (
+											<span className="flex flex-wrap gap-x-2 text-xs text-muted-foreground">
+												<span className="shrink-0">关联原因</span>
+												<span className="min-w-0 break-words text-foreground">{record.reason}</span>
+											</span>
+										) : null}
 										<span className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
 											{summaryFields(record).map((field) => (
 												<span key={field.key} className="min-w-0 max-w-64 truncate" title={record.cells[field.key]}>

@@ -10,6 +10,8 @@ import { Label } from "#/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "#/components/ui/select";
 import { Tag } from "#/components/ui/tag";
 import {
+	type DatabaseCondition,
+	type DatabaseOperator,
 	type DatabaseProbeResult,
 	type DatabaseSource,
 	type DataSource,
@@ -28,6 +30,7 @@ import {
 	DataEditorDialog,
 	RuleGrid,
 	type RuleRow,
+	RuleSelect,
 	requiredText,
 	ruleRow,
 	uniqueText,
@@ -51,6 +54,43 @@ function migrateExcelField(type: SourceType | undefined, field: SourceField): So
 }
 
 const emptyField = (): SourceField => ({ key: "", label: "" });
+
+const databaseOperators: ReadonlyArray<{ value: DatabaseOperator; label: string }> = [
+	{ value: "=", label: "等于 =" },
+	{ value: "!=", label: "不等于 !=" },
+	{ value: ">", label: "大于 >" },
+	{ value: ">=", label: "大于等于 >=" },
+	{ value: "<", label: "小于 <" },
+	{ value: "<=", label: "小于等于 <=" },
+	{ value: "in", label: "包含于 IN" },
+	{ value: "not_in", label: "不包含于 NOT IN" },
+	{ value: "like", label: "模糊 LIKE" },
+	{ value: "not_like", label: "不模糊 NOT LIKE" },
+	{ value: "is_null", label: "为空 IS NULL" },
+	{ value: "is_not_null", label: "不为空 IS NOT NULL" },
+];
+
+const emptyDatabaseCondition = (): DatabaseCondition => ({ column: "", operator: "=", value: "" });
+
+function databaseConditionValueOptional(operator: DatabaseOperator): boolean {
+	return operator === "is_null" || operator === "is_not_null";
+}
+
+function databaseConditionValuePlaceholder(operator: DatabaseOperator): string {
+	switch (operator) {
+		case "in":
+		case "not_in":
+			return "多个值用逗号分隔";
+		case "like":
+		case "not_like":
+			return "如 %关键字%";
+		case "is_null":
+		case "is_not_null":
+			return "无需填写";
+		default:
+			return "值";
+	}
+}
 
 const SOURCE_TYPES: Array<{ value: SourceType; label: string; hint: string; Icon: typeof Database }> = [
 	{ value: "excel", label: "Excel 工作表", hint: "手工上传工作簿导入", Icon: FileSpreadsheet },
@@ -237,7 +277,36 @@ function ProbePanel({
 	);
 }
 
-/** SQL 预览:与后台库表取数同一套拼法,方便核对表、列、窗口与排序。 */
+/** SQL 预览里的结构化筛选条件;缺少列或值时不展示半截条件。 */
+function databaseConditionSQL(condition: DatabaseCondition): string | null {
+	const column = condition.column.trim();
+	if (!column) return null;
+	const quote = (name: string) => `\`${name.replaceAll("`", "``")}\``;
+	if (condition.operator === "is_null") return `${quote(column)} IS NULL`;
+	if (condition.operator === "is_not_null") return `${quote(column)} IS NOT NULL`;
+	const value = (condition.value ?? "").trim();
+	if (!value) return null;
+	if (condition.operator === "in" || condition.operator === "not_in") {
+		const values = value
+			.split(/[,，]/)
+			.map((item) => item.trim())
+			.filter(Boolean);
+		if (!values.length) return null;
+		const keyword = condition.operator === "in" ? "IN" : "NOT IN";
+		return `${quote(column)} ${keyword} (${values.map((item) => `'${item.replaceAll("'", "''")}'`).join(", ")})`;
+	}
+	const operator =
+		condition.operator === "!="
+			? "<>"
+			: condition.operator === "like"
+				? "LIKE"
+				: condition.operator === "not_like"
+					? "NOT LIKE"
+					: condition.operator;
+	return `${quote(column)} ${operator} '${value.replaceAll("'", "''")}'`;
+}
+
+/** SQL 预览:与后台库表取数同一套拼法,方便核对表、列、窗口、筛选与排序。 */
 function databaseSQL(database: DatabaseSource, fields: RuleRow<SourceField>[]): string {
 	const table = database.table.trim();
 	if (!table) return "";
@@ -251,13 +320,19 @@ function databaseSQL(database: DatabaseSource, fields: RuleRow<SourceField>[]): 
 		if (column && !columns.includes(column)) columns.push(column);
 	}
 	const lines = [`SELECT ${(columns.length ? columns : ["*"]).map(quote).join(", ")}`, `FROM ${quote(table)}`];
+	const clauses: string[] = [];
 	if (windowed && windowColumn) {
 		const end = Date.now();
 		const start = end - (database.windowMinutes ?? 0) * 60_000;
-		lines.push(
-			`WHERE ${quote(windowColumn)} >= '${previewTime(start, "datetime")}' AND ${quote(windowColumn)} < '${previewTime(end, "datetime")}'`,
+		clauses.push(
+			`${quote(windowColumn)} >= '${previewTime(start, "datetime")}' AND ${quote(windowColumn)} < '${previewTime(end, "datetime")}'`,
 		);
 	}
+	for (const condition of database.conditions ?? []) {
+		const clause = databaseConditionSQL(condition);
+		if (clause) clauses.push(clause);
+	}
+	if (clauses.length) lines.push(`WHERE ${clauses.join(" AND ")}`);
 	const order = database.orderBy?.trim() || (windowed ? `${quote(windowColumn)} asc` : quote(keyColumn));
 	if (order) lines.push(`ORDER BY ${order}`);
 	lines.push("LIMIT 2000 OFFSET 0");
@@ -297,11 +372,14 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 		headerRow: initial?.config.excel?.headerRow ?? 1,
 		dataStartRow: initial?.config.excel?.dataStartRow ?? 2,
 		http: initial?.config.http ?? emptyHTTP(),
-		database: initial?.config.database ?? emptyDatabase(),
+		database: initial?.config.database ? { ...initial.config.database, conditions: undefined } : emptyDatabase(),
 		schedule: initial?.config.schedule ?? emptySchedule(),
 	}));
 	const [fields, setFields] = useState<RuleRow<SourceField>[]>(() =>
 		(initial?.config.fields ?? []).map((field) => ruleRow(migrateExcelField(initial?.sourceType, field))),
+	);
+	const [databaseConditions, setDatabaseConditions] = useState<RuleRow<DatabaseCondition>[]>(() =>
+		(initial?.config.database?.conditions ?? []).map((condition) => ruleRow(condition)),
 	);
 	const [headerImportOpen, setHeaderImportOpen] = useState(false);
 	/** 最近一次试调结果;只用于展示与回填,不参与保存。 */
@@ -321,6 +399,44 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 	const type = config.sourceType;
 	const headerLabel = HEADER_LABELS[type];
 	const scheduleMode = type === "excel" ? "manual" : config.schedule.mode;
+	const sqlPreview =
+		type === "database"
+			? databaseSQL({ ...config.database, conditions: databaseConditions.map(({ data }) => data) }, fields)
+			: "";
+	const databaseColumnOptions = [
+		...new Set(
+			[
+				...(dbProbe?.columns ?? []),
+				...fields.map(({ data }) => data.key.trim()),
+				...databaseConditions.map(({ data }) => data.column.trim()),
+			].filter(Boolean),
+		),
+	].map((column) => ({ value: column, label: column }));
+
+	/** 把筛选条件编辑器里的行整理成后端配置;空白行忽略,半填的及时报错。 */
+	function databaseConditionsForSave(): DatabaseCondition[] {
+		const saved: DatabaseCondition[] = [];
+		databaseConditions.forEach(({ data }, index) => {
+			const column = data.column.trim();
+			const value = (data.value ?? "").trim();
+			if (!column && !value) return;
+			if (!column) throw new Error(`第 ${index + 1} 个筛选条件缺少字段`);
+			if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(column)) {
+				throw new Error(`第 ${index + 1} 个筛选条件字段只能包含字母、数字、下划线`);
+			}
+			const operator = data.operator;
+			if (databaseConditionValueOptional(operator)) {
+				saved.push({ column, operator });
+				return;
+			}
+			if (!value) throw new Error(`筛选条件「${column}」缺少值`);
+			if ((operator === "in" || operator === "not_in") && !value.split(/[,，]/).some((item) => item.trim())) {
+				throw new Error(`筛选条件「${column}」的值不能为空`);
+			}
+			saved.push({ column, operator, value });
+		});
+		return saved;
+	}
 
 	function saveSource() {
 		const name = requiredText(config.name, "名称");
@@ -360,6 +476,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 		);
 		const schedule =
 			type === "excel" || config.schedule.mode === "manual" ? { mode: "manual" as const } : config.schedule;
+		const savedConditions = type === "database" ? databaseConditionsForSave() : [];
 		onSave({
 			name,
 			sourceType: type,
@@ -372,7 +489,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 					? { excel: { sheet: config.sheet, headerRow: config.headerRow, dataStartRow: config.dataStartRow } }
 					: {}),
 				...(type === "http" ? { http: config.http } : {}),
-				...(type === "database" ? { database: config.database } : {}),
+				...(type === "database" ? { database: { ...config.database, conditions: savedConditions } } : {}),
 			},
 		});
 	}
@@ -1107,10 +1224,10 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 								/>
 							</Label>
 						</div>
-						{databaseSQL(config.database, fields) ? (
+						{sqlPreview ? (
 							<div className="grid gap-1">
 								<pre className="font-mono text-xs leading-4 whitespace-pre-wrap break-all text-muted-foreground">
-									{databaseSQL(config.database, fields)}
+									{sqlPreview}
 								</pre>
 								<p className="text-xs text-muted-foreground">
 									首轮全量不带窗口条件；之后每轮换成最近一段窗口。实际按每页 2000 行分页读到末尾。
@@ -1119,6 +1236,54 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 						) : null}
 					</DetailRow>
 				</>
+			) : null}
+
+			{type === "database" ? (
+				<section className="grid gap-x-2 gap-y-1.5">
+					<RuleGrid
+						label="筛选条件"
+						itemLabel="条件"
+						template="grid-cols-[minmax(0,1fr)_8.5rem_minmax(0,1.5fr)_1.5rem]"
+						header={["字段", "操作符", "值"]}
+						rows={databaseConditions}
+						create={emptyDatabaseCondition}
+						onChange={setDatabaseConditions}
+						hint="多个条件按 AND 同时满足；字段从库表列中选择；IN / NOT IN 用逗号分隔多个值；LIKE 支持 % 和 _；为空 / 不为空无需填值。"
+						render={(condition, set) => [
+							<RuleSelect
+								key="column"
+								label="筛选字段"
+								value={condition.column}
+								options={databaseColumnOptions}
+								emptyLabel={databaseColumnOptions.length ? "选择字段" : "先测试连接获取列"}
+								disabled={!databaseColumnOptions.length}
+								onChange={(column) => set({ ...condition, column })}
+							/>,
+							<RuleSelect
+								key="operator"
+								label="筛选操作符"
+								value={condition.operator}
+								options={databaseOperators}
+								onChange={(operator) => {
+									if (!operator) return;
+									set({
+										...condition,
+										operator,
+										...(databaseConditionValueOptional(operator) ? { value: "" } : {}),
+									});
+								}}
+							/>,
+							<Input
+								key="value"
+								aria-label="筛选值"
+								placeholder={databaseConditionValuePlaceholder(condition.operator)}
+								disabled={databaseConditionValueOptional(condition.operator)}
+								value={condition.value ?? ""}
+								onChange={(event) => set({ ...condition, value: event.target.value })}
+							/>,
+						]}
+					/>
+				</section>
 			) : null}
 
 			<section className="grid gap-x-2 gap-y-1.5">
@@ -1140,12 +1305,33 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 					}
 					render={(field, set, _id, index) => {
 						const n = index + 1;
-						if (type === "http" || type === "database") {
+						if (type === "database") {
+							return [
+								<RuleSelect
+									key="k"
+									label={`字段 ${n} ${headerLabel}`}
+									value={field.key}
+									options={databaseColumnOptions}
+									emptyLabel={databaseColumnOptions.length ? "选择数据库列" : "先测试连接获取列"}
+									disabled={!databaseColumnOptions.length}
+									onChange={(key) => set({ ...field, key })}
+								/>,
+								<Input
+									key="l"
+									aria-label={`字段 ${n} 显示名`}
+									placeholder={field.key || "可选，如 姓名"}
+									className="h-8"
+									value={field.label}
+									onChange={(event) => set({ ...field, label: event.target.value })}
+								/>,
+							];
+						}
+						if (type === "http") {
 							return [
 								<Input
 									key="k"
 									aria-label={`字段 ${n} ${headerLabel}`}
-									placeholder={type === "http" ? "业务键，如 name 或 meta.floor" : "业务键，如 name"}
+									placeholder="业务键，如 name 或 meta.floor"
 									className="h-8 font-mono"
 									value={field.key}
 									onChange={(event) => set({ ...field, key: event.target.value })}
@@ -1184,7 +1370,7 @@ export function SourceEditor({ initial, onSave, ...dialog }: DataEditorProps<Dat
 					{type === "http"
 						? "业务键要照接口返回的属性名写，嵌套用点号；显示名只用于界面展示，留空就显示业务键。"
 						: type === "database"
-							? "业务键要照数据库里的列写；显示名只用于界面展示，留空就显示业务键。"
+							? "业务键只能从数据库列中选择；显示名只用于界面展示，留空就显示业务键。先「测试连接」可读取全部列。"
 							: "第一列填 Excel 表头，表头本身就是业务键；显示名只用于界面展示。"}
 				</p>
 			</section>

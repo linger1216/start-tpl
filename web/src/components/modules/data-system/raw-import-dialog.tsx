@@ -111,7 +111,7 @@ export function RawImportDialog({
 							setProgress(0);
 						}}
 						accept=".xlsx"
-						maxSizeMb={50}
+						maxSizeMb={250}
 						icon={<FileSpreadsheet className="size-5" />}
 					/>
 					<div className="space-y-2">
