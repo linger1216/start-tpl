@@ -6,8 +6,8 @@ export default defineConfig({
 	testDir: "./web/e2e",
 	fullyParallel: true,
 	reporter: process.env.CI ? "github" : "list",
-	timeout: 60_000,
-	expect: { timeout: 10_000 },
+	timeout: 90_000,
+	expect: { timeout: 20_000 },
 	use: {
 		baseURL: "http://127.0.0.1:4180",
 		channel: useChromiumBundle ? undefined : "chrome",

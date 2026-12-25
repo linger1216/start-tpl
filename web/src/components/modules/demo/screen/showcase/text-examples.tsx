@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import type { ThemePalette } from "#/lib/theme-palette";
 import { cn } from "#/lib/utils";
-import { ShowcaseButton, ShowcaseCard, ShowcaseScene } from "./card";
+import { ShowcaseButton, ShowcaseCard, type ShowcaseGroup, ShowcaseScene } from "./card";
 import { ConfigColorPicker, ShowcaseConfigPanel } from "./config";
 import "./text-examples.css";
 
@@ -71,14 +71,17 @@ function BarList({ rows }: { rows: BarRow[] }) {
 	);
 }
 
-export function TextExampleList({ tick, palette }: { tick: number; palette: ThemePalette }) {
-	return (
-		<div className="showcase-grid">
-			{TEXT_SCENARIOS.map((scenario) => (
+export function TextExampleGroups({ tick, palette }: { tick: number; palette: ThemePalette }): ShowcaseGroup[] {
+	return [
+		{
+			key: "metric-overview",
+			component: "指标概览",
+			note: "同一指标概览组件 · 诉件 / 案件 / 隐患 / 招商 / 经济 / 民生 / 网格 / 应急 8 个场景",
+			cards: TEXT_SCENARIOS.map((scenario) => (
 				<TextExampleCard key={scenario.key} scenario={scenario} tick={tick} palette={palette} />
-			))}
-		</div>
-	);
+			)),
+		},
+	];
 }
 
 function TextExampleCard({

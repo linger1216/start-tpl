@@ -5,21 +5,23 @@ import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
 import { useThemePalette } from "#/lib/theme-palette";
 import { cn } from "#/lib/utils";
-import { BorderExampleList } from "./border-examples";
-import { ShowcaseButton } from "./card";
-import { DecorationExampleList } from "./decoration-examples";
-import { TextExampleList } from "./text-examples";
-import { WidgetExampleList } from "./widget-examples";
+import { BorderExampleGroups } from "./border-examples";
+import { ShowcaseButton, type ShowcaseGroup } from "./card";
+import { ChartExampleGroups } from "./chart-examples";
+import { DecorationExampleGroups } from "./decoration-examples";
+import { TextExampleGroups } from "./text-examples";
+import { WidgetExampleGroups } from "./widget-examples";
 import "./showcase.css";
 
-type ShowcaseFilter = "all" | "border" | "decoration" | "widget" | "text";
+type ShowcaseFilter = "all" | "border" | "decoration" | "widget" | "chart" | "text";
 type SlotMode = "1920" | "3840";
 
 const FILTERS: Array<{ key: ShowcaseFilter; label: string; count: number }> = [
-	{ key: "all", label: "全部", count: 55 },
+	{ key: "all", label: "全部", count: 59 },
 	{ key: "border", label: "边框成品", count: 13 },
 	{ key: "decoration", label: "装饰成品", count: 13 },
-	{ key: "widget", label: "数据与容器", count: 21 },
+	{ key: "widget", label: "数据与容器", count: 14 },
+	{ key: "chart", label: "图表专题", count: 11 },
 	{ key: "text", label: "文字专题", count: 8 },
 ];
 
@@ -42,11 +44,23 @@ export function ScreenShowcasePage() {
 		setRefreshKey((value) => value + 1);
 	}
 
+	const categories: Record<Exclude<ShowcaseFilter, "all">, ShowcaseGroup[]> = {
+		border: BorderExampleGroups({ tick }),
+		decoration: DecorationExampleGroups({ tick }),
+		widget: WidgetExampleGroups({ tick, palette }),
+		chart: ChartExampleGroups({ tick, palette }),
+		text: TextExampleGroups({ tick, palette }),
+	};
+	const groups =
+		filter === "all"
+			? [...categories.border, ...categories.decoration, ...categories.widget, ...categories.chart, ...categories.text]
+			: categories[filter];
+
 	return (
 		<PageFrame className="min-h-0">
 			<PageHeader
 				title="成品示例"
-				description="覆盖全部 DataV 组件与文字指标样式的 55 个成品场景：每个预览严格按大屏面板槽位（1920 单栏 360×303、3840 双栏 373×303）渲染，便于直接挑选最佳效果。"
+				description="按内部组件聚合的 59 个成品场景：同一组件的多个内容/渲染风格连续展示，相似组件合并分组；每个预览严格按大屏面板槽位（1920 单栏 360×303、3840 双栏 373×303）渲染。"
 			/>
 			<div className={cn("showcase-catalog", slotMode === "3840" && "is-3840")}>
 				<div className="showcase-toolbar">
@@ -100,57 +114,18 @@ export function ScreenShowcasePage() {
 				</div>
 
 				<div key={refreshKey} className="showcase-sections">
-					{filter === "all" || filter === "border" ? (
-						<section className="showcase-section">
+					{groups.map((group) => (
+						<section key={group.key} className="showcase-section">
 							<header className="showcase-section-head">
 								<div>
-									<h2>边框成品 · 13 个场景</h2>
-									<p>按真实大屏面板尺寸展示，每个 BorderBox 都匹配专属业务内容、留白与交互</p>
+									<h2>{group.component}</h2>
+									<p>{group.note}</p>
 								</div>
-								<span className="showcase-section-count">13 个组件</span>
+								<span className="showcase-section-count">{group.cards.length} 个场景</span>
 							</header>
-							<BorderExampleList tick={tick} />
+							<div className="showcase-grid">{group.cards}</div>
 						</section>
-					) : null}
-
-					{filter === "all" || filter === "decoration" ? (
-						<section className="showcase-section">
-							<header className="showcase-section-head">
-								<div>
-									<h2>装饰成品 · 13 个场景</h2>
-									<p>每个 Decoration 都落在具体标题 / 分隔 / 扫描 / 加载场景中，按面板比例构图</p>
-								</div>
-								<span className="showcase-section-count">13 个场景</span>
-							</header>
-							<DecorationExampleList tick={tick} />
-						</section>
-					) : null}
-
-					{filter === "all" || filter === "widget" ? (
-						<section className="showcase-section">
-							<header className="showcase-section-head">
-								<div>
-									<h2>数据与容器成品 · 21 个场景</h2>
-									<p>折线图 3 种 / 柱状图 3 种，翻牌、轮播弹窗、水位、飞线、滚动表等均按面板内容构图</p>
-								</div>
-								<span className="showcase-section-count">21 个场景</span>
-							</header>
-							<WidgetExampleList tick={tick} palette={palette} />
-						</section>
-					) : null}
-
-					{filter === "all" || filter === "text" ? (
-						<section className="showcase-section">
-							<header className="showcase-section-head">
-								<div>
-									<h2>文字专题 · 8 个场景</h2>
-									<p>市民诉求、案件、隐患、招商、经济、民生、网格、应急等指标概览场景，按大屏面板字号层级排版</p>
-								</div>
-								<span className="showcase-section-count">8 个场景</span>
-							</header>
-							<TextExampleList tick={tick} palette={palette} />
-						</section>
-					) : null}
+					))}
 				</div>
 			</div>
 		</PageFrame>

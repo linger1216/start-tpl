@@ -17,7 +17,7 @@ import {
 } from "#/components/ui/datav";
 import { useThemePalette } from "#/lib/theme-palette";
 import { cn } from "#/lib/utils";
-import { ShowcaseButton, ShowcaseCard } from "./card";
+import { ShowcaseButton, ShowcaseCard, type ShowcaseGroup } from "./card";
 import {
 	ConfigSelect,
 	ConfigSlider,
@@ -150,15 +150,20 @@ const DECORATION_SCENARIOS: DecorationScenarioDef[] = [
 	},
 ];
 
-export function DecorationExampleList({ tick }: { tick: number }) {
-	return (
-		<div className="showcase-grid">
-			<DecorationConfigurator tick={tick} />
-			{DECORATION_SCENARIOS.map((scenario) => (
-				<DecorationScenario key={scenario.name} scenario={scenario} tick={tick} />
-			))}
-		</div>
-	);
+export function DecorationExampleGroups({ tick }: { tick: number }): ShowcaseGroup[] {
+	return [
+		{
+			key: "decoration",
+			component: "Decoration",
+			note: "Decoration1–12 · 装饰配置器与全部装饰组件示例",
+			cards: [
+				<DecorationConfigurator key="decoration-config" tick={tick} />,
+				...DECORATION_SCENARIOS.map((scenario) => (
+					<DecorationScenario key={scenario.component} scenario={scenario} tick={tick} />
+				)),
+			],
+		},
+	];
 }
 
 function DecorationConfigurator({ tick }: { tick: number }) {
@@ -231,12 +236,14 @@ const REVERSE_KINDS = new Set<DecorationKind>(["arrows", "divider", "flyTitle"])
 const DURATION_KINDS = new Set<DecorationKind>(["arrows", "divider", "headline", "scanner"]);
 const TITLE_TEXTS = ["重点指标", "运行态势", "网格治理"];
 
-function DecorationHead({ title, subtitle }: { title: string; subtitle: string }) {
+function DecorationHead({ title, subtitle, component }: { title: string; subtitle: string; component: string }) {
 	return (
 		<div className="decoration-scene-head">
 			<div className="decoration-scene-title">
 				<strong>{title}</strong>
-				<small>{subtitle}</small>
+				<small>
+					{component} · {subtitle}
+				</small>
 			</div>
 		</div>
 	);
@@ -311,7 +318,7 @@ function DecorationDemo({
 		const rate = 1284 + tick * 13 + clicks * 17;
 		return (
 			<div className="decoration-scene">
-				<DecorationHead title="实时数据接入" subtitle="DATA ACCESS STREAM" />
+				<DecorationHead component={scenario.component} title="实时数据接入" subtitle="DATA ACCESS STREAM" />
 				<div className="decoration-stream-canvas">
 					<Decoration color={colors} dur={duration} />
 				</div>
@@ -348,7 +355,7 @@ function DecorationDemo({
 		];
 		return (
 			<div className="decoration-scene">
-				<DecorationHead title="双向标题分隔" subtitle="SECTION TITLE" />
+				<DecorationHead component={scenario.component} title="双向标题分隔" subtitle="SECTION TITLE" />
 				<div className="decoration-arrows-head">
 					<div className={cn("decoration-arrow-side", reversed && "is-mirror")}>
 						<Decoration color={colors} dur={duration} />
@@ -391,7 +398,7 @@ function DecorationDemo({
 		const max = Math.max(...rows.map((row) => row.value));
 		return (
 			<div className="decoration-scene">
-				<DecorationHead title={titleText} subtitle="EVENT CATEGORY · 今日" />
+				<DecorationHead component={scenario.component} title={titleText} subtitle="EVENT CATEGORY · 今日" />
 				<div className="decoration-pattern-strip">
 					<Decoration color={colors} dur={duration} />
 				</div>
@@ -423,7 +430,7 @@ function DecorationDemo({
 		];
 		return (
 			<div className="decoration-scene">
-				<DecorationHead title="工单流转对比" subtitle="WORK ORDER FLOW" />
+				<DecorationHead component={scenario.component} title="工单流转对比" subtitle="WORK ORDER FLOW" />
 				<div className={cn("decoration-divider-layout", reversed ? "is-horizontal" : "is-vertical")}>
 					<div className="decoration-divider-stat">
 						<span>{items[0].label}</span>
@@ -449,7 +456,7 @@ function DecorationDemo({
 	if (kind === "headline") {
 		return (
 			<div className="decoration-scene">
-				<DecorationHead title="大屏主标题双线" subtitle="MAIN HEADLINE" />
+				<DecorationHead component={scenario.component} title="大屏主标题双线" subtitle="MAIN HEADLINE" />
 				<div className="decoration-headline-hero">
 					<Decoration color={colors} dur={duration} />
 					<div className="decoration-headline-copy">
@@ -482,7 +489,7 @@ function DecorationDemo({
 		const db = 42 + (tick % 12) + clicks;
 		return (
 			<div className="decoration-scene">
-				<DecorationHead title="重点区域噪声监测" subtitle="NOISE WAVE" />
+				<DecorationHead component={scenario.component} title="重点区域噪声监测" subtitle="NOISE WAVE" />
 				<div className="decoration-wave-canvas">
 					<Decoration color={colors} dur={duration} />
 				</div>
@@ -504,7 +511,7 @@ function DecorationDemo({
 		const percent = loadingComplete ? 100 : 32 + (tick % 5) * 9;
 		return (
 			<div className="decoration-scene">
-				<DecorationHead title="数据同步" subtitle="DATA SYNC" />
+				<DecorationHead component={scenario.component} title="数据同步" subtitle="DATA SYNC" />
 				<div className="decoration-loading-main">
 					<Decoration color={colors} dur={duration}>
 						<span className="decoration-loading-text">
@@ -536,7 +543,7 @@ function DecorationDemo({
 	if (kind === "flyTitle") {
 		return (
 			<div className="decoration-scene">
-				<DecorationHead title="标题飞翼" subtitle="TITLE WINGS" />
+				<DecorationHead component={scenario.component} title="标题飞翼" subtitle="TITLE WINGS" />
 				<div className="decoration-wings-head">
 					<div className="decoration-wing-side">
 						<Decoration color={colors} dur={duration} reverse={reversed} />
@@ -574,7 +581,7 @@ function DecorationDemo({
 		const targets = 24 + clicks * 2 + (tick % 3);
 		return (
 			<div className="decoration-scene">
-				<DecorationHead title="重点点位扫描" subtitle="RADAR SCAN" />
+				<DecorationHead component={scenario.component} title="重点点位扫描" subtitle="RADAR SCAN" />
 				<div className="decoration-radar-wrap">
 					<Decoration color={colors} dur={duration}>
 						<span className="decoration-radar-label">
@@ -615,7 +622,7 @@ function DecorationDemo({
 		];
 		return (
 			<div className="decoration-scene">
-				<DecorationHead title="标题双线" subtitle="TITLE LINES" />
+				<DecorationHead component={scenario.component} title="标题双线" subtitle="TITLE LINES" />
 				<div className="decoration-double-head">
 					<div className="decoration-line-strip">
 						<Decoration color={colors} dur={duration} />
@@ -649,7 +656,7 @@ function DecorationDemo({
 		const max = Math.max(...rows.map((row) => row.value));
 		return (
 			<div className="decoration-scene">
-				<DecorationHead title="六边形标题框" subtitle="HEX TITLE" />
+				<DecorationHead component={scenario.component} title="六边形标题框" subtitle="HEX TITLE" />
 				<div className="decoration-hex-head">
 					<Decoration color={colors} dur={duration}>
 						<span className="decoration-content-text">{titleText}</span>
@@ -679,7 +686,7 @@ function DecorationDemo({
 	const percent = 92 + (clicks % 6);
 	return (
 		<div className="decoration-scene">
-			<DecorationHead title="网格巡检扫描" subtitle="GRID INSPECTION" />
+			<DecorationHead component={scenario.component} title="网格巡检扫描" subtitle="GRID INSPECTION" />
 			<div className="decoration-ring-wrap">
 				<div className="decoration-ring-box">
 					<Decoration color={colors} dur={duration}>

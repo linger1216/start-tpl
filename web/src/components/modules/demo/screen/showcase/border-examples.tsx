@@ -34,7 +34,7 @@ import {
 } from "#/components/ui/datav";
 import { useThemePalette, withAlpha } from "#/lib/theme-palette";
 import { cn } from "#/lib/utils";
-import { ShowcaseButton, ShowcaseCard } from "./card";
+import { ShowcaseButton, ShowcaseCard, type ShowcaseGroup } from "./card";
 import { ConfigSelect, ConfigThemePicker, resolveThemeColors, ShowcaseConfigPanel, type ThemePreset } from "./config";
 
 type BorderKind =
@@ -675,14 +675,17 @@ function scenarioContent(kind: BorderKind, tick: number, clicks: number) {
 	);
 }
 
-export function BorderExampleList({ tick }: { tick: number }) {
-	return (
-		<div className="showcase-grid">
-			{BORDER_SCENARIOS.map((scenario) => (
+export function BorderExampleGroups({ tick }: { tick: number }): ShowcaseGroup[] {
+	return [
+		{
+			key: "borderbox",
+			component: "BorderBox",
+			note: "BorderBox1–13 · 边框组件与专属内容组合，按编号依次排列",
+			cards: BORDER_SCENARIOS.map((scenario) => (
 				<BorderScenario key={scenario.component} scenario={scenario} tick={tick} />
-			))}
-		</div>
-	);
+			)),
+		},
+	];
 }
 
 function BorderScenario({ scenario, tick }: { scenario: BorderScenarioDef; tick: number }) {
@@ -747,7 +750,9 @@ function BorderScenario({ scenario, tick }: { scenario: BorderScenarioDef; tick:
 			>
 				<div className={cn("scenario-content", `is-${activeBorder.name.toLowerCase()}`)}>
 					{activeBorder.name === "BorderBox11" ? (
-						<div className="scenario-panel-subtitle">{scenario.subtitle}</div>
+						<div className="scenario-panel-subtitle">
+							{scenario.subtitle} · {activeBorder.name}
+						</div>
 					) : (
 						<header className="scenario-panel-head">
 							<span className="scenario-panel-icon">
@@ -755,7 +760,9 @@ function BorderScenario({ scenario, tick }: { scenario: BorderScenarioDef; tick:
 							</span>
 							<div className="scenario-panel-title">
 								<strong>{scenario.title}</strong>
-								<small>{scenario.subtitle}</small>
+								<small>
+									{scenario.subtitle} · {activeBorder.name}
+								</small>
 							</div>
 						</header>
 					)}

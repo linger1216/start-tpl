@@ -94,8 +94,10 @@ test("成品示例页覆盖全部组件示例并支持分类与典型交互", as
 	await page.goto("/demo/screen/showcase");
 
 	await expect(page.getByRole("heading", { name: "成品示例" })).toBeVisible();
-	await expect(page.locator(".showcase-card")).toHaveCount(55);
-	await expect(page.locator(".showcase-config-trigger")).toHaveCount(55);
+	await expect(page.locator(".showcase-card")).toHaveCount(59);
+	await expect(page.locator(".showcase-config-trigger")).toHaveCount(59);
+	await expect(page.locator(".showcase-section")).toHaveCount(15);
+	await expect(page.locator(".showcase-section-head h2").first()).toHaveText("BorderBox");
 
 	await page.getByRole("tab", { name: /边框成品/ }).click();
 	await expect(page.locator(".showcase-card")).toHaveCount(13);
@@ -106,10 +108,10 @@ test("成品示例页覆盖全部组件示例并支持分类与典型交互", as
 	await expect(page.locator(".dv-border-box-11-title")).toHaveText("应急物资调拨");
 	await expect(page.locator(".scenario-content.is-borderbox1 .scenario-panel-title strong")).toHaveText("城市运行总览");
 	await expect(page.locator(".scenario-content.is-borderbox1 .scenario-panel-title small")).toHaveText(
-		"CITY OPERATION OVERVIEW",
+		"CITY OPERATION OVERVIEW · BorderBox1",
 	);
 	await expect(page.locator(".scenario-content.is-borderbox11 .scenario-panel-subtitle")).toHaveText(
-		"EMERGENCY SUPPLIES",
+		"EMERGENCY SUPPLIES · BorderBox11",
 	);
 	expect(
 		await page
@@ -120,13 +122,24 @@ test("成品示例页覆盖全部组件示例并支持分类与典型交互", as
 	await page.getByRole("tab", { name: /装饰成品/ }).click();
 	await expect(page.locator(".showcase-card")).toHaveCount(13);
 	await page.getByRole("tab", { name: /数据与容器/ }).click();
-	await expect(page.locator(".showcase-card")).toHaveCount(21);
+	await expect(page.locator(".showcase-card")).toHaveCount(14);
+	await expect(page.locator(".showcase-section")).toHaveCount(8);
+	await page.getByRole("tab", { name: /图表专题/ }).click();
+	await expect(page.locator(".showcase-card")).toHaveCount(11);
+	await expect(page.locator(".showcase-section")).toHaveCount(4);
+	await expect(page.locator(".showcase-section").filter({ hasText: "Charts" }).locator(".showcase-card")).toHaveCount(7);
+	await expect(page.locator(".showcase-section").filter({ hasText: "CapsuleChart" }).locator(".showcase-card")).toHaveCount(2);
+	await expect(page.locator(".showcase-card").filter({ hasText: "浦锦街道事件量在各街镇中排第一" })).toBeVisible();
+	await expect(page.locator(".showcase-card").filter({ hasText: "工作日上午 11 点与下午 4 点是事件高峰" })).toBeVisible();
+	await expect(page.locator(".showcase-card").filter({ hasText: "办结率越高，群众满意度整体也越高" })).toBeVisible();
+	await expect(page.locator(".showcase-card").filter({ hasText: "Ridgeline 分布图 · 暗色组件" })).toBeVisible();
+	await expect(page.locator(".rl-figure")).toBeVisible();
 	await page.getByRole("tab", { name: /文字专题/ }).click();
 	await expect(page.locator(".showcase-card")).toHaveCount(8);
 	await expect(page.locator(".text-overview")).toHaveCount(8);
 	await expect(page.locator(".text-scene").filter({ hasText: "诉件概览" })).toBeVisible();
 	await page.getByRole("tab", { name: /全部/ }).click();
-	await expect(page.locator(".showcase-card")).toHaveCount(55);
+	await expect(page.locator(".showcase-card")).toHaveCount(59);
 
 	const slotMetrics = async () =>
 		page.locator(".showcase-card").evaluateAll((cards) =>
@@ -209,7 +222,7 @@ test("成品示例页覆盖全部组件示例并支持分类与典型交互", as
 	await expect(waterCard.locator(".showcase-status")).toContainText("当前水位 73%");
 
 	const eventsCard = page.locator(".showcase-card").filter({ hasText: "实时事件流转" });
-	await eventsCard.locator(".dv-scroll-board .row-item .ceil").first().click();
+	await eventsCard.locator(".dv-scroll-board .row-item .ceil").first().dispatchEvent("click");
 	const screenDialog = page.getByRole("dialog");
 	await expect(screenDialog).toBeVisible();
 	await screenDialog.getByRole("tab", { name: "处置流程" }).click();

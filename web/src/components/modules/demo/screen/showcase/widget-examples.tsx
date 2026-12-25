@@ -2,8 +2,6 @@ import { type CSSProperties, useEffect, useMemo, useState } from "react";
 
 import {
 	ActiveRingChart,
-	CapsuleChart,
-	Charts,
 	ConicalColumnChart,
 	DigitalFlop,
 	FlylineChart,
@@ -16,278 +14,75 @@ import {
 	WaterLevelPond,
 } from "#/components/ui/datav";
 import { type ThemePalette, withAlpha } from "#/lib/theme-palette";
-import { ShowcaseButton, ShowcaseCard, ShowcaseScene } from "./card";
+import { ShowcaseButton, ShowcaseCard, type ShowcaseGroup, ShowcaseScene } from "./card";
 import { ConfigColorPicker, ConfigSelect, ConfigSlider, ConfigSwitch, ConfigText, ShowcaseConfigPanel } from "./config";
 import { ScreenDialog, type ScreenDialogEvent, type ScreenDialogVariant } from "./screen-dialog";
 
-export function WidgetExampleList({ tick, palette }: { tick: number; palette: ThemePalette }) {
-	return (
-		<div className="showcase-grid">
-			<ChartExample variant="basic" tick={tick} palette={palette} />
-			<ChartExample variant="area" tick={tick} palette={palette} />
-			<ChartExample variant="multi" tick={tick} palette={palette} />
-			<BarChartExample variant="single" tick={tick} palette={palette} />
-			<BarChartExample variant="grouped" tick={tick} palette={palette} />
-			<BarChartExample variant="stacked" tick={tick} palette={palette} />
-			<DigitalFlopExample tick={tick} palette={palette} />
-			<DigitalFlopKpiExample tick={tick} palette={palette} />
-			<ActiveRingExample tick={tick} palette={palette} />
-			<CapsuleExample palette={palette} />
-			<WaterLevelExample mode="rect" palette={palette} />
-			<WaterLevelExample mode="round" palette={palette} />
-			<PercentPondExample palette={palette} />
-			<FlylineExample palette={palette} />
-			<FlylineEnhancedExample palette={palette} />
-			<ConicalColumnExample palette={palette} />
-			<ScrollBoardExample variant="events" tick={tick} palette={palette} />
-			<ScrollBoardExample variant="alerts" tick={tick} palette={palette} />
-			<ScrollRankingExample tick={tick} />
-			<LoadingExample tick={tick} palette={palette} />
-			<FullScreenExample palette={palette} />
-		</div>
-	);
-}
-
-type ChartVariant = "basic" | "area" | "multi";
-
-const CHART_VARIANTS: Record<ChartVariant, { title: string; legend: string }> = {
-	basic: { title: "折线图 · 单线趋势", legend: "事件上报" },
-	area: { title: "折线图 · 面积渐变", legend: "办结量" },
-	multi: { title: "折线图 · 多线对比", legend: "上报 / 办结" },
-};
-
-function buildChartAxes(palette: ThemePalette, axisColor: string, options: { xName: string; labels: string[] }) {
-	return {
-		xAxis: {
-			name: options.xName,
-			nameGap: 6,
-			nameTextStyle: { fill: palette.text, fontSize: 9 },
-			data: options.labels,
-			axisLine: { style: { stroke: axisColor } },
-			axisLabel: { style: { fill: palette.text, fontSize: 10 } },
-			axisTick: { show: false },
-			splitLine: { show: false },
+export function WidgetExampleGroups({ tick, palette }: { tick: number; palette: ThemePalette }): ShowcaseGroup[] {
+	return [
+		{
+			key: "digital-flop",
+			component: "DigitalFlop",
+			note: "数字翻牌 · 大屏累计上报 / KPI 指标卡",
+			cards: [
+				<DigitalFlopExample key="digital-flop-total" tick={tick} palette={palette} />,
+				<DigitalFlopKpiExample key="digital-flop-kpi" tick={tick} palette={palette} />,
+			],
 		},
-		yAxis: {
-			name: "单位：件",
-			nameGap: 10,
-			nameTextStyle: { fill: palette.text, fontSize: 9 },
-			data: "value",
-			axisLine: { show: false },
-			axisTick: { show: false },
-			axisLabel: { formatter: "{value}", style: { fill: palette.text, fontSize: 10 } },
-			splitLine: { show: true, style: { stroke: withAlpha(axisColor, 0.18) } },
+		{
+			key: "active-ring",
+			component: "ActiveRingChart",
+			note: "轮播环形图 · 分类占比与图例联动",
+			cards: [<ActiveRingExample key="active-ring" tick={tick} palette={palette} />],
 		},
-	};
-}
-
-function ChartExample({ variant, tick, palette }: { variant: ChartVariant; tick: number; palette: ThemePalette }) {
-	const meta = CHART_VARIANTS[variant];
-	const [period, setPeriod] = useState<"24h" | "7d">("24h");
-	const [smooth, setSmooth] = useState(true);
-	const [lineWidth, setLineWidth] = useState(2);
-	const [lineColor, setLineColor] = useState(variant === "area" ? palette.teal : palette.sky);
-	const option = useMemo(() => {
-		const labels =
-			period === "24h"
-				? ["08:00", "10:00", "12:00", "14:00", "16:00", "18:00", "20:00"]
-				: ["周一", "周二", "周三", "周四", "周五", "周六", "周日"];
-		const primaryBase = period === "24h" ? [86, 128, 156, 142, 178, 154, 118] : [120, 180, 150, 220, 260, 210, 300];
-		const primary = primaryBase.map((value, index) => value + ((tick + index) % 5) * 3);
-		const secondaryBase = period === "24h" ? [76, 112, 144, 136, 160, 140, 108] : [104, 156, 132, 198, 232, 186, 264];
-		const secondary = secondaryBase.map((value, index) => value + ((tick + index + 2) % 4) * 2);
-		const axisColor = variant === "multi" ? palette.sky : lineColor;
-		const commonAxis = buildChartAxes(palette, axisColor, {
-			xName: period === "24h" ? "时段" : "星期",
-			labels,
-		});
-		if (variant === "multi") {
-			return {
-				...commonAxis,
-				color: [palette.sky, palette.teal],
-				legend: {
-					show: true,
-					data: ["事件上报（件）", "事件办结（件）"],
-					textStyle: { fill: palette.text, fontSize: 10 },
-				},
-				series: [
-					{
-						name: "事件上报（件）",
-						type: "line",
-						data: primary,
-						smooth,
-						lineStyle: { lineWidth },
-						linePoint: { show: false },
-					},
-					{
-						name: "事件办结（件）",
-						type: "line",
-						data: secondary,
-						smooth,
-						lineStyle: { lineWidth },
-						linePoint: { show: false },
-					},
-				],
-			};
-		}
-		const series = {
-			name: variant === "area" ? "办结量" : "事件上报",
-			type: "line",
-			data: primary,
-			smooth,
-			lineStyle: { lineWidth },
-			linePoint: variant === "area" ? { show: false } : { show: true, radius: 2, style: { fill: lineColor } },
-			lineArea:
-				variant === "area"
-					? {
-							show: true,
-							gradient: [withAlpha(lineColor, 0.36), withAlpha(lineColor, 0.02)],
-							style: { opacity: 0.75 },
-						}
-					: { show: false },
-		};
-		return {
-			...commonAxis,
-			color: [lineColor],
-			legend: { show: false },
-			series: [series],
-		};
-	}, [period, tick, palette, smooth, lineWidth, lineColor, variant]);
-	return (
-		<ShowcaseCard
-			status={
-				<>
-					<i className="scenario-dot is-ok is-pulse" />
-					周期：{period === "24h" ? "24 小时" : "近 7 天"} · 指标：{meta.legend} · T+{tick}
-				</>
-			}
-			actions={
-				<ShowcaseButton onClick={() => setPeriod((value) => (value === "24h" ? "7d" : "24h"))}>切换周期</ShowcaseButton>
-			}
-			config={
-				<ShowcaseConfigPanel
-					title="折线图参数"
-					description="调整曲线、线宽与主色"
-					onReset={() => {
-						setSmooth(true);
-						setLineWidth(2);
-						setLineColor(variant === "area" ? palette.teal : palette.sky);
-					}}
-				>
-					<ConfigColorPicker label="主线颜色" value={lineColor} onChange={setLineColor} />
-					<ConfigSlider label="线宽" value={lineWidth} min={1} max={5} step={1} onChange={setLineWidth} />
-					<ConfigSwitch label="平滑曲线" checked={smooth} onChange={setSmooth} />
-				</ShowcaseConfigPanel>
-			}
-		>
-			<ShowcaseScene
-				title={`${period === "24h" ? "24 小时" : "近 7 天"} · ${
-					variant === "basic" ? "单线" : variant === "area" ? "面积渐变" : "多线对比"
-				}`}
-				eyebrow="LINE TREND"
-			>
-				<Charts option={option} />
-			</ShowcaseScene>
-		</ShowcaseCard>
-	);
-}
-
-type BarChartVariant = "single" | "grouped" | "stacked";
-
-const BAR_CHART_META: Record<BarChartVariant, { sceneTitle: string; defaultBarWidth: number }> = {
-	single: { sceneTitle: "街镇事件处置量 · 单柱", defaultBarWidth: 18 },
-	grouped: { sceneTitle: "街镇处置量 · 分组对比", defaultBarWidth: 8 },
-	stacked: { sceneTitle: "事件类型构成 · 堆叠柱", defaultBarWidth: 12 },
-};
-
-function BarChartExample({
-	variant,
-	tick,
-	palette,
-}: {
-	variant: BarChartVariant;
-	tick: number;
-	palette: ThemePalette;
-}) {
-	const meta = BAR_CHART_META[variant];
-	const [period, setPeriod] = useState(0);
-	const [primary, setPrimary] = useState(palette.sky);
-	const [barWidth, setBarWidth] = useState(meta.defaultBarWidth);
-	const option = useMemo(() => {
-		const labels = ["浦锦", "七宝", "莘庄", "梅陇", "浦江", "虹桥"];
-		const adjust = (values: number[]) => values.map((value, index) => value + ((tick + index) % 4) * 4);
-		const current = adjust(period === 0 ? [860, 720, 680, 610, 540, 480] : [910, 760, 700, 650, 580, 510]);
-		const previous = adjust([790, 680, 630, 590, 500, 450]);
-		const common = {
-			color: [primary, palette.teal, palette.amber],
-			...buildChartAxes(palette, primary, { xName: "街镇", labels }),
-		};
-		if (variant === "grouped") {
-			return {
-				...common,
-				legend: {
-					show: true,
-					data: ["本期", "上期"],
-					textStyle: { fill: palette.text, fontSize: 10 },
-				},
-				series: [
-					{ name: "本期", type: "bar", data: current, barWidth, barGap: 4 },
-					{ name: "上期", type: "bar", data: previous, barWidth, barGap: 4 },
-				],
-			};
-		}
-		if (variant === "stacked") {
-			const env = adjust([300, 260, 250, 230, 210, 190]);
-			const order = adjust([260, 220, 210, 190, 170, 160]);
-			const facility = adjust([200, 180, 160, 150, 130, 120]);
-			return {
-				...common,
-				legend: {
-					show: true,
-					data: ["环境卫生", "市容秩序", "设施养护"],
-					textStyle: { fill: palette.text, fontSize: 10 },
-				},
-				series: [
-					{ name: "环境卫生", type: "bar", data: env, stack: "total", barWidth, barGap: 4 },
-					{ name: "市容秩序", type: "bar", data: order, stack: "total", barWidth, barGap: 4 },
-					{ name: "设施养护", type: "bar", data: facility, stack: "total", barWidth, barGap: 4 },
-				],
-			};
-		}
-		return {
-			...common,
-			legend: { show: false },
-			series: [{ name: "事件处置量", type: "bar", data: current, barWidth, barGap: 4 }],
-		};
-	}, [variant, period, tick, palette, primary, barWidth]);
-	return (
-		<ShowcaseCard
-			status={
-				<>
-					<i className="scenario-dot is-ok is-pulse" />
-					周期：{period === 0 ? "本期" : "上期"} · 柱宽 {barWidth}px · T+{tick}
-				</>
-			}
-			actions={<ShowcaseButton onClick={() => setPeriod((value) => (value === 0 ? 1 : 0))}>切换周期</ShowcaseButton>}
-			config={
-				<ShowcaseConfigPanel
-					title="柱状图参数"
-					description="调整主色与柱体宽度"
-					onReset={() => {
-						setPrimary(palette.sky);
-						setBarWidth(meta.defaultBarWidth);
-					}}
-				>
-					<ConfigColorPicker label="主色" value={primary} onChange={setPrimary} />
-					<ConfigSlider label="柱体宽度" value={barWidth} min={6} max={22} step={2} unit="px" onChange={setBarWidth} />
-				</ShowcaseConfigPanel>
-			}
-		>
-			<ShowcaseScene title={meta.sceneTitle} eyebrow="BAR CHART">
-				<Charts option={option} />
-			</ShowcaseScene>
-		</ShowcaseCard>
-	);
+		{
+			key: "pond",
+			component: "WaterLevelPond / PercentPond",
+			note: "水位与进度池 · 相似容器组件合并展示",
+			cards: [
+				<WaterLevelExample key="water-level-rect" mode="rect" palette={palette} />,
+				<WaterLevelExample key="water-level-round" mode="round" palette={palette} />,
+				<PercentPondExample key="percent-pond" palette={palette} />,
+			],
+		},
+		{
+			key: "flyline",
+			component: "FlylineChart / FlylineChartEnhanced",
+			note: "飞线图 · 中心飞线 / 多点网络合并展示",
+			cards: [
+				<FlylineExample key="flyline" palette={palette} />,
+				<FlylineEnhancedExample key="flyline-enhanced" palette={palette} />,
+			],
+		},
+		{
+			key: "conical",
+			component: "ConicalColumnChart",
+			note: "锥形柱图 · 可调顶部平滑度",
+			cards: [<ConicalColumnExample key="conical" palette={palette} />],
+		},
+		{
+			key: "scroll",
+			component: "ScrollBoard / ScrollRankingBoard",
+			note: "滚动列表 · 轮播表格与轮播排行合并展示",
+			cards: [
+				<ScrollBoardExample key="scroll-events" variant="events" tick={tick} palette={palette} />,
+				<ScrollBoardExample key="scroll-alerts" variant="alerts" tick={tick} palette={palette} />,
+				<ScrollRankingExample key="scroll-ranking" tick={tick} />,
+			],
+		},
+		{
+			key: "loading",
+			component: "Loading",
+			note: "加载状态 · 同步进度与完成态",
+			cards: [<LoadingExample key="loading" tick={tick} palette={palette} />],
+		},
+		{
+			key: "fullscreen",
+			component: "FullScreenContainer",
+			note: "全屏容器 · 全屏投放预览",
+			cards: [<FullScreenExample key="fullscreen" palette={palette} />],
+		},
+	];
 }
 
 function DigitalFlopExample({ tick, palette }: { tick: number; palette: ThemePalette }) {
@@ -533,71 +328,6 @@ function ActiveRingExample({ tick, palette }: { tick: number; palette: ThemePale
 	);
 }
 
-const CAPSULE_SETS = [
-	[
-		{ name: "浦锦", value: 86 },
-		{ name: "七宝", value: 72 },
-		{ name: "莘庄", value: 64 },
-		{ name: "梅陇", value: 58 },
-	],
-	[
-		{ name: "城管", value: 94 },
-		{ name: "环卫", value: 78 },
-		{ name: "房管", value: 66 },
-		{ name: "水务", value: 52 },
-	],
-];
-
-function CapsuleExample({ palette }: { palette: ThemePalette }) {
-	const [setIndex, setSetIndex] = useState(0);
-	const [showValue, setShowValue] = useState(true);
-	const [unit, setUnit] = useState("件");
-	const [primaryColor, setPrimaryColor] = useState(palette.sky);
-	const config = useMemo(
-		() => ({
-			data: CAPSULE_SETS[setIndex],
-			colors: [primaryColor, palette.teal, palette.amber, palette.violet],
-			unit,
-			showValue,
-		}),
-		[setIndex, showValue, palette, unit, primaryColor],
-	);
-	return (
-		<ShowcaseCard
-			status={
-				<>
-					<i className="scenario-dot is-ok" />
-					当前口径：{setIndex === 0 ? "街镇" : "部门"} · 数值{showValue ? "显示" : "隐藏"}
-				</>
-			}
-			actions={
-				<ShowcaseButton onClick={() => setSetIndex((value) => (value + 1) % CAPSULE_SETS.length)}>
-					切换数据
-				</ShowcaseButton>
-			}
-			config={
-				<ShowcaseConfigPanel
-					title="胶囊柱图参数"
-					description="调整主色、单位与数值显示"
-					onReset={() => {
-						setPrimaryColor(palette.sky);
-						setUnit("件");
-						setShowValue(true);
-					}}
-				>
-					<ConfigColorPicker label="主色" value={primaryColor} onChange={setPrimaryColor} />
-					<ConfigText label="单位文字" value={unit} onChange={setUnit} placeholder="件" />
-					<ConfigSwitch label="显示数值" checked={showValue} onChange={setShowValue} />
-				</ShowcaseConfigPanel>
-			}
-		>
-			<ShowcaseScene title="街镇事件处置排行" eyebrow="CAPSULE RANKING">
-				<CapsuleChart config={config} />
-			</ShowcaseScene>
-		</ShowcaseCard>
-	);
-}
-
 function WaterLevelExample({ mode, palette }: { mode: "rect" | "round"; palette: ThemePalette }) {
 	const isRound = mode === "round";
 	const [level, setLevel] = useState(isRound ? 62 : 68);
@@ -672,7 +402,10 @@ function WaterLevelExample({ mode, palette }: { mode: "rect" | "round"; palette:
 				</ShowcaseConfigPanel>
 			}
 		>
-			<ShowcaseScene title={isRound ? "蓄水池液位" : "水库水位监测"} eyebrow={isRound ? "LIQUID GAUGE" : "WATER LEVEL"}>
+			<ShowcaseScene
+				title={isRound ? "蓄水池液位" : "水库水位监测"}
+				eyebrow={isRound ? "LIQUID GAUGE · WATERLEVELPOND" : "WATER LEVEL · WATERLEVELPOND"}
+			>
 				{isRound ? (
 					<div className="widget-water-round-layout">
 						<div className="widget-water-round-tank">
@@ -754,7 +487,7 @@ function PercentPondExample({ palette }: { palette: ThemePalette }) {
 				</ShowcaseConfigPanel>
 			}
 		>
-			<ShowcaseScene title="年度目标完成度" eyebrow="TARGET PERCENT">
+			<ShowcaseScene title="年度目标完成度" eyebrow="TARGET PERCENT · PERCENTPOND">
 				<div className="widget-percent-layout">
 					<div className="widget-percent-chart">
 						<PercentPond config={config} />
@@ -858,7 +591,7 @@ function FlylineExample({ palette }: { palette: ThemePalette }) {
 				</ShowcaseConfigPanel>
 			}
 		>
-			<ShowcaseScene title="跨区物流线路" eyebrow="FLYLINE ROUTE">
+			<ShowcaseScene title="跨区物流线路" eyebrow="FLYLINE ROUTE · FLYLINE">
 				<FlylineChart key={`${routeIndex}-${replay}`} config={config} />
 			</ShowcaseScene>
 		</ShowcaseCard>
@@ -946,7 +679,7 @@ function FlylineEnhancedExample({ palette }: { palette: ThemePalette }) {
 				</ShowcaseConfigPanel>
 			}
 		>
-			<ShowcaseScene title="城市配送网络" eyebrow="ENHANCED FLYLINE">
+			<ShowcaseScene title="城市配送网络" eyebrow="ENHANCED FLYLINE · ENHANCED">
 				<FlylineChartEnhanced key={`${modeIndex}-${replay}`} config={config} />
 			</ShowcaseScene>
 		</ShowcaseCard>
@@ -1149,7 +882,7 @@ function ScrollBoardExample({
 				</ShowcaseConfigPanel>
 			}
 		>
-			<ShowcaseScene title={isAlerts ? "设备告警轮播" : "实时事件流转"} eyebrow="SCROLL BOARD">
+			<ShowcaseScene title={isAlerts ? "设备告警轮播" : "实时事件流转"} eyebrow="SCROLL BOARD · SCROLLBOARD">
 				<ScrollBoard config={config} onClick={handleRowClick} />
 			</ShowcaseScene>
 			{!isAlerts ? (
@@ -1235,7 +968,7 @@ function ScrollRankingExample({ tick }: { tick: number }) {
 				</ShowcaseConfigPanel>
 			}
 		>
-			<ShowcaseScene title="街镇处置量排名" eyebrow="SCROLL RANKING">
+			<ShowcaseScene title="街镇处置量排名" eyebrow="SCROLL RANKING · SCROLLRANKINGBOARD">
 				<ScrollRankingBoard config={config} />
 			</ShowcaseScene>
 		</ShowcaseCard>

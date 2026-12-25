@@ -4,6 +4,13 @@ import type { ButtonHTMLAttributes, CSSProperties, ReactNode } from "react";
 import { cn } from "#/lib/utils";
 import { ShowcaseConfigPopover } from "./config";
 
+export type ShowcaseGroup = {
+	key: string;
+	component: string;
+	note: string;
+	cards: ReactNode[];
+};
+
 function actionIcon(label: string) {
 	if (label.includes("全屏")) return label.includes("退出") ? Minimize2 : Maximize2;
 	if (label.includes("排水") || label.startsWith("-")) return Minus;
