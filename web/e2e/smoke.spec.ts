@@ -87,4 +87,9 @@ test("图表示例页可渲染并支持区间/悬停/锁定交互", async ({ pag
 
 	await page.getByRole("button", { name: /重播动画/ }).first().click();
 	await expect(page.locator(".lf-chart")).toHaveCount(6);
+
+	await expect(page.locator(".rl-figure")).toBeVisible();
+	await page.locator(".rl-plot").focus();
+	await page.keyboard.press("ArrowDown");
+	await expect(page.locator(".rl-tooltip")).toBeVisible();
 });

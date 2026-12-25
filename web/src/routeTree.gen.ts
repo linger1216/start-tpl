@@ -58,6 +58,9 @@ import { Route as mainBiReportsReportIdRouteImport } from './routes/(main)/bi/re
 import { Route as mainBiSheetsSheetIdRouteImport } from './routes/(main)/bi/sheets.$sheetId'
 import { Route as mainDataSystemSubjectsIndexRouteImport } from './routes/(main)/data-system/subjects.index'
 import { Route as mainDataSystemSubjectsIdRouteImport } from './routes/(main)/data-system/subjects.$id'
+import { Route as mainDemoScreen1920RouteImport } from './routes/(main)/demo/screen/1920'
+import { Route as mainDemoScreen3840RouteImport } from './routes/(main)/demo/screen/3840'
+import { Route as mainDemoScreenShowcaseRouteImport } from './routes/(main)/demo/screen/showcase'
 import { Route as mainTaskCloseTaskIdIndexRouteImport } from './routes/(main)/task-close/$taskId/index'
 
 const mainRouteRoute = mainRouteRouteImport.update({
@@ -308,6 +311,21 @@ const mainDataSystemSubjectsIdRoute =
     path: '/data-system/subjects/$id',
     getParentRoute: () => mainRouteRoute,
   } as any)
+const mainDemoScreen1920Route = mainDemoScreen1920RouteImport.update({
+  id: '/demo/screen/1920',
+  path: '/demo/screen/1920',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainDemoScreen3840Route = mainDemoScreen3840RouteImport.update({
+  id: '/demo/screen/3840',
+  path: '/demo/screen/3840',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainDemoScreenShowcaseRoute = mainDemoScreenShowcaseRouteImport.update({
+  id: '/demo/screen/showcase',
+  path: '/demo/screen/showcase',
+  getParentRoute: () => mainRouteRoute,
+} as any)
 const mainTaskCloseTaskIdIndexRoute =
   mainTaskCloseTaskIdIndexRouteImport.update({
     id: '/task-close/$taskId/',
@@ -363,6 +381,9 @@ export interface FileRoutesByFullPath {
   '/bi/reports/$reportId': typeof mainBiReportsReportIdRoute
   '/bi/sheets/$sheetId': typeof mainBiSheetsSheetIdRoute
   '/data-system/subjects/$id': typeof mainDataSystemSubjectsIdRoute
+  '/demo/screen/1920': typeof mainDemoScreen1920Route
+  '/demo/screen/3840': typeof mainDemoScreen3840Route
+  '/demo/screen/showcase': typeof mainDemoScreenShowcaseRoute
   '/data-system/subjects/': typeof mainDataSystemSubjectsIndexRoute
   '/task-close/$taskId/': typeof mainTaskCloseTaskIdIndexRoute
 }
@@ -414,6 +435,9 @@ export interface FileRoutesByTo {
   '/bi/reports/$reportId': typeof mainBiReportsReportIdRoute
   '/bi/sheets/$sheetId': typeof mainBiSheetsSheetIdRoute
   '/data-system/subjects/$id': typeof mainDataSystemSubjectsIdRoute
+  '/demo/screen/1920': typeof mainDemoScreen1920Route
+  '/demo/screen/3840': typeof mainDemoScreen3840Route
+  '/demo/screen/showcase': typeof mainDemoScreenShowcaseRoute
   '/data-system/subjects': typeof mainDataSystemSubjectsIndexRoute
   '/task-close/$taskId': typeof mainTaskCloseTaskIdIndexRoute
 }
@@ -467,6 +491,9 @@ export interface FileRoutesById {
   '/(main)/bi/reports/$reportId': typeof mainBiReportsReportIdRoute
   '/(main)/bi/sheets/$sheetId': typeof mainBiSheetsSheetIdRoute
   '/(main)/data-system/subjects/$id': typeof mainDataSystemSubjectsIdRoute
+  '/(main)/demo/screen/1920': typeof mainDemoScreen1920Route
+  '/(main)/demo/screen/3840': typeof mainDemoScreen3840Route
+  '/(main)/demo/screen/showcase': typeof mainDemoScreenShowcaseRoute
   '/(main)/data-system/subjects/': typeof mainDataSystemSubjectsIndexRoute
   '/(main)/task-close/$taskId/': typeof mainTaskCloseTaskIdIndexRoute
 }
@@ -520,6 +547,9 @@ export interface FileRouteTypes {
     | '/bi/reports/$reportId'
     | '/bi/sheets/$sheetId'
     | '/data-system/subjects/$id'
+    | '/demo/screen/1920'
+    | '/demo/screen/3840'
+    | '/demo/screen/showcase'
     | '/data-system/subjects/'
     | '/task-close/$taskId/'
   fileRoutesByTo: FileRoutesByTo
@@ -571,6 +601,9 @@ export interface FileRouteTypes {
     | '/bi/reports/$reportId'
     | '/bi/sheets/$sheetId'
     | '/data-system/subjects/$id'
+    | '/demo/screen/1920'
+    | '/demo/screen/3840'
+    | '/demo/screen/showcase'
     | '/data-system/subjects'
     | '/task-close/$taskId'
   id:
@@ -623,6 +656,9 @@ export interface FileRouteTypes {
     | '/(main)/bi/reports/$reportId'
     | '/(main)/bi/sheets/$sheetId'
     | '/(main)/data-system/subjects/$id'
+    | '/(main)/demo/screen/1920'
+    | '/(main)/demo/screen/3840'
+    | '/(main)/demo/screen/showcase'
     | '/(main)/data-system/subjects/'
     | '/(main)/task-close/$taskId/'
   fileRoutesById: FileRoutesById
@@ -979,6 +1015,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof mainDataSystemSubjectsIdRouteImport
       parentRoute: typeof mainRouteRoute
     }
+    '/(main)/demo/screen/1920': {
+      id: '/(main)/demo/screen/1920'
+      path: '/demo/screen/1920'
+      fullPath: '/demo/screen/1920'
+      preLoaderRoute: typeof mainDemoScreen1920RouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/demo/screen/3840': {
+      id: '/(main)/demo/screen/3840'
+      path: '/demo/screen/3840'
+      fullPath: '/demo/screen/3840'
+      preLoaderRoute: typeof mainDemoScreen3840RouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/demo/screen/showcase': {
+      id: '/(main)/demo/screen/showcase'
+      path: '/demo/screen/showcase'
+      fullPath: '/demo/screen/showcase'
+      preLoaderRoute: typeof mainDemoScreenShowcaseRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
     '/(main)/task-close/$taskId/': {
       id: '/(main)/task-close/$taskId/'
       path: '/task-close/$taskId'
@@ -1056,6 +1113,9 @@ interface mainRouteRouteChildren {
   mainSettingsIndexRoute: typeof mainSettingsIndexRoute
   mainTaskCloseIndexRoute: typeof mainTaskCloseIndexRoute
   mainDataSystemSubjectsIdRoute: typeof mainDataSystemSubjectsIdRoute
+  mainDemoScreen1920Route: typeof mainDemoScreen1920Route
+  mainDemoScreen3840Route: typeof mainDemoScreen3840Route
+  mainDemoScreenShowcaseRoute: typeof mainDemoScreenShowcaseRoute
   mainDataSystemSubjectsIndexRoute: typeof mainDataSystemSubjectsIndexRoute
   mainTaskCloseTaskIdIndexRoute: typeof mainTaskCloseTaskIdIndexRoute
 }
@@ -1103,6 +1163,9 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainSettingsIndexRoute: mainSettingsIndexRoute,
   mainTaskCloseIndexRoute: mainTaskCloseIndexRoute,
   mainDataSystemSubjectsIdRoute: mainDataSystemSubjectsIdRoute,
+  mainDemoScreen1920Route: mainDemoScreen1920Route,
+  mainDemoScreen3840Route: mainDemoScreen3840Route,
+  mainDemoScreenShowcaseRoute: mainDemoScreenShowcaseRoute,
   mainDataSystemSubjectsIndexRoute: mainDataSystemSubjectsIndexRoute,
   mainTaskCloseTaskIdIndexRoute: mainTaskCloseTaskIdIndexRoute,
 }

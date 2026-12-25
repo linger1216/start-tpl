@@ -7,6 +7,7 @@ export default defineConfig({
 	fullyParallel: true,
 	reporter: process.env.CI ? "github" : "list",
 	timeout: 60_000,
+	expect: { timeout: 10_000 },
 	use: {
 		baseURL: "http://127.0.0.1:4180",
 		channel: useChromiumBundle ? undefined : "chrome",

@@ -6,6 +6,7 @@ import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards
 import { Button } from "#/components/ui/button";
 import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs";
 import { CompositionChart, HeatChart, RankingChart, ScatterChart, TrendChart, WaterfallChart } from "./charts";
+import { RidgelineDarkCard } from "./ridgeline-card";
 import "./charts.css";
 import { buildChartsData, RANGE_OPTIONS, type RangeKey, type StreetCode } from "./data";
 
@@ -134,6 +135,9 @@ export function ChartsDemoPage() {
 				</div>
 				<div className="min-w-0 xl:col-span-12">
 					<WaterfallChart data={data} animationKey={animationKey} />
+				</div>
+				<div className="min-w-0 xl:col-span-12">
+					<RidgelineDarkCard />
 				</div>
 			</div>
 		</PageFrame>
