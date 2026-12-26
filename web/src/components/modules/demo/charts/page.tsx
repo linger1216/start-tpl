@@ -1,144 +1,127 @@
-import { Archive, BarChart3, CheckCircle2, Clock, RotateCcw } from "lucide-react";
-import { useMemo, useState } from "react";
+import { LayoutGrid, RotateCcw } from "lucide-react";
+import { type CSSProperties, useMemo, useState } from "react";
 import { PageFrame } from "#/components/layout/page-frame";
 import { PageHeader } from "#/components/layout/page-header";
-import { StatCards, type StatItem } from "#/components/modules/shared/stat-cards";
 import { Button } from "#/components/ui/button";
+import { Card } from "#/components/ui/card";
+import { EChartCanvas } from "#/components/ui/echart-canvas";
+import { useEChartPalette } from "#/components/ui/echart-palette";
 import { Tabs, TabsList, TabsTrigger } from "#/components/ui/tabs";
-import { CompositionChart, HeatChart, RankingChart, ScatterChart, TrendChart, WaterfallChart } from "./charts";
-import { RidgelineDarkCard } from "./ridgeline-card";
-import "./charts.css";
-import { buildChartsData, RANGE_OPTIONS, type RangeKey, type StreetCode } from "./data";
+import { Tag } from "#/components/ui/tag";
+import { cn } from "#/lib/utils";
+import { buildChartSpecs, type ChartCategory, type ChartSpec } from "./echarts-options";
+import "./echarts-gallery.css";
+import { RANGE_OPTIONS, type RangeKey } from "./data";
+
+type CategoryFilter = "all" | ChartCategory;
+
+const CATEGORY_OPTIONS: Array<{ key: CategoryFilter; label: string }> = [
+	{ key: "all", label: "全部" },
+	{ key: "trend", label: "趋势对比" },
+	{ key: "distribution", label: "分布占比" },
+	{ key: "relation", label: "关系层级" },
+	{ key: "timeline", label: "时间流程" },
+];
+
+const SPAN_CLASS: Record<ChartSpec["span"], string> = {
+	4: "lg:col-span-4",
+	6: "lg:col-span-6",
+	8: "lg:col-span-8",
+	12: "lg:col-span-12",
+};
 
 export function ChartsDemoPage() {
+	const [category, setCategory] = useState<CategoryFilter>("all");
 	const [range, setRange] = useState<RangeKey>("30d");
-	const [activeStreet, setActiveStreet] = useState<StreetCode | null>(null);
-	const [globalReplay, setGlobalReplay] = useState(0);
-	const data = useMemo(() => buildChartsData(range, activeStreet), [range, activeStreet]);
-	const animationKey = `${globalReplay}-${range}-${activeStreet ?? "all"}`;
-	const summary = data.summary;
-
-	const statItems: StatItem[] = [
-		{
-			key: "total",
-			label: "事件总量",
-			value: summary.total,
-			description: `${data.rangeLabel} · ${data.activeStreetName ?? "全部街镇"}`,
-			Icon: BarChart3,
-			tone: "bg-hue-blue-soft text-hue-blue-fg",
-			unit: "件",
-		},
-		{
-			key: "resolved",
-			label: "按期办结率",
-			value: summary.resolvedRate,
-			description: "已办结事件占全部上报事件",
-			Icon: CheckCircle2,
-			tone: "bg-hue-teal-soft text-hue-teal-fg",
-			unit: "%",
-		},
-		{
-			key: "hours",
-			label: "平均处置时长",
-			value: summary.avgHours,
-			description: "从受理到首次办结",
-			Icon: Clock,
-			tone: "bg-hue-amber-soft text-hue-amber-fg",
-			unit: "小时",
-		},
-		{
-			key: "closure",
-			label: "归档闭环率",
-			value: summary.closureRate,
-			description: "完成整改并复核归档",
-			Icon: Archive,
-			tone: "bg-hue-violet-soft text-hue-violet-fg",
-			unit: "%",
-		},
-	];
+	const [replay, setReplay] = useState(0);
+	const palette = useEChartPalette();
+	const specs = useMemo(() => buildChartSpecs(palette, range), [palette, range]);
+	const filtered = useMemo(
+		() => (category === "all" ? specs : specs.filter((spec) => spec.category === category)),
+		[category, specs],
+	);
+	const animationKey = `${range}-${replay}`;
 
 	return (
-		<PageFrame>
+		<PageFrame className="w-full max-w-[1500px]">
 			<PageHeader
 				title="图表"
-				description="Lieflat Charts 的 Lupi Basics 模板骨架，结合本地「公文 · 纸墨」设计 token 与模拟数据。全部图表支持悬停明细、点击锁定、区间切换与动画重播。"
+				description={`基于 Apache ECharts 6 的全类型图表示例:统一${palette.dark ? "夜墨" : "纸墨"}主题、悬停明细、图例切换与入场动画。`}
+				descriptionInline
 				actions={
-					<>
-						<Tabs
-							value={range}
-							onValueChange={(value) => setRange(value as RangeKey)}
-							variant="segmented"
-							className="gap-0"
-						>
-							<TabsList>
-								{RANGE_OPTIONS.map((option) => (
-									<TabsTrigger key={option.key} value={option.key}>
-										{option.label}
-									</TabsTrigger>
-								))}
-							</TabsList>
-						</Tabs>
-						<Button size="sm" variant="outline" onClick={() => setGlobalReplay((value) => value + 1)}>
-							<RotateCcw className="size-3.5" /> 重播动画
-						</Button>
-					</>
+					<Button size="sm" variant="outline" onClick={() => setReplay((value) => value + 1)}>
+						<RotateCcw className="size-3.5" />
+						重播动画
+					</Button>
 				}
 			/>
 
-			<StatCards items={statItems} />
-
-			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 text-xs text-muted-foreground">
+			<div className="flex flex-wrap items-center justify-between gap-3">
+				<Tabs
+					value={category}
+					onValueChange={(value) => setCategory((value ?? "all") as CategoryFilter)}
+					variant="pill"
+					className="gap-0"
+				>
+					<TabsList>
+						{CATEGORY_OPTIONS.map((option) => (
+							<TabsTrigger key={option.key} value={option.key}>
+								{option.label}
+							</TabsTrigger>
+						))}
+					</TabsList>
+				</Tabs>
 				<div className="flex flex-wrap items-center gap-2">
-					<span>
-						当前口径：{data.rangeLabel} · {data.activeStreetName ?? "全部街镇"}
+					<span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
+						<LayoutGrid className="size-3.5" aria-hidden />
+						数据口径
 					</span>
-					{activeStreet ? (
-						<button type="button" className="text-primary hover:underline" onClick={() => setActiveStreet(null)}>
-							取消街镇筛选
-						</button>
-					) : (
-						<span>· 点击排名行或散点可联动筛选街镇</span>
-					)}
+					<Tabs
+						value={range}
+						onValueChange={(value) => setRange((value ?? "30d") as RangeKey)}
+						variant="segmented"
+						className="gap-0"
+					>
+						<TabsList>
+							{RANGE_OPTIONS.map((option) => (
+								<TabsTrigger key={option.key} value={option.key}>
+									{option.label}
+								</TabsTrigger>
+							))}
+						</TabsList>
+					</Tabs>
 				</div>
-				<span>交互：悬停查明细 · 点击锁定 · 图例开关系列 · 右上角重播动画</span>
 			</div>
 
-			<div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-12">
-				<div className="min-w-0 xl:col-span-5">
-					<div className="h-full min-w-0">
-						<RankingChart
-							data={data}
-							activeStreet={activeStreet}
-							onSelectStreet={setActiveStreet}
-							animationKey={animationKey}
-							className="h-full"
-						/>
+			<div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-muted-foreground">
+				<span>共 {filtered.length} 个示例 · 悬停查看明细 · 点击图例切换序列 · 右上角重播全部动画</span>
+				<span>数据为确定性模拟口径 · Apache ECharts 6 · 亮暗主题自动适配</span>
+			</div>
+
+			<div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-12">
+				{filtered.map((spec, index) => (
+					<div key={spec.id} className={cn("min-w-0", SPAN_CLASS[spec.span])}>
+						<Card
+							className="chart-gallery-card h-full min-w-0 gap-0 overflow-hidden p-0"
+							style={{ "--card-index": index } as CSSProperties}
+						>
+							<div className="flex items-start justify-between gap-3 px-4 pt-4">
+								<div className="min-w-0 space-y-1">
+									<h2 className="font-heading text-[15px] leading-snug font-semibold tracking-[-0.01em] text-foreground text-balance">
+										{spec.title}
+									</h2>
+									<p className="text-xs leading-relaxed text-muted-foreground text-pretty">{spec.subtitle}</p>
+								</div>
+								<Tag variant="outline" className="h-5 shrink-0 px-2 text-[11px] text-muted-foreground">
+									{spec.typeLabel}
+								</Tag>
+							</div>
+							<div className="min-w-0 px-1.5 pt-1 pb-2">
+								<EChartCanvas option={spec.option} ariaLabel={spec.ariaLabel} animationKey={animationKey} />
+							</div>
+						</Card>
 					</div>
-				</div>
-				<div className="min-w-0 xl:col-span-7">
-					<CompositionChart data={data} animationKey={animationKey} className="h-full" />
-				</div>
-				<div className="min-w-0 xl:col-span-12">
-					<TrendChart data={data} animationKey={animationKey} />
-				</div>
-				<div className="min-w-0 xl:col-span-5">
-					<HeatChart data={data} animationKey={animationKey} className="h-full" />
-				</div>
-				<div className="min-w-0 xl:col-span-7">
-					<ScatterChart
-						data={data}
-						activeStreet={activeStreet}
-						onSelectStreet={setActiveStreet}
-						animationKey={animationKey}
-						className="h-full"
-					/>
-				</div>
-				<div className="min-w-0 xl:col-span-12">
-					<WaterfallChart data={data} animationKey={animationKey} />
-				</div>
-				<div className="min-w-0 xl:col-span-12">
-					<RidgelineDarkCard />
-				</div>
+				))}
 			</div>
 		</PageFrame>
 	);

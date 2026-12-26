@@ -117,6 +117,31 @@
 	}
 }
 
+/* ── iOS 胶囊分段控件(tabs variant="pill") ─────────────────────── */
+.u-pill-list {
+	width: fit-content;
+}
+
+.u-pill-th {
+	position: absolute;
+	top: 4px;
+	bottom: 4px;
+	left: var(--l, 4px);
+	right: var(--r, 4px);
+	z-index: 0;
+	border-radius: 9999px;
+	background: var(--ux-surface);
+	box-shadow:
+		0 1px 3px var(--ux-shadow),
+		0 1px 2px color-mix(in oklab, var(--ux-shadow) 50%, transparent);
+	pointer-events: none;
+	opacity: var(--o, 0);
+	transition:
+		left 220ms ease-out,
+		right 220ms ease-out,
+		opacity 150ms var(--ux-ease);
+}
+
 /* ── #438 进度按钮 ──────────────────────────────────────────────── */
 .u438 {
 	transition:
@@ -1808,6 +1833,7 @@
 /* ── prefers-reduced-motion:功能保留,动画落到终态 ─────────────── */
 @media (prefers-reduced-motion: reduce) {
 	.u416-th,
+	.u-pill-th,
 	.u416-panel,
 	.u438,
 	.u433-check,

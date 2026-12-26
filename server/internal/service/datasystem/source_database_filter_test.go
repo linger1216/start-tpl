@@ -13,6 +13,20 @@ import (
 	"stacktpl/server/internal/library/ids"
 )
 
+func randomTableSuffix(t *testing.T, length int) string {
+	t.Helper()
+	suffix := strings.Map(func(r rune) rune {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			return r
+		}
+		return -1
+	}, strings.ToLower(ids.New()))
+	if len(suffix) < length {
+		t.Fatalf("随机后缀过短: %q", suffix)
+	}
+	return suffix[:length]
+}
+
 func TestFetchDatabaseConditions(t *testing.T) {
 	cfg, err := config.Load()
 	if err != nil || cfg.DatabaseURL == "" {
@@ -41,7 +55,7 @@ func TestFetchDatabaseConditions(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close(ctx)
-	table := "tmp_ds_filter_" + strings.ToLower(ids.New()[:8])
+	table := "tmp_ds_filter_" + randomTableSuffix(t, 8)
 	if _, err = db.Exec(ctx, "CREATE TABLE `"+table+"` (`id` int PRIMARY KEY, `name` varchar(20), `score` int, `status` varchar(10))"); err != nil {
 		t.Fatal(err)
 	}

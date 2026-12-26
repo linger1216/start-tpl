@@ -42,8 +42,8 @@ function TableHead({ className, ...props }: React.ComponentProps<"th">) {
 			data-slot="table-head"
 			className={cn(
 				// ⚠️ **项目改写**:表头 `sticky`(表格自己滚的时候列名不能跟着跑掉)。
-				// 背景必须**不透明**,否则行会从表头底下透出来;整条浅灰底只给首尾圆角,像一块浮起来的表头条。
-				"sticky top-0 z-10 h-10 border-0 bg-table-head px-2 text-left align-middle text-xs font-medium tracking-[0.03em] whitespace-nowrap text-muted-foreground first:rounded-l-xl last:rounded-r-xl [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
+				// 背景必须**不透明**,否则行会从表头底下透出来;整条浅灰底只给首尾**上方**圆角,下沿为直角。
+				"sticky top-0 z-10 h-10 border-0 bg-table-head px-2 text-left align-middle text-xs font-medium tracking-[0.03em] whitespace-nowrap text-muted-foreground first:rounded-tl-xl last:rounded-tr-xl [&:has([role=checkbox])]:pr-0 [&>[role=checkbox]]:translate-y-0.5",
 				className,
 			)}
 			{...props}

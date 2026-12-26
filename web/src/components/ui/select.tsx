@@ -1,17 +1,73 @@
 import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { CheckIcon, ChevronDownIcon, ChevronUpIcon } from "lucide-react";
-import type * as React from "react";
+import { createContext, type ReactNode, useContext, useMemo } from "react";
 import { cn } from "#/lib/utils";
 
-const Select = SelectPrimitive.Root;
+/** 下拉选项(可带图标) —— `items` 与 `<SelectItem>` 共用同一份结构,图标会同时出现在触发器与选项行。 */
+export type SelectOption<Value = unknown> = {
+	value: Value;
+	label: ReactNode;
+	icon?: ReactNode;
+};
+
+const SelectOptionsContext = createContext<readonly SelectOption[] | null>(null);
+
+function Select<Value, Multiple extends boolean | undefined = false>({
+	items,
+	children,
+	...props
+}: Omit<SelectPrimitive.Root.Props<Value, Multiple>, "items"> & {
+	items?: ReadonlyArray<SelectOption> | Record<string, ReactNode>;
+}) {
+	const options = useMemo(() => (Array.isArray(items) ? (items as readonly SelectOption[]) : null), [items]);
+	return (
+		<SelectOptionsContext.Provider value={options}>
+			<SelectPrimitive.Root items={items as SelectPrimitive.Root.Props<Value, Multiple>["items"]} {...props}>
+				{children}
+			</SelectPrimitive.Root>
+		</SelectOptionsContext.Provider>
+	);
+}
+
+function SelectOptionIcon({ icon }: { icon: ReactNode }) {
+	return (
+		<span
+			aria-hidden
+			className="inline-flex size-4 shrink-0 items-center justify-center text-muted-foreground [&_svg]:size-3.5"
+		>
+			{icon}
+		</span>
+	);
+}
 
 function SelectGroup({ className, ...props }: SelectPrimitive.Group.Props) {
 	return <SelectPrimitive.Group data-slot="select-group" className={cn("scroll-my-1", className)} {...props} />;
 }
 
-function SelectValue({ className, ...props }: SelectPrimitive.Value.Props) {
+function SelectValue({ className, children, placeholder, ...props }: SelectPrimitive.Value.Props) {
+	const options = useContext(SelectOptionsContext);
+	const renderedChildren =
+		children != null || !options
+			? children
+			: (value: unknown) => {
+					const item = options.find((option) => Object.is(option.value, value));
+					if (!item) return value == null ? (placeholder ?? null) : String(value);
+					return (
+						<span className="flex min-w-0 items-center gap-1.5">
+							{item.icon ? <SelectOptionIcon icon={item.icon} /> : null}
+							<span className="truncate">{item.label}</span>
+						</span>
+					);
+				};
 	return (
-		<SelectPrimitive.Value data-slot="select-value" className={cn("flex flex-1 text-left", className)} {...props} />
+		<SelectPrimitive.Value
+			data-slot="select-value"
+			placeholder={placeholder}
+			className={cn("flex flex-1 text-left", className)}
+			{...props}
+		>
+			{renderedChildren}
+		</SelectPrimitive.Value>
 	);
 }
 
@@ -50,7 +106,7 @@ function SelectContent({
 	sideOffset = 4,
 	align = "center",
 	alignOffset = 0,
-	alignItemWithTrigger = true,
+	alignItemWithTrigger = false,
 	...props
 }: SelectPrimitive.Popup.Props &
 	Pick<SelectPrimitive.Positioner.Props, "align" | "alignOffset" | "side" | "sideOffset" | "alignItemWithTrigger">) {
@@ -95,7 +151,16 @@ function SelectLabel({ className, ...props }: SelectPrimitive.GroupLabel.Props) 
 	);
 }
 
-function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Props) {
+function SelectItem({
+	className,
+	children,
+	icon,
+	...props
+}: SelectPrimitive.Item.Props & {
+	icon?: ReactNode;
+}) {
+	const options = useContext(SelectOptionsContext);
+	const resolvedIcon = icon ?? options?.find((option) => Object.is(option.value, props.value))?.icon;
 	return (
 		<SelectPrimitive.Item
 			data-slot="select-item"
@@ -107,6 +172,7 @@ function SelectItem({ className, children, ...props }: SelectPrimitive.Item.Prop
 			{...props}
 		>
 			<SelectPrimitive.ItemText className="flex flex-1 shrink-0 gap-2 whitespace-nowrap">
+				{resolvedIcon ? <SelectOptionIcon icon={resolvedIcon} /> : null}
 				{children}
 			</SelectPrimitive.ItemText>
 			<SelectPrimitive.ItemIndicator

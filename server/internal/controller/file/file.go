@@ -3,11 +3,10 @@ package file
 
 import (
 	"context"
-	"strings"
-
 	"stacktpl/server/api/v1"
 	"stacktpl/server/internal/controller/guard"
 	"stacktpl/server/internal/library/audit"
+	"stacktpl/server/internal/library/convert"
 	filesvc "stacktpl/server/internal/service/file"
 )
 
@@ -129,7 +128,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveFilesReq) (*v1.Re
 	if err != nil {
 		return nil, err
 	}
-	removed, err := filesvc.Remove(ctx, strings.Split(req.Ids, ","), identity.ID)
+	removed, err := filesvc.Remove(ctx, convert.SplitIDs(req.Ids), identity.ID)
 	audit.Write(ctx, audit.Entry{
 		Path: "/files", Label: "删除文件", OperatorID: identity.ID, OperatorName: identity.Name,
 		Target: req.Ids, Err: err,

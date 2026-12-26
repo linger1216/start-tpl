@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 
 	v1 "stacktpl/server/api/v1"
 	"stacktpl/server/internal/controller/guard"
@@ -152,12 +151,21 @@ func (c *Controller) Update(ctx context.Context, req *v1.UpdateUserReq) (*v1.Upd
 	if err != nil {
 		return nil, err
 	}
+	if after != nil {
+		return &v1.UpdateUserRes{
+			Id:            after.User.Id,
+			Name:          after.User.Name,
+			Email:         after.User.Email,
+			RoleIds:       convert.NonNilStrings(after.RoleIDs),
+			DepartmentIds: convert.NonNilStrings(after.DepartmentIDs),
+		}, nil
+	}
 	return &v1.UpdateUserRes{
 		Id:            req.Id,
 		Name:          req.Name,
 		Email:         req.Email,
-		RoleIds:       req.RoleIds,
-		DepartmentIds: req.DepartmentIds,
+		RoleIds:       convert.NonNilStrings(req.RoleIds),
+		DepartmentIds: convert.NonNilStrings(req.DepartmentIds),
 	}, nil
 }
 
@@ -211,7 +219,7 @@ func (c *Controller) Remove(ctx context.Context, req *v1.RemoveUsersReq) (*v1.Re
 	if err != nil {
 		return nil, err
 	}
-	idsValue := strings.Split(req.Ids, ",")
+	idsValue := convert.SplitIDs(req.Ids)
 	removed, err := usersvc.Remove(ctx, idsValue, identity.ID, callerAdmin)
 	writeUserAuditLog(ctx, identity.ID, identity.Name, "user.remove", "删除账号", req.Ids, err)
 	if err != nil {

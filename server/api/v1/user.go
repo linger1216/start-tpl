@@ -79,7 +79,7 @@ type UpdateUserReq struct {
 	Phone         *string  `json:"phone" p:"电话" v:"max-length:32"`
 	Image         *string  `json:"image" p:"头像" v:"max-length:512"`
 	Status        *int     `json:"status" p:"状态" v:"in:0,1"`
-	EmailVerified bool     `json:"emailVerified"`
+	EmailVerified *bool    `json:"emailVerified" p:"邮箱已验证"`
 	RoleIds       []string `json:"roleIds"`
 	DepartmentIds []string `json:"departmentIds"`
 }

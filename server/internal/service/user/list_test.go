@@ -70,25 +70,25 @@ func TestUserListAndRemoveGuards(t *testing.T) {
 	if _, err = usersvc.Create(ctx, "短密码", "short-"+suffix+"@example.com", "123", caller.Id); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
 		t.Fatalf("短密码应 400,得到 %v", err)
 	}
-	if err = usersvc.Update(ctx, target.Id, target.Name, target.Email, nil, nil, &badStatus, false, nil, nil, caller.Id, true); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+	if err = usersvc.Update(ctx, target.Id, target.Name, target.Email, nil, nil, &badStatus, boolRef(false), nil, nil, caller.Id, true); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
 		t.Fatalf("更新非法状态应 400,得到 %v", err)
 	}
 	zero := 0
-	if err = usersvc.Update(ctx, caller.Id, caller.Name, caller.Email, nil, nil, &zero, false, nil, nil, caller.Id, true); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+	if err = usersvc.Update(ctx, caller.Id, caller.Name, caller.Email, nil, nil, &zero, boolRef(false), nil, nil, caller.Id, true); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
 		t.Fatalf("停用自己应 400,得到 %v", err)
 	}
-	if err = usersvc.Update(ctx, target.Id, target.Name, target.Email, nil, nil, nil, false, []string{"missing"}, nil, caller.Id, true); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+	if err = usersvc.Update(ctx, target.Id, target.Name, target.Email, nil, nil, nil, boolRef(false), []string{"missing"}, nil, caller.Id, true); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
 		t.Fatalf("不存在角色应 400,得到 %v", err)
 	}
-	if err = usersvc.Update(ctx, target.Id, target.Name, target.Email, nil, nil, nil, false, nil, []string{"missing"}, caller.Id, true); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
+	if err = usersvc.Update(ctx, target.Id, target.Name, target.Email, nil, nil, nil, boolRef(false), nil, []string{"missing"}, caller.Id, true); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
 		t.Fatalf("不存在部门应 400,得到 %v", err)
 	}
 	phone := "13800000000"
 	image := "https://example.com/a.png"
-	if err = usersvc.Update(ctx, target.Id, target.Name, target.Email, &phone, &image, nil, true, nil, nil, caller.Id, true); err != nil {
+	if err = usersvc.Update(ctx, target.Id, target.Name, target.Email, &phone, &image, nil, boolRef(true), nil, nil, caller.Id, true); err != nil {
 		t.Fatalf("更新电话/头像/验证状态: %v", err)
 	}
-	if err = usersvc.Update(ctx, target.Id, target.Name, caller.Email, nil, nil, nil, false, nil, nil, caller.Id, true); gerror.Code(err).Code() != consts.CodeConflict.Code() {
+	if err = usersvc.Update(ctx, target.Id, target.Name, caller.Email, nil, nil, nil, boolRef(false), nil, nil, caller.Id, true); gerror.Code(err).Code() != consts.CodeConflict.Code() {
 		t.Fatalf("邮箱被占用应 409,得到 %v", err)
 	}
 	if _, err = usersvc.Import(ctx, nil, caller.Id); gerror.Code(err).Code() != consts.CodeBadRequest.Code() {
@@ -118,7 +118,7 @@ func TestUserListAndRemoveGuards(t *testing.T) {
 	}).Insert(); err != nil {
 		t.Fatalf("授予管理员角色: %v", err)
 	}
-	if err = usersvc.Update(ctx, target.Id, target.Name, target.Email, nil, nil, nil, false, nil, nil, caller.Id, false); gerror.Code(err).Code() != consts.CodeForbidden.Code() {
+	if err = usersvc.Update(ctx, target.Id, target.Name, target.Email, nil, nil, nil, boolRef(false), nil, nil, caller.Id, false); gerror.Code(err).Code() != consts.CodeForbidden.Code() {
 		t.Fatalf("非管理员改管理员应 403,得到 %v", err)
 	}
 	if err = usersvc.ResetPassword(ctx, target.Id, "Passw0rd!456", caller.Id, false); gerror.Code(err).Code() != consts.CodeForbidden.Code() {

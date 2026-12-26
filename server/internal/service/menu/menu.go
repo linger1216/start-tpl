@@ -201,8 +201,13 @@ func Reorder(ctx context.Context, parentID *string, orderedIDs []string) (int, [
 	if len(siblings) != len(orderedIDs) {
 		return 0, nil, gerror.NewCode(consts.CodeBadRequest, "只能重排同一父节点下的全部子节点")
 	}
+	seenOrdered := make(map[string]bool, len(orderedIDs))
 	// 逐项处理orderedIDs。
 	for _, id := range orderedIDs {
+		if seenOrdered[id] {
+			return 0, nil, gerror.NewCode(consts.CodeBadRequest, "排序列表不能包含重复节点")
+		}
+		seenOrdered[id] = true
 		if !siblings[id] {
 			return 0, nil, gerror.NewCode(consts.CodeBadRequest, "排序列表里有不属于该父节点的菜单")
 		}

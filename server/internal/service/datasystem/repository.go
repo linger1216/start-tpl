@@ -16,6 +16,7 @@ import (
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/model/entity"
 )
 
@@ -350,7 +351,7 @@ func SubjectTypeCounts(ctx context.Context) ([]SubjectTypeCount, error) {
 
 // fixedFieldSearch 在固定字段取值上做模糊匹配;指定类型只搜该类型,未指定则逐类型分组 OR。
 func fixedFieldSearch(ctx context.Context, subjectType, term string) (string, []any, error) {
-	like := "%" + term + "%"
+	like := "%" + convert.EscapeLike(term) + "%"
 	model := dao.DataSubjectType.Ctx(ctx).Fields("code, fields_json")
 	if subjectType != "" {
 		model = model.Where("code", subjectType)
@@ -371,7 +372,7 @@ func fixedFieldSearch(ctx context.Context, subjectType, term string) (string, []
 			if !field.Fixed {
 				continue
 			}
-			fieldParts = append(fieldParts, "JSON_UNQUOTE(JSON_EXTRACT(attrs_json, ?)) LIKE ?")
+			fieldParts = append(fieldParts, "JSON_UNQUOTE(JSON_EXTRACT(attrs_json, ?)) LIKE ? ESCAPE '!'")
 		}
 		if len(fieldParts) == 0 {
 			continue

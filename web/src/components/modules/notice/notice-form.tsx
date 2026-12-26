@@ -20,6 +20,11 @@ import type { NoticeTemplate } from "#/lib/api/admin";
 import { NOTICE_LEVELS, type NoticeLevel } from "#/lib/notice-levels";
 import { NOTICE_BODY_MAX, NOTIFICATION_TITLE_MAX } from "#/lib/notification-status";
 
+const NOTICE_LEVEL_OPTIONS = NOTICE_LEVELS.map((item) => {
+	const Icon = item.Icon;
+	return { value: item.value, label: item.label, icon: <Icon className={item.tone} /> };
+});
+
 /** ⚠️ `items` 与 `<SelectItem>` **两边都要给**(Base UI 不从子元素收集 label,踩过) */
 export type NoticeFormPayload = {
 	userIds: string[];
@@ -158,7 +163,7 @@ export function NoticeForm({
 						/>
 					</DetailRow>
 					<DetailRow label="类型">
-						<Select items={NOTICE_LEVELS} value={level} onValueChange={(next) => setLevel(next as NoticeLevel)}>
+						<Select items={NOTICE_LEVEL_OPTIONS} value={level} onValueChange={(next) => setLevel(next as NoticeLevel)}>
 							<SelectTrigger id="notice-level" size="sm" className="w-full">
 								<SelectValue />
 							</SelectTrigger>

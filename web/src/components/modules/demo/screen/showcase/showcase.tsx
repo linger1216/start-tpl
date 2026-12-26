@@ -8,7 +8,9 @@ import { cn } from "#/lib/utils";
 import { BorderExampleGroups } from "./border-examples";
 import { ShowcaseButton, type ShowcaseGroup } from "./card";
 import { ChartExampleGroups } from "./chart-examples";
+import { DatavChartExampleGroups } from "./datav-chart-examples";
 import { DecorationExampleGroups } from "./decoration-examples";
+import { EChartsDatavExampleGroups } from "./echarts-datav-examples";
 import { TextExampleGroups } from "./text-examples";
 import { WidgetExampleGroups } from "./widget-examples";
 import "./showcase.css";
@@ -17,11 +19,11 @@ type ShowcaseFilter = "all" | "border" | "decoration" | "widget" | "chart" | "te
 type SlotMode = "1920" | "3840";
 
 const FILTERS: Array<{ key: ShowcaseFilter; label: string; count: number }> = [
-	{ key: "all", label: "全部", count: 59 },
+	{ key: "all", label: "全部", count: 77 },
 	{ key: "border", label: "边框成品", count: 13 },
 	{ key: "decoration", label: "装饰成品", count: 13 },
 	{ key: "widget", label: "数据与容器", count: 14 },
-	{ key: "chart", label: "图表专题", count: 11 },
+	{ key: "chart", label: "图表专题", count: 29 },
 	{ key: "text", label: "文字专题", count: 8 },
 ];
 
@@ -48,7 +50,11 @@ export function ScreenShowcasePage() {
 		border: BorderExampleGroups({ tick }),
 		decoration: DecorationExampleGroups({ tick }),
 		widget: WidgetExampleGroups({ tick, palette }),
-		chart: ChartExampleGroups({ tick, palette }),
+		chart: [
+			...ChartExampleGroups({ tick, palette }),
+			...DatavChartExampleGroups({ tick, palette }),
+			...EChartsDatavExampleGroups({ tick, palette }),
+		],
 		text: TextExampleGroups({ tick, palette }),
 	};
 	const groups =
@@ -60,7 +66,7 @@ export function ScreenShowcasePage() {
 		<PageFrame className="min-h-0">
 			<PageHeader
 				title="成品示例"
-				description="按内部组件聚合的 59 个成品场景：同一组件的多个内容/渲染风格连续展示，相似组件合并分组；每个预览严格按大屏面板槽位（1920 单栏 360×303、3840 双栏 373×303）渲染。"
+				description="按内部组件聚合的 77 个成品场景：同一组件的多个内容/渲染风格连续展示，相似组件合并分组；每个预览严格按大屏面板槽位（1920 单栏 360×303、3840 双栏 373×303）渲染。"
 			/>
 			<div className={cn("showcase-catalog", slotMode === "3840" && "is-3840")}>
 				<div className="showcase-toolbar">

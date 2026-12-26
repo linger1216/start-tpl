@@ -70,8 +70,8 @@ func Page(ctx context.Context, keyword string, page, pageSize int, status *int, 
 		base = base.Where(cols.Status, *status)
 	}
 	if keyword != "" {
-		pattern := "%" + keyword + "%"
-		base = base.Where("(name LIKE ? OR email LIKE ?)", pattern, pattern)
+		pattern := "%" + convert.EscapeLike(keyword) + "%"
+		base = base.Where("(name LIKE ? ESCAPE '!' OR email LIKE ? ESCAPE '!')", pattern, pattern)
 	}
 	total, err := base.Clone().Count()
 	if err != nil {
@@ -188,7 +188,7 @@ func Update(
 	id, name, email string,
 	phone, image *string,
 	status *int,
-	emailVerified bool,
+	emailVerified *bool,
 	roleIDs, departmentIDs []string,
 	callerID string,
 	callerIsAdmin bool,
@@ -214,13 +214,18 @@ func Update(
 	if err = assertEmailFree(ctx, email, id); err != nil {
 		return err
 	}
-	roleIDs, err = assertAliveIDs(ctx, dao.SysRole.Ctx(ctx), dao.SysRole.Columns().Id, roleIDs, "这些角色不存在(可能刚被删掉):")
-	if err != nil {
-		return err
+	if roleIDs != nil {
+		roleIDs, err = assertAliveIDs(ctx, dao.SysRole.Ctx(ctx), dao.SysRole.Columns().Id, roleIDs, "这些角色不存在(可能刚被删掉):")
+		if err != nil {
+			return err
+		}
 	}
-	deptIDs, err := assertAliveIDs(ctx, dao.SysDept.Ctx(ctx), dao.SysDept.Columns().Id, departmentIDs, "这些部门不存在(可能刚被删掉):")
-	if err != nil {
-		return err
+	var deptIDs []string
+	if departmentIDs != nil {
+		deptIDs, err = assertAliveIDs(ctx, dao.SysDept.Ctx(ctx), dao.SysDept.Columns().Id, departmentIDs, "这些部门不存在(可能刚被删掉):")
+		if err != nil {
+			return err
+		}
 	}
 	// 用户、登录账号和角色/部门关系必须一起更新；先锁住目标用户。
 	err = dbtx.Transaction(ctx, func(ctx context.Context, tx gdb.TX) error {
@@ -232,20 +237,26 @@ func Update(
 		if target.IsEmpty() {
 			return gerror.NewCode(consts.CodeNotFound, "用户不存在")
 		}
-		// 同时检查原角色与新角色，防止通过编辑用户移除管理员角色。
-		previous, err := directRoleIDsOfUser(ctx, id)
-		if err != nil {
-			return err
-		}
-		if err := permission.RequireRoleMembershipChange(ctx, callerID, append(previous, roleIDs...)...); err != nil {
-			return err
+		if roleIDs != nil {
+			// 同时检查原角色与新角色，防止通过编辑用户移除管理员角色。
+			previous, err := directRoleIDsOfUser(ctx, id)
+			if err != nil {
+				return err
+			}
+			if err := permission.RequireRoleMembershipChange(ctx, callerID, append(previous, roleIDs...)...); err != nil {
+				return err
+			}
 		}
 		data := do.SysUser{
-			Name:          name,
-			Email:         email,
-			EmailVerified: boolToInt(emailVerified),
-			Image:         convert.NullableString(image),
-			UpdatedBy:     convert.NullableActor(callerID),
+			Name:      name,
+			Email:     email,
+			UpdatedBy: convert.NullableActor(callerID),
+		}
+		if emailVerified != nil {
+			data.EmailVerified = boolToInt(*emailVerified)
+		}
+		if image != nil {
+			data.Image = convert.NullableString(image)
 		}
 		if phone != nil {
 			data.Phone = convert.NullableString(phone)
@@ -265,8 +276,13 @@ func Update(
 			Update(); err != nil {
 			return err
 		}
-		if err := replaceUserRolesTx(ctx, tx, id, roleIDs); err != nil {
-			return err
+		if roleIDs != nil {
+			if err := replaceUserRolesTx(ctx, tx, id, roleIDs); err != nil {
+				return err
+			}
+		}
+		if departmentIDs == nil {
+			return nil
 		}
 		return syncUserDepartmentsTx(ctx, tx, id, deptIDs)
 	})

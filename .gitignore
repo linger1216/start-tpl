@@ -68,6 +68,10 @@ test-results
 playwright-report
 blob-report
 playwright/.cache
+# Playwright MCP 本地会话日志与截图
+.playwright-mcp/
+# 质量报告本地生成物
+quality/reports/
 
 # ─── 数据库 / 迁移本地产物 ──────────────────────────────
 # ./drizzle 下的迁移 SQL 与 meta 属于源码,必须入库
@@ -134,9 +138,16 @@ $RECYCLE.BIN/
 #    要不要一并 `git rm --cached` 由你决定 —— 规则只保证**以后新增的**不会再进来。
 .commandcode
 .workbuddy
-# 设计评审工具(impeccable)的本地状态:hooks 配置与机器生成的 critique 快照,不入库
+# 设计评审工具(impeccable)的本地状态:机器生成的缓存 / 评审快照 / 中间产物,不入库
+# `.impeccable/config.json` 是共享配置,需要入库;`config.local.json` 与 hook 缓存只留在本机
 .claude
+.impeccable/config.local.json
+.impeccable/hook.cache.json
+.impeccable/hook.pending.json
 .impeccable/critique/
+.impeccable/mocks/
+.impeccable/build/
+.impeccable/review/
 # .serena 是 agent(Serena MCP)的本地索引状态:**不是**项目内容,派生新项目时不该被带走
 # (new-project.sh 按 .gitignore 派生)。不忽略它,`--strict` 还会被这条工具状态**永久**判成脏。
 .serena/

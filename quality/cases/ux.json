@@ -1,0 +1,124 @@
+{
+	"category": "ux",
+	"name": "用户体验",
+	"standard": "关键页面可访问、响应式可用、弹窗与列表版式符合项目规范、操作反馈明确。",
+	"cases": [
+		{
+			"id": "ux-e2e-baseline",
+			"title": "基础可用性（Playwright）",
+			"checks": "登录/找回密码页在 375 与 1440 宽度下无横向滚动，表单控件有可访问名称",
+			"standard": "Playwright 用例全部通过",
+			"verify": {
+				"kind": "command",
+				"cmd": "pnpm",
+				"args": [
+					"exec",
+					"playwright",
+					"test",
+					"ux-baseline"
+				],
+				"timeoutSec": 300
+			}
+		},
+		{
+			"id": "ux-a11y",
+			"title": "无障碍基线",
+			"checks": "关键页面 axe 扫描与表单控件可访问性（工具未接入前人工确认）",
+			"standard": "严重/重要问题 = 0；表单控件有可访问名称",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "ux-responsive",
+			"title": "响应式布局",
+			"checks": "375 / 768 / 1440 宽度下关键页面布局",
+			"standard": "无横向滚动、无遮挡，核心操作可达",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "ux-dialog",
+			"title": "弹窗与滚动行为",
+			"checks": "创建/编辑/详情弹窗的滚动与尺寸",
+			"standard": "弹窗本身不出滚动条，仅内部区域滚动（DIALOG_FIT）",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "ux-list-layout",
+			"title": "列表页版式",
+			"checks": "列表页结构、同类页面一致性、创建/更新时间不进入字段列表",
+			"standard": "页头 → StatCards → 卡外工具条 → 卡内表格 + 分页；同类页面同形",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "ux-feedback",
+			"title": "操作反馈与空状态",
+			"checks": "提交成功/失败提示、加载态、空数据与无权限状态",
+			"standard": "成功/失败/空状态有明确反馈，不静默失败",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "ux-html-meta",
+			"title": "HTML 基础元信息",
+			"checks": "web/index.html 的 lang / charset / viewport / title",
+			"standard": "lang、charset、viewport、title 四项齐全",
+			"verify": {
+				"kind": "check",
+				"script": "html-meta.mjs"
+			}
+		},
+		{
+			"id": "ux-contrast",
+			"title": "颜色对比度（WCAG AA）",
+			"checks": "正文、辅助文字、图标与背景的对比度（WCAG 2.2 1.4.3 / 1.4.11）",
+			"standard": "正文 ≥ 4.5:1，大号文本与图形控件 ≥ 3:1",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "ux-keyboard",
+			"title": "键盘可访问性",
+			"checks": "交互是否都可用键盘操作、焦点是否可见、Tab 顺序是否合理（WCAG 2.2 2.1.1 / 2.4.7）",
+			"standard": "全部交互可键盘完成，焦点态清晰可见，无键盘陷阱",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "ux-touch-target",
+			"title": "触控目标尺寸",
+			"checks": "移动端可点击目标尺寸（WCAG 2.2 2.5.8 Target Size Minimum）",
+			"standard": "可点击目标 ≥ 24×24 CSS px（主要操作建议 ≥ 44×44）",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "ux-reduced-motion",
+			"title": "减少动效偏好",
+			"checks": "页面在 prefers-reduced-motion: reduce 下的动画与过渡（WCAG 2.2 2.3.3）",
+			"standard": "动效被关闭或弱化，不出现闪烁或自动大幅动画",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "ux-error-assist",
+			"title": "表单错误提示与辅助",
+			"checks": "表单错误文案位置、与字段的关联、颜色之外的提示（WCAG 2.2 3.3.1 / 1.4.1）",
+			"standard": "错误文案明确指出问题与修正方式，不只用颜色区分状态",
+			"verify": {
+				"kind": "manual"
+			}
+		}
+	]
+}

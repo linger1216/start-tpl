@@ -1207,6 +1207,17 @@ func validateSubmittedReportValue(schema *reportspec.Schema, value any) error {
 		return nil
 	}
 	if schema.Kind == reportspec.KindObject {
+		if record, ok := value.(map[string]any); ok {
+			if _, composed := record["__records"]; composed {
+				for _, row := range reportspec.RowsOf(schema, value) {
+					issues := reportspec.ValidateValue(schema, row)
+					if len(issues) > 0 {
+						return gerror.NewCode(consts.CodeBadRequest, issues[0].Message)
+					}
+				}
+				return nil
+			}
+		}
 		issues := reportspec.ValidateValue(schema, value)
 		if len(issues) > 0 {
 			return gerror.NewCode(consts.CodeBadRequest, issues[0].Message)

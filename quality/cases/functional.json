@@ -1,0 +1,111 @@
+{
+	"category": "functional",
+	"name": "功能",
+	"standard": "核心业务场景符合预期；单元、集成、端到端测试全部通过，环境不具备时如实标为未验证。",
+	"cases": [
+		{
+			"id": "fn-web-unit",
+			"title": "前端纯逻辑单测",
+			"checks": "web/src 下全部前端 node 单测（逐文件执行并记录每个 test 明细）",
+			"standard": "全部用例通过，0 失败",
+			"verify": {
+				"kind": "check",
+				"script": "web-tests.mjs"
+			}
+		},
+		{
+			"id": "fn-go-test",
+			"title": "Go 测试套件",
+			"checks": "server 下全部 Go 单测/集成测试（go test -json -p 1，记录每个 Test 明细）",
+			"standard": "全部测试通过，0 失败（跳过项如实标未验证）",
+			"verify": {
+				"kind": "check",
+				"script": "go-tests.mjs"
+			}
+		},
+		{
+			"id": "fn-controller-integration",
+			"title": "控制器集成测试",
+			"checks": "菜单/角色、任务读写、任务报告、任务派发、系统设置等核心控制器链路",
+			"standard": "集成测试真实执行并全部通过（需 DATABASE_URL；跳过时判未验证）",
+			"verify": {
+				"kind": "command",
+				"cmd": "go",
+				"args": [
+					"test",
+					"-v",
+					"./server/internal/controller/",
+					"-run",
+					"TestMenuAndRoleControllers|TestTaskWriteControllers|TestTaskReportControllers|TestTaskDispatchExpectedRevisionController|TestSettingsControllers"
+				],
+				"timeoutSec": 300,
+				"skipMarker": "--- SKIP:"
+			}
+		},
+		{
+			"id": "fn-e2e",
+			"title": "浏览器端到端测试",
+			"checks": "web/e2e 下全部 Playwright 场景（JSON reporter 记录每个 test 明细）",
+			"standard": "全部用例通过，0 失败",
+			"verify": {
+				"kind": "check",
+				"script": "e2e-tests.mjs"
+			}
+		},
+		{
+			"id": "fn-login-flow",
+			"title": "登录与会话流程",
+			"checks": "登录、验证码、找回密码、会话保持、退出与强制下线",
+			"standard": "登录相关页面与接口在真实环境下流程走通；账号锁定、401 跳转等异常分支有明确提示",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "fn-task-flow",
+			"title": "任务主流程",
+			"checks": "任务创建、派发、报告提交、验收/驳回、评论与附件",
+			"standard": "按任务状态机流转；越权、过期或重复提交的操作被拒绝并有提示",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "fn-permission-flow",
+			"title": "菜单与权限呈现",
+			"checks": "菜单可见性、按钮权限、数据范围在不同角色下的表现",
+			"standard": "界面可见项与实际授权配置一致，不出现无权入口",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "fn-route-tree-sync",
+			"title": "路由树生成物同步",
+			"checks": "web/src/routes 下每个路由文件是否已登记到 web/src/routeTree.gen.ts",
+			"standard": "未登记路由数 = 0（新增/修改路由后运行 pnpm generate-routes 并提交生成物）",
+			"verify": {
+				"kind": "check",
+				"script": "routes-sync.mjs"
+			}
+		},
+		{
+			"id": "fn-core-scenarios",
+			"title": "核心业务场景",
+			"checks": "登录/会话、任务闭环、菜单权限、通知、文件、数据源与主体档案等核心场景逐条走查",
+			"standard": "核心场景失败数 = 0（参照 NocoBase 质量维度「核心场景失败数」）",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "fn-api-contract",
+			"title": "接口契约一致性",
+			"checks": "所有 /api/v1 接口响应包络 {code,message,data}、data 不套 item、错误码与 HTTP 状态一致、分页参数规范",
+			"standard": "接口契约不一致数 = 0（详见 AGENTS.md 接口约定）",
+			"verify": {
+				"kind": "manual"
+			}
+		}
+	]
+}

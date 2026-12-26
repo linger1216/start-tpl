@@ -19,6 +19,7 @@ import (
 
 	"stacktpl/server/internal/consts"
 	"stacktpl/server/internal/dao"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/library/storage"
 	"stacktpl/server/internal/model/do"
@@ -126,9 +127,9 @@ func Page(ctx context.Context, keyword string, page, pageSize int) (*PageResult,
 	query := dao.SysFile.Ctx(ctx)
 	keyword = strings.TrimSpace(keyword)
 	if keyword != "" {
-		pattern := "%" + keyword + "%"
+		pattern := "%" + convert.EscapeLike(keyword) + "%"
 		query = query.Where(
-			"(origin_name LIKE ? OR object_key LIKE ? OR bucket LIKE ? OR ext LIKE ?)",
+			"(origin_name LIKE ? ESCAPE '!' OR object_key LIKE ? ESCAPE '!' OR bucket LIKE ? ESCAPE '!' OR ext LIKE ? ESCAPE '!')",
 			pattern, pattern, pattern, pattern,
 		)
 	}
@@ -162,8 +163,8 @@ func List(ctx context.Context, keyword string, status *int, limit int) ([]Row, e
 		query = query.Where(cols.FileStatus, *status)
 	}
 	if keyword = strings.TrimSpace(keyword); keyword != "" {
-		pattern := "%" + keyword + "%"
-		query = query.Where("(origin_name LIKE ? OR object_key LIKE ?)", pattern, pattern)
+		pattern := "%" + convert.EscapeLike(keyword) + "%"
+		query = query.Where("(origin_name LIKE ? ESCAPE '!' OR object_key LIKE ? ESCAPE '!')", pattern, pattern)
 	}
 	records, err := query.OrderDesc(cols.CreatedAt).Limit(limit).All()
 	if err != nil {

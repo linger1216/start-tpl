@@ -17,6 +17,7 @@ import { Route as mainIndexRouteImport } from './routes/(main)/index'
 import { Route as mainGisRouteImport } from './routes/(main)/gis'
 import { Route as mainGlobalEyeRouteImport } from './routes/(main)/global-eye'
 import { Route as mainNoticesRouteImport } from './routes/(main)/notices'
+import { Route as mainQualityRouteImport } from './routes/(main)/quality'
 import { Route as mainBiIndexRouteImport } from './routes/(main)/bi/index'
 import { Route as mainBiFiltersRouteImport } from './routes/(main)/bi/filters'
 import { Route as mainBiMappingsRouteImport } from './routes/(main)/bi/mappings'
@@ -100,6 +101,11 @@ const mainGlobalEyeRoute = mainGlobalEyeRouteImport.update({
 const mainNoticesRoute = mainNoticesRouteImport.update({
   id: '/notices',
   path: '/notices',
+  getParentRoute: () => mainRouteRoute,
+} as any)
+const mainQualityRoute = mainQualityRouteImport.update({
+  id: '/quality',
+  path: '/quality',
   getParentRoute: () => mainRouteRoute,
 } as any)
 const mainBiIndexRoute = mainBiIndexRouteImport.update({
@@ -341,6 +347,7 @@ export interface FileRoutesByFullPath {
   '/gis': typeof mainGisRoute
   '/global-eye': typeof mainGlobalEyeRoute
   '/notices': typeof mainNoticesRoute
+  '/quality': typeof mainQualityRoute
   '/bi/filters': typeof mainBiFiltersRoute
   '/bi/mappings': typeof mainBiMappingsRoute
   '/bi/metrics': typeof mainBiMetricsRoute
@@ -394,6 +401,7 @@ export interface FileRoutesByTo {
   '/gis': typeof mainGisRoute
   '/global-eye': typeof mainGlobalEyeRoute
   '/notices': typeof mainNoticesRoute
+  '/quality': typeof mainQualityRoute
   '/': typeof mainIndexRoute
   '/bi/filters': typeof mainBiFiltersRoute
   '/bi/mappings': typeof mainBiMappingsRoute
@@ -450,6 +458,7 @@ export interface FileRoutesById {
   '/(main)/gis': typeof mainGisRoute
   '/(main)/global-eye': typeof mainGlobalEyeRoute
   '/(main)/notices': typeof mainNoticesRoute
+  '/(main)/quality': typeof mainQualityRoute
   '/(main)/': typeof mainIndexRoute
   '/(main)/bi/filters': typeof mainBiFiltersRoute
   '/(main)/bi/mappings': typeof mainBiMappingsRoute
@@ -507,6 +516,7 @@ export interface FileRouteTypes {
     | '/gis'
     | '/global-eye'
     | '/notices'
+    | '/quality'
     | '/bi/filters'
     | '/bi/mappings'
     | '/bi/metrics'
@@ -560,6 +570,7 @@ export interface FileRouteTypes {
     | '/gis'
     | '/global-eye'
     | '/notices'
+    | '/quality'
     | '/'
     | '/bi/filters'
     | '/bi/mappings'
@@ -615,6 +626,7 @@ export interface FileRouteTypes {
     | '/(main)/gis'
     | '/(main)/global-eye'
     | '/(main)/notices'
+    | '/(main)/quality'
     | '/(main)/'
     | '/(main)/bi/filters'
     | '/(main)/bi/mappings'
@@ -726,6 +738,13 @@ declare module '@tanstack/react-router' {
       path: '/notices'
       fullPath: '/notices'
       preLoaderRoute: typeof mainNoticesRouteImport
+      parentRoute: typeof mainRouteRoute
+    }
+    '/(main)/quality': {
+      id: '/(main)/quality'
+      path: '/quality'
+      fullPath: '/quality'
+      preLoaderRoute: typeof mainQualityRouteImport
       parentRoute: typeof mainRouteRoute
     }
     '/(main)/bi/': {
@@ -1074,6 +1093,7 @@ interface mainRouteRouteChildren {
   mainGisRoute: typeof mainGisRoute
   mainGlobalEyeRoute: typeof mainGlobalEyeRoute
   mainNoticesRoute: typeof mainNoticesRoute
+  mainQualityRoute: typeof mainQualityRoute
   mainIndexRoute: typeof mainIndexRoute
   mainBiFiltersRoute: typeof mainBiFiltersRoute
   mainBiMappingsRoute: typeof mainBiMappingsRoute
@@ -1124,6 +1144,7 @@ const mainRouteRouteChildren: mainRouteRouteChildren = {
   mainGisRoute: mainGisRoute,
   mainGlobalEyeRoute: mainGlobalEyeRoute,
   mainNoticesRoute: mainNoticesRoute,
+  mainQualityRoute: mainQualityRoute,
   mainIndexRoute: mainIndexRoute,
   mainBiFiltersRoute: mainBiFiltersRoute,
   mainBiMappingsRoute: mainBiMappingsRoute,

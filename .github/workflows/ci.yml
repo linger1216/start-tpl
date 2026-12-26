@@ -26,7 +26,7 @@ jobs:
       - run: pnpm exec biome ci .
       - run: pnpm test:web
       - run: pnpm build
-      - run: go test ./server/...
+      - run: pnpm go:test
 
   e2e:
     runs-on: ubuntu-latest

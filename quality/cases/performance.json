@@ -1,0 +1,72 @@
+{
+	"category": "performance",
+	"name": "性能",
+	"standard": "首屏 JS 体积受控；核心接口响应与数据库查询在阈值内。",
+	"cases": [
+		{
+			"id": "perf-bundle",
+			"title": "首屏 JS 体积",
+			"checks": "index.html 直接加载与 modulepreload 的 JS 体积（异步 chunk 仅记录）",
+			"standard": "首屏 JS 总体积 ≤ 2 MB，单文件 ≤ 1 MB（若未构建则判未验证）",
+			"verify": {
+				"kind": "check",
+				"script": "bundle-size.mjs"
+			}
+		},
+		{
+			"id": "perf-api-p95",
+			"title": "核心接口响应时间",
+			"checks": "登录后核心列表与详情接口的 P95 响应时间（单实例、本地种子数据）",
+			"standard": "P95 ≤ 300 ms",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "perf-db-query",
+			"title": "数据库查询",
+			"checks": "核心列表接口单请求 SQL 条数与慢查询执行计划",
+			"standard": "单请求 SQL ≤ 5 条；最慢 SQL ≤ 50 ms；核心查询走索引，无全表扫描",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "perf-css",
+			"title": "首屏 CSS 体积",
+			"checks": "index.html 直接加载的 CSS 原始与 gzip 体积",
+			"standard": "首屏 CSS 总体积 ≤ 250 KB（原始大小）",
+			"verify": {
+				"kind": "check",
+				"script": "css-size.mjs"
+			}
+		},
+		{
+			"id": "perf-core-web-vitals",
+			"title": "Core Web Vitals 良好阈值",
+			"checks": "关键页面在桌面与移动端的 LCP、INP、CLS、TTFB（web.dev Core Web Vitals 标准）",
+			"standard": "LCP ≤ 2.5s，INP ≤ 200ms，CLS ≤ 0.1，TTFB ≤ 800ms",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "perf-lighthouse",
+			"title": "Lighthouse 页面质量分",
+			"checks": "关键页面（登录、工作台、列表页）Lighthouse Performance / Accessibility / Best Practices / SEO",
+			"standard": "Performance ≥ 80，Accessibility ≥ 90，Best Practices ≥ 90，SEO ≥ 90",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "perf-api-body",
+			"title": "接口响应体大小",
+			"checks": "核心列表与详情接口单次响应体大小",
+			"standard": "单个接口响应体 ≤ 500 KB；大列表必须分页或按需字段",
+			"verify": {
+				"kind": "manual"
+			}
+		}
+	]
+}

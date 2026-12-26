@@ -169,13 +169,14 @@ export function CommandPalette({
 				setPlate(null);
 				return;
 			}
-			const listRect = list.getBoundingClientRect();
-			const rowRect = row.getBoundingClientRect();
+			// 用 offset 几何而不是 getBoundingClientRect:弹窗打开时有 zoom-in-95 的 150ms 缩放动画,
+			// 首帧量到的矩形会带着缩放(底板偏小/错位),动画结束后又不会自动重算。
+			// offsetTop/offsetWidth 不受祖先 transform 影响,打开首帧就是最终布局。
 			setPlate({
-				top: rowRect.top - listRect.top + list.scrollTop,
-				left: rowRect.left - listRect.left + list.scrollLeft,
-				width: rowRect.width,
-				height: rowRect.height,
+				top: row.offsetTop,
+				left: row.offsetLeft,
+				width: row.offsetWidth,
+				height: row.offsetHeight,
 			});
 		};
 		measure();

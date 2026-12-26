@@ -12,6 +12,7 @@ import (
 	"github.com/gogf/gf/v2/os/gtime"
 
 	"stacktpl/server/internal/consts"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/ids"
 )
 
@@ -90,8 +91,8 @@ func mapRow(record gdb.Record) Row {
 func List(ctx context.Context, keyword string, status *int) ([]Row, error) {
 	model := g.DB().Model("sys_notice_template").Ctx(ctx).WhereNull("deleted_at")
 	if value := strings.TrimSpace(keyword); value != "" {
-		pattern := "%" + value + "%"
-		model = model.Where("(code LIKE ? OR name LIKE ? OR title LIKE ? OR body LIKE ?)", pattern, pattern, pattern, pattern)
+		pattern := "%" + convert.EscapeLike(value) + "%"
+		model = model.Where("(code LIKE ? ESCAPE '!' OR name LIKE ? ESCAPE '!' OR title LIKE ? ESCAPE '!' OR body LIKE ? ESCAPE '!')", pattern, pattern, pattern, pattern)
 	}
 	if status != nil {
 		model = model.Where("status", *status)

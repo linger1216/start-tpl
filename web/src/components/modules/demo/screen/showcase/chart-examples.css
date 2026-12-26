@@ -132,60 +132,6 @@
 	height: 100%;
 }
 
-.chart-scatter-svg {
-	width: 100%;
-	flex: 1;
-	min-height: 0;
-	overflow: visible;
-}
-
-.chart-scatter-grid {
-	stroke: color-mix(in oklab, var(--paper) 10%, transparent);
-	stroke-width: 0.7;
-}
-
-.chart-scatter-tick {
-	fill: var(--showcase-muted);
-	font-size: 9px;
-}
-
-.chart-scatter-axis-name {
-	fill: var(--showcase-muted);
-	font-size: 9px;
-}
-
-.chart-scatter-trend {
-	stroke: color-mix(in oklab, var(--chart-accent) 72%, transparent);
-	stroke-width: 1.2;
-	stroke-dasharray: 4 3;
-}
-
-.chart-scatter-stem {
-	stroke: color-mix(in oklab, var(--paper) 18%, transparent);
-	stroke-width: 0.7;
-}
-
-.chart-scatter-point {
-	fill: var(--chart-accent);
-	fill-opacity: 0.72;
-	stroke: color-mix(in oklab, var(--paper) 68%, transparent);
-	stroke-width: 1;
-	cursor: pointer;
-	transition: r var(--t-base) var(--ease-brand);
-}
-
-.chart-scatter-point.is-active {
-	fill-opacity: 1;
-	stroke: var(--paper);
-	stroke-width: 1.4;
-	filter: drop-shadow(0 0 5px color-mix(in oklab, var(--chart-accent) 70%, transparent));
-}
-
-.chart-scatter-point:focus-visible {
-	outline: none;
-	stroke: var(--paper);
-}
-
 .chart-scatter-detail {
 	display: flex;
 	align-items: center;
@@ -224,4 +170,34 @@
 
 .chart-ridgeline-scene .rl-figure {
 	height: 100%;
+}
+
+/* DataV 风格 SVG 组件在成品示例槽位中的容器。 */
+.chart-datav-scene {
+	display: flex;
+	flex-direction: column;
+	width: 100%;
+	height: 100%;
+	min-height: 0;
+}
+
+.chart-datav-scene > * {
+	flex: 1;
+	min-height: 0;
+}
+
+.chart-datav-scene .dvc-svg text {
+	font-family: var(--font-sans);
+}
+
+.chart-scatter-chart {
+	display: flex;
+	flex: 1;
+	min-height: 0;
+	min-width: 0;
+}
+
+.chart-scatter-chart > * {
+	flex: 1;
+	min-height: 0;
 }

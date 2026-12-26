@@ -13,6 +13,8 @@ import (
 
 	"github.com/gogf/gf/v2/database/gdb"
 	"github.com/gogf/gf/v2/frame/g"
+
+	"stacktpl/server/internal/library/convert"
 )
 
 type Summary struct {
@@ -175,11 +177,11 @@ func (w *where) addLike(keyword string, columns ...string) {
 	if value == "" {
 		return
 	}
-	like := "%" + value + "%"
+	like := "%" + convert.EscapeLike(value) + "%"
 	parts := make([]string, 0, len(columns))
 	args := make([]any, 0, len(columns))
 	for _, column := range columns {
-		parts = append(parts, column+" LIKE ?")
+		parts = append(parts, column+" LIKE ? ESCAPE '!'")
 		args = append(args, like)
 	}
 	w.add("("+strings.Join(parts, " OR ")+")", args...)
@@ -490,7 +492,7 @@ func Pois(ctx context.Context, filter PoiFilter) ([]Poi, error) {
 		conditions.add("jiedao = ?", value)
 	}
 	if value := strings.TrimSpace(filter.TypeName); value != "" {
-		conditions.add("(type_name = ? OR type_name LIKE ?)", value, value+"|%")
+		conditions.add("(type_name = ? OR type_name LIKE ? ESCAPE '!')", value, convert.EscapeLike(value)+"|%")
 	}
 	if filter.Community > 0 {
 		conditions.add("community_id = ?", filter.Community)

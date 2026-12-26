@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Building2, Plus, UserCheck, Users } from "lucide-react";
+import { Building2, CircleCheck, CircleOff, ListFilter, Plus, UserCheck, Users } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 
@@ -57,9 +57,9 @@ function buildIssueUrl(token: string, userID: string, collapsed: boolean): strin
 }
 
 const STATUS_FILTERS = [
-	{ value: "all", label: "全部状态" },
-	{ value: "1", label: "已启用" },
-	{ value: "0", label: "已停用" },
+	{ value: "all", label: "全部状态", icon: <ListFilter /> },
+	{ value: "1", label: "已启用", icon: <CircleCheck /> },
+	{ value: "0", label: "已停用", icon: <CircleOff /> },
 ] as const;
 
 /**

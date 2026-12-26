@@ -80,32 +80,10 @@ func BuildContext(ctx context.Context, userID string) (*PolicyContext, error) {
 		}
 	}
 	deptIDs = activeDeptIDs
-	ancestorSeen := map[string]bool{}
-	ancestors := make([]NameMine, 0)
+	ancestors := collectDeptAncestors(byID, deptIDs)
 	mineSet := make(map[string]bool, len(deptIDs))
-	// 逐项处理部门标识。
 	for _, id := range deptIDs {
 		mineSet[id] = true
-		chain := make([]string, 0, 8)
-		cursor := id
-		// 沿父链向上收集；限制步数避免异常环形数据造成无限循环。
-		for steps := 0; cursor != "" && steps < 64; steps++ {
-			chain = append(chain, cursor)
-			dept, ok := byID[cursor]
-			if !ok {
-				break
-			}
-			cursor = dept.ParentId
-		}
-		for i := len(chain) - 1; i >= 0; i-- {
-			item := chain[i]
-			if ancestorSeen[item] {
-				continue
-			}
-			ancestorSeen[item] = true
-			dept := byID[item]
-			ancestors = append(ancestors, NameMine{ID: item, Name: dept.Name, Mine: mineSet[item]})
-		}
 	}
 
 	descendantSeen := map[string]bool{}
@@ -139,6 +117,41 @@ func BuildContext(ctx context.Context, userID string) (*PolicyContext, error) {
 		DeptIDs:       deptIDs,
 		DescendantIDs: descendants,
 	}, nil
+}
+
+// collectDeptAncestors 沿父链向上收集直属部门及祖先，Mine 标记仅直属部门为 true。
+func collectDeptAncestors(byID map[string]entity.SysDept, deptIDs []string) []NameMine {
+	ancestorSeen := map[string]bool{}
+	ancestors := make([]NameMine, 0)
+	// 先标记全部直属部门，避免祖先遍历顺序影响 Mine 结果。
+	mineSet := make(map[string]bool, len(deptIDs))
+	for _, id := range deptIDs {
+		mineSet[id] = true
+	}
+	// 逐项处理部门标识。
+	for _, id := range deptIDs {
+		chain := make([]string, 0, 8)
+		cursor := id
+		// 沿父链向上收集；限制步数避免异常环形数据造成无限循环。
+		for steps := 0; cursor != "" && steps < 64; steps++ {
+			chain = append(chain, cursor)
+			dept, ok := byID[cursor]
+			if !ok {
+				break
+			}
+			cursor = dept.ParentId
+		}
+		for i := len(chain) - 1; i >= 0; i-- {
+			item := chain[i]
+			if ancestorSeen[item] {
+				continue
+			}
+			ancestorSeen[item] = true
+			dept := byID[item]
+			ancestors = append(ancestors, NameMine{ID: item, Name: dept.Name, Mine: mineSet[item]})
+		}
+	}
+	return ancestors
 }
 
 func rolesOf(ctx context.Context, userID string) ([]string, []string, error) {

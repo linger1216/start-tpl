@@ -94,9 +94,9 @@ test("成品示例页覆盖全部组件示例并支持分类与典型交互", as
 	await page.goto("/demo/screen/showcase");
 
 	await expect(page.getByRole("heading", { name: "成品示例" })).toBeVisible();
-	await expect(page.locator(".showcase-card")).toHaveCount(59);
-	await expect(page.locator(".showcase-config-trigger")).toHaveCount(59);
-	await expect(page.locator(".showcase-section")).toHaveCount(15);
+	await expect(page.locator(".showcase-card")).toHaveCount(77);
+	await expect(page.locator(".showcase-config-trigger")).toHaveCount(77);
+	await expect(page.locator(".showcase-section")).toHaveCount(28);
 	await expect(page.locator(".showcase-section-head h2").first()).toHaveText("BorderBox");
 
 	await page.getByRole("tab", { name: /边框成品/ }).click();
@@ -125,21 +125,31 @@ test("成品示例页覆盖全部组件示例并支持分类与典型交互", as
 	await expect(page.locator(".showcase-card")).toHaveCount(14);
 	await expect(page.locator(".showcase-section")).toHaveCount(8);
 	await page.getByRole("tab", { name: /图表专题/ }).click();
-	await expect(page.locator(".showcase-card")).toHaveCount(11);
-	await expect(page.locator(".showcase-section")).toHaveCount(4);
-	await expect(page.locator(".showcase-section").filter({ hasText: "Charts" }).locator(".showcase-card")).toHaveCount(7);
-	await expect(page.locator(".showcase-section").filter({ hasText: "CapsuleChart" }).locator(".showcase-card")).toHaveCount(2);
+	await expect(page.locator(".showcase-card")).toHaveCount(29);
+	await expect(page.locator(".showcase-section")).toHaveCount(17);
+	const section = (name: string) =>
+		page.locator(".showcase-section").filter({ has: page.getByRole("heading", { name, exact: true }) });
+	await expect(section("LineChart").locator(".showcase-card")).toHaveCount(3);
+	await expect(section("BarChart").locator(".showcase-card")).toHaveCount(6);
+	await expect(section("HeatGrid").locator(".showcase-card")).toHaveCount(3);
+	await expect(section("ScatterChart").locator(".showcase-card")).toHaveCount(4);
 	await expect(page.locator(".showcase-card").filter({ hasText: "浦锦街道事件量在各街镇中排第一" })).toBeVisible();
 	await expect(page.locator(".showcase-card").filter({ hasText: "工作日上午 11 点与下午 4 点是事件高峰" })).toBeVisible();
 	await expect(page.locator(".showcase-card").filter({ hasText: "办结率越高，群众满意度整体也越高" })).toBeVisible();
 	await expect(page.locator(".showcase-card").filter({ hasText: "Ridgeline 分布图 · 暗色组件" })).toBeVisible();
 	await expect(page.locator(".rl-figure")).toBeVisible();
+	await expect(page.locator(".dvc-line-chart")).toHaveCount(3);
+	await expect(page.locator(".dvc-bar-chart")).toHaveCount(6);
+	await expect(page.locator(".dvc-heat-grid")).toHaveCount(3);
+	await expect(page.locator(".dvc-scatter-chart")).toHaveCount(3);
+	await expect(page.locator(".dvc-boxplot")).toBeVisible();
+	await expect(page.locator(".dvc-funnel")).toBeVisible();
 	await page.getByRole("tab", { name: /文字专题/ }).click();
 	await expect(page.locator(".showcase-card")).toHaveCount(8);
 	await expect(page.locator(".text-overview")).toHaveCount(8);
 	await expect(page.locator(".text-scene").filter({ hasText: "诉件概览" })).toBeVisible();
 	await page.getByRole("tab", { name: /全部/ }).click();
-	await expect(page.locator(".showcase-card")).toHaveCount(59);
+	await expect(page.locator(".showcase-card")).toHaveCount(77);
 
 	const slotMetrics = async () =>
 		page.locator(".showcase-card").evaluateAll((cards) =>

@@ -702,9 +702,9 @@ func buildDatasetView(dataset *Dataset, sheetIndex, page, pageSize int) *Dataset
 		CreatedAt: dataset.CreatedAt, Confirmed: dataset.Confirmed, Merged: dataset.Merged,
 		MergePlan: dataset.MergePlan,
 		Report:    dataset.Report,
-		Sheets: make([]DatasetSheetSummary, 0, len(dataset.Sheets)),
-		Rows:   []DatasetRow{},
-		Page:   page, PageSize: pageSize, ActiveSheetIndex: sheetIndex,
+		Sheets:    make([]DatasetSheetSummary, 0, len(dataset.Sheets)),
+		Rows:      []DatasetRow{},
+		Page:      page, PageSize: pageSize, ActiveSheetIndex: sheetIndex,
 	}
 	for _, sheet := range dataset.Sheets {
 		view.Sheets = append(view.Sheets, DatasetSheetSummary{

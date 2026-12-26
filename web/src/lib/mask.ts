@@ -7,5 +7,5 @@ export function maskValue(value: string): string {
 	if (!text) return text;
 	if (text.length <= 2) return "*".repeat(text.length);
 	if (text.length <= 6) return `${text[0]}${"*".repeat(text.length - 2)}${text[text.length - 1]}`;
-	return `${text.slice(0, 3)}${"*".repeat(Math.min(text.length - 7, 6))}${text.slice(-4)}`;
+	return `${text.slice(0, 3)}${"*".repeat(Math.max(1, Math.min(text.length - 7, 6)))}${text.slice(-4)}`;
 }

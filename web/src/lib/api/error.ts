@@ -76,13 +76,22 @@ export function trpcErrorCode(error: unknown): string | null {
 export function toApiError(e: unknown): ApiError {
 	if (e instanceof ApiError) return e;
 
+	// REST 客户端的 ApiError(code/status 在顶层,无 data 字段)—— 保留业务码与文案。
+	if (e && typeof e === "object" && "code" in e) {
+		const direct = e as { code?: unknown; message?: unknown; data?: unknown };
+		if (typeof direct.code === "number") {
+			const msg = typeof direct.message === "string" && direct.message.trim() ? direct.message : FALLBACK_MSG;
+			return new ApiError(direct.code, msg, direct.data ?? null);
+		}
+	}
+
 	// tRPC client 错误:tRPCClientError.message + tRPCClientError.data
 	if (e && typeof e === "object" && "data" in e) {
 		const data = (e as { data?: unknown }).data;
 		if (data && typeof data === "object") {
 			const d = data as { code?: unknown; msg?: unknown; zodError?: unknown };
 			if (typeof d.code === "number") {
-				const msg = typeof d.msg === "string" ? d.msg : FALLBACK_MSG;
+				const msg = typeof d.msg === "string" && d.msg.trim() ? d.msg : FALLBACK_MSG;
 				return new ApiError(d.code, msg, d.zodError ?? null);
 			}
 		}

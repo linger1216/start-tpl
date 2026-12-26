@@ -1,4 +1,4 @@
-import { Check, FileText, Loader2, Plus, X, Zap } from "lucide-react";
+import { Check, FileText, Globe, Loader2, Lock, Plus, X, Zap } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { FileDropzone } from "#/components/modules/shared/file-dropzone";
@@ -47,8 +47,8 @@ type QueueItem = {
  * 不写 `SelectTrigger/Value/Content`,触发器就是**空的**(实测过)。
  */
 const BUCKET_ITEMS = [
-	{ value: "private", label: "私有桶 —— 只能拿预签名地址看(附件默认)" },
-	{ value: "public", label: "公开桶 —— 可直链、能被缓存(头像 / 图标)" },
+	{ value: "private", label: "私有桶 —— 只能拿预签名地址看(附件默认)", icon: <Lock /> },
+	{ value: "public", label: "公开桶 —— 可直链、能被缓存(头像 / 图标)", icon: <Globe /> },
 ];
 
 const STATUS_TEXT: Record<QueueStatus, string> = { wait: "待上传", doing: "上传中", done: "已完成", error: "失败" };

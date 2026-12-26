@@ -63,3 +63,17 @@ func TestPublicErrorHidesInternalDetails(t *testing.T) {
 		t.Fatalf("业务错误应保留: %d %q", code, message)
 	}
 }
+
+func TestSecurityHeaders(t *testing.T) {
+	headers := securityHeaders()
+	wants := map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"X-Frame-Options":        "SAMEORIGIN",
+		"Referrer-Policy":        "strict-origin-when-cross-origin",
+	}
+	for name, want := range wants {
+		if got := headers[name]; got != want {
+			t.Fatalf("%s = %q, want %q", name, got, want)
+		}
+	}
+}

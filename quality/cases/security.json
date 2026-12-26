@@ -1,0 +1,113 @@
+{
+	"category": "security",
+	"name": "安全",
+	"standard": "生产依赖高危+严重漏洞 = 0；仓库密钥泄露 = 0；Go 静态检查无问题；敏感操作可审计。",
+	"cases": [
+		{
+			"id": "sec-audit",
+			"title": "依赖漏洞审计",
+			"checks": "pnpm audit --prod 检查生产依赖的已知漏洞；存量按 quality/baseline/audit.json 登记",
+			"standard": "新增高危 + 严重漏洞数 = 0（存量 14 条已登记基线，只减不增）",
+			"verify": {
+				"kind": "check",
+				"script": "audit.mjs"
+			}
+		},
+		{
+			"id": "sec-secrets",
+			"title": "仓库密钥扫描",
+			"checks": "git 跟踪文件中的私钥头、云密钥、GitHub/OpenAI token 等疑似凭据",
+			"standard": "疑似密钥命中数 = 0",
+			"verify": {
+				"kind": "check",
+				"script": "secret-scan.mjs"
+			}
+		},
+		{
+			"id": "sec-go-vet",
+			"title": "Go 静态检查",
+			"checks": "go vet 检查服务端常见错误模式",
+			"standard": "0 问题",
+			"verify": {
+				"kind": "command",
+				"cmd": "pnpm",
+				"args": [
+					"go:vet"
+				],
+				"timeoutSec": 180
+			}
+		},
+		{
+			"id": "sec-audit-log",
+			"title": "敏感操作审计",
+			"checks": "登录、授权变更、数据删除等敏感写操作是否记录操作人、动作、对象与时间",
+			"standard": "敏感写操作均可追溯，日志不记录明文密码/令牌",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "sec-http-hardening",
+			"title": "HTTP 安全响应头与错误脱敏",
+			"checks": "安全响应头（X-Content-Type-Options/X-Frame-Options/Referrer-Policy）、CORS 来源校验、错误响应不泄露内部信息",
+			"standard": "安全头齐全；越界来源被拒绝；5xx 不返回内部堆栈/表名",
+			"verify": {
+				"kind": "command",
+				"cmd": "go",
+				"args": [
+					"test",
+					"./server/internal/middleware",
+					"-run",
+					"TestSecurityHeaders|TestPublicErrorHidesInternalDetails|TestHTTPStatusOf|TestAllowedOrigin|TestMatchHost"
+				],
+				"timeoutSec": 120
+			}
+		},
+		{
+			"id": "sec-auth-libs",
+			"title": "认证与安全基础库测试",
+			"checks": "密码哈希/校验、验证码、会话、登录限流、审计日志、软删除等安全基础库单测",
+			"standard": "全部用例通过，0 失败",
+			"verify": {
+				"kind": "command",
+				"cmd": "go",
+				"args": [
+					"test",
+					"./server/internal/library/password/...",
+					"./server/internal/library/captcha/...",
+					"./server/internal/library/session/...",
+					"./server/internal/library/ratelimit/...",
+					"./server/internal/library/audit/...",
+					"./server/internal/library/softdelete/..."
+				],
+				"timeoutSec": 180
+			}
+		},
+		{
+			"id": "sec-upload-guard",
+			"title": "文件上传与存储安全",
+			"checks": "上传后缀白名单、大小上限、对象存储访问控制与文件服务校验测试",
+			"standard": "白名单外后缀被拒绝；超限文件被拒绝；相关测试全部通过",
+			"verify": {
+				"kind": "command",
+				"cmd": "go",
+				"args": [
+					"test",
+					"./server/internal/service/file/...",
+					"./server/internal/library/storage/..."
+				],
+				"timeoutSec": 180
+			}
+		},
+		{
+			"id": "sec-env-files",
+			"title": "敏感环境文件不入库",
+			"checks": "git 跟踪文件列表中存在 .env / .env.*（除 .env.example）或 *.pem/*.key/*.p12/*.pfx",
+			"standard": "真实环境文件与私钥证书入库数 = 0",
+			"verify": {
+				"kind": "check",
+				"script": "env-files.mjs"
+			}
+		}
+	]
+}

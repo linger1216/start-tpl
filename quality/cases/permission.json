@@ -1,0 +1,98 @@
+{
+	"category": "permission",
+	"name": "权限",
+	"standard": "未登录、读越权、写越权全部被拦截；写接口权限守卫覆盖率 100%。",
+	"cases": [
+		{
+			"id": "perm-unit",
+			"title": "权限模型与中间件单测",
+			"checks": "权限码匹配、页面权限推导、Casbin 策略、响应中间件错误映射",
+			"standard": "全部用例通过，0 失败",
+			"verify": {
+				"kind": "command",
+				"cmd": "go",
+				"args": [
+					"test",
+					"./server/internal/library/perm/...",
+					"./server/internal/service/permission/...",
+					"./server/internal/middleware/..."
+				],
+				"timeoutSec": 180
+			}
+		},
+		{
+			"id": "perm-controller",
+			"title": "角色与菜单权限控制器测试",
+			"checks": "管理员/普通角色下的菜单、角色、用户授权接口实际行为；质量接口未登录 401、无权限 403",
+			"standard": "集成测试真实执行并全部通过（需 DATABASE_URL；跳过时判未验证）",
+			"verify": {
+				"kind": "command",
+				"cmd": "go",
+				"args": [
+					"test",
+					"-v",
+					"./server/internal/controller/",
+					"-run",
+					"TestMenuAndRoleControllers|TestQualityControllers"
+				],
+				"timeoutSec": 300,
+				"skipMarker": "--- SKIP:"
+			}
+		},
+		{
+			"id": "perm-unauth",
+			"title": "未登录访问拦截",
+			"checks": "受保护接口在无令牌、过期令牌、伪造令牌下的响应",
+			"standard": "一律返回 401，不返回任何业务数据",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "perm-cross-role",
+			"title": "读/写越权拦截",
+			"checks": "无权限角色对管理接口的读与写；数据范围（本人/部门/全部）过滤",
+			"standard": "读越权数 = 0，写越权数 = 0；越权请求返回 403 或按范围过滤",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "perm-write-guard",
+			"title": "写接口权限守卫覆盖",
+			"checks": "新增/修改的写接口是否调用 guard.Require(权限码)，读接口是否要求登录或页面码",
+			"standard": "写接口权限守卫覆盖 100%，权限码与菜单/按钮配置一致",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "perm-codes-declared",
+			"title": "权限码声明完整",
+			"checks": "前端 useHasPerm 与 Go 控制器 guard.Require 使用的 sys:/page: 权限码必须在 sys_menu 种子或页面路径推导中存在（存量见基线）",
+			"standard": "未声明的权限码（新增）= 0",
+			"verify": {
+				"kind": "check",
+				"script": "perm-codes.mjs"
+			}
+		},
+		{
+			"id": "perm-login-protection",
+			"title": "登录防护策略",
+			"checks": "登录失败限流、账号锁定、验证码策略与密码强度校验是否按配置生效",
+			"standard": "连续失败触发锁定/限流；验证码策略符合 login.captcha_enabled；密码长度 8–128",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "perm-page-guard",
+			"title": "页面与按钮权限守卫",
+			"checks": "菜单页面访问守卫、按钮显隐权限码、直接访问无权限路由的拦截与提示",
+			"standard": "无权限页面/按钮不展示；直接访问被拦截并提示，不泄露数据",
+			"verify": {
+				"kind": "manual"
+			}
+		}
+	]
+}

@@ -36,7 +36,7 @@ type CreateMenuReq struct {
 	ParentId *string `json:"parentId"`
 	Name     string  `json:"name" p:"名称" v:"required|max-length:128"`
 	Path     string  `json:"path" p:"路径" v:"required|max-length:255"`
-	Icon     *string `json:"icon"`
+	Icon     *string `json:"icon" p:"图标" v:"max-length:128"`
 	Visible  *bool   `json:"visible"`
 	Type     *int    `json:"type" p:"类型" v:"in:1,2,3"`
 	Perm     *string `json:"perm" p:"权限标识" v:"max-length:64"`
@@ -49,7 +49,7 @@ type UpdateMenuReq struct {
 	Id      string  `json:"id" in:"path" p:"ID" v:"required"`
 	Name    string  `json:"name" p:"名称" v:"required|max-length:128"`
 	Path    string  `json:"path" p:"路径" v:"required|max-length:255"`
-	Icon    *string `json:"icon"`
+	Icon    *string `json:"icon" p:"图标" v:"max-length:128"`
 	Visible bool    `json:"visible"`
 	Type    int     `json:"type" p:"类型" v:"required|in:1,2,3"`
 	Perm    *string `json:"perm" p:"权限标识" v:"max-length:64"`

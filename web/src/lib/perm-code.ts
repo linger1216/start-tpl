@@ -46,7 +46,7 @@ export function permMatches(pattern: string, code: string): boolean {
 export function pagePermOf(pathname: string): string {
 	const key =
 		pathname
-			.replace(/^\//, "")
+			.replace(/^\/+|\/+$/g, "")
 			.replace(/[^a-zA-Z0-9]+/g, "_")
 			.toLowerCase() || "root";
 	return `page:${key}:view`;

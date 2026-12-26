@@ -18,6 +18,9 @@ import (
 // Response 把控制器返回值与错误统一包成 {code,message,data},
 // 并按错误码映射 HTTP 状态。追踪号只放响应头 X-Trace-Id,不重复进 body。
 func Response(r *ghttp.Request) {
+	for name, value := range securityHeaders() {
+		r.Response.Header().Set(name, value)
+	}
 	r.Middleware.Next()
 
 	// 先写头:错误分支(包括 Origin 中间件直接返回的 403)也要带上。
@@ -60,6 +63,15 @@ func Response(r *ghttp.Request) {
 		"message": "OK",
 		"data":    r.GetHandlerResponse(),
 	})
+}
+
+// securityHeaders 是全站响应统一附带的基础安全头（OWASP 安全响应头基线）。
+func securityHeaders() map[string]string {
+	return map[string]string{
+		"X-Content-Type-Options": "nosniff",
+		"X-Frame-Options":        "SAMEORIGIN",
+		"Referrer-Policy":        "strict-origin-when-cross-origin",
+	}
 }
 
 // statusOf 把业务码(40000/40100/…)映射为 HTTP 状态;未知码按 500。

@@ -133,6 +133,9 @@
 - 高度 36px,6px 圆角,纸白底,1px `--line`;工具条紧凑搜索框可用 `h-8`。
 - focus 只把 1px 边框改成 `primary/45`,不加外环;错误态用 `aria-invalid` + `border-danger`。
 - 下拉触发器(Select / SearchSelect)同样只换 1px `border-primary/45`;打开态也不加 `ring-1`,避免叠成粗蓝边。SearchSelect 浮层内的搜索框同样 1px 边框聚焦。
+- 下拉选项浮层统一在触发器**下方**展开(`side="bottom"` + `sideOffset=4`),不覆盖触发器;`Select` 关闭 `alignItemWithTrigger`(默认 `false`),`SearchSelect` / `Popover` 同口径。
+- `Select` 的 `items` 选项可带 `icon`,被选中的值与下拉选项行都会在文字左侧显示同一图标(14px,默认 muted,图标自带颜色优先)。
+- Demo 图表页(`modules/demo/charts`)与 DataV 大屏图表统一用 Apache ECharts 6:图表颜色从项目 token 归一成 `rgb/rgba` 后传入(避免 ECharts 内部插值不认 `oklch`/`color-mix`);共用 `ui/echart-canvas.tsx`、`ui/echarts-core.ts`、`ui/echart-palette.ts`(app / datav 两套取色)与 `ui/echart-chart-options.ts` 的数据驱动 option 构建器;卡片白底、无装饰渐变,悬停明细走纸白 tooltip + `confine`;入场动画 920ms `cubicOut`,重播用 `clear()` + `setOption`。
 - 注意 `.ux :focus-visible` 的 2px 外环只给非文本控件;`lucian.css` 里已对文本输入、textarea、select 与下拉触发器排除,避免与全局输入焦点口径双重叠加。
 - 列表工具条搜索框(`LedgerToolbar`)用 `bg-secondary/70` 无边框软面与画布融合;hover 出 `--border` 并加深底色,聚焦切纸白底 + 1px 主色边。
 - 标签在上方,12px/500;提示文字 12px muted。
@@ -145,10 +148,10 @@
 ### 4.5 表格与列表
 
 - **统一表格控件**:外层列表与弹窗内表格共用 `ui/table.tsx` 的 `Table` / `TableHead` / `TableRow` / `TableCell`。
-  - `Table` 自带 10px 圆角 + 1px `--border` 外框;`TableHead` 首尾 `rounded-xl` 与外框对齐。
+  - `Table` 自带 10px 圆角 + 1px `--border` 外框;`TableHead` 首尾上方 `rounded-tl-xl` / `rounded-tr-xl` 与外框对齐,下沿不圆角。
   - 弹窗内对照表(`DetailTable`)也渲染同一 `Table` 控件,不再手写网格表或在外层另包 `rounded-md border`。
   - 导入预览、数据范围预览、报表模板预览等弹窗表格直接使用 `Table`,不重复加容器圆角。
-- 表头:`bg-table-head` + 12px/500 muted,`sticky top-0` 不透明;首尾 10px 圆角。
+- 表头:`bg-table-head` + 12px/500 muted,`sticky top-0` 不透明;首尾只保留上方 10px 圆角(`rounded-tl-xl` / `rounded-tr-xl`),下沿为直角。
 - 行高由 `11px 12px` 内距决定;行 hover 用 `--af-hover`,选中用 `--af-selected` 软蓝底。
 - 行内不画左侧色条;选中与 hover 只换底色。
 - 排序表头必须带 `aria-sort`,表头单元格 `scope="col"`。
@@ -161,7 +164,7 @@
 
 | 组件 | 编号 | 页面现状落点 | 交互与落点 |
 | --- | --- | --- | --- |
-| 弹性标签页 | #416 | `ui/tabs.tsx` 的 `segmented` | 滑块用 `left/right` 双过渡,切换时先拉长再追上;激活项不再叠底色与阴影;面板淡入上浮 |
+| 弹性标签页 | #416 | `ui/tabs.tsx` 的 `segmented` / `pill` | 滑块用 `left/right` 双过渡,切换时先拉长再追上;`pill` 为 iOS 风格胶囊分段:浅灰轨道 `rounded-full` + 4px 内距、白色胶囊滑块 + 柔和阴影、220ms ease-out 滑动;激活项不再叠底色与阴影;面板淡入上浮 |
 | 关键数据卡片 | #426 | `modules/shared/stat-cards.tsx` | 数字逐位列字往返滚动;进入视野播放一次,悬停重播(冷却 900ms);字符串值保持静态 |
 | 搜索自动补全 | #429 | `ui/search-select.tsx` | 高亮底板 `translateY` 滑动;选项逐条入场;输入依旧过滤真实 `options` |
 | 日期选择器 | #431 | `ui/date-picker.tsx` | 保留四箭头年月导航与本地 `YYYY-MM-DD` 口径;选中日弹跳缩放,今天保留内描边 |
@@ -181,6 +184,8 @@
 - 新增 token 均映射:`--ux-surface: var(--card)`、`--ux-surface-2: var(--secondary)`、`--ux-surface-3` 混色、`--ux-ink*` 取文字层级、`--ux-accent: var(--primary)`、`--ux-accent-2: var(--hue-sky)`、`--ux-accent-soft` 主色 12%、`--ux-line*` 取 `--border / --line-strong`、`--ux-mint: var(--success)`、`--ux-warn: var(--warn)`、`--ux-danger: var(--danger)`、`--ux-ease: cubic-bezier(.2,.8,.2,1)`、`--ux-spring: cubic-bezier(.34,1.45,.64,1)`。
 - 组件尺寸服从项目密度(控件 28–40px),保留参考的圆角比例、位移幅度与曲线,不照搬 340×300 展示画布。
 - 流程步骤胶囊(#444)与同步记录项只靠软底/状态色区分,不套外层矩形描边;状态胶囊自身圆角不变。
+- DataV 滚动列表(`ScrollBoard` / `ScrollRankingBoard`)共用 `ui/datav/scroll-boards.css`:表头与行文字走「纸白 + 天青」混色、时间列等宽数字、行间 1px 细线;排行条改为 4px 胶囊轨道,去掉装饰扫光,首名用天青强调。
+- 散点类大屏组件不新增重复入口:`ScatterChart` 增加 `effect` 模式(内部走 `EChartCanvas` + `scatterRippleOption`),普通散点与涟漪散点共用同一份 `points` 口径。
 
 ### 4.7 横幅提示 Banner
 

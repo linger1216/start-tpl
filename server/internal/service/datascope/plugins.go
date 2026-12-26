@@ -174,6 +174,10 @@ func CreatePlugin(ctx context.Context, key, label string, outputs []Output, rema
 }
 
 func UpdatePlugin(ctx context.Context, key string, label *string, outputs *[]Output, remark *string, status *int, actorID string) error {
+	// 内置插件无数据库行，必须先拦截，否则会误报 404。
+	if isBuiltin(key) {
+		return gerror.NewCode(consts.CodeForbidden, "内置插件不允许修改")
+	}
 	// 未命中内置 key 后再查自定义插件，停用或删除的插件不能参与规则求值。
 	cols := dao.SysDataPlugin.Columns()
 	record, err := dao.SysDataPlugin.Ctx(ctx).Where(cols.PluginKey, key).WhereNull(cols.DeletedAt).One()
@@ -182,9 +186,6 @@ func UpdatePlugin(ctx context.Context, key string, label *string, outputs *[]Out
 	}
 	if record.IsEmpty() {
 		return gerror.NewCode(consts.CodeNotFound, "插件不存在")
-	}
-	if isBuiltin(key) {
-		return gerror.NewCode(consts.CodeForbidden, "内置插件不允许修改")
 	}
 	data := do.SysDataPlugin{UpdatedBy: convert.NullableActor(actorID)}
 	if label != nil {
@@ -386,7 +387,7 @@ func resolvePlugin(ctx context.Context, key string, policyCtx *PolicyContext) ([
 
 func streetSubtree(ctx context.Context, rootID string) []NameMine {
 	cols := dao.SysDept.Columns()
-	records, err := dao.SysDept.Ctx(ctx).WhereNull(cols.DeletedAt).All()
+	records, err := dao.SysDept.Ctx(ctx).WhereNull(cols.DeletedAt).Where(cols.Status, 1).All()
 	if err != nil {
 		return []NameMine{}
 	}

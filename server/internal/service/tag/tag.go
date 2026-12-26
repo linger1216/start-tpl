@@ -187,6 +187,13 @@ func Move(ctx context.Context, id string, parentID *string, orderedIDs []string,
 			orderedWithoutID = append(orderedWithoutID, item)
 		}
 	}
+	seenOrdered := make(map[string]bool, len(orderedIDs))
+	for _, item := range orderedIDs {
+		if seenOrdered[item] {
+			return 0, gerror.NewCode(consts.CodeBadRequest, "排序列表不能包含重复节点")
+		}
+		seenOrdered[item] = true
+	}
 	if !sameSet(required, orderedWithoutID) && !sameSet(siblings, orderedIDs) {
 		return 0, gerror.NewCode(consts.CodeBadRequest, "排序列表必须包含目标父节点下的全部子节点")
 	}

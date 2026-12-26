@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gogf/gf/v2/frame/g"
 	"github.com/gogf/gf/v2/net/ghttp"
 	"github.com/gogf/gf/v2/os/gctx"
 	"github.com/gogf/gf/v2/os/gtime"
@@ -22,6 +23,7 @@ import (
 	filectl "stacktpl/server/internal/controller/file"
 	logctl "stacktpl/server/internal/controller/log"
 	noticectl "stacktpl/server/internal/controller/notice"
+	noticetemplatetpl "stacktpl/server/internal/controller/noticetemplate"
 	paractl "stacktpl/server/internal/controller/para"
 	schedulerctl "stacktpl/server/internal/controller/scheduler"
 	tagctl "stacktpl/server/internal/controller/tag"
@@ -106,7 +108,7 @@ func TestSettingsControllers(t *testing.T) {
 	s.SetDumpRouterMap(false)
 	s.Group("/api/v1", func(group *ghttp.RouterGroup) {
 		group.Middleware(middleware.Response)
-		group.Bind(authctl.New(), dictctl.New(), paractl.New(), tagctl.New(), logctl.New(), datascopectl.New(), schedulerctl.New(), userctl.New(), filectl.New(), noticectl.New(), taskctl.New())
+		group.Bind(authctl.New(), dictctl.New(), paractl.New(), tagctl.New(), logctl.New(), datascopectl.New(), schedulerctl.New(), userctl.New(), filectl.New(), noticectl.New(), noticetemplatetpl.New(), taskctl.New())
 	})
 	if err = s.Start(); err != nil {
 		t.Fatalf("启动测试服务: %v", err)
@@ -186,12 +188,34 @@ func TestSettingsControllers(t *testing.T) {
 	}); status != http.StatusOK {
 		t.Fatalf("创建字典: %d %v", status, payload)
 	}
+	if status, payload := call(http.MethodGet, "/dicts/"+dictCode, nil); status != http.StatusOK {
+		t.Fatalf("按编码读取字典: %d %v", status, payload)
+	} else if data, ok := payload["data"].(map[string]any); !ok || data["code"] != dictCode {
+		t.Fatalf("按编码读取字典响应不正确: %v", payload)
+	}
+	if status, payload := call(http.MethodGet, "/dicts/options", nil); status != http.StatusOK {
+		t.Fatalf("字典下拉选项: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodGet, "/dicts/report-options", nil); status != http.StatusOK {
+		t.Fatalf("填报字典候选: %d %v", status, payload)
+	}
+	importDictCode := "ctl_dict_import_" + suffix
+	if status, payload := call(http.MethodPost, "/dicts/import", map[string]any{
+		"rows": []map[string]string{
+			{"code": importDictCode, "name": "导入字典", "label": "一", "value": "1"},
+			{"code": importDictCode, "label": "一重复", "value": "1"},
+		},
+	}); status != http.StatusOK {
+		t.Fatalf("导入字典: %d %v", status, payload)
+	} else if data, ok := payload["data"].(map[string]any); !ok || data["created"] != float64(1) {
+		t.Fatalf("导入字典响应不正确: %v", payload)
+	}
 	if status, payload := call(http.MethodPut, "/dicts/"+dictCode, map[string]any{
 		"name": "控制器字典改", "status": 0, "items": []map[string]string{{"label": "乙", "value": "b"}},
 	}); status != http.StatusOK {
 		t.Fatalf("更新字典: %d %v", status, payload)
 	}
-	if status, payload := call(http.MethodDelete, "/dicts?codes="+dictCode, nil); status != http.StatusOK {
+	if status, payload := call(http.MethodDelete, "/dicts?codes="+dictCode+","+importDictCode, nil); status != http.StatusOK {
 		t.Fatalf("删除字典: %d %v", status, payload)
 	}
 
@@ -201,12 +225,25 @@ func TestSettingsControllers(t *testing.T) {
 	}); status != http.StatusOK {
 		t.Fatalf("创建参数: %d %v", status, payload)
 	}
+	if status, payload := call(http.MethodGet, "/params/"+key, nil); status != http.StatusOK {
+		t.Fatalf("按键读取参数: %d %v", status, payload)
+	} else if data, ok := payload["data"].(map[string]any); !ok || data["value"] != "true" {
+		t.Fatalf("按读取参数响应不正确: %v", payload)
+	}
+	importParaKey := "ctl.import.para." + suffix
+	if status, payload := call(http.MethodPost, "/params/import", map[string]any{
+		"rows": []map[string]string{{"key": importParaKey, "value": "3", "type": "整数", "group": "导入"}},
+	}); status != http.StatusOK {
+		t.Fatalf("导入参数: %d %v", status, payload)
+	} else if data, ok := payload["data"].(map[string]any); !ok || data["created"] != float64(1) {
+		t.Fatalf("导入参数响应不正确: %v", payload)
+	}
 	if status, payload := call(http.MethodPatch, "/params/"+key, map[string]any{
 		"value": "false", "editable": 1,
 	}); status != http.StatusOK {
 		t.Fatalf("更新参数: %d %v", status, payload)
 	}
-	if status, payload := call(http.MethodDelete, "/params?keys="+key, nil); status != http.StatusOK {
+	if status, payload := call(http.MethodDelete, "/params?keys="+key+","+importParaKey, nil); status != http.StatusOK {
 		t.Fatalf("删除参数: %d %v", status, payload)
 	}
 
@@ -298,6 +335,9 @@ func TestSettingsControllers(t *testing.T) {
 	} else {
 		childID = payload["data"].(map[string]any)["id"].(string)
 	}
+	if status, payload := call(http.MethodPut, "/tags/"+childID, map[string]any{"label": "控制器标签改" + suffix, "value": "v2"}); status != http.StatusOK {
+		t.Fatalf("修改标签: %d %v", status, payload)
+	}
 	if status, payload := call(http.MethodPut, "/tags/"+childID+"/move", map[string]any{
 		"parentId": rootID, "orderedIds": []string{childID},
 	}); status != http.StatusOK {
@@ -305,6 +345,52 @@ func TestSettingsControllers(t *testing.T) {
 	}
 	if status, payload := call(http.MethodDelete, "/tags/"+rootID, nil); status != http.StatusOK {
 		t.Fatalf("删除标签: %d %v", status, payload)
+	}
+
+	if status, payload := call(http.MethodGet, "/logs?keyword=none&page=1&pageSize=5", nil); status != http.StatusOK {
+		t.Fatalf("审计日志筛选: %d %v", status, payload)
+	}
+	if status, _ := call(http.MethodGet, "/logs?status=2", nil); status != http.StatusBadRequest {
+		t.Fatalf("审计日志非法状态应 400: %d", status)
+	}
+
+	tplCode := "ctl_tpl_" + suffix
+	noticeTemplateID := ""
+	t.Cleanup(func() {
+		_, _ = g.DB().Exec(ctx, "DELETE FROM sys_notice_template WHERE code LIKE ?", tplCode+"%")
+	})
+	if status, payload := call(http.MethodPost, "/notice-templates", map[string]any{
+		"code": tplCode, "name": "控制器模板", "title": "通知标题", "body": "正文",
+		"path": "/notices", "level": "info", "status": 1,
+	}); status != http.StatusOK {
+		t.Fatalf("创建通知模板: %d %v", status, payload)
+	} else if data, ok := payload["data"].(map[string]any); !ok {
+		t.Fatalf("创建通知模板响应不正确: %v", payload)
+	} else {
+		noticeTemplateID, _ = data["id"].(string)
+	}
+	if noticeTemplateID == "" {
+		t.Fatal("创建通知模板未返回 id")
+	}
+	if status, payload := call(http.MethodPut, "/notice-templates/"+noticeTemplateID, map[string]any{
+		"code": tplCode, "name": "控制器模板改", "title": "新标题", "level": "warn", "status": 1,
+	}); status != http.StatusOK {
+		t.Fatalf("编辑通知模板: %d %v", status, payload)
+	}
+	if status, payload := call(http.MethodGet, "/notice-templates?keyword="+tplCode+"&status=1", nil); status != http.StatusOK {
+		t.Fatalf("通知模板列表: %d %v", status, payload)
+	} else if data, ok := payload["data"].(map[string]any); !ok {
+		t.Fatalf("通知模板列表响应不正确: %v", payload)
+	} else if rows, ok := data["rows"].([]any); !ok || len(rows) != 1 {
+		t.Fatalf("通知模板列表缺少行: %v", payload)
+	}
+	if status, _ := call(http.MethodPost, "/notice-templates", map[string]any{
+		"code": "1bad", "name": "坏模板", "title": "标题", "level": "info",
+	}); status != http.StatusBadRequest {
+		t.Fatalf("非法通知模板编码应 400: %d", status)
+	}
+	if status, payload := call(http.MethodDelete, "/notice-templates/"+noticeTemplateID, nil); status != http.StatusOK {
+		t.Fatalf("删除通知模板: %d %v", status, payload)
 	}
 
 	if storageClient, storageErr := storage.Get(); storageErr == nil {

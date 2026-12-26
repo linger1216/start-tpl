@@ -1,0 +1,100 @@
+import {
+	BarChart,
+	BoxplotChart,
+	CandlestickChart,
+	ChordChart,
+	CustomChart,
+	EffectScatterChart,
+	FunnelChart,
+	GaugeChart,
+	GraphChart,
+	HeatmapChart,
+	LineChart,
+	LinesChart,
+	MapChart,
+	ParallelChart,
+	PictorialBarChart,
+	PieChart,
+	RadarChart,
+	SankeyChart,
+	ScatterChart,
+	SunburstChart,
+	ThemeRiverChart,
+	TreeChart,
+	TreemapChart,
+} from "echarts/charts";
+import {
+	AriaComponent,
+	CalendarComponent,
+	DatasetComponent,
+	DataZoomComponent,
+	GeoComponent,
+	GridComponent,
+	LegendComponent,
+	MarkAreaComponent,
+	MarkLineComponent,
+	MarkPointComponent,
+	ParallelComponent,
+	PolarComponent,
+	RadarComponent,
+	SingleAxisComponent,
+	TooltipComponent,
+	VisualMapComponent,
+} from "echarts/components";
+import * as echarts from "echarts/core";
+import { LabelLayout, UniversalTransition } from "echarts/features";
+import { CanvasRenderer } from "echarts/renderers";
+
+/**
+ * 图表 Demo 的 ECharts 注册表 —— 全站只在这里 `echarts.use(...)` 一次。
+ *
+ * 为什么要集中:示例页会同时出现 20+ 种图表/组件,分散注册很快就会漏
+ * (漏了不会抛错,只会在运行时 console.error 并画出一张空图)。
+ */
+echarts.use([
+	LineChart,
+	BarChart,
+	PieChart,
+	ScatterChart,
+	EffectScatterChart,
+	RadarChart,
+	MapChart,
+	TreeChart,
+	TreemapChart,
+	SunburstChart,
+	ParallelChart,
+	SankeyChart,
+	FunnelChart,
+	GaugeChart,
+	PictorialBarChart,
+	ThemeRiverChart,
+	CandlestickChart,
+	BoxplotChart,
+	LinesChart,
+	GraphChart,
+	HeatmapChart,
+	ChordChart,
+	CustomChart,
+	GridComponent,
+	CalendarComponent,
+	TooltipComponent,
+	LegendComponent,
+	DataZoomComponent,
+	VisualMapComponent,
+	PolarComponent,
+	RadarComponent,
+	ParallelComponent,
+	SingleAxisComponent,
+	GeoComponent,
+	MarkLineComponent,
+	MarkPointComponent,
+	MarkAreaComponent,
+	DatasetComponent,
+	AriaComponent,
+	LabelLayout,
+	UniversalTransition,
+	CanvasRenderer,
+]);
+
+export { echarts };
+export type { EChartsCoreOption, EChartsType } from "echarts/core";

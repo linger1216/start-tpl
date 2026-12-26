@@ -1,0 +1,9 @@
+{
+	"description": "代码中使用但 sys_menu 种子未声明的权限码基线（只允许减少，不允许新增）。",
+	"accepted": [
+		{
+			"code": "page:demo_grid:view",
+			"reason": "旧「网格履职」菜单已在 0005 清理且无前端入口；demo.ListGrids 与部门树选项仍保留该权限码，待后续随旧接口一并清理"
+		}
+	]
+}

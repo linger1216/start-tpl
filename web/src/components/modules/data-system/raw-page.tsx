@@ -83,10 +83,10 @@ export function DataRawPage({ initialSourceId }: { initialSourceId?: string }) {
 			{sources.isError ? <Alert variant="danger">{toApiError(sources.error).message}</Alert> : null}
 			{sources.isPending ? (
 				<div className="grid gap-4">
-					<div className="flex gap-2">
-						<Skeleton className="h-8 w-24 rounded-md" />
-						<Skeleton className="h-8 w-28 rounded-md" />
-						<Skeleton className="h-8 w-20 rounded-md" />
+					<div className="flex gap-1 rounded-full bg-secondary p-1">
+						<Skeleton className="h-8 w-24 rounded-full" />
+						<Skeleton className="h-8 w-28 rounded-full" />
+						<Skeleton className="h-8 w-20 rounded-full" />
 					</div>
 					<Skeleton className="h-72 w-full rounded-card" />
 				</div>
@@ -95,8 +95,8 @@ export function DataRawPage({ initialSourceId }: { initialSourceId?: string }) {
 				<p className="text-sm text-muted-foreground">还没有数据源 —— 先到「数据源」里配置一个 Excel 数据源。</p>
 			) : null}
 			{rows.length > 0 ? (
-				<Tabs value={currentId} onValueChange={(value) => setActiveId(String(value))}>
-					<TabsList className="flex-wrap">
+				<Tabs value={currentId} onValueChange={(value) => setActiveId(String(value))} variant="pill">
+					<TabsList>
 						{rows.map((source) => (
 							<TabsTrigger key={source.id} value={source.id}>
 								{source.name}

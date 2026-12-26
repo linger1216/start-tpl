@@ -26,6 +26,9 @@ import (
 	usersvc "stacktpl/server/internal/service/user"
 )
 
+// boolRef 返回布尔值的指针，便于构造 PATCH 请求中的可选布尔字段。
+func boolRef(value bool) *bool { return &value }
+
 func TestUserRoleDepartmentFlow(t *testing.T) {
 	cfg, err := config.Load()
 	if err != nil {
@@ -73,7 +76,7 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 		t.Fatalf("搜索应命中 1 条,得到 total=%d items=%d", page.Total, len(page.Items))
 	}
 
-	if err := usersvc.Update(ctx, "missing-"+suffix, "不存在", "missing-"+suffix+"@example.com", nil, nil, nil, false, nil, nil, caller.Id, false); gerror.Code(err).Code() != consts.CodeNotFound.Code() {
+	if err := usersvc.Update(ctx, "missing-"+suffix, "不存在", "missing-"+suffix+"@example.com", nil, nil, nil, boolRef(false), nil, nil, caller.Id, false); gerror.Code(err).Code() != consts.CodeNotFound.Code() {
 		t.Fatalf("更新不存在的用户应返回 404: %v", err)
 	}
 	// 分配角色与部门
@@ -82,7 +85,7 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 		target.Id, target.Name, target.Email,
 		nil, nil,
 		nil,
-		true,
+		boolRef(true),
 		[]string{role.Id}, []string{dept.Id},
 		caller.Id,
 		true,
@@ -122,7 +125,7 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 		target.Id, target.Name, target.Email,
 		nil, nil,
 		nil,
-		false,
+		boolRef(false),
 		[]string{adminRoleID.String()}, nil,
 		caller.Id,
 		false,
@@ -215,7 +218,7 @@ func TestUserRoleDepartmentFlow(t *testing.T) {
 		target.Id, target.Name, target.Email,
 		nil, nil,
 		&zero,
-		false,
+		boolRef(false),
 		[]string{role.Id}, []string{dept.Id},
 		caller.Id,
 		true,

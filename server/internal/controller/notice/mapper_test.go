@@ -51,3 +51,22 @@ func TestNoticeMappers(t *testing.T) {
 		t.Fatalf("toNoticeAttemptItems: %+v %v", attempts, err)
 	}
 }
+
+// 通知列表映射对 nil 结果返回空条目切片而不是 panic
+func TestNoticeListHandlesNilResult(t *testing.T) {
+	list, err := toNoticeList(nil)
+	if err != nil {
+		t.Fatalf("toNoticeList(nil): %v", err)
+	}
+	if list == nil || list.Items == nil || len(list.Items) != 0 || list.Unread != 0 {
+		t.Fatalf("nil 结果应返回空列表: %#v", list)
+	}
+	deliveries, err := toNoticeDeliveryItems(nil)
+	if err != nil || deliveries == nil || len(deliveries) != 0 {
+		t.Fatalf("空投递记录应返回空切片: %#v %v", deliveries, err)
+	}
+	attemptRows, err := toNoticeAttemptItems(nil)
+	if err != nil || attemptRows == nil || len(attemptRows) != 0 {
+		t.Fatalf("空尝试记录应返回空切片: %#v %v", attemptRows, err)
+	}
+}

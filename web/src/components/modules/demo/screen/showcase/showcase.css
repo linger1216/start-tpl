@@ -1,3 +1,5 @@
+@import "../../../../ui/datav/scroll-boards.css";
+
 /* DataV 成品示例：深色大屏展示台，颜色全部来自项目 token。 */
 .showcase-catalog {
 	/* 严格对齐大屏面板槽位：1920 单栏 360px、3840 双栏 373px，面板高度 (936 - 28) / 3 */

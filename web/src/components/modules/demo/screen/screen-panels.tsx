@@ -14,6 +14,7 @@ import {
 	Wifi,
 } from "lucide-react";
 import { type ReactNode, useMemo } from "react";
+import { BarChart } from "#/components/ui/bar-chart";
 import {
 	ActiveRingChart,
 	BorderBox1,
@@ -21,7 +22,6 @@ import {
 	BorderBox8,
 	BorderBox12,
 	BorderBox13,
-	CapsuleChart,
 	Decoration3,
 	Decoration11,
 	DigitalFlop,
@@ -30,6 +30,7 @@ import {
 	ScrollRankingBoard,
 	WaterLevelPond,
 } from "#/components/ui/datav";
+import { LineChart } from "#/components/ui/line-chart";
 import { type ThemePalette, withAlpha } from "#/lib/theme-palette";
 import {
 	ALERT_TYPES,
@@ -299,15 +300,13 @@ function DisposalPanel({ palette }: { palette: ThemePalette }) {
 }
 
 function GridPanel({ palette }: { palette: ThemePalette }) {
-	const config = useMemo(
-		() => ({
-			data: GRID_PASS_RATE,
-			colors: [palette.sky, palette.teal, palette.emerald, palette.amber, palette.violet, palette.blue],
-			unit: "%",
-			showValue: true,
-		}),
-		[palette],
-	);
+	const colors = [palette.sky, palette.teal, palette.emerald, palette.amber, palette.violet, palette.blue];
+	const categories = GRID_PASS_RATE.map((item, index) => ({
+		id: item.name,
+		label: item.name,
+		value: item.value,
+		color: colors[index % colors.length],
+	}));
 	return (
 		<div className="dv-screen-grid-panel">
 			<div className="dv-screen-grid-stat">
@@ -315,7 +314,21 @@ function GridPanel({ palette }: { palette: ThemePalette }) {
 				<FlopNumber value={SCREEN_SUMMARY.activeGrids} color={palette.sky} fontSize={24} />
 			</div>
 			<div className="dv-screen-grid-chart">
-				<CapsuleChart config={config} className="dv-screen-capsule" />
+				<BarChart
+					categories={categories}
+					label="六个责任网格达标率"
+					orientation="horizontal"
+					shape="capsule"
+					showValues
+					showAxis={false}
+					showLegend={false}
+					showTrack
+					highlightMax={false}
+					barRatio={0.5}
+					unit="%"
+					tone="dark"
+					className="dv-screen-capsule"
+				/>
 			</div>
 			<div className="dv-screen-grid-foot">
 				<span>消防网格 {SCREEN_SUMMARY.fireGrids} 个</span>
@@ -326,18 +339,30 @@ function GridPanel({ palette }: { palette: ThemePalette }) {
 }
 
 function FocusPanel({ palette }: { palette: ThemePalette }) {
-	const config = useMemo(
-		() => ({
-			data: AREA_EVENTS,
-			colors: [palette.sky, palette.teal, palette.emerald, palette.amber, palette.violet],
-			unit: "件",
-			showValue: true,
-		}),
-		[palette],
-	);
+	const colors = [palette.sky, palette.teal, palette.emerald, palette.amber, palette.violet];
+	const categories = AREA_EVENTS.map((item, index) => ({
+		id: item.name,
+		label: item.name,
+		value: item.value,
+		color: colors[index % colors.length],
+	}));
 	return (
 		<div className="dv-screen-focus">
-			<CapsuleChart config={config} className="dv-screen-capsule" />
+			<BarChart
+				categories={categories}
+				label="五个重点片区事件量"
+				orientation="horizontal"
+				shape="capsule"
+				showValues
+				showAxis={false}
+				showLegend={false}
+				showTrack
+				highlightMax={false}
+				barRatio={0.5}
+				unit="件"
+				tone="dark"
+				className="dv-screen-capsule"
+			/>
 			<div className="dv-screen-focus-foot">
 				<span>重点点位 18 处</span>
 				<span>巡查覆盖率 96.4%</span>
@@ -346,21 +371,8 @@ function FocusPanel({ palette }: { palette: ThemePalette }) {
 	);
 }
 
-function TrendChart({ palette }: { palette: ThemePalette }) {
-	const max = Math.max(...HOURLY_TREND.map((item) => Math.max(item.reported, item.resolved))) * 1.12;
-	const width = 336;
-	const height = 132;
-	const bottom = 128;
-	const top = 12;
-	const x = (index: number) => 4 + (index / (HOURLY_TREND.length - 1)) * width;
-	const y = (value: number) => bottom - (value / max) * (bottom - top);
-	const reportedPoints = HOURLY_TREND.map((item, index) => [x(index), y(item.reported)] as const);
-	const resolvedPoints = HOURLY_TREND.map((item, index) => [x(index), y(item.resolved)] as const);
-	const pathOf = (points: ReadonlyArray<readonly [number, number]>) =>
-		points.map(([px, py], index) => `${index === 0 ? "M" : "L"} ${px.toFixed(1)} ${py.toFixed(1)}`).join(" ");
-	const reportedPath = pathOf(reportedPoints);
-	const resolvedPath = pathOf(resolvedPoints);
-	const areaPath = `${reportedPath} L ${x(HOURLY_TREND.length - 1).toFixed(1)} ${bottom} L 4 ${bottom} Z`;
+function TrendPanel({ palette }: { palette: ThemePalette }) {
+	const total = HOURLY_TREND.reduce((sum, item) => sum + item.reported, 0);
 	return (
 		<div className="dv-screen-trend">
 			<div className="dv-screen-trend-legend">
@@ -371,45 +383,36 @@ function TrendChart({ palette }: { palette: ThemePalette }) {
 					<i className="dv-screen-dot tone-teal" /> 已办结
 				</span>
 				<span className="dv-screen-trend-total">
-					合计 <strong>{HOURLY_TREND.reduce((sum, item) => sum + item.reported, 0)}</strong> 件
+					合计 <strong>{total}</strong> 件
 				</span>
 			</div>
 			<div className="dv-screen-trend-chart">
-				<svg
-					viewBox={`0 0 ${width + 8} ${height + 8}`}
-					preserveAspectRatio="none"
-					role="img"
-					aria-label="近 12 小时事件趋势"
-				>
-					{[0.25, 0.5, 0.75, 1].map((ratio) => (
-						<line
-							key={ratio}
-							x1="4"
-							x2={width + 4}
-							y1={bottom - ratio * (bottom - top)}
-							y2={bottom - ratio * (bottom - top)}
-							className="dv-screen-trend-grid"
-						/>
-					))}
-					<path d={areaPath} fill={palette.sky} fillOpacity={0.16} stroke="none" />
-					<path d={reportedPath} className="dv-screen-trend-line is-reported" vectorEffect="non-scaling-stroke" />
-					<path d={resolvedPath} className="dv-screen-trend-line is-resolved" vectorEffect="non-scaling-stroke" />
-					{reportedPoints.map(([px, py], index) => (
-						<circle key={HOURLY_TREND[index].label} cx={px} cy={py} r="2.4" className="dv-screen-trend-point" />
-					))}
-				</svg>
-			</div>
-			<div className="dv-screen-trend-axis">
-				{HOURLY_TREND.filter((_, index) => index % 2 === 0).map((item) => (
-					<span key={item.label}>{item.label}</span>
-				))}
+				<LineChart
+					categories={HOURLY_TREND.map((item) => item.label)}
+					series={[
+						{
+							id: "reported",
+							name: "上报事件",
+							values: HOURLY_TREND.map((item) => item.reported),
+							color: palette.sky,
+						},
+						{
+							id: "resolved",
+							name: "已办结",
+							values: HOURLY_TREND.map((item) => item.resolved),
+							color: palette.teal,
+						},
+					]}
+					label="近 12 小时事件趋势"
+					area="first"
+					showLegend={false}
+					colors={[palette.sky, palette.teal]}
+					unit="件"
+					tone="dark"
+				/>
 			</div>
 		</div>
 	);
-}
-
-function TrendPanel({ palette }: { palette: ThemePalette }) {
-	return <TrendChart palette={palette} />;
 }
 
 function EventsPanel({ palette }: { palette: ThemePalette }) {
@@ -465,22 +468,34 @@ function DepartmentPanel() {
 }
 
 function AlertsPanel({ palette }: { palette: ThemePalette }) {
-	const config = useMemo(
-		() => ({
-			data: ALERT_TYPES,
-			colors: [palette.rose, palette.amber, palette.orange, palette.violet, palette.sky],
-			unit: "条",
-			showValue: true,
-		}),
-		[palette],
-	);
+	const colors = [palette.rose, palette.amber, palette.orange, palette.violet, palette.sky];
+	const categories = ALERT_TYPES.map((item, index) => ({
+		id: item.name,
+		label: item.name,
+		value: item.value,
+		color: colors[index % colors.length],
+	}));
 	return (
 		<div className="dv-screen-alerts">
 			<div className="dv-screen-alert-summary">
 				<span className="dv-screen-alert-badge">今日预警 258 条</span>
 				<span>已处置 241 条</span>
 			</div>
-			<CapsuleChart config={config} className="dv-screen-capsule" />
+			<BarChart
+				categories={categories}
+				label="五类告警数量"
+				orientation="horizontal"
+				shape="capsule"
+				showValues
+				showAxis={false}
+				showLegend={false}
+				showTrack
+				highlightMax={false}
+				barRatio={0.5}
+				unit="条"
+				tone="dark"
+				className="dv-screen-capsule"
+			/>
 		</div>
 	);
 }

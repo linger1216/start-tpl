@@ -1,0 +1,22 @@
+/* ECharts 示例画廊:只放入场节奏与画布容器,图表配色全部读项目 token。 */
+.chart-gallery-card {
+	animation: chart-gallery-in 0.48s var(--ease-brand) both;
+	animation-delay: min(calc(var(--card-index, 0) * 22ms), 420ms);
+}
+
+.demo-echart {
+	min-width: 0;
+}
+
+@keyframes chart-gallery-in {
+	from {
+		opacity: 0;
+		transform: translateY(7px);
+	}
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.chart-gallery-card {
+		animation: none;
+	}
+}

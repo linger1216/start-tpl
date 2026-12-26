@@ -1,0 +1,144 @@
+{
+	"category": "code-quality",
+	"name": "代码质量",
+	"standard": "类型检查 0 错误；biome 0 error 且 warning ≤ 存量基线；构建成功；无新增重复、未用代码与循环依赖。",
+	"cases": [
+		{
+			"id": "cq-typecheck",
+			"title": "TypeScript 类型检查",
+			"checks": "tsc --noEmit 检查 web 与脚本类型",
+			"standard": "0 类型错误",
+			"verify": {
+				"kind": "command",
+				"cmd": "pnpm",
+				"args": [
+					"typecheck"
+				],
+				"timeoutSec": 180
+			}
+		},
+		{
+			"id": "cq-biome",
+			"title": "代码规范检查",
+			"checks": "biome check 覆盖 web/src、scripts 等目录",
+			"standard": "0 error，warning ≤ 1（存量基线：shared/icons-list.ts）",
+			"verify": {
+				"kind": "check",
+				"script": "biome.mjs"
+			}
+		},
+		{
+			"id": "cq-build",
+			"title": "前端生产构建",
+			"checks": "vite build + 前端产物同步到 server/internal/webui",
+			"standard": "构建成功，无错误",
+			"verify": {
+				"kind": "command",
+				"cmd": "pnpm",
+				"args": [
+					"build"
+				],
+				"timeoutSec": 300
+			}
+		},
+		{
+			"id": "cq-runner-tests",
+			"title": "质量工具自身单测",
+			"checks": "scripts/quality 下报告解析、状态判定、报告渲染等纯函数",
+			"standard": "全部用例通过，0 失败",
+			"verify": {
+				"kind": "command",
+				"cmd": "pnpm",
+				"args": [
+					"test:quality"
+				],
+				"timeoutSec": 120
+			}
+		},
+		{
+			"id": "cq-duplication",
+			"title": "重复代码",
+			"checks": "jscpd 检测 ≥ 20 行重复代码块（工具未接入前人工抽查）",
+			"standard": "重复率 ≤ 3% 且不新增重复块",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "cq-unused",
+			"title": "未使用代码与依赖",
+			"checks": "knip 检测未使用文件、导出与依赖（工具未接入前人工抽查）",
+			"standard": "无新增未使用代码与依赖",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "cq-cycles",
+			"title": "循环依赖",
+			"checks": "dependency-cruiser 检测模块循环依赖（工具未接入前人工抽查）",
+			"standard": "0 循环依赖",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "cq-gofmt",
+			"title": "Go 代码格式",
+			"checks": "gofmt -l server 是否存在未格式化文件",
+			"standard": "未格式化 Go 文件数 = 0",
+			"verify": {
+				"kind": "check",
+				"script": "gofmt.mjs"
+			}
+		},
+		{
+			"id": "cq-ts-strict",
+			"title": "TypeScript 严格模式配置",
+			"checks": "tsconfig.json 是否开启 strict / noUnusedLocals / noUnusedParameters / noFallthroughCasesInSwitch",
+			"standard": "上述严格选项全部为 true",
+			"verify": {
+				"kind": "check",
+				"script": "tsconfig-strict.mjs"
+			}
+		},
+		{
+			"id": "cq-no-ts-suppress",
+			"title": "禁止类型检查抑制注释",
+			"checks": "web/src 中 @ts-ignore / @ts-nocheck 使用情况（生成文件 routeTree.gen.ts 除外）",
+			"standard": "@ts-ignore / @ts-nocheck 数量 = 0",
+			"verify": {
+				"kind": "check",
+				"script": "ts-suppress.mjs"
+			}
+		},
+		{
+			"id": "cq-web-hygiene",
+			"title": "前端代码卫生",
+			"checks": "web/src 生产代码中遗留的 console.log / debugger",
+			"standard": "console.log 数量 = 0，debugger 数量 = 0",
+			"verify": {
+				"kind": "check",
+				"script": "hygiene.mjs"
+			}
+		},
+		{
+			"id": "cq-cognitive-complexity",
+			"title": "函数认知复杂度",
+			"checks": "新增/修改函数的认知复杂度（SonarQube 规则 S3776 口径，> 15 视为超标）",
+			"standard": "新增认知复杂度 > 15 的函数数 = 0；> 50 记为严重问题",
+			"verify": {
+				"kind": "manual"
+			}
+		},
+		{
+			"id": "cq-test-coverage",
+			"title": "测试覆盖",
+			"checks": "核心业务 service 包与前端纯函数的测试覆盖情况（go test -cover / 单测清单）",
+			"standard": "核心业务包语句覆盖率 ≥ 60%；新增纯函数/业务规则必须有对应测试",
+			"verify": {
+				"kind": "manual"
+			}
+		}
+	]
+}

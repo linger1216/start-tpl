@@ -32,6 +32,7 @@ import (
 	noticectl "stacktpl/server/internal/controller/notice"
 	noticetemplatetctl "stacktpl/server/internal/controller/noticetemplate"
 	"stacktpl/server/internal/controller/para"
+	qualityctl "stacktpl/server/internal/controller/quality"
 	"stacktpl/server/internal/controller/role"
 	schedulerctl "stacktpl/server/internal/controller/scheduler"
 	tagctl "stacktpl/server/internal/controller/tag"
@@ -41,6 +42,7 @@ import (
 	datasystemsvc "stacktpl/server/internal/service/datasystem"
 	filesvc "stacktpl/server/internal/service/file"
 	noticesvc "stacktpl/server/internal/service/notice"
+	qualitysvc "stacktpl/server/internal/service/quality"
 	schedulersvc "stacktpl/server/internal/service/scheduler"
 	tasksvc "stacktpl/server/internal/service/task"
 	"stacktpl/server/internal/webui"
@@ -105,6 +107,12 @@ func (c *mainCmd) Run(ctx context.Context) {
 		g.Log().Fatal(ctx, err)
 	}
 	go schedulersvc.Run(runCtx)
+	if err := qualitysvc.RecoverInterruptedRuns(ctx); err != nil {
+		g.Log().Warningf(ctx, "恢复中断的质量运行记录失败: %v", err)
+	}
+	if err := qualitysvc.BackfillQualityTestStats(ctx); err != nil {
+		g.Log().Warningf(ctx, "补记历史测试用例统计失败: %v", err)
+	}
 
 	s := g.Server()
 	s.SetAddr(cfg.Addr)
@@ -116,7 +124,7 @@ func (c *mainCmd) Run(ctx context.Context) {
 	webui.Register(s)
 	s.Group("/api/v1", func(group *ghttp.RouterGroup) {
 		group.Middleware(middleware.Response, middleware.Origin(cfg.PublicOrigins))
-		group.Bind(authctl.New(), bictl.New(), menu.New(), department.New(), role.New(), user.New(), dict.New(), para.New(), tagctl.New(), logctl.New(), datascopectl.New(), democtl.New(), importparsectl.New(), schedulerctl.New(), filectl.New(), noticectl.New(), noticetemplatetctl.New(), exporttaskctl.New(), globaleyectl.New(), gisctl.New(), databureauctl.New(), taskctl.New(), datasystemctl.New())
+		group.Bind(authctl.New(), bictl.New(), menu.New(), department.New(), role.New(), user.New(), dict.New(), para.New(), tagctl.New(), logctl.New(), datascopectl.New(), democtl.New(), importparsectl.New(), schedulerctl.New(), filectl.New(), noticectl.New(), noticetemplatetctl.New(), exporttaskctl.New(), globaleyectl.New(), gisctl.New(), databureauctl.New(), taskctl.New(), datasystemctl.New(), qualityctl.New())
 	})
 	s.Run()
 }

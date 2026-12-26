@@ -15,6 +15,7 @@ import (
 	"github.com/xuri/excelize/v2"
 
 	"stacktpl/server/internal/consts"
+	"stacktpl/server/internal/library/convert"
 	"stacktpl/server/internal/library/ids"
 	"stacktpl/server/internal/library/storage"
 	logsvc "stacktpl/server/internal/service/log"
@@ -118,8 +119,8 @@ func Page(ctx context.Context, keyword string, page, pageSize int) ([]Row, int, 
 	}
 	model := g.DB().Model("sys_export_task").Ctx(ctx).WhereNull("deleted_at")
 	if value := strings.TrimSpace(keyword); value != "" {
-		pattern := "%" + value + "%"
-		model = model.Where("(name LIKE ? OR resource LIKE ? OR file_name LIKE ?)", pattern, pattern, pattern)
+		pattern := "%" + convert.EscapeLike(value) + "%"
+		model = model.Where("(name LIKE ? ESCAPE '!' OR resource LIKE ? ESCAPE '!' OR file_name LIKE ? ESCAPE '!')", pattern, pattern, pattern)
 	}
 	total, err := model.Clone().Count()
 	if err != nil {

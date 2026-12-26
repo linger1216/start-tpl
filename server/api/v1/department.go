@@ -21,8 +21,8 @@ type ListDepartmentsRes struct {
 type CreateDepartmentReq struct {
 	g.Meta   `path:"/departments" method:"post" tags:"Department" summary:"新增部门"`
 	ParentId *string `json:"parentId"`
-	Name     string  `json:"name" p:"名称" v:"required|max-length:128"`
-	Remark   *string `json:"remark"`
+	Name     string  `json:"name" p:"名称" v:"required|max-length:64"`
+	Remark   *string `json:"remark" p:"备注" v:"max-length:255"`
 }
 
 type DepartmentRes = DepartmentItem
@@ -31,9 +31,9 @@ type UpdateDepartmentReq struct {
 	g.Meta   `path:"/departments/{id}" method:"put" tags:"Department" summary:"修改部门"`
 	Id       string  `json:"id" in:"path" p:"ID" v:"required"`
 	ParentId *string `json:"parentId"`
-	Name     string  `json:"name" p:"名称" v:"required|max-length:128"`
+	Name     string  `json:"name" p:"名称" v:"required|max-length:64"`
 	Status   int     `json:"status" p:"状态" v:"in:0,1"`
-	Remark   *string `json:"remark"`
+	Remark   *string `json:"remark" p:"备注" v:"max-length:255"`
 }
 
 type RemoveDepartmentReq struct {

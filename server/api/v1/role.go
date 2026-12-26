@@ -20,9 +20,9 @@ type ListRolesRes struct {
 
 type CreateRoleReq struct {
 	g.Meta `path:"/roles" method:"post" tags:"Role" summary:"新增角色"`
-	Name   string  `json:"name" p:"名称" v:"required|max-length:128"`
+	Name   string  `json:"name" p:"名称" v:"required|max-length:32"`
 	Sort   *int    `json:"sort"`
-	Remark *string `json:"remark"`
+	Remark *string `json:"remark" p:"备注" v:"max-length:255"`
 }
 
 type RoleRes = RoleItem
@@ -30,10 +30,10 @@ type RoleRes = RoleItem
 type UpdateRoleReq struct {
 	g.Meta `path:"/roles/{id}" method:"put" tags:"Role" summary:"修改角色"`
 	Id     string  `json:"id" in:"path" p:"ID" v:"required"`
-	Name   string  `json:"name" p:"名称" v:"required|max-length:128"`
+	Name   string  `json:"name" p:"名称" v:"required|max-length:32"`
 	Sort   *int    `json:"sort"`
 	Status int     `json:"status" p:"状态" v:"in:0,1"`
-	Remark *string `json:"remark"`
+	Remark *string `json:"remark" p:"备注" v:"max-length:255"`
 }
 
 type RemoveRolesReq struct {

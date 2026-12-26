@@ -62,8 +62,8 @@ func buildQuery(ctx context.Context, filter Filter) (*gdb.Model, error) {
 		model = model.Where("status", *filter.Status)
 	}
 	if keyword := strings.TrimSpace(filter.Keyword); keyword != "" {
-		pattern := "%" + keyword + "%"
-		model = model.Where("(label LIKE ? OR path LIKE ? OR target LIKE ? OR operator_name LIKE ? OR trace_id LIKE ?)", pattern, pattern, pattern, pattern, pattern)
+		pattern := "%" + convert.EscapeLike(keyword) + "%"
+		model = model.Where("(label LIKE ? ESCAPE '!' OR path LIKE ? ESCAPE '!' OR target LIKE ? ESCAPE '!' OR operator_name LIKE ? ESCAPE '!' OR trace_id LIKE ? ESCAPE '!')", pattern, pattern, pattern, pattern, pattern)
 	}
 	if start, err := parseTime(filter.StartTime); err != nil {
 		return nil, err

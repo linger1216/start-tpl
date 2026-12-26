@@ -1,0 +1,76 @@
+{
+	"description": "pnpm audit 存量高危/严重漏洞基线。只允许登记已评估的存量；新增高危漏洞必须修复，不能通过加基线绕过。",
+	"updatedAt": "2026-12-25",
+	"accepted": [
+		{
+			"id": "1241208",
+			"module": "seroval",
+			"reason": "@tanstack/devtools 传递依赖，仅开发期调试工具，待上游升级"
+		},
+		{
+			"id": "1243612",
+			"module": "seroval",
+			"reason": "@tanstack/devtools 传递依赖，仅开发期调试工具，待上游升级"
+		},
+		{
+			"id": "1243613",
+			"module": "seroval",
+			"reason": "@tanstack/devtools 传递依赖，仅开发期调试工具，待上游升级"
+		},
+		{
+			"id": "1243614",
+			"module": "seroval",
+			"reason": "@tanstack/devtools 传递依赖，仅开发期调试工具，待上游升级"
+		},
+		{
+			"id": "1250969",
+			"module": "seroval",
+			"reason": "@tanstack/devtools 传递依赖，仅开发期调试工具，待上游升级"
+		},
+		{
+			"id": "1241209",
+			"module": "source-map-js",
+			"reason": "构建工具传递依赖，仅构建期使用，待上游升级"
+		},
+		{
+			"id": "1242661",
+			"module": "vite",
+			"reason": "Vite 开发服务器 launch-editor 问题，仅本地开发；待 vite 升级"
+		},
+		{
+			"id": "1253289",
+			"module": "vite",
+			"reason": "Vite 开发服务器暴露面问题；生产构建产物不使用开发服务器，待 vite 升级"
+		},
+		{
+			"id": "1243066",
+			"module": "zod",
+			"reason": "超大输入集合内存耗尽，前端校验入口已限制请求体大小；待 zod 升级"
+		},
+		{
+			"id": "1251030",
+			"module": "ws",
+			"reason": "开发工具传递依赖，待上游升级"
+		},
+		{
+			"id": "1251537",
+			"module": "dompurify",
+			"reason": "富文本清洗模板绕过，项目未使用 SAFE_FOR_TEMPLATES；待升级"
+		},
+		{
+			"id": "1254456",
+			"module": "domutils",
+			"reason": "文件预览解析传递依赖，待上游升级"
+		},
+		{
+			"id": "1254465",
+			"module": "es-toolkit",
+			"reason": "工具库传递依赖，未使用 compat/template 入口；待升级"
+		},
+		{
+			"id": "1254538",
+			"module": "domutils",
+			"reason": "文件预览解析传递依赖，待上游升级"
+		}
+	]
+}

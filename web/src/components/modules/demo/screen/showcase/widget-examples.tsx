@@ -812,7 +812,7 @@ function ScrollBoardExample({
 	const [streamIndex, setStreamIndex] = useState(0);
 	const [selected, setSelected] = useState<string | null>(null);
 	const [waitTime, setWaitTime] = useState(2400);
-	const [rowNum, setRowNum] = useState(4);
+	const [rowNum, setRowNum] = useState(5);
 	const [hoverPause, setHoverPause] = useState(true);
 	const [dialogEvent, setDialogEvent] = useState<ScreenDialogEvent | null>(null);
 	const [dialogVariant, setDialogVariant] = useState<ScreenDialogVariant>("detail");
@@ -827,9 +827,9 @@ function ScrollBoardExample({
 			headerHeight: 26,
 			columnWidth: isAlerts ? [64, 54, 102] : [64, 72, 98],
 			align: ["center", "left", "left", "center"],
-			headerBGC: withAlpha(isAlerts ? palette.amber : palette.sky, 0.32),
-			oddRowBGC: withAlpha(palette.ink, 0.2),
-			evenRowBGC: withAlpha(palette.ink, 0.42),
+			headerBGC: withAlpha(isAlerts ? palette.amber : palette.sky, 0.18),
+			oddRowBGC: withAlpha(palette.ink, 0.16),
+			evenRowBGC: withAlpha(palette.ink, 0.3),
 			waitTime,
 			hoverPause,
 		}),
@@ -864,7 +864,7 @@ function ScrollBoardExample({
 					description="调整轮播间隔、可见行数与悬停暂停"
 					onReset={() => {
 						setWaitTime(2400);
-						setRowNum(4);
+						setRowNum(5);
 						setHoverPause(true);
 					}}
 				>

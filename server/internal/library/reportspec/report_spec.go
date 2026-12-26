@@ -300,6 +300,11 @@ func validateField(field Field, index int, top bool) error {
 		if err := json.Unmarshal(field.DefaultValue, &value); err != nil || !validDefaultValue(value) {
 			return fmt.Errorf("默认值格式无效")
 		}
+		if field.Type != TypeArray {
+			if reason := invalidValueReason(field, value); reason != "" {
+				return fmt.Errorf("默认值无效: %s", reason)
+			}
+		}
 	}
 	_ = index
 	return nil
@@ -944,7 +949,7 @@ func rowMatchesFilter(row map[string]any, filter []Filter) bool {
 		return false
 	}
 	for _, condition := range filter {
-		if !valueEqual(row[condition.Field], condition.Value) {
+		if !valueEqual(row[strings.TrimSpace(condition.Field)], condition.Value) {
 			return false
 		}
 	}

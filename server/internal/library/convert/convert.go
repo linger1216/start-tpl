@@ -68,3 +68,25 @@ func NullableActor(id string) any {
 	}
 	return id
 }
+
+// SplitIDs 按逗号拆分 ID 列表：去除首尾空白、丢弃空项并按首次出现顺序去重。
+func SplitIDs(value string) []string {
+	out := make([]string, 0)
+	seen := make(map[string]bool)
+	for _, part := range strings.Split(value, ",") {
+		item := strings.TrimSpace(part)
+		if item == "" || seen[item] {
+			continue
+		}
+		seen[item] = true
+		out = append(out, item)
+	}
+	return out
+}
+
+// EscapeLike 按 MySQL ESCAPE '!' 约定转义 LIKE 通配符(%、_)与转义符(!)。
+func EscapeLike(value string) string {
+	value = strings.ReplaceAll(value, "!", "!!")
+	value = strings.ReplaceAll(value, "%", "!%")
+	return strings.ReplaceAll(value, "_", "!_")
+}

@@ -31,6 +31,12 @@ import { useHasPerm } from "#/hooks/use-perms";
 import { type NoticeTemplate, type NoticeTemplateInput, noticeTemplateApi } from "#/lib/api/admin";
 import { toastApiError } from "#/lib/api/error";
 import { NOTICE_LEVELS, noticeLevelOf } from "#/lib/notice-levels";
+
+const NOTICE_LEVEL_OPTIONS = NOTICE_LEVELS.map((item) => {
+	const Icon = item.Icon;
+	return { value: item.value, label: item.label, icon: <Icon className={item.tone} /> };
+});
+
 import { NOTICE_BODY_MAX, NOTIFICATION_TITLE_MAX } from "#/lib/notification-status";
 
 const EMPTY_FORM: NoticeTemplateInput = {
@@ -257,7 +263,7 @@ export function NoticeTemplatesPage() {
 						</DetailRow>
 						<DetailRow label="通知类型" align="center">
 							<Select
-								items={NOTICE_LEVELS}
+								items={NOTICE_LEVEL_OPTIONS}
 								value={form.level}
 								onValueChange={(value) => setForm({ ...form, level: value as NoticeTemplateInput["level"] })}
 							>

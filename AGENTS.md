@@ -78,7 +78,15 @@ DAO 生成:`cd server && gf gen dao`(先填 `server/hack/config.yaml`)。
 ```bash
 pnpm typecheck && pnpm check && pnpm build
 pnpm go:test
+pnpm quality          # 六类质量用例与报告（见 quality/README.md）
 ```
 
 改了 `web/src/routes/` → `pnpm generate-routes`。
 基线:`pnpm check` = 0 error / 1 warning(`shared/icons-list.ts`),新代码不要新增 warning。
+
+## 质量
+
+- 测试用例与标准在 `quality/cases/*.json`,修复经验在 `quality/knowledge/`,总览见 `quality/standards.md`。
+- 改业务代码前先看对应用例与经验；**测试运行失败后，修复代码的同时必须新增或更新一条修复经验（没写经验不算修复完成）**，模板见 `quality/knowledge/_template.md`，要求见 `quality/knowledge/README.md`。
+- 运行: `pnpm quality`（全量）、`pnpm quality --category <类别>`、`pnpm quality --list`；报告在 `quality/reports/latest/summary.md`。
+- 系统页面: 菜单「质量管理」（`/quality`）查看六类用例、手动运行并积累运行记录与修复经验（需 `page:quality:view`，运行需 `sys:quality:run`）。

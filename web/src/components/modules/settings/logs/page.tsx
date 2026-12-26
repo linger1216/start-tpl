@@ -20,9 +20,9 @@ import { usePageSize } from "#/hooks/use-para-prefs";
 import { useTRPC } from "#/lib/api/trpc-compat";
 
 const STATUS_OPTIONS = [
-	{ value: "all", label: "全部结果" },
-	{ value: "1", label: "成功" },
-	{ value: "0", label: "失败" },
+	{ value: "all", label: "全部结果", icon: <ScrollText /> },
+	{ value: "1", label: "成功", icon: <CircleCheck /> },
+	{ value: "0", label: "失败", icon: <CircleX /> },
 ] as const;
 
 /** 审计日志（只读台账）—— 服务端筛选 + 分页。 */
